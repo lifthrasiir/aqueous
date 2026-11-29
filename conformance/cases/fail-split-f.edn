@@ -1,0 +1,51 @@
+# The byte of a function of the code section telling whether it is split is 0 or 1; here 2.
+# (data/split-small.wat)
+{
+  "title": "A function neither split nor kept",
+  "spec": ["#M21"],
+  "archive": {
+    "header_magic": "HEADER_MAGIC",
+    "blocks": [
+      # module, u16: 0110 00 01
+      {"type": 0x62, "data": {"compressed_data": {
+        "compression_params": {"window_descriptor": 0},
+        "data": {"decoded": {"payload": [
+            h'0061736d01000000010c0238030307130a00020200000039',   # skeleton,
+            h'0260017f017f60037e7e7e0003036171720a6171725f6d656d6f7279020000036171720a6171725f696e70757430020400036171720b6171725f6f757470757430020400020001010f6171725f6170706c795f77686f6c650001',   # sections,
+            h'046e616d65010401000166021a0101030006706172616d730105696e70757402066f75747075740610030004776f726b0102696e02036f7574',   # custom,
+            h'0000',   # locals,
+            h'020c0b421a43fc001afd0cfd151a200b424220fc0a0b',   # op,
+            h'0004',   # local,
+            h'00',   # label,
+            h'',   # brtable,
+            h'40',   # blocktype,
+            h'',   # offset,
+            h'010000',   # i64,
+            h'000000000000000000000000000000000000000000',   # bytes,
+            h'0201',   # misc,
+            h'',   # data,
+          ]}},
+      }}},
+      80001(["@f", {"type": 0x70, "data": {"formula_data": {
+        "compression_params": {"window_descriptor": 0},
+        "data": {"decoded": {
+          "block_ordinal_deltas": [],
+          "module_indices": [0],
+          "instructions": [
+            {"opcode": "Literal", "literal_data": 'hello'},
+            {"opcode": "Apply", "apply_module": 0, "apply_resources": [], "apply_params": '', "apply_memory_limit": 1048576, "apply_task_limits": [], "apply_num_inputs": 1, "apply_output_sizes": [5]},
+          ],
+        }},
+      }}}]),
+      80001(["@meta", {"type": 0x10, "data": {"uncompressed_data": {"data": {
+        "entry_parents": [],
+        "file_params": [{"file_offset": ["@f", "@meta"]}],
+        "entries": [
+          {"entry_name": "a", "original_size": undefined},
+        ],
+      }}}}]),
+    ],
+    "footer_magic": "FOOTER_MAGIC",
+  },
+  "interpreted": "invalid",
+}

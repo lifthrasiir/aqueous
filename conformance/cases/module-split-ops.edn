@@ -1,0 +1,54 @@
+# A module of the split form (data/split-ops.wat) with a block, br_table, call_indirect, select t,
+# globals, tables, floats, SIMD, data of the kinds 0, 1 and 2, a function kept as it is (f = 1), and
+# LEB128s in longer forms than the shortest (a local code of 10 bytes with groups past the 64th
+# bit).
+{
+  "title": "A split module of every kind of immediates",
+  "spec": ["#M13", "#M24", "#M25", "#M28", "#M30", "#M31", "#M33", "#M34", "#M35", "#M38", "#M39", "#M43"],
+  "level": 2,
+  "archive": {
+    "header_magic": "HEADER_MAGIC",
+    "blocks": [
+      # module, u16: 0110 00 01
+      {"type": 0x62, "data": {"compressed_data": {
+        "compression_params": {"window_descriptor": 0},
+        "data": {"decoded": {"payload": [
+            h'0061736d0100000001100238030804040606071309080a0007000000000001000b0003009101',   # skeleton,
+            h'0360017f017f6000017f60037e7e7e0003036171720a6171725f6d656d6f7279020001036171720a6171725f696e70757430020400036171720b6171725f6f757470757430020400070000000101000201700003017f0141070b010f6171725f6170706c795f77686f6c650006010041000b020001878080800000200041036c0b',   # sections,
+            h'046e616d65011e06000161010162020363746c03046d697363040473696d6405046b657074022c03020200016e0103616363030200017801017906030006706172616d730105696e70757402066f7574707574031701020500036f757401016c020262320302623104026230040501000266740504010001740610030004776f726b0102696e02036f7574070401000167',   # custom,
+            h'000001017f02017e017c0000',   # locals,
+            h'2041016a0b2041026c0b020320204f0d2041016a210c0b0b020202200e0b410a0f0b41140f0b2041054604413205200241e4006a0b0b0b422141034104231c244102d2264128410211236a3f6a4100406a4102d026410225d16a434394a86a44212022aa6a204288a76a41002d00ac6b41006a0b41c000fd0cfd0b040041d00041c000fd00040041c000fd000400fd0dfd0b0400411041d000fd000400fd540000fd1641d000fd000400fd156a41c000fd00040041d000fd000400fd6efd166a0b42410010023a400042410110023a400042410210023a400042410510023a40004210033a40004210043a400042410710053a400042422d40003a40000b41100b420b',   # op,
+            h'8080808080808080800200020401000000000001000001',   # local,
+            h'810000',   # label,
+            h'820080000102',   # brtable,
+            h'40404040407f8080808000',   # blocktype,
+            h'828080808080808000',   # offset,
+            h'c881808080808080800007000102030405060700e400',   # i64,
+            h'0000c03f000080400000000000000440000102030405060708090a0b0c0d0e0f0f0e0d0c0b0a0908070605040302010005050001',   # bytes,
+            h'8080808000017f000000000000000070000002020202020202010200020102020102',   # misc,
+            h'616270717879',   # data,
+          ]}},
+      }}},
+      80001(["@f", {"type": 0x70, "data": {"formula_data": {
+        "compression_params": {"window_descriptor": 0},
+        "data": {"decoded": {
+          "block_ordinal_deltas": [],
+          "module_indices": [0],
+          "instructions": [
+            {"opcode": "Literal", "literal_data": 'hello'},
+            {"opcode": "Apply", "apply_module": 0, "apply_resources": [], "apply_params": '', "apply_memory_limit": 1048576, "apply_task_limits": [], "apply_num_inputs": 1, "apply_output_sizes": [8]},
+          ],
+        }},
+      }}}]),
+      80001(["@meta", {"type": 0x10, "data": {"uncompressed_data": {"data": {
+        "entry_parents": [],
+        "file_params": [{"file_offset": ["@f", "@meta"]}],
+        "entries": [
+          {"entry_name": "a", "original_size": undefined},
+        ],
+      }}}}]),
+    ],
+    "footer_magic": "FOOTER_MAGIC",
+  },
+  "interpreted": {"root": {"children": {"a": {"content": h'0a146632387f1568'}}}},
+}
