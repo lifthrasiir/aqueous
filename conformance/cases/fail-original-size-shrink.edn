@@ -1,7 +1,7 @@
 # original_size_shrink is at most the compressed size.
 {
   "title": "An original size below zero",
-  "spec": ["#shared-external-structure"],
+  "spec": ["#C15"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

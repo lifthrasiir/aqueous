@@ -1,7 +1,7 @@
 # The reserved critical type 18 (after the metadata blocks).
 {
   "title": "A reserved critical block of type 18",
-  "spec": ["#reserved-blocks", "#block-types"],
+  "spec": ["#C5"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

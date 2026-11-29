@@ -1,7 +1,7 @@
 # A checksum is of the decoded data, and has to match.
 {
   "title": "A data block of a wrong checksum",
-  "spec": ["#block-contents", "#xxh64-checksum-method"],
+  "spec": ["#block-contents", "#C16", "#C24"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

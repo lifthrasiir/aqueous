@@ -1,7 +1,7 @@
 # The reserved critical type 6A (after the type of the overlay header).
 {
   "title": "A reserved critical block of type 6A",
-  "spec": ["#reserved-blocks", "#block-types"],
+  "spec": ["#C5"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

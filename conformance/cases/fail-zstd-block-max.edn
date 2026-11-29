@@ -1,7 +1,7 @@
 # A Zstandard block holds at most Block_Maximum_Size bytes: 1 KiB for the window descriptor 0.
 {
   "title": "A Zstandard block beyond the window",
-  "spec": ["#zstandard-compression-method"],
+  "spec": ["#C17"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

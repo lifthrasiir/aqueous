@@ -2,7 +2,7 @@
 # in and between segments.
 {
   "title": "More reserved non-critical blocks",
-  "spec": ["#reserved-blocks", "#block-types"],
+  "spec": ["#C6", "#C7"],
   "level": 0,
   "archive": {
     "header_magic": "HEADER_MAGIC",

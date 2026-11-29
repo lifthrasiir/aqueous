@@ -1,7 +1,7 @@
 # metadata_backward_offset is 0 if and only if there is no metadata block.
 {
   "title": "A footer telling no metadata block where there is one",
-  "spec": ["#unencrypted-archive"],
+  "spec": ["#C35"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

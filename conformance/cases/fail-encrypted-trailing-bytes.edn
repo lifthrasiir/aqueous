@@ -2,7 +2,7 @@
 # which doesn't authenticate then.
 {
   "title": "Bytes after an encrypted archive",
-  "spec": ["#locating-an-archive", "#encrypted-archive"],
+  "spec": ["#C37", "#encrypted-archive"],
   "passphrase": "correct horse",
   "archive": {
     "encrypted_header_magic": "ENCRYPTED_HEADER_MAGIC",

@@ -2,7 +2,7 @@
 # the end invalid: reading forward ends the archive there, before its metadata block.
 {
   "title": "A footer amid the blocks",
-  "spec": ["#locating-an-archive", "#unencrypted-archive"],
+  "spec": ["#C39", "#C46"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

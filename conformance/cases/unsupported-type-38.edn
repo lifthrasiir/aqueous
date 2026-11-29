@@ -1,7 +1,7 @@
 # The reserved critical type 38: a leaf data block of the compression method 3.
 {
   "title": "A data block of a compression method not defined",
-  "spec": ["#reserved-blocks", "#data-block"],
+  "spec": ["#C5", "#data-block"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

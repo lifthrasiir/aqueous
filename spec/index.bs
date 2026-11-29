@@ -224,7 +224,7 @@ is the smallest integer type that can represent |n| if |n| > 0,
 and a zero-sized type if |n| = 0.
 In other words,
 
-* If |n| = 0, u(|n|) is zero-sized.
+* <a class=req id=K1 href=#K1 title="the width of u(n)">K1</a>If |n| = 0, u(|n|) is zero-sized.
 * If |n| ∈ [1, 2<sup>8</sup>), u(|n|) is the same as [=u8=].
 * If |n| ∈ [2<sup>8</sup>, 2<sup>16</sup>), u(|n|) is the same as [=u16le=].
 * If |n| ∈ [2<sup>16</sup>, 2<sup>32</sup>), u(|n|) is the same as [=u32le=].
@@ -236,7 +236,7 @@ The remaining 7 bits of each byte are used to store the integer's value.
 The least significant 7 bits of the first byte are the least significant bits of the integer, and so on.
 The last byte has its MSB set to 0.
 Its range is [0, 2<sup>64</sup>):
-an encoding MUST be at most 10 bytes long, and MUST NOT encode a value of 2<sup>64</sup> or more.
+<a class=req id=K2 href=#K2 title="at most 10 bytes">K2</a><a class=req id=K3 href=#K3 title="below 2^64">K3</a>an encoding MUST be at most 10 bytes long, and MUST NOT encode a value of 2<sup>64</sup> or more.
 
 <div class=note>
   This allows multiple encodings for any number less than 2<sup>63</sup>, padded with bytes of zero bits,
@@ -252,7 +252,7 @@ This specification uses two kinds of such contexts:
 
 *   When one or more |a|[*] fields are in the structure with the defined byte length,
     the numbers of elements in those fields are increased as needed to exactly fill the required byte length.
-    There MUST be a single set of the numbers of elements that satisfy these conditions.
+    <a class=req id=K4 href=#K4>K4</a>There MUST be a single set of the numbers of elements that satisfy these conditions.
 *   When an |a|[*] field is given with a constraint,
     the field extends until, but not including, the first instance of |a| which doesn't satisfy the required constraint.
 
@@ -287,7 +287,7 @@ The optional constraint does not affect the field's encoding and only narrows do
 The conditions may be one of the following:
 
 * "<dfn for=cond>Optional</dfn>" indicates that conforming implementations MAY include or exclude given field as needed.
-* "<dfn for=cond>If</dfn> …" indicates that the field MUST be included if and only if the specified condition is true.
+* "<dfn for=cond>If</dfn> …" <a class=req id=K5 href=#K5>K5</a>indicates that the field MUST be included if and only if the specified condition is true.
 * "<dfn for=cond>Depends on</dfn> …" indicates that the field's interpretation varies with the specified set of other fields.
 
 Structures are [=implicitly-sized=] only when their byte length is not available through the context
@@ -435,7 +435,7 @@ Blocks have the following generic structure:
       <td>
     <tr>
       <td><dfn>size</dfn>
-      <td>[=u8=]
+      <td><a class=req id=C1 href=#C1 title="the width of size by type % 4">C1</a>[=u8=]
       <td>[=If=] [=block/type=] % 4 = 0
     <tr>
       <td>
@@ -459,7 +459,7 @@ Blocks have the following generic structure:
       <td>
     <tr>
       <td><dfn>padding</dfn>
-      <td>[=u8=]
+      <td><a class=req id=C2 href=#C2 title="padding where the block is of an odd length">C2</a>[=u8=]
       <td>[=If=] ([=block_end=] - [=block_start=]) % 2 = 1
   </tbody>
 </table>
@@ -468,11 +468,11 @@ Some [=block/type=] values, including [=FOOTER_TYPE=] and [=OVERLAY_FOOTER_TYPE=
 For example the archive footer has to have a distinct block type in order to be placed after blocks.
 This specification doesn't assign any meaning to such block-like structures unless explicitly stated.
 
-[=block/type=] MUST use the shortest [=leb128=] encoding.
+<a class=req id=C3 href=#C3>C3</a>[=block/type=] MUST use the shortest [=leb128=] encoding.
 
 The presence of [=block/padding=] ensures that there are even number of bytes in any block.
 Conforming compressors MUST set [=block/padding=] to zero,
-but its value doesn't affect the result of [=interpret an archive|interpreting an archive=].
+<a class=req id=C4 href=#C4>C4</a>but its value doesn't affect the result of [=interpret an archive|interpreting an archive=].
 
 <div class=note>
   [=block/padding=] carries no information,
@@ -707,8 +707,8 @@ A block type is <dfn>critical</dfn> if its [=leading digit=] is 0 through 9,
 and <dfn>non-critical</dfn> if it is A through F.
 A block whose type is not defined by this specification:
 
-* Results in an [=unsupported failure=] ([[#interpretation]]) if its type is [=critical=];
-* Is an <dfn>ignored block</dfn> otherwise.
+* <a class=req id=C5 href=#C5>C5</a>Results in an [=unsupported failure=] ([[#interpretation]]) if its type is [=critical=];
+* <a class=req id=C6 href=#C6>C6</a>Is an <dfn>ignored block</dfn> otherwise.
     Like a mirror block, an ignored block doesn't belong to any [=segment=], MAY occur anywhere in [=archive/blocks=]
     and doesn't affect the result of [=interpret an archive|interpreting an archive=].
 
@@ -727,7 +727,7 @@ Blocks whose type's [=leading digit=] is D
 (i.e. D0<sub>16</sub> through DF<sub>16</sub>, D00<sub>16</sub> through DFF<sub>16</sub>, …)
 are <dfn>reserved for development environments</dfn>.
 This specification doesn't assign any meanings to these blocks.
-These blocks MUST be written or read only with specific instructions to enable them.
+<a class=req id=C7 href=#C7>C7</a>These blocks MUST be written or read only with specific instructions to enable them.
 
 Blocks whose type's [=leading digit=] is E
 (i.e. E0<sub>16</sub> through EF<sub>16</sub>, E00<sub>16</sub> through EFF<sub>16</sub>, …)
@@ -744,11 +744,11 @@ This specification doesn't assign any meanings to those blocks.
 The following block types are defined as invalid due to the use as block-like structures.
 A valid archive MUST NOT include such block types as a proper block.
 
-* Block 278<sub>16</sub> ([=const/HEADER_TYPE=]) is used for the unencrypted archive header.
-* Block 69<sub>16</sub> ([=const/OVERLAY_HEADER_TYPE=]) is used for the overlay archive header.
-* Block 90&thinsp;5BCB&thinsp;957D<sub>16</sub> ([=const/FOOTER_TYPE=]) is used for the archive footer.
-* Block 7FC<sub>16</sub> ([=const/OVERLAY_FOOTER_TYPE=]) is used for the overlay archive footer.
-* Block 155&thinsp;04DC&thinsp;A579<sub>16</sub> ([=const/ENCRYPTED_HEADER_TYPE=]) is used for the encrypted archive header.
+* <a class=req id=C8 href=#C8>C8</a>Block 278<sub>16</sub> ([=const/HEADER_TYPE=]) is used for the unencrypted archive header.
+* <a class=req id=C9 href=#C9>C9</a>Block 69<sub>16</sub> ([=const/OVERLAY_HEADER_TYPE=]) is used for the overlay archive header.
+* <a class=req id=C10 href=#C10>C10</a>Block 90&thinsp;5BCB&thinsp;957D<sub>16</sub> ([=const/FOOTER_TYPE=]) is used for the archive footer.
+* <a class=req id=C11 href=#C11>C11</a>Block 7FC<sub>16</sub> ([=const/OVERLAY_FOOTER_TYPE=]) is used for the overlay archive footer.
+* <a class=req id=C12 href=#C12>C12</a>Block 155&thinsp;04DC&thinsp;A579<sub>16</sub> ([=const/ENCRYPTED_HEADER_TYPE=]) is used for the encrypted archive header.
 
 <h3 id=shared-external-structure>
 Shared external structure</h3>
@@ -811,9 +811,9 @@ The compressed size (<dfn>compressed_size</dfn>) is inferred from the block size
 [=cdata/compressed_size=] = [=cdata/data_end=] - [=cdata/data_start=].
 The original size (<dfn>original_size</dfn>) is encoded relative to [=cdata/compressed_size=]:
 
-* If [=cdata/original_size_delta=] is not 0,
+* <a class=req id=C13 href=#C13>C13</a>If [=cdata/original_size_delta=] is not 0,
     [=cdata/original_size=] = [=cdata/compressed_size=] + [=cdata/original_size_delta=].
-* Otherwise, [=cdata/original_size=] = [=cdata/compressed_size=] - [=cdata/original_size_shrink=],
+* <a class=req id=C14 href=#C14 title="original_size_shrink">C14</a><a class=req id=C15 href=#C15 title="at most compressed_size">C15</a>Otherwise, [=cdata/original_size=] = [=cdata/compressed_size=] - [=cdata/original_size_shrink=],
     and [=cdata/original_size_shrink=] MUST be at most [=cdata/compressed_size=].
 
 Each original size thus has exactly one encoding,
@@ -855,7 +855,7 @@ The uncompressed external structure (<dfn for=block>uncompressed_data</dfn>) con
 
 </div>
 
-In both structures, the checksum is computed over the [=decoded data=] ([[#block-contents]]),
+<a class=req id=C16 href=#C16>C16</a>In both structures, the checksum is computed over the [=decoded data=] ([[#block-contents]]),
 i.e. the data after decompression, rather than the stored bytes ([[#checksums]]).
 
 
@@ -883,23 +883,23 @@ Its parameters ([=cdata/compression_params=]) are as follows:
 
 The meaning of the [=window_descriptor=] field is identical to the Zstandard's `Window_Descriptor` byte,
 which determines `Window_Size` as in [[!RFC8878]], Section 3.1.1.1.2.
-Consequently each Zstandard block holds at most `Block_Maximum_Size` = min(`Window_Size`, 128 KiB) bytes of data.
+<a class=req id=C17 href=#C17>C17</a>Consequently each Zstandard block holds at most `Block_Maximum_Size` = min(`Window_Size`, 128 KiB) bytes of data.
 
-Conforming decompressors MUST support any `Window_Size` up to 2<sup>27</sup> bytes (128 MiB),
+<a class=req id=C18 href=#C18>C18</a>Conforming decompressors MUST support any `Window_Size` up to 2<sup>27</sup> bytes (128 MiB),
 and MAY return a [=resource failure=] for a larger `Window_Size`.
 Conforming compressors SHOULD NOT use a `Window_Size` larger than 2<sup>27</sup> bytes
 unless explicitly requested.
 
-A <dfn export for="">dictionary</dfn> is a byte sequence supplied to the compression method as if it preceded the data,
+<a class=req id=C19 href=#C19>C19</a>A <dfn export for="">dictionary</dfn> is a byte sequence supplied to the compression method as if it preceded the data,
 typically shared by multiple small blocks to compensate for the lack of shared compression context.
 If a dictionary is in use, its content, entropy tables and repeat offsets are given by the dictionary block
 as described in [[#dictionary-block]].
 
 </div>
 
-Data compressed by this method is a sequence of Zstandard blocks,
+<a class=req id=C20 href=#C20>C20</a>Data compressed by this method is a sequence of Zstandard blocks,
 without an additional framing provided by Zstandard frames.
-[=cdata/data=] MUST consist of one or more such blocks without any other bytes,
+<a class=req id=C21 href=#C21 title="at least one block">C21</a><a class=req id=C22 href=#C22 title="no other bytes">C22</a><a class=req id=C23 href=#C23 title="only the last block final">C23</a>[=cdata/data=] MUST consist of one or more such blocks without any other bytes,
 where only the last block is signalled as the final block by its block header.
 
 <div class=note>
@@ -911,7 +911,7 @@ where only the last block is signalled as the final block by its block header.
 XXH64 checksum method</h4>
 
 This specification only defines a single checksum method, XXH64 [[!XXHASH]].
-Its seed MUST be zero and the result MUST be stored as [=u64le=].
+<a class=req id=C24 href=#C24>C24</a>Its seed MUST be zero and the result MUST be stored as [=u64le=].
 The resulting [=checksum_size=] is 8.
 
 <h3 id=spacer-block>
@@ -941,7 +941,7 @@ A spacer block occupies any even number of bytes from 2,
 which is sufficient since every block occupies an even number of bytes due to [=block/padding=].
 
 Conforming compressors MUST fill [=spacer/space=] with zero bytes in order to avoid data leak,
-but its content doesn't affect the result of [=interpret an archive|interpreting an archive=].
+<a class=req id=C25 href=#C25>C25</a>but its content doesn't affect the result of [=interpret an archive|interpreting an archive=].
 Conforming compressors are RECOMMENDED to utilize sparse files for performance.
 
 <h3 id=size-hint-block>
@@ -961,11 +961,11 @@ Its data consists of the following:
   <tbody>
     <tr>
       <td><dfn>size_hint</dfn>
-      <td>[=leb128=] ≠ 0
+      <td><a class=req id=C26 href=#C26 title="size_hint not 0">C26</a>[=leb128=] ≠ 0
   </tbody>
 </table>
 
-If this block is present, it MUST be the first block after the header
+<a class=req id=C27 href=#C27 title="the first block">C27</a><a class=req id=C28 href=#C28 title="equal to the footer's">C28</a>If this block is present, it MUST be the first block after the header
 and its [=szhint/size_hint=] field MUST be equal to the footer's [=archive/size_hint=] field.
 
 </div>
@@ -987,7 +987,7 @@ An **unencrypted archive** consists of a header, zero or more blocks and a foote
   <tbody>
     <tr>
       <td><dfn>header_magic</dfn>
-      <td>[=u8=][6] ∈ {[=const/HEADER_MAGIC=], [=const/OVERLAY_HEADER_MAGIC=]}
+      <td><a class=req id=C29 href=#C29 title="header_magic">C29</a>[=u8=][6] ∈ {[=const/HEADER_MAGIC=], [=const/OVERLAY_HEADER_MAGIC=]}
       <td>
     <tr>
       <td><dfn>archive_start</dfn>
@@ -1011,7 +1011,7 @@ An **unencrypted archive** consists of a header, zero or more blocks and a foote
       <td>
     <tr>
       <td><dfn>footer_size</dfn>
-      <td>[=u16le=] = [=archive/footer_end=] - [=archive/footer_start=]
+      <td><a class=req id=C30 href=#C30 title="footer_size">C30</a>[=u16le=] = [=archive/footer_end=] - [=archive/footer_start=]
       <td>
     <tr>
       <td><dfn>footer_start</dfn>
@@ -1019,7 +1019,7 @@ An **unencrypted archive** consists of a header, zero or more blocks and a foote
       <td>
     <tr>
       <td><dfn>size_hint</dfn>
-      <td>[=leb128=] = [=archive/archive_end=] - [=archive/archive_start=]
+      <td><a class=req id=C31 href=#C31 title="size_hint">C31</a>[=leb128=] = [=archive/archive_end=] - [=archive/archive_start=]
       <td>
     <tr>
       <td><dfn>metadata_backward_offset</dfn>
@@ -1031,7 +1031,7 @@ An **unencrypted archive** consists of a header, zero or more blocks and a foote
       <td>
     <tr>
       <td><dfn>footer_size_copy</dfn>
-      <td>[=u16le=] = [=archive/footer_size=]
+      <td><a class=req id=C32 href=#C32 title="footer_size_copy">C32</a>[=u16le=] = [=archive/footer_size=]
       <td>
   </tbody>
 </table>
@@ -1044,7 +1044,7 @@ The footer also marks the end of the archive, when the archive doesn't end at th
 
 An unencrypted archive is an <dfn export for="">overlay archive</dfn> if [=archive/header_magic=] is [=const/OVERLAY_HEADER_MAGIC=],
 and a <dfn>standalone archive</dfn> otherwise.
-[=archive/footer_magic=] MUST be [=const/OVERLAY_FOOTER_MAGIC=] in an overlay archive and [=const/FOOTER_MAGIC=] otherwise.
+<a class=req id=C33 href=#C33>C33</a>[=archive/footer_magic=] MUST be [=const/OVERLAY_FOOTER_MAGIC=] in an overlay archive and [=const/FOOTER_MAGIC=] otherwise.
 An overlay archive is interpreted against a <dfn export for="">base</dfn>,
 an existing directory tree or file given separately from the overlay archive:
 it starts from the base instead of an empty directory and applies its segments to it ([[#interpretation]]),
@@ -1077,7 +1077,7 @@ so that the footer can be read from the end of the archive ([[#locating-an-archi
   sufficient to guarantee that the entire footer is read.
 </div>
 
-[=archive/metadata_backward_offset=] is the offset from [=archive/footer_start=] back to the beginning of the last metadata block,
+<a class=req id=C34 href=#C34 title="the last metadata block">C34</a><a class=req id=C35 href=#C35 title="0 if and only if none">C35</a>[=archive/metadata_backward_offset=] is the offset from [=archive/footer_start=] back to the beginning of the last metadata block,
 just like [=meta/previous_metadata_offset=] is the offset from the beginning of the current metadata block back to the previous one.
 It MUST be 0 if and only if there is no metadata block,
 so that a decompressor can tell such archives without scanning [=archive/blocks=].
@@ -1090,7 +1090,7 @@ except that [=internal imports=] ([[#import-block]]) read the result of precedin
 and [[#data-pointer-block|data pointer blocks]] read data blocks of preceding segments.
 Segments are described in [[#segments]].
 
-Alternatively, [=archive/blocks=] can have no metadata block.
+<a class=req id=C36 href=#C36>C36</a>Alternatively, [=archive/blocks=] can have no metadata block.
 Such an archive decompresses into a single unnamed file,
 whose content is the concatenation of the contents of all [=leaf blocks=] in the order of appearance.
 It decompresses into an empty file if there is no leaf block.
@@ -1134,27 +1134,27 @@ A header magic and a footer magic <dfn>match</dfn> when they are
 To <dfn>locate an archive</dfn> in a [=byte sequence=] |file|:
 
 <ol class=algorithm>
-    1. If |file| starts with [=const/ENCRYPTED_HEADER_MAGIC=] or [=const/ENCRYPTED_MIRRORED_HEADER_MAGIC=], return |file|.
-    2. Let |back| be null.
+    1. <a class=req id=C37 href=#C37>C37</a>If |file| starts with [=const/ENCRYPTED_HEADER_MAGIC=] or [=const/ENCRYPTED_MIRRORED_HEADER_MAGIC=], return |file|.
+    2. <a class=req id=C38 href=#C38>C38</a>Let |back| be null.
         Let |n| be the last 2 bytes of |file| as [=u16le=], and let |f| be the length of |file| − |n| − 10.
         If |f| ≥ 0, the bytes of |file| from |f| are [=const/FOOTER_MAGIC=] or [=const/OVERLAY_FOOTER_MAGIC=] followed by |n| as [=u16le=],
         and the [=leb128=] from |f| + 8 is |s| such that |h| = |f| − |s| − 6 ≥ 0
         and the bytes of |file| from |h| are the header magic [=match|matching=] that footer magic, set |back| to |h|.
     3. If |file| starts with [=const/HEADER_MAGIC=] or [=const/OVERLAY_HEADER_MAGIC=]:
-        1. If |back| is 0, return the result of [=trim a located archive|trimming=] |file|.
-        2. Read blocks from the offset 6 by the generic structure ([[#block]]),
+        1. <a class=req id=C39 href=#C39>C39</a>If |back| is 0, return the result of [=trim a located archive|trimming=] |file|.
+        2. <a class=req id=C40 href=#C40>C40</a>Read blocks from the offset 6 by the generic structure ([[#block]]),
             with [=block/data=] of every block taken as a [=byte sequence=] without parsing,
             until the bytes at the current offset |e| start with [=const/FOOTER_MAGIC=] or [=const/OVERLAY_FOOTER_MAGIC=].
             If it fails to read a block before that, or the footer magic doesn't [=match=] the header magic, return failure.
-        3. Let |m| be the 2 bytes of |file| from |e| + 6 as [=u16le=].
+        3. <a class=req id=C41 href=#C41>C41</a>Let |m| be the 2 bytes of |file| from |e| + 6 as [=u16le=].
             If |file| is shorter than |e| + |m| + 10 bytes, return failure.
             Otherwise, return the first |e| + |m| + 10 bytes of |file|.
-    4. If |back| is not null, return the result of [=trim a located archive|trimming=] the bytes of |file| from |back|.
-    5. If |file| [=has a PE certificate table=] at an offset |c|:
+    4. <a class=req id=C42 href=#C42>C42</a>If |back| is not null, return the result of [=trim a located archive|trimming=] the bytes of |file| from |back|.
+    5. <a class=req id=C43 href=#C43 title="a PE certificate table">C43</a><a class=req id=C44 href=#C44 title="zero padding of at most 7">C44</a>If |file| [=has a PE certificate table=] at an offset |c|:
         let |z| be the number of bytes of 0 that the first |c| bytes of |file| end with, but at most 7.
         For each |k| from 0 to |z|, in order,
         if the steps 2 and 4 applied to the first |c| − |k| bytes of |file| (as |file|) return an archive, return it.
-    6. Return failure.
+    6. <a class=req id=C45 href=#C45>C45</a>Return failure.
 </ol>
 
 <div class=note>
@@ -1164,7 +1164,7 @@ The signature covers the archive, so a self-extracting executable is signed once
 and appending to it ([[#appending]]) would break the signature.
 </div>
 
-To <dfn>trim a located archive</dfn> |a|, a [=byte sequence=] starting with a header magic and ending with a footer whose magic [=match|matches=] it:
+<a class=req id=C46 href=#C46>C46</a>To <dfn>trim a located archive</dfn> |a|, a [=byte sequence=] starting with a header magic and ending with a footer whose magic [=match|matches=] it:
 
 <ol class=algorithm>
     1. Let |f| be the offset of the footer at the end of |a|.

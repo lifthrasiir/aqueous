@@ -3,7 +3,7 @@
 # archive's footer ends with a zero byte too).
 {
   "title": "An archive between a PE image and its signature",
-  "spec": ["#locating-an-archive"],
+  "spec": ["#C43", "#C44"],
   "level": 0,
   # MZ, e_lfanew 64, PE, a PE32+ optional header of 16 data directories, the certificate table's
   # entry (its offset and size) at 232

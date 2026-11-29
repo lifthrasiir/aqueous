@@ -1,7 +1,7 @@
 # An import of a base other than the one it was made against is a base failure.
 {
   "title": "An external import of another base",
-  "spec": ["#import-resolution", "#semantics"],
+  "spec": ["#import-resolution"],
   "base": {"root": {"children": {"a": {"content": 'BASE content'}}}},
   "archive": {
     "header_magic": "OVERLAY_HEADER_MAGIC",

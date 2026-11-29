@@ -1,7 +1,7 @@
 # The reserved critical type 9FFF, of four digits.
 {
   "title": "A reserved critical block of type 9FFF",
-  "spec": ["#reserved-blocks", "#block-types"],
+  "spec": ["#C5"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

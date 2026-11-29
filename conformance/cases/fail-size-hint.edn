@@ -1,7 +1,7 @@
 # The size hint block has to agree with the footer's size_hint.
 {
   "title": "A size hint block disagreeing with the footer",
-  "spec": ["#size-hint-block"],
+  "spec": ["#C28"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "size_hint_block": {"type": 4, "data": {"size_hint": 1}},

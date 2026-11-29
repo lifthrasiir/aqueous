@@ -1,7 +1,7 @@
 # The last Zstandard block of compressed data is signalled as the final one.
 {
   "title": "Zstandard data without a final block",
-  "spec": ["#zstandard-compression-method"],
+  "spec": ["#C23"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

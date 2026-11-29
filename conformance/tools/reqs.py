@@ -26,7 +26,7 @@ import edn
 
 # The letter of each part (the <h2> of the specification) that has, or will have, numbers.
 PARTS = {
-    "V": "conventions",
+    "K": "conventions",
     "C": "container",
     "S": "segments",
     "D": "stored-data",
@@ -37,7 +37,7 @@ PARTS = {
     "R": "recovery",
     "A": "optional-metadata",
     "X": "extraction",
-    "K": "conformance",
+    "G": "conformance",
 }
 
 REQ = re.compile(r'<a class=req id=([A-Z])(\d+) href=#([A-Z]\d+)(?: title="([^"]*)")?>([A-Z]\d+)</a>')
@@ -75,7 +75,7 @@ def read_spec(path, errors):
                 errors.append(f"spec:{n}: {num} given again (first at line {reqs[num][0]})")
             text = REQ.sub("", line[m.end() :])
             for more in lines[n : n + 3]:
-                if re.search(r"[.:]\s*$", text) or not more.strip() or more.lstrip().startswith(("<", "1.", "2.")):
+                if re.search(r"[.:]\s*$", text) or not more.strip() or re.match(r"\s*(<|\*|:|\d+\.)", more):
                     break
                 text += " " + more
             reqs[num] = (n, (m.group(4) + ": " if m.group(4) else "") + plain(text))

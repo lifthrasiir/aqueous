@@ -1,7 +1,7 @@
 # An archive is located after leading bytes, from the end of the file.
 {
   "title": "An archive after leading bytes",
-  "spec": ["#locating-an-archive"],
+  "spec": ["#C38", "#C42"],
   "level": 0,
   "leading": 'MZ, but not a PE image',
   "archive": {

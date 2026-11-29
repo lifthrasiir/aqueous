@@ -1,7 +1,7 @@
 # A block type takes the shortest LEB128 encoding: 80 00 is not a spacer block.
 {
   "title": "A block type not in its shortest encoding",
-  "spec": ["#block"],
+  "spec": ["#C3"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

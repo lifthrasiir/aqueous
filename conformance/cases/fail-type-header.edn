@@ -1,7 +1,7 @@
 # The type of a block-like structure (HEADER_TYPE) is invalid as a proper block, not reserved.
 {
   "title": "A block of the type HEADER_TYPE",
-  "spec": ["#reserved-blocks", "#block"],
+  "spec": ["#C8"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

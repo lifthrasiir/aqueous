@@ -1,7 +1,7 @@
 # An import that can't be resolved in the base is a base failure, not an invalid archive.
 {
   "title": "An external import of a path not in the base",
-  "spec": ["#import-resolution", "#semantics"],
+  "spec": ["#import-resolution"],
   "base": {"root": {"children": {"a": {"content": 'base content'}}}},
   "archive": {
     "header_magic": "OVERLAY_HEADER_MAGIC",

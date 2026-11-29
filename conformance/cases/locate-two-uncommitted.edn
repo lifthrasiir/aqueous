@@ -2,7 +2,7 @@
 # the first ends the archive, as reading forward finds.
 {
   "title": "Two appendings not committed",
-  "spec": ["#locating-an-archive", "#appending"],
+  "spec": ["#C46"],
   "level": 0,
   "archive": {
     "header_magic": "HEADER_MAGIC",

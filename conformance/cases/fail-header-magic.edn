@@ -1,7 +1,7 @@
 # A header magic of one bit wrong.
 {
   "title": "A wrong header magic",
-  "spec": ["#unencrypted-archive", "#locating-an-archive"],
+  "spec": ["#C29"],
   "archive": {
     "header_magic": h'F804036AD6BF',
     "blocks": [{"type": 0x20, "data": {"uncompressed_data": {"data": 'x'}}}],

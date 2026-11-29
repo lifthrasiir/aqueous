@@ -1,7 +1,7 @@
 # Without a metadata block, every output of every leaf block, in order, makes the file.
 {
   "title": "Formula blocks without a metadata block",
-  "spec": ["#interpretation", "#unencrypted-archive", "#F50"],
+  "spec": ["#interpretation", "#C36", "#F50"],
   "level": 0,
   "archive": {
     "header_magic": "HEADER_MAGIC",

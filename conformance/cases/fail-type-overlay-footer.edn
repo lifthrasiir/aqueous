@@ -1,7 +1,7 @@
 # The type of a block-like structure (OVERLAY_FOOTER_TYPE) is invalid as a proper block, not reserved.
 {
   "title": "A block of the type OVERLAY_FOOTER_TYPE",
-  "spec": ["#reserved-blocks", "#block"],
+  "spec": ["#C11"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

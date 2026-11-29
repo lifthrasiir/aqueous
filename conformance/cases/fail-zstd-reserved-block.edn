@@ -1,7 +1,7 @@
 # A Zstandard block of the reserved type.
 {
   "title": "A reserved Zstandard block",
-  "spec": ["#zstandard-compression-method"],
+  "spec": ["#C20"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

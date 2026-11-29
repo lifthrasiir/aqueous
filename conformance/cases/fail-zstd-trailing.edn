@@ -1,7 +1,7 @@
 # Compressed data is Zstandard blocks without any other bytes.
 {
   "title": "Bytes after the final Zstandard block",
-  "spec": ["#zstandard-compression-method"],
+  "spec": ["#C22"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

@@ -3,7 +3,7 @@
 # groups of zero bits.
 {
   "title": "LEB128s not in the shortest form",
-  "spec": ["#types"],
+  "spec": ["#K2"],
   "level": 0,
   "archive": {
     "header_magic": "HEADER_MAGIC",

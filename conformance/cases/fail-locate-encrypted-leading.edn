@@ -1,7 +1,7 @@
 # An encrypted archive is located only at the start of a file: after leading bytes it is none.
 {
   "title": "An encrypted archive after leading bytes",
-  "spec": ["#locating-an-archive", "#encrypted-archive"],
+  "spec": ["#C37", "#C45", "#encrypted-archive"],
   "passphrase": "correct horse",
   "leading": 'leading',
   "archive": {

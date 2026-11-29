@@ -2,7 +2,7 @@
 # after the first takes the repeat offsets and tables the one before left.
 {
   "title": "Compressed blocks one after another",
-  "spec": ["#zstandard-compression-method", "#block-contents"],
+  "spec": ["#C20", "#block-contents"],
   "level": 0,
   "archive": {
     "header_magic": "HEADER_MAGIC",

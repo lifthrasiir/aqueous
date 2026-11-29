@@ -1,7 +1,7 @@
 # The footer's size_hint has to be the length between the header and the footer.
 {
   "title": "A wrong size hint in the footer",
-  "spec": ["#unencrypted-archive"],
+  "spec": ["#C31"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [{"type": 0x20, "data": {"uncompressed_data": {"data": 'x'}}}],

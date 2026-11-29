@@ -1,7 +1,7 @@
 # A reserved critical block in an encrypted archive: unsupported, once decrypted.
 {
   "title": "An unsupported block in an encrypted archive",
-  "spec": ["#interpretation", "#encrypted-archive", "#reserved-blocks"],
+  "spec": ["#interpretation", "#encrypted-archive", "#C5"],
   "passphrase": "correct horse",
   "archive": {
     "encrypted_header_magic": "ENCRYPTED_HEADER_MAGIC",

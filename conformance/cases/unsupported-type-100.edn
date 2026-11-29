@@ -1,7 +1,7 @@
 # The reserved critical type 100, of three digits: its leading digit is 1.
 {
   "title": "A reserved critical block of type 100",
-  "spec": ["#reserved-blocks", "#block-types"],
+  "spec": ["#C5"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

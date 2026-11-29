@@ -1,7 +1,7 @@
 # footer_size_copy has to repeat footer_size.
 {
   "title": "A footer size copy not the footer size",
-  "spec": ["#unencrypted-archive"],
+  "spec": ["#C32"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [{"type": 0x20, "data": {"uncompressed_data": {"data": 'x'}}}],

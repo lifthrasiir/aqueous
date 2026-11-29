@@ -1,7 +1,7 @@
 # An archive is located before trailing bytes, reading its blocks from the start.
 {
   "title": "An archive before trailing bytes",
-  "spec": ["#locating-an-archive"],
+  "spec": ["#C40", "#C41"],
   "level": 0,
   "archive": {
     "header_magic": "HEADER_MAGIC",

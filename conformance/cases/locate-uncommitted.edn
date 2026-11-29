@@ -2,7 +2,7 @@
 # leaves while it writes: the archive still ends there, and the segment after it is trailing bytes.
 {
   "title": "An appending not committed",
-  "spec": ["#locating-an-archive", "#appending"],
+  "spec": ["#C46"],
   "level": 0,
   "archive": {
     "header_magic": "HEADER_MAGIC",

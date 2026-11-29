@@ -1,7 +1,7 @@
 # A leb128 is at most 10 bytes long.
 {
   "title": "A LEB128 of 11 bytes",
-  "spec": ["#types"],
+  "spec": ["#K2"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

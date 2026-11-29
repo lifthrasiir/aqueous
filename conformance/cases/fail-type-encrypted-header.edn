@@ -1,7 +1,7 @@
 # The type of a block-like structure (ENCRYPTED_HEADER_TYPE) is invalid as a proper block, not reserved.
 {
   "title": "A block of the type ENCRYPTED_HEADER_TYPE",
-  "spec": ["#reserved-blocks", "#block"],
+  "spec": ["#C12"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

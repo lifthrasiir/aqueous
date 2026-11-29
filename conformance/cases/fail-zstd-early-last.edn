@@ -1,7 +1,7 @@
 # Only the last Zstandard block is signalled as the final one.
 {
   "title": "A final Zstandard block before the last",
-  "spec": ["#zstandard-compression-method"],
+  "spec": ["#C23"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

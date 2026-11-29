@@ -1,7 +1,7 @@
 # Spacer blocks are skipped, whatever their space holds and whichever width their size has.
 {
   "title": "Spacer blocks",
-  "spec": ["#spacer-block"],
+  "spec": ["#C25", "#C1"],
   "level": 0,
   "archive": {
     "header_magic": "HEADER_MAGIC",

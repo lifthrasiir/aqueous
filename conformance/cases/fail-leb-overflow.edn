@@ -1,7 +1,7 @@
 # A leb128 of 10 bytes encodes less than 2^64.
 {
   "title": "A LEB128 of 2^64",
-  "spec": ["#types"],
+  "spec": ["#K3"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

@@ -1,3 +1,5 @@
 # Requirements no case tests, and why (conformance/tools/reqs.py).
 M20 a code or data section of 4 GiB joined: too big for a case
 M23 a function body of 4 GiB joined: too big for a case
+K4 the notation's rule for fields of [*], which every structure read follows: no case of its own
+K5 the notation's rule for fields of If, which every structure read follows: no case of its own

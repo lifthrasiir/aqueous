@@ -1,7 +1,7 @@
 # What committing an appending leaves: the old footer a spacer block, a segment after it.
 {
   "title": "An archive appended to",
-  "spec": ["#appending", "#spacer-block", "#segments"],
+  "spec": ["#C25", "#segments"],
   "level": 0,
   "archive": {
     "header_magic": "HEADER_MAGIC",
