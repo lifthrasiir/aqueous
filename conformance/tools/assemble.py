@@ -4,7 +4,7 @@
 
 Writes `leading`, the archive and `trailing` to OUT (CASE with `.aqr`, by default).
 
-A prototype: unencrypted archives of spacer, size hint, metadata, data, dictionary, import,
+A prototype: unencrypted archives of spacer, size hint, metadata, data, data pointer, dictionary, import,
 module (the stored form), resource, formula and mirror blocks, and any block given as its bytes. Labels are resolved by assembling again until they stay where they were.
 """
 
@@ -437,9 +437,12 @@ class Assembler:
             self.seg_no += 1
         elif kind == "shorthand":
             self.segment.append((start, "dictionary" if t == 0x50 else "module", info, content))
-        elif kind in ("data", "dictionary", "module", "resource", "formula", "import"):
+        elif kind in ("data", "dictionary", "module", "resource", "formula", "import", "pointer"):
             self.segment.append((start, kind, info, content))
-            if kind == "data" and not info["leaf"]:
+            if kind == "pointer":
+                d = content.get("bytes")
+                self.info["items"].append((self.seg_no, start, None if d is None else len(d), d))
+            elif kind == "data" and not info["leaf"]:
                 d = content.get("bytes")
                 self.info["items"].append((self.seg_no, start, None if d is None else len(d), d))
             elif kind == "import":
@@ -492,6 +495,8 @@ class Assembler:
             sizes = []
             self.field(w, v["compressed_data"], lambda w, x: self.compressed(w, x, lambda w, m: self.imports(w, m, sizes), True))
             content["imports"] = sizes
+        elif kind == "pointer":
+            self.pointer(w, v, content)
         elif kind == "formula":
             self.formula(w, v, info, start, content)
         elif kind == "mirror":
@@ -680,6 +685,34 @@ class Assembler:
             w.put(self.bytes_of(x, "import_checksum"))
 
         self.field(w, i.get("import_checksum", UNDEFINED), go)
+
+    def pointer(self, w, v, content):
+        """A data pointer block's data; the checksum inferred of the non-leaf data block pointed to,
+        as the previous pass found the items of its segment."""
+        if is_raw(v):
+            w.put(raw_bytes(v))
+            return
+        back = self.put_num(w, v, "pointer_segment", leb128)
+        ordinal = self.put_num(w, v, "pointer_ordinal", leb128)
+        target = None
+        if "items" not in self.prev_info:
+            self.unresolved = True
+        elif isinstance(back, int) and isinstance(ordinal, int):
+            items = [d for seg, _, _, d in self.prev_info["items"] if seg == self.seg_no - 1 - back]
+            target = items[ordinal] if ordinal < len(items) else None
+        content["bytes"] = target
+
+        def go(w, x):
+            if not is_infer(x):
+                w.put(self.bytes_of(x, "pointer_checksum"))
+            elif target is not None:
+                w.put(ule(xxh64(target), 8))
+            elif self.unresolved:
+                w.put(bytes(8))
+            else:
+                raise CaseError("pointer_checksum: give it (no data block is there to infer it of)")
+
+        self.field(w, v.get("pointer_checksum", UNDEFINED), go)
 
     def formula(self, w, v, info, start, content):
         if info["dictionary"]:
@@ -1193,6 +1226,8 @@ def classify(t):
         return "dictionary", {}
     if 0x58 <= t <= 0x5F:
         return "import", {}
+    if t == 0x68:
+        return "pointer", {}
     if 0x61 <= t <= 0x63:
         return "module", {}
     if 0x64 <= t <= 0x67:

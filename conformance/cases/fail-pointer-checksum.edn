@@ -1,0 +1,43 @@
+# pointer_checksum is the XXH64 of the content pointed to.
+{
+  "title": "A data pointer block of another checksum",
+  "spec": ["#data-pointer-block"],
+  "archive": {
+    "header_magic": "HEADER_MAGIC",
+    "blocks": [
+      80001(["@f1", {"type": 0x70, "data": {"formula_data": {
+        "compression_params": {"window_descriptor": 0},
+        "data": {"decoded": {
+          "block_ordinal_deltas": [0],
+          "instructions": [
+            {"opcode": "Slice", "slice_block": 0, "slice_start": 0, "slice_length": 45},
+          ],
+        }},
+      }}}]),
+      {"type": 0x40, "data": {"uncompressed_data": {"data": 'The quick brown fox jumps over the lazy dog. '}}},
+      80001(["@m1", {"type": 0x10, "data": {"uncompressed_data": {"data": {
+        "entry_parents": [],
+        "file_params": [{"file_offset": ["@f1", "@m1"]}],
+        "entries": [{"entry_name": "a", "original_size": undefined}],
+      }}}}]),
+      80001(["@f2", {"type": 0x70, "data": {"formula_data": {
+        "compression_params": {"window_descriptor": 0},
+        "data": {"decoded": {
+          "block_ordinal_deltas": [0],
+          "instructions": [
+            {"opcode": "Slice", "slice_block": 0, "slice_start": 4, "slice_length": 15},
+          ],
+        }},
+      }}}]),
+      {"type": 0x68, "data": {"pointer_segment": 0, "pointer_ordinal": 0, "pointer_checksum": h'0000000000000000'}},
+      80001(["@m2", {"type": 0x10, "data": {"uncompressed_data": {"data": {
+        "previous_metadata_offset": ["@m1", "@m2"],
+        "entry_parents": [],
+        "file_params": [{"file_offset": ["@f2", "@m2"]}],
+        "entries": [{"entry_name": "b", "original_size": undefined}],
+      }}}}]),
+    ],
+    "footer_magic": "FOOTER_MAGIC",
+  },
+  "interpreted": "invalid",
+}

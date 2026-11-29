@@ -1,0 +1,69 @@
+# A data pointer block supplies the stored content of a non-leaf data block of a preceding
+# segment: the source of a patch, and the block of a file replaced since.
+{
+  "title": "Data pointer blocks",
+  "spec": ["#data-pointer-block", "#block-contents", "#insn-patch"],
+  "level": 0,
+  "archive": {
+    "header_magic": "HEADER_MAGIC",
+    "blocks": [
+      80001(["@f1", {"type": 0x70, "data": {"formula_data": {
+        "compression_params": {"window_descriptor": 0},
+        "data": {"decoded": {
+          "block_ordinal_deltas": [0],
+          "instructions": [
+            {"opcode": "Slice", "slice_block": 0, "slice_start": 0, "slice_length": 45},
+          ],
+        }},
+      }}}]),
+      {"type": 0x40, "data": {"uncompressed_data": {"data": 'The quick brown fox jumps over the lazy dog. '}}},
+      80001(["@m1", {"type": 0x10, "data": {"uncompressed_data": {"data": {
+        "entry_parents": [],
+        "file_params": [{"file_offset": ["@f1", "@m1"]}],
+        "entries": [{"entry_name": "a", "original_size": undefined}],
+      }}}}]),
+      80001(["@f2", {"type": 0x70, "data": {"formula_data": {
+        "compression_params": {"window_descriptor": 0},
+        "data": {"decoded": {
+          "block_ordinal_deltas": [0, 0],
+          "instructions": [
+            {"opcode": "Slice", "slice_block": 0, "slice_start": 0, "slice_length": 45},
+            {"opcode": "Slice", "slice_block": 1, "slice_start": 0, "slice_length": 18},
+            {"opcode": "Patch", "patch_size": 65},
+          ],
+        }},
+      }}}]),
+      # the block of the key frame, in the segment just before
+      {"type": 0x68, "data": {"pointer_segment": 0, "pointer_ordinal": 0}},
+      {"type": 0x40, "data": {"uncompressed_data": {"data": h'7d0000 38546361742e202102002051b0546c'}}},
+      80001(["@m2", {"type": 0x10, "data": {"uncompressed_data": {"data": {
+        "previous_metadata_offset": ["@m1", "@m2"],
+        "entry_parents": [],
+        "file_params": [{"file_offset": ["@f2", "@m2"]}],
+        "entries": [{"entry_name": "a", "original_size": undefined}],
+      }}}}]),
+      80001(["@f3", {"type": 0x70, "data": {"formula_data": {
+        "compression_params": {"window_descriptor": 0},
+        "data": {"decoded": {
+          "block_ordinal_deltas": [0],
+          "instructions": [
+            {"opcode": "Slice", "slice_block": 0, "slice_start": 4, "slice_length": 15},
+          ],
+        }},
+      }}}]),
+      # the same block, two segments back
+      {"type": 0x68, "data": {"pointer_segment": 1, "pointer_ordinal": 0}},
+      80001(["@m3", {"type": 0x10, "data": {"uncompressed_data": {"data": {
+        "previous_metadata_offset": ["@m2", "@m3"],
+        "entry_parents": [],
+        "file_params": [{"file_offset": ["@f3", "@m3"]}],
+        "entries": [{"entry_name": "b", "original_size": undefined}],
+      }}}}]),
+    ],
+    "footer_magic": "FOOTER_MAGIC",
+  },
+  "interpreted": {"root": {"children": {
+    "a": {"content": 'The quick brown fox jumps over the lazy cat. The quick brown fox!'},
+    "b": {"content": 'quick brown fox'},
+  }}},
+}

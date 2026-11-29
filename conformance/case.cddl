@@ -101,7 +101,7 @@ unencrypted-archive = {
 block = {
   "type": num,
   ? "size": inum,
-  "data": spacer / size-hint / metadata / data-block / dictionary-block / import-block
+  "data": spacer / size-hint / metadata / data-block / data-pointer-block / dictionary-block / import-block
         / module-block / resource-block / formula-block / mirror-block / recovery-block / rawb,
   ? "padding": inum,
 } / rawb
@@ -203,6 +203,14 @@ dictionary = {
   ? "entropy_tables": bytes,
   ? "repeat_offsets": [3*3 num] / rawb,
   "content": bytes,
+} / rawb
+
+; --- Data pointer block (#data-pointer-block)
+
+data-pointer-block = {
+  "pointer_segment": num,
+  "pointer_ordinal": num,
+  ? "pointer_checksum": ibytes,       ; inferred from the non-leaf data block pointed to
 } / rawb
 
 ; --- Import block (#import-block)

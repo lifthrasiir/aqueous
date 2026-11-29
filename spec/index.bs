@@ -13,6 +13,7 @@ Markup Shorthands: markdown yes
 
 <style>
 td:has(+td>a[href="#type-offset"])>dfn {
+  white-space: nowrap;
   &::before { content: "("; }
   &::after { content: ")"; }
 }
@@ -541,7 +542,7 @@ Block types of 2 hexadecimal digits are as follows:
     <tr>
       <td>68<sub>16</sub>
       <td>Yes
-      <td>Reserved
+      <td>[[#data-pointer-block]]
     <tr>
       <td>69<sub>16</sub>
       <td>Yes
@@ -1056,7 +1057,8 @@ so that a decompressor can tell such archives without scanning [=archive/blocks=
 each consisting of [=content blocks=] and a single [[#metadata-block|metadata block]] describing them,
 with optional spacer, [[#mirror-block|mirror]] and [=ignored blocks=] in between.
 Each segment can be independently processed and decompressed in the reading order,
-except that [=internal imports=] ([[#import-block]]) read the result of preceding segments.
+except that [=internal imports=] ([[#import-block]]) read the result of preceding segments
+and [[#data-pointer-block|data pointer blocks]] read data blocks of preceding segments.
 Segments are described in [[#segments]].
 
 Alternatively, [=archive/blocks=] can have no metadata block.
@@ -1429,9 +1431,10 @@ A metadata block and all content blocks between the previous metadata block (or 
 and that metadata block form a <dfn>segment</dfn>.
 As an exception, an archive without a metadata block ([[#unencrypted-archive]]) forms a single segment with no metadata block.
 Each segment MUST be self-contained:
-every reference from a block in a segment, whether by an index or by an offset, MUST point to a block in the same segment.
-An [=internal import=] ([[#import-block]]) refers to a node of preceding segments by its path rather than to a block,
-and is the only way for a segment to use the content of another segment.
+every reference from a block in a segment, whether by an index or by an offset, MUST point to a block in the same segment,
+except the reference of a [[#data-pointer-block|data pointer block]], which points to a block in a preceding segment.
+An [=internal import=] ([[#import-block]]) refers to a node of preceding segments by its path rather than to a block.
+Internal imports and data pointer blocks are the only ways for a segment to use the content of another segment.
 
 Content blocks are classified as follows:
 
@@ -1439,9 +1442,11 @@ Content blocks are classified as follows:
     Leaf [[#data-block|data blocks]] and [[#formula-block|formula blocks]] are leaf blocks.
 * A <dfn>non-leaf block</dfn> doesn't represent any file by itself,
     and only supplies data referenced by one or more formula blocks.
-    Non-leaf [[#data-block|data blocks]] and [[#import-block|import blocks]] are non-leaf blocks.
+    Non-leaf [[#data-block|data blocks]], [[#data-pointer-block|data pointer blocks]]
+    and [[#import-block|import blocks]] are non-leaf blocks.
     Each non-leaf block supplies one or more <dfn>non-leaf items</dfn> to formula blocks:
-    a non-leaf data block supplies a single item, and an import block supplies one item for each of its [=import/import|imports=].
+    a non-leaf data block and a data pointer block supply a single item each,
+    and an import block supplies one item for each of its [=import/import|imports=].
 * An <dfn>auxiliary block</dfn> supplies data used to decode other blocks.
     [[#dictionary-block|Dictionary blocks]], [[#module-block|module blocks]] and [[#resource-block|resource blocks]]
     are auxiliary blocks.
@@ -2079,6 +2084,99 @@ Content larger than a desired unit of random access is split into multiple block
 
 </div>
 
+<h3 id=data-pointer-block>
+Data pointer block</h3>
+
+Block 68<sub>16</sub> is a **data pointer block**,
+a [=non-leaf block=] supplying the [=stored content=] of a non-leaf data block in a preceding [=segment=].
+Its [=block/type=] is <code>0110&thinsp;1000</code> in binary ([[#block-types]]),
+so its [=block/size=] is always a [=u8=].
+
+<div dfn-for=pointer>
+
+Its data consists of the following, and nothing else:
+
+<table class=data>
+  <thead>
+    <tr>
+      <th>Name
+      <th>Type
+  </thead>
+  <tbody>
+    <tr>
+      <td><dfn>pointer_segment</dfn>
+      <td>[=leb128=]
+    <tr>
+      <td><dfn>pointer_ordinal</dfn>
+      <td>[=leb128=]
+    <tr>
+      <td><dfn>pointer_checksum</dfn>
+      <td>[=u64le=]
+  </tbody>
+</table>
+
+[=pointer/pointer_segment=] counts the segments back from the segment containing the data pointer block:
+0 is the segment immediately preceding it, 1 the one before that, and so on.
+Every segment counts, including one without [=content blocks=].
+[=pointer/pointer_ordinal=] is the <em>0-based</em> ordinal of a [=non-leaf item=] within that segment,
+among all non-leaf items supplied by its non-leaf blocks in the order of appearance,
+i.e. the ordinals by which formula blocks of that segment refer to non-leaf items ([[#formula-data]]).
+
+To <dfn>resolve a data pointer block</dfn> |pointer| in a [=segment=] |segment|:
+
+<ol class=algorithm>
+    1. There MUST be more than |pointer|.[=pointer/pointer_segment=] segments before |segment|.
+        Let |target| be the segment |pointer|.[=pointer/pointer_segment=] + 1 segments before |segment|.
+    2. |target| MUST have a non-leaf item with the ordinal |pointer|.[=pointer/pointer_ordinal=].
+    3. That item MUST be supplied by a non-leaf [[#data-block|data block]] |block|,
+        not by another data pointer block or an [[#import-block|import block]].
+    4. Let |content| be the [=stored content=] of |block|,
+        decoded with the dictionary block at its [=dblock/dictionary_index=] within |target| if it uses one.
+    5. The [[#xxh64-checksum-method|XXH64]] checksum of |content| MUST be equal to |pointer|.[=pointer/pointer_checksum=].
+    6. Return |content| as the <dfn>pointed content</dfn> of |pointer|.
+</ol>
+
+A violation of any MUST in this algorithm is an [=invalid archive=] failure,
+in an [=overlay archive=] as well, since it doesn't depend on the [=base=].
+An archive without a metadata block has a single segment, so a data pointer block in it is always an invalid archive failure.
+
+A data pointer block can always be replaced by a non-leaf data block whose stored content is its [=pointed content=],
+without changing the ordinals of non-leaf items or the result of interpreting the archive.
+The data block it points to remains subject to the rules of its own segment,
+and in particular MUST be referenced by a formula block of that segment ([[#block-order]]).
+
+<div class=note>
+  A data pointer block lets a later version of a file refer to the streams of an earlier version,
+  e.g. as the source of a [[#insn-patch|Patch instruction]],
+  where a formula decomposes the earlier version into the same kind of streams as the later one.
+  A patch between such streams is often far smaller than one between the bytes of the files,
+  and reading its source takes the decompression of a single block, without evaluating any formula.
+  A pointer never points to another pointer, so this cost never grows:
+  the blocks pointed to are those of a version stored in full (a key frame, as in a video),
+  and a compressor stores a version in full again once the patches against them grow too large.
+  The earlier file may be replaced or removed in the meantime, as the block remains in its segment.
+</div>
+
+<div class=note>
+  A segment never points to its own blocks, which it can already refer to directly.
+  Unlike an [=internal import=], which only reads the result of preceding segments,
+  a data pointer block reads a block of the archive itself.
+  A decompressor reading an archive once from beginning to end can't tell which non-leaf data blocks later segments point to,
+  so it either reads them again from a seekable input or retains them, e.g. by spooling the archive.
+  [=pointer/pointer_checksum=] repeats the checksum of the block pointed to,
+  so that a damaged pointer leading to another valid block is still detected.
+</div>
+
+<div class=note>
+  A compressor writing an archive again, e.g. leaving out the segment of the blocks pointed to,
+  has to replace each data pointer block whose target is no longer there,
+  e.g. by a non-leaf data block of its pointed content, or by storing the version it belongs to in full.
+  The patches against the blocks replaced have to be made again where they are to remain patches,
+  since a pointer can't point to the stream a patch makes.
+</div>
+
+</div>
+
 <h3 id=dictionary-block>
 Dictionary block</h3>
 
@@ -2171,6 +2269,7 @@ given its [=compression_method=] and [=checksum_method=], is determined as follo
 The <dfn>stored content</dfn> of a [[#data-block|data block]],
 whether a [=leaf block=] or not, is the [=decoded data=] of its [=dblock/compressed_data=] or [=dblock/uncompressed_data=].
 The stored content of a [=non-leaf item=] is the stored content of the non-leaf data block supplying it,
+the [=pointed content=] of the data pointer block supplying it, given by [=resolve a data pointer block|resolving=] it,
 or the [=imported content=] of the [=import/import=] supplying it ([[#import-resolution]]).
 A data block using a dictionary uses the dictionary block at [=dblock/dictionary_index=] within the [=segment=].
 
@@ -2286,7 +2385,7 @@ and the byte sequences remaining on the stack after the last instruction are the
 
 [=formula/block_ordinal_deltas=] lists the [=non-leaf items=] referenced by the formula block.
 Despite their names, [=formula/num_blocks=], [=formula/block_ordinal_deltas=] and [=formula/slice_block=] count non-leaf items,
-which are blocks except for [=import/import|imports=].
+which are blocks (non-leaf data blocks and data pointer blocks) except for [=import/import|imports=].
 Their <em>0-based</em> ordinals among the non-leaf items supplied by the non-leaf blocks following the formula block
 within the [=segment=], in the order of appearance,
 are |o|<sub>0</sub> = [=formula/block_ordinal_deltas=][0] and
@@ -3942,6 +4041,11 @@ The following table summarizes every checksum defined by this specification:
       <td>XXH64 ([[#insn-checksum|Checksum instruction]])
       <td>The byte sequence [=covers|covered=]
       <td>Optional
+    <tr>
+      <td>[[#data-pointer-block|Data pointer blocks]]
+      <td>XXH64 ([=pointer/pointer_checksum=])
+      <td>[=Pointed content=]
+      <td>Always
     <tr>
       <td>[=import/import|Imports=]
       <td>SHA-512/256 ([=import/import_checksum=])
@@ -5916,6 +6020,8 @@ It SHOULD verify every checksum covering only the bytes it has computed.
   and is looked up in the [=base=] of an [=overlay archive=].
   Likewise, reading a file using [=import/import|imports=] only needs the imported byte ranges,
   and an [=internal import=] is resolved by the same lookup from the preceding segment.
+  A [[#data-pointer-block|data pointer block]] only needs the block it points to,
+  found by following [=meta/previous_metadata_offset=] back to its segment and skipping the blocks there by their [=block/size=] fields.
 </div>
 
 <h2 id=security-considerations>

@@ -45,6 +45,12 @@ block fails the read; an unknown non-critical one is skipped.
 **shorthand block** *(spec)* — A module or dictionary block holding only the SHA-512/256 of a
 registered entry instead of its bytes. aqr writes them only for self-extracting archives.
 
+**internal import** / **data pointer block** *(spec)* — The two ways a segment uses another
+segment's content. An *internal import* reads a byte range of a file of the preceding segments
+by its path. A *data pointer block* (68) stands for one non-leaf data block of a preceding
+segment, given by (segments back, item ordinal), never for another pointer: typically the
+stream of a version stored in full (a **key frame**), which a later version patches.
+
 **tombstone** *(spec)* — An entry of a later segment that removes an entry of an earlier one.
 
 **spacer block** *(spec)* — Zero-filled room. Appending turns the old footer into one (by its
