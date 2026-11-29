@@ -1674,8 +1674,9 @@ fn host(store: &mut Store<State>, f: HostFn) -> Func {
             });
             let index = chans.len() - 1;
             drop(chans);
-            // (the earlier Apply's channels belong to no gang)
-            if !c.data().app.task_limits.is_empty() {
+            // (the earlier Apply's channels belong to no gang: no task limits, of a module of classes;
+            // a module of none has no task limits either, and its channels are to be given all the same)
+            if !c.data().app.task_limits.is_empty() || c.data().c.0.slots.is_empty() {
                 c.data_mut().pending.push(index);
             }
             Ok(index as i32)

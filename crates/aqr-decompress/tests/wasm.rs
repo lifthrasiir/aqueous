@@ -2630,6 +2630,13 @@ fn gangs() {
     };
     let made = current(&spawnless("(drop (call $chan (i32.const 1)))"));
     invalid(apply_v2(&made, &[b""], &[0], u64::MAX, &[u64::MAX]), "not given to a gang");
+    // (also by a module of no classes, whose application has no task limits as the earlier Apply had
+    // none: conformance/cases/fail-chan-ungiven-classless.edn)
+    let classless = format!(
+        r#"(module {MEMORIES} {CHANS}
+            (func (export "aqr_apply_whole") (param i64 i64 i64) (drop (call $chan (i32.const 1)))))"#
+    );
+    invalid(apply_v2(&classless, &[b""], &[0], u64::MAX, &[]), "not given to a gang");
     let early = current(&spawnless("(call $send (call $chan (i32.const 1)) (i32.const 0) (i32.const 0))"));
     invalid(apply_v2(&early, &[b""], &[0], u64::MAX, &[u64::MAX]), "before a spawn");
     // both ends of a channel taken by one instance (the instance that spawned the gang)
