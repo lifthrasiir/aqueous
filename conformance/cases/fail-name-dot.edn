@@ -1,7 +1,7 @@
 # An entry name can't be `.`.
 {
   "title": "An entry name of a dot",
-  "spec": ["#archive-model"],
+  "spec": ["#S5"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

@@ -2,7 +2,7 @@
 # the data block's checksum is wrong too.
 {
   "title": "A reserved critical block, ahead of an invalid one",
-  "spec": ["#C5", "#interpretation"],
+  "spec": ["#C5", "#S47"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

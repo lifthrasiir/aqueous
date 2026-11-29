@@ -1,7 +1,7 @@
 # metadata_backward_offset points to the last metadata block, not an earlier one.
 {
   "title": "A footer pointing to an earlier metadata block",
-  "spec": ["#C34", "#interpretation"],
+  "spec": ["#C34", "#S57"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

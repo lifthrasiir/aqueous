@@ -1,7 +1,7 @@
 # Two entries of a segment can't share a name in a directory, even of different kinds.
 {
   "title": "A directory and a file of the same name",
-  "spec": ["#segment-interpretation"],
+  "spec": ["#S68"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

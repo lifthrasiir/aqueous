@@ -2,7 +2,7 @@
 # children), a file by a directory, a directory by a link, a file by an unknown node.
 {
   "title": "Nodes replaced by other kinds",
-  "spec": ["#segment-merging"],
+  "spec": ["#S75", "#S74"],
   "level": 0,
   "archive": {
     "header_magic": "HEADER_MAGIC",

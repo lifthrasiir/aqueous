@@ -1,7 +1,7 @@
 # A later segment replaces a file, removes one by a tombstone and adds one.
 {
   "title": "Segments merged",
-  "spec": ["#segments", "#segment-merging", "#metadata-block"],
+  "spec": ["#S54", "#S73", "#S75"],
   "level": 0,
   "archive": {
     "header_magic": "HEADER_MAGIC",

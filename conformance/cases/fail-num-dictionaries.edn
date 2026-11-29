@@ -1,7 +1,7 @@
 # num_dictionaries counts the dictionary blocks of the segment.
 {
   "title": "A dictionary offset to a data block",
-  "spec": ["#metadata-block"],
+  "spec": ["#S33"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

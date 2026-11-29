@@ -1,7 +1,7 @@
 # segment-status, journal and entry-extras are not archive-wide members.
 {
   "title": "Members left out of the archive's extra",
-  "spec": ["#interpretation", "#segment-status", "#journal"],
+  "spec": ["#S55", "#segment-status", "#journal"],
   "level": 0,
   "archive": {
     "header_magic": "HEADER_MAGIC",

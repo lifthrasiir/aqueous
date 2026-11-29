@@ -1,7 +1,7 @@
 # A wtf-8 link target is valid WTF-8.
 {
   "title": "A link target not WTF-8",
-  "spec": ["#archive-model", "#metadata-block"],
+  "spec": ["#S10"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

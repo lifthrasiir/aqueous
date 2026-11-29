@@ -1,7 +1,7 @@
 # A tombstone's entry extra is null; an empty map is not null.
 {
   "title": "A tombstone with an extra",
-  "spec": ["#segment-interpretation"],
+  "spec": ["#S63"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

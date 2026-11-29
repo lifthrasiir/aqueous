@@ -1,7 +1,7 @@
 # A data block has the output 0 alone.
 {
   "title": "Another output of a data block",
-  "spec": ["#block-contents", "#metadata-block"],
+  "spec": ["#block-contents", "#S37"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

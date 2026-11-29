@@ -1,7 +1,7 @@
 # An entry name can't contain /.
 {
   "title": "An entry name with a slash",
-  "spec": ["#archive-model"],
+  "spec": ["#S4"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

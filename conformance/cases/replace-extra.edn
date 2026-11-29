@@ -1,7 +1,7 @@
 # A node other than a directory is replaced as a whole: of a null extra, its extra is null.
 {
   "title": "A file's extra replaced with it",
-  "spec": ["#segment-merging"],
+  "spec": ["#S75"],
   "level": 0,
   "archive": {
     "header_magic": "HEADER_MAGIC",

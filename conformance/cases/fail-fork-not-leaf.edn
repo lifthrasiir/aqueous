@@ -1,7 +1,7 @@
 # A fork refers to a leaf block, not to an auxiliary block.
 {
   "title": "A fork of a resource block",
-  "spec": ["#fork-streams", "#segment-interpretation"],
+  "spec": ["#fork-streams", "#S71"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

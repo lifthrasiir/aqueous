@@ -1,7 +1,7 @@
 # Each import is a non-leaf item, which a formula block references.
 {
   "title": "An import no formula block references",
-  "spec": ["#block-order", "#import-block"],
+  "spec": ["#S17", "#import-block"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

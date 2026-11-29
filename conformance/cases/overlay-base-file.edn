@@ -2,7 +2,7 @@
 # yet an external import of the empty path reads the file.
 {
   "title": "An overlay archive over a single file",
-  "spec": ["#interpretation", "#import-block", "#import-resolution"],
+  "spec": ["#S53", "#S56", "#import-block", "#import-resolution"],
   "level": 0,
   "base": {"root": {"content": 'single'}, "extra": {"org.example.base": 1}},
   "archive": {

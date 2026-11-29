@@ -1,7 +1,7 @@
 # A fork's size is the length of its content.
 {
   "title": "A fork of a wrong size",
-  "spec": ["#fork-streams", "#segment-interpretation"],
+  "spec": ["#fork-streams", "#S72"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

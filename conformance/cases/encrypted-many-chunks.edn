@@ -2,7 +2,7 @@
 # the last.
 {
   "title": "Mirrored headers of an encrypted archive",
-  "spec": ["#encrypted-archive", "#interpretation"],
+  "spec": ["#encrypted-archive", "#S45"],
   "level": 0,
   "passphrase": "correct horse",
   "archive": {

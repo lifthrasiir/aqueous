@@ -1,7 +1,7 @@
 # original_size has to be the length of the file's content.
 {
   "title": "A wrong original_size",
-  "spec": ["#segment-interpretation"],
+  "spec": ["#S61"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

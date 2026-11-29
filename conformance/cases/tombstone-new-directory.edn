@@ -1,7 +1,7 @@
 # A tombstone under a directory that didn't exist: the directory is made, the tombstone not kept.
 {
   "title": "A tombstone in a new directory",
-  "spec": ["#segment-merging"],
+  "spec": ["#S73", "#S74"],
   "level": 0,
   "archive": {
     "header_magic": "HEADER_MAGIC",

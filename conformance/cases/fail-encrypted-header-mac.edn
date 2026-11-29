@@ -1,7 +1,7 @@
 # The age header's MAC is checked once the file key is unwrapped.
 {
   "title": "A wrong header MAC",
-  "spec": ["#encrypted-archive", "#interpretation"],
+  "spec": ["#encrypted-archive", "#S45"],
   "passphrase": "correct horse",
   "archive": {
     "encrypted_header_magic": "ENCRYPTED_HEADER_MAGIC",

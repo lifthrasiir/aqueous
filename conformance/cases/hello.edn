@@ -1,7 +1,7 @@
 # A file in a directory, with its Unix metadata.
 {
   "title": "A named file and its entry extra",
-  "spec": ["#metadata-block", "#segment-interpretation", "#optional-metadata", "#unix-extras"],
+  "spec": ["#S54", "#optional-metadata", "#unix-extras"],
   "level": 0,
   "archive": {
     "header_magic": "HEADER_MAGIC",

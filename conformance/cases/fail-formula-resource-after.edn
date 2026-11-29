@@ -2,7 +2,7 @@
 # the segment follows it (and no formula block uses it).
 {
   "title": "A resource block after the formula block listing it",
-  "spec": ["#F8", "#block-order"],
+  "spec": ["#F8", "#S16"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

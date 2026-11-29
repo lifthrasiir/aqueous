@@ -1,7 +1,7 @@
 # Every non-leaf item has to be referenced by a formula block.
 {
   "title": "A non-leaf block no formula block references",
-  "spec": ["#block-order"],
+  "spec": ["#S17"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

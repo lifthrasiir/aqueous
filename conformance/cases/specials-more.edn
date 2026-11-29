@@ -1,7 +1,7 @@
 # Devices of any numbers, an unknown node of no data, and one of a large kind.
 {
   "title": "More special entries",
-  "spec": ["#metadata-block", "#segment-interpretation"],
+  "spec": ["#S66", "#S67"],
   "level": 0,
   "archive": {
     "header_magic": "HEADER_MAGIC",

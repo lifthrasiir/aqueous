@@ -1,7 +1,7 @@
 # A file's block is in its own segment: an earlier segment's is reached by an import alone.
 {
   "title": "A file of a block of an earlier segment",
-  "spec": ["#content-blocks", "#segment-interpretation"],
+  "spec": ["#S13", "#S58"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

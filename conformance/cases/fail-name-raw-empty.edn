@@ -1,7 +1,7 @@
 # A raw name, C1 and its bytes, has bytes.
 {
   "title": "An empty raw entry name",
-  "spec": ["#archive-model"],
+  "spec": ["#S9"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

@@ -1,7 +1,7 @@
 # entries_size is the length of the entries.
 {
   "title": "A wrong entries_size",
-  "spec": ["#metadata-block"],
+  "spec": ["#S26"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

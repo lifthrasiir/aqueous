@@ -2,7 +2,7 @@
 # segment follows it (and no formula block uses it).
 {
   "title": "A module block after the formula block listing it",
-  "spec": ["#F7", "#block-order"],
+  "spec": ["#F7", "#S16"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

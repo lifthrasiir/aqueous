@@ -1,7 +1,7 @@
 # A directory can't have two children of the same name in a segment.
 {
   "title": "Two entries of the same name",
-  "spec": ["#segment-interpretation"],
+  "spec": ["#S68"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

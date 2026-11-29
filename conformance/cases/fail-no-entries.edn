@@ -1,7 +1,7 @@
 # The first metadata block has an entry other than the root.
 {
   "title": "A first segment of no entries",
-  "spec": ["#metadata-block"],
+  "spec": ["#S34"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

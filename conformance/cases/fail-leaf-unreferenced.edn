@@ -1,7 +1,7 @@
 # Every content block is described by its metadata block: a leaf block of no file nor fork is not.
 {
   "title": "A leaf block no file refers to",
-  "spec": ["#content-blocks"],
+  "spec": ["#S12"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

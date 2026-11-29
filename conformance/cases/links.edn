@@ -2,7 +2,7 @@
 # raw bytes and lone surrogates.
 {
   "title": "Link nodes",
-  "spec": ["#archive-model", "#metadata-block", "#windows-extras"],
+  "spec": ["#S10", "#S64", "#windows-extras"],
   "level": 0,
   "archive": {
     "header_magic": "HEADER_MAGIC",

@@ -1,7 +1,7 @@
 # file_dictionary is the dictionary the leaf block uses, 1-based, for each file.
 {
   "title": "Files of blocks of dictionaries",
-  "spec": ["#metadata-block", "#dictionary-block", "#data-block"],
+  "spec": ["#S60", "#S59", "#dictionary-block", "#data-block"],
   "level": 0,
   "archive": {
     "header_magic": "HEADER_MAGIC",

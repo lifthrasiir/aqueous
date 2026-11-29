@@ -1,7 +1,7 @@
 # A relative offset of zero is invalid: it would be the metadata block itself.
 {
   "title": "A file offset of zero",
-  "spec": ["#metadata-block"],
+  "spec": ["#S28"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

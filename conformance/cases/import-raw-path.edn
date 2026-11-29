@@ -1,7 +1,7 @@
 # An import path's components are encoded as entry names are: a raw one starts with C1.
 {
   "title": "An import path of a raw name",
-  "spec": ["#import-block", "#import-resolution", "#archive-model"],
+  "spec": ["#import-block", "#import-resolution", "#S6"],
   "level": 0,
   "archive": {
     "header_magic": "HEADER_MAGIC",

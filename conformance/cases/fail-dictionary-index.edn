@@ -1,7 +1,7 @@
 # A dictionary index names a dictionary block of the segment before the block.
 {
   "title": "A dictionary index of no dictionary",
-  "spec": ["#data-block", "#block-order"],
+  "spec": ["#data-block", "#S15"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

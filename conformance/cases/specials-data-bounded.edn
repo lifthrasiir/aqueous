@@ -1,7 +1,7 @@
 # An unknown node's data ends where the next entry starts, as entry_offsets tell.
 {
   "title": "Special data amid the entries",
-  "spec": ["#metadata-block"],
+  "spec": ["#S39"],
   "level": 0,
   "archive": {
     "header_magic": "HEADER_MAGIC",

@@ -1,7 +1,7 @@
 # Tombstones remove nodes of the base with their descendants; a base directory keeps its extra.
 {
   "title": "Tombstones over a base",
-  "spec": ["#segment-merging", "#interpretation"],
+  "spec": ["#S73"],
   "level": 0,
   "base": {"root": {"children": {
     "d": {"children": {"x": {"content": 'x'}, "y": {"content": 'y'}}, "extra": {-6: "d"}},

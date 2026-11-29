@@ -1,7 +1,7 @@
 # A raw link target has bytes after its C1.
 {
   "title": "An empty raw link target",
-  "spec": ["#archive-model", "#metadata-block"],
+  "spec": ["#S10"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

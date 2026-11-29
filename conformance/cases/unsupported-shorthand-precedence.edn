@@ -1,7 +1,7 @@
 # An unknown shorthand block takes precedence over an invalid block after it.
 {
   "title": "A shorthand block not known, ahead of an invalid one",
-  "spec": ["#registered-blocks", "#interpretation"],
+  "spec": ["#S48"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

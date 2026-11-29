@@ -2,7 +2,7 @@
 # not applied: of level 0.
 {
   "title": "A shorthand block of a registered module",
-  "spec": ["#registered-blocks", "#modules-registry", "#conformance-levels"],
+  "spec": ["#S23", "#modules-registry", "#conformance-levels"],
   "level": 0,
   "requires": [h'2d07cd639eadb1f671367f73a37ef64270dc4e1b324604832ea22cb5194bb9c2'],
   "archive": {

@@ -1,7 +1,7 @@
 # An encrypted archive given no passphrase.
 {
   "title": "No passphrase",
-  "spec": ["#encrypted-archive", "#interpretation"],
+  "spec": ["#encrypted-archive", "#S44"],
   "archive": {
     "encrypted_header_magic": "ENCRYPTED_HEADER_MAGIC",
     "lg_work_factor": 12,

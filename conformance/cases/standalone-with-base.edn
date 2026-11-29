@@ -1,7 +1,7 @@
 # A base given with a standalone archive changes nothing.
 {
   "title": "A standalone archive given a base",
-  "spec": ["#interpretation"],
+  "spec": ["#S51"],
   "level": 0,
   "base": {"root": {"children": {"x": {"content": 'from the base'}}}, "extra": {-1: "base"}},
   "archive": {

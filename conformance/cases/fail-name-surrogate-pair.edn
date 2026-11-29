@@ -1,7 +1,7 @@
 # WTF-8 encodes a pair of surrogates as the code point they make, never as the two surrogates.
 {
   "title": "A surrogate pair in an entry name",
-  "spec": ["#archive-model"],
+  "spec": ["#S7"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

@@ -1,7 +1,7 @@
 # A shorthand block is 32 bytes; of any other size it is invalid, not unsupported.
 {
   "title": "A shorthand block not of 32 bytes",
-  "spec": ["#registered-blocks", "#interpretation"],
+  "spec": ["#S20"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

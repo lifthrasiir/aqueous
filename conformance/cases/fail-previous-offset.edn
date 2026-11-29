@@ -1,7 +1,7 @@
 # previous_metadata_offset points to the previous metadata block.
 {
   "title": "A previous metadata offset to a data block",
-  "spec": ["#metadata-block", "#interpretation"],
+  "spec": ["#S57"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

@@ -1,7 +1,7 @@
 # A parent is a directory: an entry number at most num_directories.
 {
   "title": "A file as a parent",
-  "spec": ["#metadata-block"],
+  "spec": ["#S36"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

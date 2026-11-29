@@ -1,7 +1,7 @@
 # A first segment of a tombstone alone has an entry; the tombstone removes nothing and stays out.
 {
   "title": "A tombstone of nothing",
-  "spec": ["#segment-merging", "#metadata-block"],
+  "spec": ["#S34", "#S73"],
   "level": 0,
   "archive": {
     "header_magic": "HEADER_MAGIC",

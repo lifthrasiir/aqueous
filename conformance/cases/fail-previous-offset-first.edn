@@ -1,7 +1,7 @@
 # The first metadata block's previous_metadata_offset reaches one byte past the header magic.
 {
   "title": "A first previous metadata offset not past the header",
-  "spec": ["#metadata-block"],
+  "spec": ["#S30"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

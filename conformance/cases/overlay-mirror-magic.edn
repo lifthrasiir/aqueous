@@ -2,7 +2,7 @@
 # which is no failure: mirror blocks don't affect interpreting.
 {
   "title": "A standalone mirror block in an overlay archive",
-  "spec": ["#mirror-block", "#interpretation"],
+  "spec": ["#mirror-block"],
   "level": 0,
   "base": {"root": {"children": {}}},
   "archive": {

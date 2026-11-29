@@ -1,7 +1,7 @@
 # An overlay archive without a metadata block replaces its base by a single file.
 {
   "title": "An overlay archive of a single file",
-  "spec": ["#interpretation", "#C36"],
+  "spec": ["#S52", "#C36"],
   "level": 0,
   "base": {"root": {"children": {"x": {"content": 'from the base'}}}, "extra": {-1: "base"}},
   "archive": {

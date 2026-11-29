@@ -1344,7 +1344,7 @@ Every [=file node=], [=directory node=], [=link node=], [=special node=] and [=u
 <dfn>forks</dfn>, an [=ordered map=] from [=fork names=] to [=byte sequences=],
 which represents named data streams other than the content of a file,
 e.g. resource forks of macOS and alternate data streams of NTFS ([[#fork-streams]]).
-A <dfn>fork name</dfn> is a CBOR data item matching `aqr-text` ([[#comments]]) that is not empty,
+<a class=req id=S1 href=#S1 title="a fork name not empty">S1</a><a class=req id=S2 href=#S2 title="equal only as identical CBOR items">S2</a>A <dfn>fork name</dfn> is a CBOR data item matching `aqr-text` ([[#comments]]) that is not empty,
 and two fork names are equal if and only if they are identical CBOR data items.
 A node without any fork has an empty map as its [=forks=],
 as does every node created by an algorithm in this specification unless its [=forks=] are given.
@@ -1362,10 +1362,10 @@ An <dfn>entry name</dfn> is a [=struct=] with the following [=struct/items=]:
 * <dfn for="entry name">bytes</dfn>, a non-empty [=byte sequence=]
     which is a valid WTF-8 [[!WTF-8]] string if [=entry name/encoding=] is "`wtf-8`".
 
-Two [=entry names=] are equal if and only if both items are equal.
+<a class=req id=S3 href=#S3>S3</a>Two [=entry names=] are equal if and only if both items are equal.
 In particular, a "`wtf-8`" name and a "`raw`" name are never equal even when their [=entry name/bytes=] are.
 
-No [=entry name/bytes=] of an [=entry name=] can contain 00<sub>16</sub> or 2F<sub>16</sub> (`/`),
+<a class=req id=S4 href=#S4 title="no 2F">S4</a><a class=req id=S5 href=#S5 title="not . or ..">S5</a>No [=entry name/bytes=] of an [=entry name=] can contain 00<sub>16</sub> or 2F<sub>16</sub> (`/`),
 or be equal to (2E)<sub>16</sub> (`.`) or (2E 2E)<sub>16</sub> (`..`).
 
 <div class=note>
@@ -1391,12 +1391,12 @@ and SHOULD only use the "`raw`" encoding as a round-trip measure.
 To <dfn>decode an entry name</dfn> from a [=meta/entry_name=] field |bytes|:
 
 <ol class=algorithm>
-    1. If |bytes| is not empty and |bytes|[0] is C1<sub>16</sub>, let |name| be an [=entry name=]
+    1. <a class=req id=S6 href=#S6>S6</a>If |bytes| is not empty and |bytes|[0] is C1<sub>16</sub>, let |name| be an [=entry name=]
         whose [=entry name/encoding=] is "`raw`" and [=entry name/bytes=] are |bytes| without the first byte.
-    2. Otherwise, if |bytes| is a valid WTF-8 string, let |name| be an [=entry name=]
+    2. <a class=req id=S7 href=#S7>S7</a>Otherwise, if |bytes| is a valid WTF-8 string, let |name| be an [=entry name=]
         whose [=entry name/encoding=] is "`wtf-8`" and [=entry name/bytes=] are |bytes|.
-    3. Otherwise, return an [=invalid archive=] failure.
-    4. If |name| violates any restriction of an [=entry name=] above, return an [=invalid archive=] failure.
+    3. <a class=req id=S8 href=#S8>S8</a>Otherwise, return an [=invalid archive=] failure.
+    4. <a class=req id=S9 href=#S9 title="empty bytes, as a raw name of C1 alone">S9</a>If |name| violates any restriction of an [=entry name=] above, return an [=invalid archive=] failure.
     5. Return |name|.
 </ol>
 
@@ -1431,7 +1431,7 @@ There is no limit on its length other than implementation-defined limits.
   A link that can't be created is handled at the extraction time ([[#extraction]]).
 </div>
 
-To <dfn>decode a link target</dfn> from a [=meta/link_target=] field |bytes|,
+<a class=req id=S10 href=#S10>S10</a>To <dfn>decode a link target</dfn> from a [=meta/link_target=] field |bytes|,
 do the same as to [=decode an entry name=] from |bytes|, except that
 the result is a [=link target=] and restrictions of a [=link target=] apply instead.
 
@@ -1454,12 +1454,12 @@ Two [=archive values=] are equal if and only if they become identical by some on
 Content blocks</h3>
 
 Any block other than spacer, size hint, metadata, [[#mirror-block|mirror]] and [=ignored blocks=]
-is a <dfn>content block</dfn> which has to be described by a subsequent [[#metadata-block|metadata block]],
+<a class=req id=S11 href=#S11 title="none after the last metadata block">S11</a><a class=req id=S12 href=#S12 title="each described by a field or a fork">S12</a>is a <dfn>content block</dfn> which has to be described by a subsequent [[#metadata-block|metadata block]],
 either by its fields or by `forks` in its [[#optional-metadata|optional metadata]] ([[#fork-streams]]).
 A metadata block and all content blocks between the previous metadata block (or the beginning of the archive if none)
 and that metadata block form a <dfn>segment</dfn>.
 As an exception, an archive without a metadata block ([[#unencrypted-archive]]) forms a single segment with no metadata block.
-Each segment MUST be self-contained:
+<a class=req id=S13 href=#S13>S13</a>Each segment MUST be self-contained:
 every reference from a block in a segment, whether by an index or by an offset, MUST point to a block in the same segment,
 except the reference of a [[#data-pointer-block|data pointer block]], which points to a block in a preceding segment.
 An [=internal import=] ([[#import-block]]) refers to a node of preceding segments by its path rather than to a block.
@@ -1480,7 +1480,7 @@ Content blocks are classified as follows:
     [[#dictionary-block|Dictionary blocks]], [[#module-block|module blocks]] and [[#resource-block|resource blocks]]
     are auxiliary blocks.
 
-Dictionary, module and resource blocks are respectively indexed in the order of appearance within the segment.
+<a class=req id=S14 href=#S14>S14</a>Dictionary, module and resource blocks are respectively indexed in the order of appearance within the segment.
 Two conventions are used for these indices:
 
 * Fields in content blocks use <em>0-based</em> indices,
@@ -1494,11 +1494,11 @@ Block order</h4>
 Blocks in a segment MUST be ordered so that a formula block is resolved by blocks preceding it
 and all data required to evaluate it follows it:
 
-* A dictionary block MUST precede any block using it.
-* A module or resource block MUST precede any formula block referencing it.
-* Every [=non-leaf item=] MUST be referenced by at least one formula block,
+* <a class=req id=S15 href=#S15>S15</a>A dictionary block MUST precede any block using it.
+* <a class=req id=S16 href=#S16>S16</a>A module or resource block MUST precede any formula block referencing it.
+* <a class=req id=S17 href=#S17 title="every non-leaf item referenced">S17</a><a class=req id=S18 href=#S18 title="non-leaf blocks after their formula blocks">S18</a>Every [=non-leaf item=] MUST be referenced by at least one formula block,
     and every non-leaf block MUST follow all formula blocks referencing its items.
-* Leaf blocks are otherwise not constrained and MAY be interleaved with non-leaf blocks.
+* <a class=req id=S19 href=#S19>S19</a>Leaf blocks are otherwise not constrained and MAY be interleaved with non-leaf blocks.
 
 <div class=note>
   These rules make every reference from a formula block to a non-leaf block a forward reference.
@@ -1546,16 +1546,16 @@ The [=block/data=] of a shorthand block is a [=registered hash=] alone, 32 bytes
 instead of [=checksummed Zstandard data=],
 and the shorthand block stands for a block of the same kind whose decoded data is the bytes of that entry:
 
-* [=block/size=] MUST be 32.
-* The [=registered hash=] of block 50<sub>16</sub> MUST be that of a [=registered dictionary=],
+* <a class=req id=S20 href=#S20>S20</a>[=block/size=] MUST be 32.
+* <a class=req id=S21 href=#S21>S21</a>The [=registered hash=] of block 50<sub>16</sub> MUST be that of a [=registered dictionary=],
     which also gives [=dict/has_entropy_tables=],
     and that of block 60<sub>16</sub> MUST be that of a [=registered module=].
-* If the decompressor doesn't know the entry of the [=registered hash=] in the corresponding registry,
+* <a class=req id=S22 href=#S22>S22</a>If the decompressor doesn't know the entry of the [=registered hash=] in the corresponding registry,
     an [=unsupported failure=] occurs ([[#interpretation]]).
-* A shorthand block is otherwise the same as the dictionary or module block it stands for,
+* <a class=req id=S23 href=#S23>S23</a>A shorthand block is otherwise the same as the dictionary or module block it stands for,
     e.g. in indexing, [[#block-order|block order]] and [[#mirror-block|mirror blocks]].
 
-The two registries share the hash function but not the entries,
+<a class=req id=S24 href=#S24>S24</a>The two registries share the hash function but not the entries,
 and a shorthand block is resolved only against the registry of its own kind.
 Knowing an entry of one registry never makes a decompressor know an entry of the other:
 in particular, the hash of a registered module in block 50<sub>16</sub> doesn't denote a dictionary of the module's bytes,
@@ -1581,7 +1581,7 @@ Blocks 10<sub>16</sub> through 17<sub>16</sub> are **metadata blocks**,
 whose [=block/type=] is <code>0001&thinsp;0|m||ss|</code> in binary ([[#block-types]]).
 Their data uses the shared external structure ([[#shared-external-structure]]),
 with [[#xxh64-checksum-method|XXH64]] as [=checksum_method=]
-and [=compression_method=] given by |m|: None if |m| is 0, and [[#zstandard-compression-method|Zstandard]] if |m| is 1.
+<a class=req id=S25 href=#S25>S25</a>and [=compression_method=] given by |m|: None if |m| is 0, and [[#zstandard-compression-method|Zstandard]] if |m| is 1.
 
 The internal structure after decompression is as follows:
 
@@ -1617,7 +1617,7 @@ The internal structure after decompression is as follows:
       <td>[=leb128=]
     <tr>
       <td><dfn>entries_size</dfn>
-      <td>[=leb128=] = [=meta/entries_end=] - [=meta/entries_start=]
+      <td><a class=req id=S26 href=#S26 title="entries_size">S26</a>[=leb128=] = [=meta/entries_end=] - [=meta/entries_start=]
     <tr>
       <td><dfn>optional_metadata_size</dfn>
       <td>[=leb128=]
@@ -1650,25 +1650,25 @@ The internal structure after decompression is as follows:
       <td>[=offset=]
     <tr>
       <td><dfn>optional_metadata</dfn>
-      <td>[=u8=][[=meta/optional_metadata_size=]]
+      <td><a class=req id=S27 href=#S27 title="optional_metadata, to the end">S27</a>[=u8=][[=meta/optional_metadata_size=]]
   </tbody>
 </table>
 
 All relative offsets are measured backward from the beginning of the current metadata block:
 a relative offset |o| refers to the block starting |o| bytes before the current metadata block,
-implying that the offset of zero is invalid.
+<a class=req id=S28 href=#S28 title="a relative offset of 0">S28</a><a class=req id=S29 href=#S29 title="an odd relative offset">S29</a>implying that the offset of zero is invalid.
 All valid relative offsets are also even.
 
 Each metadata block describes the [=content blocks=] in its [=segment=],
 i.e. blocks appearing after the previous metadata block, if any, and until the current metadata block.
 The previous metadata block is linked via [=meta/previous_metadata_offset=],
 which is also the maximum possible offset that can occur in this particular metadata block.
-If there is no prior metadata block,
+<a class=req id=S30 href=#S30>S30</a>If there is no prior metadata block,
 [=meta/previous_metadata_offset=] is the relative offset
 to the end of [=archive/header_magic=] in the unencrypted archive structure ([[#unencrypted-archive]]),
 plus 1 so that it never points to a valid block.
 
-[=meta/num_modules=], [=meta/num_resources=] and [=meta/num_dictionaries=] are
+<a class=req id=S31 href=#S31 title="module blocks">S31</a><a class=req id=S32 href=#S32 title="resource blocks">S32</a><a class=req id=S33 href=#S33 title="dictionary blocks">S33</a>[=meta/num_modules=], [=meta/num_resources=] and [=meta/num_dictionaries=] are
 the numbers of module, resource and dictionary blocks in the [=segment=] respectively.
 Relative offsets to those blocks are
 later recorded as [=meta/module_offsets=], [=meta/resource_offsets=] and [=meta/dictionary_offsets=] respectively,
@@ -1681,11 +1681,11 @@ subsequent directories are numbered from 1 to [=meta/num_directories=],
 individual files are numbered from ([=meta/num_directories=] + 1) to ([=meta/num_directories=] + [=meta/num_files=]),
 and [=special entries=] are numbered from ([=meta/num_directories=] + [=meta/num_files=] + 1)
 to ([=meta/num_directories=] + [=meta/num_files=] + [=meta/num_specials=]).
-There MUST be at least one entry other than the root directory in the first metadata block of an archive,
+<a class=req id=S34 href=#S34>S34</a>There MUST be at least one entry other than the root directory in the first metadata block of an archive,
 i.e. [=meta/num_directories=] + [=meta/num_files=] + [=meta/num_specials=] ≥ 1.
-A later metadata block MAY have none, e.g. to add only the `journal` ([[#journal]]) of a state to the archive;
+<a class=req id=S35 href=#S35>S35</a>A later metadata block MAY have none, e.g. to add only the `journal` ([[#journal]]) of a state to the archive;
 its segment then has no [=content blocks=], and [=meta/entry_parents=], [=meta/entry_offsets=] and [=meta/entries=] are empty.
-[=meta/entry_parents=][|k| - 2] is the parent of the entry |k| for each |k| ≥ 2,
+<a class=req id=S36 href=#S36>S36</a>[=meta/entry_parents=][|k| - 2] is the parent of the entry |k| for each |k| ≥ 2,
 and MUST be a directory less than |k|,
 i.e. in [0, min(|k| - 1, [=meta/num_directories=])], so that directories can't form a cycle.
 The root directory (entry 0) has no parent and the parent of the entry 1 is always the root directory,
@@ -1720,12 +1720,12 @@ File parameters (<dfn>file_param</dfn>) occur for each file (but not for directo
 as a <em>1-based</em> index, or zero if no dictionary is used.
 Therefore [=meta/file_dictionary=] = |k| refers to the block at [=meta/dictionary_offsets=][|k| - 1],
 and [=meta/num_dictionaries=] is the maximum possible value for it.
-A relative offset to the corresponding [=leaf block=], which starts the file's [=parcel=],
+<a class=req id=S37 href=#S37>S37</a>A relative offset to the corresponding [=leaf block=], which starts the file's [=parcel=],
 is recorded as [=meta/file_offset=], plus 1 if the file is another output of the block than the output 0.
 The relative offset can't be zero.
 Since every relative offset is even, [=meta/file_offset=] % 2 tells which:
 the <dfn>file output index</dfn> is 0 if [=meta/file_offset=] is even, and [=meta/file_output=] + 1 if it is odd.
-Multiple files MAY refer to the same leaf block and output, in which case they have the same content.
+<a class=req id=S38 href=#S38>S38</a>Multiple files MAY refer to the same leaf block and output, in which case they have the same content.
 
 <div class=note>
   This is how an archive stores files with the same content only once,
@@ -1817,7 +1817,7 @@ A special entry represents a node other than a file or a directory, as determine
 </table>
 
 [=meta/link_target=] uses the same encodings as [=meta/entry_name=].
-[=meta/special_data=] is not interpreted by this version of this specification;
+<a class=req id=S39 href=#S39>S39</a>[=meta/special_data=] is not interpreted by this version of this specification;
 its length is determined by the beginning of the next entry in [=meta/entry_offsets=],
 or [=meta/entries_end=] for the last entry.
 
@@ -1844,7 +1844,7 @@ Any other field can be randomly accessed after reading the initial set of [=leb1
 As an exception to the relative offsets above, [=meta/entry_offsets=] are measured from [=meta/entries_start=].
 The entry 1 always starts at [=meta/entries_start=], so its offset is omitted,
 and [=meta/entry_offsets=][|k| - 2] is the offset to the beginning of the entry |k| for each |k| ≥ 2.
-They MUST agree with the actual positions of [=meta/entries=].
+<a class=req id=S40 href=#S40>S40</a>They MUST agree with the actual positions of [=meta/entries=].
 
 [=meta/optional_metadata=] is described in Optional metadata ([[#optional-metadata]]).
 
@@ -1858,49 +1858,49 @@ and an optional [=base=] |base|, which is an [=archive value=]:
 
 <ol class=algorithm>
     1. If |input| starts with [=const/ENCRYPTED_HEADER_MAGIC=] or [=const/ENCRYPTED_MIRRORED_HEADER_MAGIC=]:
-        1. Parse |input| as the encrypted archive structure ([[#encrypted-archive]]) in its entirety.
+        1. <a class=req id=S41 href=#S41>S41</a>Parse |input| as the encrypted archive structure ([[#encrypted-archive]]) in its entirety.
             If it fails to parse, return an [=invalid archive=] failure.
-        2. If [=envelope/header_checksum=] is present and doesn't match, return an [=invalid archive=] failure.
-        3. If [=envelope/lg_work_factor=] exceeds an implementation-defined limit, return a [=resource failure=].
-        4. If |passphrase| is not given, or the file key can't be unwrapped from [=envelope/encrypted_file_key=]
+        2. <a class=req id=S42 href=#S42>S42</a>If [=envelope/header_checksum=] is present and doesn't match, return an [=invalid archive=] failure.
+        3. <a class=req id=S43 href=#S43>S43</a>If [=envelope/lg_work_factor=] exceeds an implementation-defined limit, return a [=resource failure=].
+        4. <a class=req id=S44 href=#S44>S44</a>If |passphrase| is not given, or the file key can't be unwrapped from [=envelope/encrypted_file_key=]
             with |passphrase| as described in [[!AGE]], return a [=decryption failure=].
-        5. Using the unwrapped file key, verify [=envelope/age_header_mac=] against the reconstructed age header
+        5. <a class=req id=S45 href=#S45>S45</a>Using the unwrapped file key, verify [=envelope/age_header_mac=] against the reconstructed age header
             and decrypt the [=age payload=] as described in [[!AGE]].
             If either fails, return an [=invalid archive=] failure.
-        6. Set |input| to the decrypted payload.
+        6. <a class=req id=S46 href=#S46>S46</a>Set |input| to the decrypted payload.
             It MUST satisfy the additional constraints in [[#encrypted-archive]],
             or an [=invalid archive=] failure is returned.
-    2. If |input| parses as the unencrypted archive structure ([[#unencrypted-archive]]) in its entirety,
+    2. <a class=req id=S47 href=#S47 title="a critical type not defined">S47</a><a class=req id=S48 href=#S48 title="a shorthand block not known">S48</a>If |input| parses as the unencrypted archive structure ([[#unencrypted-archive]]) in its entirety,
         with [=block/data=] of every block taken as a [=byte sequence=] without parsing,
         and either the type of any of [=archive/blocks=] is [=critical=] and not defined by this specification,
         or any of [=archive/blocks=] is a [=shorthand block=] of 32 bytes of [=block/data=]
         whose [=registered hash=] the decompressor doesn't know ([[#registered-blocks]]),
         return an [=unsupported failure=].
-    3. Parse |input| as the unencrypted archive structure ([[#unencrypted-archive]]) in its entirety.
+    3. <a class=req id=S49 href=#S49>S49</a>Parse |input| as the unencrypted archive structure ([[#unencrypted-archive]]) in its entirety.
         If it fails to parse, return an [=invalid archive=] failure.
-    4. If |input| is an [=overlay archive=] and |base| is not given, return a [=base failure=].
-    5. If |input| is a [=standalone archive=], set |base| to an [=archive value=]
+    4. <a class=req id=S50 href=#S50>S50</a>If |input| is an [=overlay archive=] and |base| is not given, return a [=base failure=].
+    5. <a class=req id=S51 href=#S51>S51</a>If |input| is a [=standalone archive=], set |base| to an [=archive value=]
         whose [=archive value/root=] is a [=directory node=] with an empty map as [=directory node/children=]
         and null as [=directory node/extra=], and whose [=archive value/extra=] is an empty map.
-    6. If [=archive/blocks=] contain no [[#metadata-block|metadata block]]:
+    6. <a class=req id=S52 href=#S52>S52</a>If [=archive/blocks=] contain no [[#metadata-block|metadata block]]:
         1. Let |content| be the concatenation of the [=file contents=] of all [=leaf blocks=] in [=archive/blocks=],
             in the order of appearance, each for every output index from 0 in order
             (all outputs of a formula block, and the only one of a data block).
         2. Return an [=archive value=] whose [=archive value/root=] is a [=file node=]
             with |content| as [=file node/content=], null as [=file node/link group=] and null as [=file node/extra=],
             and whose [=archive value/extra=] is an empty map.
-    7. If the [=archive value/root=] of |base| is a [=directory node=], let |root| be a copy of it.
+    7. <a class=req id=S53 href=#S53>S53</a>If the [=archive value/root=] of |base| is a [=directory node=], let |root| be a copy of it.
         Otherwise let |root| be a [=directory node=] with an empty map as [=directory node/children=] and null as [=directory node/extra=].
     8. Let |extra| be a copy of the [=archive value/extra=] of |base|.
-    9. For each [=segment=] |segment| in [=archive/blocks=], in the order of appearance:
+    9. <a class=req id=S54 href=#S54>S54</a>For each [=segment=] |segment| in [=archive/blocks=], in the order of appearance:
         1. Let |segment root| be the result of [=interpret a segment|interpreting=] |segment|.
         2. [=Merge directory nodes|Merge=] |segment root| into |root|.
-        3. For each key |k| and value |v| in the top-level map of the segment's [[#optional-metadata|optional metadata]]
+        3. <a class=req id=S55 href=#S55>S55</a>For each key |k| and value |v| in the top-level map of the segment's [[#optional-metadata|optional metadata]]
             other than `entry-extras`, `segment-status` ([[#segment-status]]) and `journal` ([[#journal]]), set |extra|[|k|] to |v|.
     10. Return an [=archive value=] with |root| as [=archive value/root=] and |extra| as [=archive value/extra=].
 </ol>
 
-The <dfn>archive base</dfn> is |base| after the step 5,
+<a class=req id=S56 href=#S56>S56</a>The <dfn>archive base</dfn> is |base| after the step 5,
 and the <dfn>preceding result</dfn> of a [=segment=] is |root| just before the segment is interpreted in the step 9,
 or the [=archive value/root=] of the archive base for an archive without a metadata block.
 They are what [=external imports=] and [=internal imports=] respectively refer to ([[#import-resolution]]).
@@ -1922,7 +1922,7 @@ which a decompressor removes by [=locate an archive|locating the archive=] ([[#l
 
 Since every [=content block=] has to be described by a subsequent metadata block ([[#content-blocks]]),
 an archive with a metadata block can't have any content block after the last metadata block.
-[=meta/previous_metadata_offset=] and [=archive/metadata_backward_offset=] MUST point to
+<a class=req id=S57 href=#S57>S57</a>[=meta/previous_metadata_offset=] and [=archive/metadata_backward_offset=] MUST point to
 the metadata blocks found by parsing [=archive/blocks=] as described in [[#metadata-block]] and [[#unencrypted-archive]],
 so that a decompressor can find each [=segment=] either by scanning blocks forward or by following offsets backward.
 
@@ -1945,29 +1945,29 @@ To <dfn>interpret a segment</dfn> |segment| whose metadata block is |metadata bl
         5. Otherwise, if |k| ≤ |f|:
             1. Let |param| be |meta|.[=meta/file_params=][|k| - |d| - 1].
             2. Let |block| be the block at the relative offset |param|.[=meta/file_offset=] - |param|.[=meta/file_offset=] % 2
-                from |metadata block|. It MUST be a [=leaf block=] in |segment|.
-            3. If |param|.[=meta/file_dictionary=] is zero, |block| MUST NOT use a dictionary.
+                from |metadata block|. <a class=req id=S58 href=#S58>S58</a>It MUST be a [=leaf block=] in |segment|.
+            3. <a class=req id=S59 href=#S59 title="zero: no dictionary">S59</a><a class=req id=S60 href=#S60 title="k: the dictionary at dictionary_offsets[k - 1]">S60</a>If |param|.[=meta/file_dictionary=] is zero, |block| MUST NOT use a dictionary.
                 Otherwise, |block| MUST use the dictionary block at |meta|.[=meta/dictionary_offsets=][|param|.[=meta/file_dictionary=] - 1].
             4. Let |content| be the [=file content=] of |block| for the [=file output index=] of |param|.
-                Its length MUST be |entry|.[=meta/original_size=].
+                <a class=req id=S61 href=#S61>S61</a>Its length MUST be |entry|.[=meta/original_size=].
             5. Let |node| be a [=file node=] with |content| as [=file node/content=] and null as [=file node/link group=].
-            6. If the [=entry extra=] for the entry |k| has `link-group` with a value |g|,
+            6. <a class=req id=S62 href=#S62>S62</a>If the [=entry extra=] for the entry |k| has `link-group` with a value |g|,
                 set |node|.[=file node/link group=] to a pair of |segment| and |g| if |g| ≥ 0, or to |g| otherwise.
         6. Otherwise, if |entry|.[=meta/special_kind=] is 0, let |node| be a [=tombstone=].
-            The [=entry extra=] for the entry |k| MUST be null.
-        7. Otherwise, if |entry|.[=meta/special_kind=] is 1:
+            <a class=req id=S63 href=#S63>S63</a>The [=entry extra=] for the entry |k| MUST be null.
+        7. <a class=req id=S64 href=#S64>S64</a>Otherwise, if |entry|.[=meta/special_kind=] is 1:
             1. Let |target| be the result of [=decode a link target|decoding=] |entry|.[=meta/link_target=].
             2. Let |node| be a [=link node=] with |target| as [=link node/target=].
-        8. Otherwise, if |entry|.[=meta/special_kind=] is 2, let |node| be a [=special node=]
+        8. <a class=req id=S65 href=#S65>S65</a>Otherwise, if |entry|.[=meta/special_kind=] is 2, let |node| be a [=special node=]
             with "`fifo`" as [=special node/kind=] and null as [=special node/device=].
-        9. Otherwise, if |entry|.[=meta/special_kind=] is 3 or 4, let |node| be a [=special node=]
+        9. <a class=req id=S66 href=#S66>S66</a>Otherwise, if |entry|.[=meta/special_kind=] is 3 or 4, let |node| be a [=special node=]
             with "`char-device`" or "`block-device`" respectively as [=special node/kind=]
             and (|entry|.[=meta/device_major=], |entry|.[=meta/device_minor=]) as [=special node/device=].
-        10. Otherwise, let |node| be an [=unknown node=]
+        10. <a class=req id=S67 href=#S67>S67</a>Otherwise, let |node| be an [=unknown node=]
             with |entry|.[=meta/special_kind=] as [=unknown node/kind=] and |entry|.[=meta/special_data=] as [=unknown node/data=].
         11. If |node| is not a [=tombstone=], [=set the extra and forks=] of |node| from the [=entry extra=] for the entry |k|.
         12. Let |children| be the [=directory node/children=] of |nodes|[|parent|].
-            |children|[|name|] MUST NOT [=map/exist=].
+            <a class=req id=S68 href=#S68>S68</a>|children|[|name|] MUST NOT [=map/exist=].
         13. Set |children|[|name|] to |node|.
         14. [=list/Append=] |node| to |nodes|.
     5. Return |nodes|[0].
@@ -1978,20 +1978,20 @@ Since every |parent| is less than |k| and at most |d| by [[#metadata-block]], |n
 The <dfn>entry extra</dfn> for the entry |k| is the element at the <em>0-based</em> index |k| of `entry-extras`
 in the segment's optional metadata, where the index 0 corresponds to the root directory,
 or null if `entry-extras` or such element doesn't exist.
-`entry-extras` MUST NOT have more elements than the entries including the root directory,
+<a class=req id=S69 href=#S69>S69</a>`entry-extras` MUST NOT have more elements than the entries including the root directory,
 i.e. [=meta/num_directories=] + [=meta/num_files=] + [=meta/num_specials=] + 1.
 
 To <dfn>set the extra and forks</dfn> of a node |node| from an [=entry extra=] |e|:
 
 <ol class=algorithm>
     1. If |e| is null, set the extra of |node| to null and its [=forks=] to an empty map, and return.
-    2. Set the extra of |node| to |e| without its `forks` member, if any.
+    2. <a class=req id=S70 href=#S70>S70</a>Set the extra of |node| to |e| without its `forks` member, if any.
     3. Set the [=forks=] of |node| to an empty map.
     4. For each |name| → [|offset|, |output|, |size|] of `forks` in |e|, if any:
         1. Let |block| be the block at the relative offset |offset| from the metadata block of the segment.
-            It MUST be a [=leaf block=] in the segment.
+            <a class=req id=S71 href=#S71>S71</a>It MUST be a [=leaf block=] in the segment.
         2. Let |content| be the [=file content=] of |block| for the output index |output|.
-            Its length MUST be |size|.
+            <a class=req id=S72 href=#S72>S72</a>Its length MUST be |size|.
         3. Set |node|.[=forks=][|name|] to |content|.
 </ol>
 
@@ -2011,14 +2011,14 @@ To <dfn>merge directory nodes</dfn> |later| into |earlier|:
 <ol class=algorithm>
     1. For each |name| → |node| of |later|.[=directory node/children=]:
         1. Let |existing| be |earlier|.[=directory node/children=][|name|], or null if it doesn't [=map/exist=].
-        2. If |node| is a [=tombstone=], [=map/remove=] |earlier|.[=directory node/children=][|name|] if it [=map/exists=].
-        3. Otherwise, if |node| is a [=directory node=]:
+        2. <a class=req id=S73 href=#S73>S73</a>If |node| is a [=tombstone=], [=map/remove=] |earlier|.[=directory node/children=][|name|] if it [=map/exists=].
+        3. <a class=req id=S74 href=#S74>S74</a>Otherwise, if |node| is a [=directory node=]:
             1. If |existing| is not a [=directory node=], set |existing| to a [=directory node=]
                 with an empty map as [=directory node/children=] and null as [=directory node/extra=],
                 and set |earlier|.[=directory node/children=][|name|] to |existing|.
             2. [=Merge directory nodes|Merge=] |node| into |existing|.
-        4. Otherwise, set |earlier|.[=directory node/children=][|name|] to |node|.
-    2. If |later|.[=directory node/extra=] is not null,
+        4. <a class=req id=S75 href=#S75>S75</a>Otherwise, set |earlier|.[=directory node/children=][|name|] to |node|.
+    2. <a class=req id=S76 href=#S76>S76</a>If |later|.[=directory node/extra=] is not null,
         set |earlier|.[=directory node/extra=] to it and |earlier|.[=forks=] to |later|.[=forks=].
 </ol>
 

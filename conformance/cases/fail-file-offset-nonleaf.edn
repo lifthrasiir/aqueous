@@ -1,7 +1,7 @@
 # A file refers to a leaf block, not to a non-leaf block.
 {
   "title": "A file of a non-leaf block",
-  "spec": ["#segment-interpretation", "#content-blocks"],
+  "spec": ["#S58"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

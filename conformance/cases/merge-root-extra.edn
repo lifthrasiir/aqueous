@@ -1,7 +1,7 @@
 # The root directory's extra is replaced by a later segment's, which isn't null.
 {
   "title": "The root directory's extra replaced",
-  "spec": ["#segment-merging"],
+  "spec": ["#S76"],
   "level": 0,
   "archive": {
     "header_magic": "HEADER_MAGIC",

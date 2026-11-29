@@ -1,7 +1,7 @@
 # Relative offsets of u32le, past 64 KiB.
 {
   "title": "Offsets of four bytes",
-  "spec": ["#K1", "#metadata-block"],
+  "spec": ["#K1"],
   "level": 0,
   "archive": {
     "header_magic": "HEADER_MAGIC",

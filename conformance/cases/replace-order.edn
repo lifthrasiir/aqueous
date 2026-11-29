@@ -2,7 +2,7 @@
 # an existing key keeps its position.
 {
   "title": "The order of replaced children",
-  "spec": ["#segment-merging", "#archive-model"],
+  "spec": ["#S75"],
   "level": 0,
   "archive": {
     "header_magic": "HEADER_MAGIC",

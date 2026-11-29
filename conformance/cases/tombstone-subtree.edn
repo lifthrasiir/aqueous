@@ -1,7 +1,7 @@
 # A tombstone removes a directory with all its descendants; a directory of the same name later is new.
 {
   "title": "A tombstone of a directory",
-  "spec": ["#segment-merging"],
+  "spec": ["#S73"],
   "level": 0,
   "archive": {
     "header_magic": "HEADER_MAGIC",

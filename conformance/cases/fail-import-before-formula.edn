@@ -1,7 +1,7 @@
 # An import block follows the formula blocks referencing its imports.
 {
   "title": "An import block before its formula block",
-  "spec": ["#block-order"],
+  "spec": ["#S18"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

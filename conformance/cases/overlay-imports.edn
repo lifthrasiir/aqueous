@@ -2,7 +2,7 @@
 # preceding segment has changed.
 {
   "title": "External and internal imports of an overlay archive",
-  "spec": ["#import-block", "#import-resolution", "#interpretation"],
+  "spec": ["#import-block", "#import-resolution", "#S56"],
   "level": 0,
   "base": {"root": {"children": {"a": {"content": 'base content'}, "keep": {"content": 'k'}}}},
   "archive": {

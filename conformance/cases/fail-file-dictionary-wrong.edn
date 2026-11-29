@@ -1,7 +1,7 @@
 # file_dictionary names the dictionary of the leaf block, and none for a block of none.
 {
   "title": "A file dictionary of a block of no dictionary",
-  "spec": ["#metadata-block", "#segment-interpretation"],
+  "spec": ["#S59", "#S60"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

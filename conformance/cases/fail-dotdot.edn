@@ -1,7 +1,7 @@
 # An entry name can't be `..`.
 {
   "title": "An entry named ..",
-  "spec": ["#archive-model", "#segment-interpretation"],
+  "spec": ["#S5"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

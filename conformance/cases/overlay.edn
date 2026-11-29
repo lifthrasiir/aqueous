@@ -1,7 +1,7 @@
 # An overlay archive adds to its base and removes from it; a directory of no extra keeps the base's.
 {
   "title": "An overlay archive",
-  "spec": ["#interpretation", "#segment-merging"],
+  "spec": ["#S53", "#S74", "#S76"],
   "level": 0,
   "base": {
     "root": {"children": {

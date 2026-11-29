@@ -1,7 +1,7 @@
 # A relative offset points to the start of a block.
 {
   "title": "A file offset into a block",
-  "spec": ["#metadata-block", "#segment-interpretation"],
+  "spec": ["#S58"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

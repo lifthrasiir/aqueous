@@ -1,7 +1,7 @@
 # Names of dots that are neither `.` nor `..`, and names differing in case alone, are names.
 {
   "title": "Names of dots and of cases",
-  "spec": ["#archive-model"],
+  "spec": ["#S5", "#S3"],
   "level": 0,
   "archive": {
     "header_magic": "HEADER_MAGIC",

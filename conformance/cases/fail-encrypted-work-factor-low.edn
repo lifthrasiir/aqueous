@@ -1,7 +1,7 @@
 # lg_work_factor is 0C at least.
 {
   "title": "A work factor of 11",
-  "spec": ["#encrypted-archive", "#interpretation"],
+  "spec": ["#encrypted-archive", "#S41"],
   "passphrase": "correct horse",
   "archive": {
     "encrypted_header_magic": "ENCRYPTED_HEADER_MAGIC",
