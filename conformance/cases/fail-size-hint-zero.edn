@@ -1,0 +1,12 @@
+# The size_hint of a size hint block is not 0 (the footer's, which it has to equal, can't be).
+{
+  "title": "A size hint block of 0",
+  "spec": ["#C26"],
+  "archive": {
+    "header_magic": "HEADER_MAGIC",
+    "size_hint_block": {"type": 4, "data": {"size_hint": 0}},
+    "blocks": [{"type": 0x20, "data": {"uncompressed_data": {"data": 'x'}}}],
+    "footer_magic": "FOOTER_MAGIC",
+  },
+  "interpreted": "invalid",
+}

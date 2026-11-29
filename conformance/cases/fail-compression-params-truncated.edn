@@ -1,0 +1,11 @@
+# Compressed data ending where the window descriptor should be.
+{
+  "title": "Compressed data ending before its parameters",
+  "spec": ["#C14"],
+  "archive": {
+    "header_magic": "HEADER_MAGIC",
+    "blocks": [{"type": 0x28, "data": h'0000'}],
+    "footer_magic": "FOOTER_MAGIC",
+  },
+  "interpreted": "invalid",
+}

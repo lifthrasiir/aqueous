@@ -1,0 +1,19 @@
+# original_size_shrink is subtracted from the compressed size: a raw Zstandard block of 4 bytes
+# is 7 bytes compressed (3 of block header), so the original size is 7 - 3.
+{
+  "title": "An original size below the compressed size",
+  "spec": ["#C14"],
+  "level": 0,
+  "archive": {
+    "header_magic": "HEADER_MAGIC",
+    "blocks": [
+      {"type": 0x28, "data": {"compressed_data": {
+        "original_size_delta": 0, "original_size_shrink": 3,
+        "compression_params": {"window_descriptor": 0},
+        "data": [{"block_type": "Raw_Block", "content": 'abcd'}],
+      }}},
+    ],
+    "footer_magic": "FOOTER_MAGIC",
+  },
+  "interpreted": {"root": {"content": 'abcd'}},
+}

@@ -1,0 +1,18 @@
+# A decompressor supports a Window_Size of up to 2^27: the window descriptor 0x88 (exponent 17,
+# mantissa 0), of small data.
+{
+  "title": "A Zstandard window of 2^27 bytes",
+  "spec": ["#C18"],
+  "level": 0,
+  "archive": {
+    "header_magic": "HEADER_MAGIC",
+    "blocks": [
+      {"type": 0x28, "data": {"compressed_data": {
+        "compression_params": {"window_descriptor": 0x88},
+        "data": [{"block_type": "Raw_Block", "content": 'window'}],
+      }}},
+    ],
+    "footer_magic": "FOOTER_MAGIC",
+  },
+  "interpreted": {"root": {"content": 'window'}},
+}

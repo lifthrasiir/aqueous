@@ -1,0 +1,20 @@
+# An empty file, its data block's checksum that of no bytes (XXH64 of nothing with the seed 0,
+# ef46db3751d8e999, stored as u64le).
+{
+  "title": "A named empty file with a checksum",
+  "spec": ["#C16", "#C24"],
+  "level": 0,
+  "archive": {
+    "header_magic": "HEADER_MAGIC",
+    "blocks": [
+      80001(["@blk", {"type": 0x24, "data": {"uncompressed_data": {"data": h'', "checksum": h'99e9d85137db46ef'}}}]),
+      80001(["@meta", {"type": 0x10, "data": {"uncompressed_data": {"data": {
+        "entry_parents": [],
+        "file_params": [{"file_offset": ["@blk", "@meta"]}],
+        "entries": [{"entry_name": "a", "original_size": undefined}],
+      }}}}]),
+    ],
+    "footer_magic": "FOOTER_MAGIC",
+  },
+  "interpreted": {"root": {"children": {"a": {"content": h''}}}},
+}

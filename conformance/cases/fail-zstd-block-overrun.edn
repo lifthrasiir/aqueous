@@ -1,0 +1,17 @@
+# A Zstandard block's Block_Size can't run past the end of the data.
+{
+  "title": "A Zstandard block running past the data",
+  "spec": ["#C22"],
+  "archive": {
+    "header_magic": "HEADER_MAGIC",
+    "blocks": [
+      {"type": 0x28, "data": {"compressed_data": {
+        "original_size_delta": 0, "original_size_shrink": 5,
+        "compression_params": {"window_descriptor": 0},
+        "data": [{"block_type": "Raw_Block", "last": true, "block_size": 10, "content": 'ab'}],
+      }}},
+    ],
+    "footer_magic": "FOOTER_MAGIC",
+  },
+  "interpreted": "invalid",
+}

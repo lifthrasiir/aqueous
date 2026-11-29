@@ -1,0 +1,11 @@
+# A block of a checksum type (0x24) too short for its 8 bytes of XXH64.
+{
+  "title": "A data block too short for its checksum",
+  "spec": ["#C24"],
+  "archive": {
+    "header_magic": "HEADER_MAGIC",
+    "blocks": [{"type": 0x24, "data": h'616263'}],
+    "footer_magic": "FOOTER_MAGIC",
+  },
+  "interpreted": "invalid",
+}

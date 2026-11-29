@@ -1,0 +1,17 @@
+# Zstandard data is one or more blocks: none at all is invalid, though the sizes (0) agree.
+{
+  "title": "Zstandard data of no block",
+  "spec": ["#C21"],
+  "archive": {
+    "header_magic": "HEADER_MAGIC",
+    "blocks": [
+      {"type": 0x28, "data": {"compressed_data": {
+        "original_size_delta": 0, "original_size_shrink": 0,
+        "compression_params": {"window_descriptor": 0},
+        "data": h'',
+      }}},
+    ],
+    "footer_magic": "FOOTER_MAGIC",
+  },
+  "interpreted": "invalid",
+}

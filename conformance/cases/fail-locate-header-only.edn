@@ -1,0 +1,7 @@
+# A file of just a header magic: no footer follows it.
+{
+  "title": "A file of a header alone",
+  "spec": ["#C40"],
+  "archive": h'f804036ad6be',
+  "interpreted": "invalid",
+}

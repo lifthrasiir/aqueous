@@ -1,0 +1,19 @@
+# metadata_backward_offset points to the beginning of a block, not into the metadata block.
+{
+  "title": "A footer pointing into a block",
+  "spec": ["#C34"],
+  "archive": {
+    "header_magic": "HEADER_MAGIC",
+    "blocks": [
+      80001(["@b1", {"type": 0x20, "data": {"uncompressed_data": {"data": '1'}}}]),
+      80002([80001(["@m1", {"type": 0x10, "data": {"uncompressed_data": {"data": {
+        "entry_parents": [],
+        "file_params": [{"file_offset": ["@b1", "@m1"]}],
+        "entries": [{"entry_name": "a", "original_size": undefined}],
+      }}}}]), "@end"]),
+    ],
+    "footer_magic": "FOOTER_MAGIC",
+    "metadata_backward_offset": ["@m1", "@end", 6],
+  },
+  "interpreted": "invalid",
+}

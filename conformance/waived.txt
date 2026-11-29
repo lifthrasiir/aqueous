@@ -5,3 +5,4 @@ K4 the notation's rule for fields of [*], which every structure read follows: no
 K5 the notation's rule for fields of If, which every structure read follows: no case of its own
 S43 an lg_work_factor over a limit of the implementation: the limit is its own
 A48 which of zip-extras and the rest a consumer believes: interpreting keeps both as they are
+C10 FOOTER_TYPE as a block: its shortest leb128 is FOOTER_MAGIC itself, so such a block is a footer (as fail-locate-stray-footer)

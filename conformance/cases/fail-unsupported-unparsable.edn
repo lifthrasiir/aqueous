@@ -1,0 +1,16 @@
+# A critical block not defined doesn't give an unsupported failure where the archive doesn't
+# parse (the footer's size copy is wrong): invalid.
+{
+  "title": "A reserved critical block in an archive not parsing",
+  "spec": ["#C5", "#S47", "#S49"],
+  "archive": {
+    "header_magic": "HEADER_MAGIC",
+    "blocks": [
+      {"type": 0x05, "data": h''},
+      {"type": 0x20, "data": {"uncompressed_data": {"data": 'x'}}},
+    ],
+    "footer_magic": "FOOTER_MAGIC",
+    "footer_size_copy": 3,
+  },
+  "interpreted": "invalid",
+}

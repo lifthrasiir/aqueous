@@ -1,0 +1,19 @@
+# An original size equal to the compressed size has both fields 0: an RLE block of 4 bytes
+# (3 bytes of header and the byte repeated) decodes to 4 bytes.
+{
+  "title": "An original size equal to the compressed size",
+  "spec": ["#C14"],
+  "level": 0,
+  "archive": {
+    "header_magic": "HEADER_MAGIC",
+    "blocks": [
+      {"type": 0x28, "data": {"compressed_data": {
+        "original_size_delta": 0, "original_size_shrink": 0,
+        "compression_params": {"window_descriptor": 0},
+        "data": [{"block_type": "RLE_Block", "block_size": 4, "content": 'z'}],
+      }}},
+    ],
+    "footer_magic": "FOOTER_MAGIC",
+  },
+  "interpreted": {"root": {"content": 'zzzz'}},
+}

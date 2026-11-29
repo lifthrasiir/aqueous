@@ -1,0 +1,19 @@
+# original_size_shrink may be all of the compressed size: an empty raw block (3 bytes) as the
+# final block decodes to nothing.
+{
+  "title": "An original size of zero",
+  "spec": ["#C14", "#C15"],
+  "level": 0,
+  "archive": {
+    "header_magic": "HEADER_MAGIC",
+    "blocks": [
+      {"type": 0x28, "data": {"compressed_data": {
+        "original_size_delta": 0, "original_size_shrink": 3,
+        "compression_params": {"window_descriptor": 0},
+        "data": [{"block_type": "Raw_Block", "content": h''}],
+      }}},
+    ],
+    "footer_magic": "FOOTER_MAGIC",
+  },
+  "interpreted": {"root": {"content": h''}},
+}

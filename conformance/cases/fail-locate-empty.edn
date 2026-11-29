@@ -1,0 +1,7 @@
+# A file of no bytes holds no archive.
+{
+  "title": "An empty file",
+  "spec": ["#C45"],
+  "archive": h'',
+  "interpreted": "invalid",
+}

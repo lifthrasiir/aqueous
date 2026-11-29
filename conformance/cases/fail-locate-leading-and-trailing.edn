@@ -1,0 +1,15 @@
+# Leading and trailing bytes at once, not a PE image: no archive is located. A decompressor
+# may search for the header magic instead (spec, "Locating an archive"), and then interprets it.
+{
+  "title": "An archive between leading and trailing bytes",
+  "spec": ["#C45"],
+  "leading": 'leading',
+  "archive": {
+    "header_magic": "HEADER_MAGIC",
+    "blocks": [{"type": 0x20, "data": {"uncompressed_data": {"data": 'Hello, world'}}}],
+    "footer_magic": "FOOTER_MAGIC",
+  },
+  "trailing": 'trailing',
+  "interpreted": "invalid",
+  "partial": {"root": {"content": 'Hello, world'}},
+}

@@ -1,0 +1,8 @@
+# A file of a header and a block but no footer: reading forward finds no footer magic (the last
+# two bytes, 0x646c, don't point to one either).
+{
+  "title": "An archive with no footer",
+  "spec": ["#C40"],
+  "archive": h'f804036ad6be 200c 48656c6c6f2c20776f726c64',
+  "interpreted": "invalid",
+}

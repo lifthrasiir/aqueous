@@ -1,0 +1,12 @@
+# A size hint block holds the size_hint and nothing after it (8 is right: the two blocks).
+{
+  "title": "A size hint block with a byte after the size hint",
+  "spec": ["#C26"],
+  "archive": {
+    "header_magic": "HEADER_MAGIC",
+    "size_hint_block": {"type": 4, "data": h'0800'},
+    "blocks": [{"type": 0x20, "data": {"uncompressed_data": {"data": 'x'}}}],
+    "footer_magic": "FOOTER_MAGIC",
+  },
+  "interpreted": "invalid",
+}
