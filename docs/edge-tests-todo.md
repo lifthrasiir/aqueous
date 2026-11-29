@@ -85,10 +85,8 @@ tool (sqlite3, ffmpeg) or the SFX pack fail without it, and those needing a corp
 `conformance/tools/check.py` (through the root's .venv, for its `cryptography`) runs the cases
 against `aqr -Z interpret`: of 342, 309 pass, 24 fail, 1 is a resource failure and 8 are
 skipped (overlay archives given a base). Where aqr differs from the spec:
-- Import blocks (58-5F) are not taken: `import-*`, `fail-import-*` (14 cases, their expectations
-  not checked by any decoder yet).
-- Data pointer blocks (68, 2026-11-29): `data-pointer*`, `fail-pointer-*` pass but
-  `fail-pointer-to-import`, which needs import blocks.
+- Import blocks (58-5F) and data pointer blocks (68) pass since 2026-11-29 (`import-*`,
+  `fail-import-*`, `data-pointer*`, `fail-pointer-*`), but those of overlay archives.
 - Overlay archives are not taken: `overlay-no-base`, `encrypted-overlay`,
   `unsupported-overlay-before-base` (and `fail-overlay-invalid-before-base` passes only because
   of that); the 8 overlay cases given a base are skipped, as `aqr` takes no base.

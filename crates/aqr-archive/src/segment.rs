@@ -2132,35 +2132,101 @@ mod tests {
         assert_eq!(left, [&b"a"[..], b"c", b"d", b"n"]);
     }
 
+    /// A formula block of Slice instructions (of its referenced items in turn: their starts and
+    /// lengths) concatenated.
+    fn sliced_formula(slices: &[(u64, u64)]) -> Vec<u8> {
+        use super::super::{CONCAT, SLICE};
+        let mut d = Vec::new();
+        varint::put(&mut d, slices.len() as u64);
+        slices.iter().for_each(|_| d.push(0));
+        d.extend_from_slice(&[0, 0]);
+        for (i, &(start, len)) in slices.iter().enumerate() {
+            d.push(SLICE);
+            [i as u64, start, len].iter().for_each(|&x| varint::put(&mut d, x));
+        }
+        if slices.len() > 1 {
+            d.push(CONCAT);
+            varint::put(&mut d, slices.len() as u64);
+        }
+        let mut b = Vec::new();
+        formula_block(&mut b, 1, &always_compressed(&mut zstd::zstd_safe::CCtx::create(), &[&d], 3, 1).unwrap());
+        b
+    }
+
+    /// A segment of a file of a [`sliced_formula`] and the non-leaf blocks after it (made by
+    /// hand), taking away other names: its file's name, slices and blocks, and those names.
+    type HandSegment<'a> = (&'a str, &'a [(u64, u64)], &'a [Vec<u8>], &'a [&'a str]);
+
+    /// An archive of segments made by hand ([`HandSegment`]).
+    fn hand_archive(segments: &[HandSegment]) -> Vec<u8> {
+        let enc = Encoder::new(Level::Zstd(3));
+        let mut w = SegmentWriter::new();
+        let mut out = SegmentWriter::header().to_vec();
+        for (k, &(name, slices, items, gone)) in segments.iter().enumerate() {
+            let leaf = w.len();
+            let f = sliced_formula(slices);
+            w.copied(Copied::Leaf(None), f.len());
+            out.extend_from_slice(&f);
+            for b in items {
+                w.copied(Copied::NonLeaf, b.len());
+                out.extend_from_slice(b);
+            }
+            let size = slices.iter().map(|s| s.1).sum();
+            let mut t = Tree { root: Extra::default(), entries: vec![entry(None, name, EntryNode::File(0))] };
+            t.entries.extend(gone.iter().map(|g| entry(None, g, EntryNode::TOMBSTONE)));
+            let contents = [ContentAt { leaf, output: 0, size }];
+            match k + 1 == segments.len() {
+                true => out.extend_from_slice(&w.finish(&enc, &t, &contents).unwrap().0),
+                false => out.extend_from_slice(&w.close(&enc, &t, &contents).unwrap()),
+            }
+        }
+        out
+    }
+
+    /// The files of archive `c` (of top-level files alone), by name.
+    fn top_files(c: &[u8]) -> super::super::Decoded<Vec<(String, Vec<u8>)>> {
+        let Value::Tree(t, files) = decode_value(c, &natives())? else { panic!("a tree") };
+        let mut got: Vec<(String, Vec<u8>)> = (t.entries.iter())
+            .map(|e| {
+                let EntryNode::File(k) = e.node else { panic!("a file") };
+                (String::from_utf8(e.name.clone()).unwrap(), files[k].clone())
+            })
+            .collect();
+        got.sort();
+        Ok(got)
+    }
+
+    /// The file at top-level `name` of archive `c`, opened for it alone ([`open_indexed_at`]).
+    fn looked_up_file(c: &[u8], name: &str) -> super::super::Decoded<Vec<u8>> {
+        use super::super::open_indexed_at;
+        let natives = natives();
+        let a = open_indexed_at(Payload::Plain(c), &natives, 2, &[vec![name.as_bytes().to_vec()]])?;
+        let only = vec![true; a.contents_len()];
+        let got = std::sync::Mutex::new(Vec::new());
+        a.contents_of(1, Some(&only), |_, x| {
+            got.lock().unwrap().push(x);
+            Ok(())
+        })?;
+        let mut got = got.into_inner().unwrap();
+        assert_eq!(got.len(), 1, "{name}");
+        Ok(got.pop().unwrap())
+    }
+
+    /// A non-leaf data block of `d`, uncompressed.
+    fn raw_non_leaf(d: &[u8]) -> Vec<u8> {
+        let mut b = Vec::new();
+        block(&mut b, super::super::NON_LEAF_RAW, &[d, &checksum(d).to_le_bytes()].concat());
+        b
+    }
+
     /// Data pointer blocks (spec, "Data pointer block"): each the non-leaf data block of a
     /// segment before it, read as the whole archive is and as paths are looked up, of a segment
     /// before those read for them too; one of another checksum, or to another pointer or past the
     /// items of its segment, invalid.
     #[test]
     fn data_pointers() {
-        use super::super::{CONCAT, DATA_POINTER, Failure, NON_LEAF_RAW, Payload, SLICE, open_indexed_at};
-        use zstd::zstd_safe::CCtx;
+        use super::super::{DATA_POINTER, Failure};
         const FOX: &[u8] = b"The quick brown fox jumps over the lazy dog. ";
-        let enc = Encoder::new(Level::Zstd(3));
-        // a formula block of Slice instructions (its referenced items, their starts and lengths)
-        // concatenated
-        let formula = |slices: &[(u64, u64)]| {
-            let mut d = Vec::new();
-            varint::put(&mut d, slices.len() as u64);
-            slices.iter().for_each(|_| d.push(0));
-            d.extend_from_slice(&[0, 0]);
-            for (i, &(start, len)) in slices.iter().enumerate() {
-                d.push(SLICE);
-                [i as u64, start, len].iter().for_each(|&x| varint::put(&mut d, x));
-            }
-            if slices.len() > 1 {
-                d.push(CONCAT);
-                varint::put(&mut d, slices.len() as u64);
-            }
-            let mut b = Vec::new();
-            formula_block(&mut b, 1, &always_compressed(&mut CCtx::create(), &[&d], 3, 1).unwrap());
-            b
-        };
         let pointer = |back: u64, ordinal: u64, sum: u64| {
             let mut d = Vec::new();
             varint::put(&mut d, back);
@@ -2170,38 +2236,8 @@ mod tests {
             block(&mut b, DATA_POINTER, &d);
             b
         };
-        let fox = {
-            let mut b = Vec::new();
-            block(&mut b, NON_LEAF_RAW, &[FOX, &checksum(FOX).to_le_bytes()].concat());
-            b
-        };
-        // an archive of segments, each of a file of a formula block and the non-leaf blocks
-        // after it (and the tombstones of names)
-        // (its file's name, slices and non-leaf blocks, and the names it takes away)
-        type Seg<'a> = (&'a str, &'a [(u64, u64)], &'a [Vec<u8>], &'a [&'a str]);
-        let archive = |segments: &[Seg]| {
-            let mut w = SegmentWriter::new();
-            let mut out = SegmentWriter::header().to_vec();
-            for (k, &(name, slices, items, gone)) in segments.iter().enumerate() {
-                let leaf = w.len();
-                let f = formula(slices);
-                w.copied(Copied::Leaf(None), f.len());
-                out.extend_from_slice(&f);
-                for b in items {
-                    w.copied(Copied::NonLeaf, b.len());
-                    out.extend_from_slice(b);
-                }
-                let size = slices.iter().map(|s| s.1).sum();
-                let mut t = Tree { root: Extra::default(), entries: vec![entry(None, name, EntryNode::File(0))] };
-                t.entries.extend(gone.iter().map(|g| entry(None, g, EntryNode::TOMBSTONE)));
-                let contents = [ContentAt { leaf, output: 0, size }];
-                match k + 1 == segments.len() {
-                    true => out.extend_from_slice(&w.finish(&enc, &t, &contents).unwrap().0),
-                    false => out.extend_from_slice(&w.close(&enc, &t, &contents).unwrap()),
-                }
-            }
-            out
-        };
+        let fox = raw_non_leaf(FOX);
+        let archive = hand_archive;
         let sum = checksum(FOX);
         let three = |last: Vec<u8>| {
             archive(&[
@@ -2212,27 +2248,11 @@ mod tests {
         };
         let natives = natives();
         let c = three(pointer(1, 0, sum));
-        let Ok(Value::Tree(t, files)) = decode_value(&c, &natives) else { panic!() };
-        let mut got: Vec<(String, Vec<u8>)> = (t.entries.iter())
-            .map(|e| {
-                let EntryNode::File(k) = e.node else { panic!() };
-                (String::from_utf8(e.name.clone()).unwrap(), files[k].clone())
-            })
-            .collect();
-        got.sort();
         let want = [("b", &b"The quickquick brown fox"[..]), ("c", b"brown fox")];
-        assert_eq!(got, want.map(|(n, d)| (n.to_string(), d.to_vec())));
+        assert_eq!(top_files(&c).unwrap(), want.map(|(n, d)| (n.to_string(), d.to_vec())));
         // a path looked up in the last segment alone, its pointer to the first read for it
         for (path, d) in want {
-            let a = open_indexed_at(Payload::Plain(&c), &natives, 2, &[vec![path.as_bytes().to_vec()]]).unwrap();
-            let only = vec![true; a.contents_len()];
-            let got = std::sync::Mutex::new(Vec::new());
-            a.contents_of(1, Some(&only), |_, x| {
-                got.lock().unwrap().push(x);
-                Ok(())
-            })
-            .unwrap();
-            assert_eq!(got.into_inner().unwrap(), [d.to_vec()], "{path}");
+            assert_eq!(looked_up_file(&c, path).unwrap(), d, "{path}");
         }
         crate::inspect::inspect(&c, false, &|_| None, None).unwrap();
         // another checksum, to the pointer of the segment before, and past the items there
@@ -2245,14 +2265,69 @@ mod tests {
             let c = three(bad);
             let r = decode_value(&c, &natives).map(drop);
             assert!(matches!(&r, Err(Failure::Invalid(e)) if e.contains(what)), "{what}: {r:?}");
-            let a = open_indexed_at(Payload::Plain(&c), &natives, 2, &[vec![b"c".to_vec()]]).unwrap();
-            let only = vec![true; a.contents_len()];
-            let r = a.contents_of(1, Some(&only), |_, _| Ok(()));
+            let r = looked_up_file(&c, "c");
             assert!(matches!(&r, Err(Failure::Invalid(e)) if e.contains(what)), "{what}, looked up: {r:?}");
         }
         // none in the first segment
         let c = archive(&[("a", &[(0, 45)], &[pointer(0, 0, sum)], &[])]);
         assert!(matches!(decode_value(&c, &natives), Err(Failure::Invalid(_))));
+    }
+
+    /// Internal imports (spec, "Import block"): a file moved (imported whole, its old name taken
+    /// away), and imported again in two ranges of that file, itself of an import; read whole and
+    /// as paths are looked up. An import of another checksum, past the end of its file, or of a
+    /// path taken away, invalid.
+    #[test]
+    fn imports() {
+        use super::super::Failure;
+        use sha2::Digest;
+        const FOX: &[u8] = b"The quick brown fox jumps over the lazy dog. ";
+        // an import block of imports of (path, offset, size), each checksummed as of `of`
+        let imports = |of: &[u8], imports: &[(&str, u64, u64)]| {
+            let mut d = Vec::new();
+            varint::put(&mut d, imports.len() as u64);
+            for &(path, offset, size) in imports {
+                d.extend_from_slice(path.as_bytes());
+                d.push(0);
+                varint::put(&mut d, offset);
+                varint::put(&mut d, size);
+                let r = of.get(offset as usize..(offset + size) as usize).unwrap_or(of);
+                d.extend_from_slice(&sha2::Sha512_256::digest(r));
+            }
+            let mut b = Vec::new();
+            block(&mut b, 0x58, &always_compressed(&mut zstd::zstd_safe::CCtx::create(), &[&d], 3, 1).unwrap());
+            b
+        };
+        let three = |last: Vec<u8>| {
+            hand_archive(&[
+                ("a", &[(0, 45)], &[raw_non_leaf(FOX)], &[]),
+                ("b", &[(0, 45)], &[imports(FOX, &[("a", 0, 45)])], &["a"]),
+                ("c", &[(0, 20), (0, 25)], &[last], &[]),
+            ])
+        };
+        let c = three(imports(FOX, &[("b", 0, 20), ("b", 20, 25)]));
+        let want = [("b", FOX), ("c", FOX)];
+        assert_eq!(top_files(&c).unwrap(), want.map(|(n, d)| (n.to_string(), d.to_vec())));
+        for (path, d) in want {
+            assert_eq!(looked_up_file(&c, path).unwrap(), d, "{path}");
+        }
+        crate::inspect::inspect(&c, false, &|_| None, None).unwrap();
+        for (bad, what) in [
+            (imports(b"another", &[("b", 0, 20), ("b", 20, 25)]), "checksum"),
+            (imports(FOX, &[("b", 0, 20), ("b", 30, 25)]), "past the end"),
+            (imports(FOX, &[("a", 0, 20), ("b", 20, 25)]), "not there"),
+        ] {
+            let c = three(bad);
+            let r = decode_value(&c, &natives()).map(drop);
+            assert!(matches!(&r, Err(Failure::Invalid(e)) if e.contains(what)), "{what}: {r:?}");
+            let r = looked_up_file(&c, "c");
+            assert!(matches!(&r, Err(Failure::Invalid(e)) if e.contains(what)), "{what}, looked up: {r:?}");
+            // (the file it does not take as it was)
+            assert_eq!(looked_up_file(&c, "b").unwrap(), FOX);
+        }
+        // none in the first segment: nothing to import
+        let c = hand_archive(&[("a", &[(0, 45)], &[imports(FOX, &[("a", 0, 45)])], &[])]);
+        assert!(matches!(decode_value(&c, &natives()), Err(Failure::Invalid(_))));
     }
 
     #[test]

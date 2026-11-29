@@ -312,7 +312,7 @@ pub fn rewrite_payload(
     // every block, by segment, as it is written again
     let mut segments: Vec<Vec<(usize, usize, Kind)>> = vec![Vec::new()];
     let (mut leaf, mut non_leaf) = (0, 0);
-    for (start, ty, _, size) in frame(&c[HEADER_MAGIC.len()..footer.start]).map_err(fail)? {
+    for (start, ty, data, size) in frame(&c[HEADER_MAGIC.len()..footer.start]).map_err(fail)? {
         let at = HEADER_MAGIC.len() + start;
         let kind = match ty {
             0x10..=0x17 => {
@@ -337,6 +337,16 @@ pub fn rewrite_payload(
             }
             super::DATA_POINTER => {
                 return Err(Error::new("an archive of data pointer blocks is not written again but whole yet"));
+            }
+            // (an item each import: their number first in the block's data)
+            _ if super::import_type(ty).is_some() && whole => {
+                let d = super::decoded(data, true, true).map_err(fail)?;
+                let n = super::leb(&d, &mut 0).map_err(fail)? as usize;
+                non_leaf += n;
+                Kind::NonLeaf(non_leaf - n)
+            }
+            _ if super::import_type(ty).is_some() => {
+                return Err(Error::new("an archive of import blocks is not written again but whole yet"));
             }
             0x51..=0x57 => Kind::Aux(Copied::Dictionary),
             0x61..=0x63 => Kind::Aux(Copied::Module),

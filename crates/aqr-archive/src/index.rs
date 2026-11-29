@@ -18,9 +18,9 @@ use aqr_common::varint;
 use super::JournalPoint;
 use super::tree::{self, Read, Status, Tree};
 use super::{
-    BlockSizes, Blocks, ContentRef, Counts, DATA_POINTER, Decoded, Failure, HEADER_MAGIC, LeafBlock, ModuleSrc,
-    NonLeaf, Payload, Pointer, Resource, SIZE_HINT, Segmented, critical, decoded, decoded_with, defined, dict, invalid,
-    leb, module_of_decoded, opened, pointer_fields, resource, tree_of,
+    BlockSizes, Blocks, ContentRef, Counts, DATA_POINTER, Decoded, Failure, HEADER_MAGIC, Import, LeafBlock, ModuleSrc,
+    NonLeaf, Payload, Pointer, Resource, SIZE_HINT, Segmented, critical, decoded, decoded_with, defined, dict,
+    import_type, imports_of, invalid, leb, module_of_decoded, opened, pointer_fields, resource, tree_of,
 };
 
 /// A segment's blocks as its metadata block tells where they are.
@@ -355,12 +355,14 @@ type Walked = BTreeMap<usize, (usize, usize)>;
 /// What [`Index::blocks_for`] reads as it goes: the segments (those read as the archive was
 /// opened, then those before them that data pointer blocks point to, each the one before the
 /// last, as they are read), the walks over each, the non-leaf items by where they are, and the
-/// module, resource and dictionary blocks.
+/// module, resource and dictionary blocks; the imports of the import blocks read.
 struct Reading<'c> {
     segments: Vec<SegmentIndex>,
     walked: Vec<Walked>,
-    items: BTreeMap<usize, NonLeaf<'c>>,
+    /// (by where their blocks are, and their places in them)
+    items: BTreeMap<(usize, usize), NonLeaf<'c>>,
     aux: Auxiliary<'c>,
+    imports: Vec<Import>,
 }
 
 impl<'c> Index<'c> {
@@ -540,8 +542,17 @@ impl<'c> Index<'c> {
                 0x40..=0x4b => {
                     let seg = r.segments[s].clone();
                     let (data, dict) = self.dictionary_of(&seg, at, data, ty & 0x08 != 0, &mut r.aux)?;
-                    r.items.insert(at, NonLeaf::data(data, ty & 0x0c != 0, dict));
+                    r.items.insert((at, 0), NonLeaf::data(data, ty & 0x0c != 0, dict));
                     n += 1;
+                }
+                _ if let Some(external) = import_type(ty) => {
+                    let prev = r.segments[s].prev;
+                    let prior = (prev >= HEADER_MAGIC.len()).then_some(prev);
+                    for (k, i) in imports_of(&decoded(data, true, true)?, external, prior)?.into_iter().enumerate() {
+                        r.items.insert((at, k), NonLeaf::import(r.imports.len()));
+                        r.imports.push(i);
+                        n += 1;
+                    }
                 }
                 DATA_POINTER => {
                     let (back, ordinal, sum) = pointer_fields(data)?;
@@ -553,19 +564,24 @@ impl<'c> Index<'c> {
                         Failure::Invalid(m) if m == "a referenced block that does not exist" => missing(),
                         e => e,
                     })?;
-                    let target = *r.items.range(start..t_end).nth(want - 1).expect("walked over").1;
+                    let target = *r.items.range((start, 0)..(t_end, 0)).nth(want - 1).expect("walked over").1;
                     if target.pointer.is_some() {
                         return invalid("a data pointer block to another data pointer block");
                     }
+                    if target.import.is_some() {
+                        return invalid("a data pointer block to an import");
+                    }
                     let p = Pointer { segment: s, back, ordinal, sum };
-                    r.items.insert(at, NonLeaf { pointer: Some(p), ..target });
+                    r.items.insert((at, 0), NonLeaf { pointer: Some(p), ..target });
                     n += 1;
                 }
                 _ if critical(ty) && !defined(ty) => {
                     return Err(Failure::Unsupported(format!("a block of an undefined critical type {ty:#x}")));
                 }
                 // spacer, leaf and auxiliary blocks, mirror blocks and undefined non-critical blocks
+                // (and the size hint block of a payload, where a segment's walk starts)
                 0x00..=0x03 | 0x20..=0x37 | 0x50..=0x57 | 0x60..=0x67 | 0x70..=0x77 => {}
+                SIZE_HINT if at == HEADER_MAGIC.len() => {}
                 _ if !critical(ty) => {}
                 0x10..=0x17 => return invalid("a metadata block within a segment"),
                 _ => return invalid(format!("bad block of type {ty:#x}")),
@@ -662,6 +678,7 @@ impl<'c> Index<'c> {
             walked: (0..self.segments.len()).map(|_| Walked::new()).collect(),
             items: BTreeMap::new(),
             aux: Auxiliary::default(),
+            imports: Vec::new(),
         };
         let (mut formulas, mut decoded_formulas) = (Vec::new(), Vec::new());
         let mut firsts = Vec::new();
@@ -675,8 +692,8 @@ impl<'c> Index<'c> {
                 Err(e) => LeafBlock::Bad(e),
             };
         }
-        let Reading { segments: read, items, mut aux, .. } = r;
-        let non_leaf_at: Vec<usize> = items.keys().copied().collect();
+        let Reading { segments: read, items, mut aux, imports, .. } = r;
+        let non_leaf_at: Vec<usize> = items.keys().map(|k| k.0).collect();
         for (l, f) in firsts {
             if let LeafBlock::Formula { non_leaf, .. } = &mut leaves[l] {
                 *non_leaf = non_leaf_at.partition_point(|&b| b < f);
@@ -752,6 +769,7 @@ impl<'c> Index<'c> {
             decoded_formulas,
             non_leaf: items.into_values().collect(),
             non_leaf_at,
+            imports,
             modules,
             resources,
             module_data,

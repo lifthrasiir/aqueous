@@ -3345,8 +3345,8 @@ fn spacer_blocks_of_every_size_field() {
     }
 }
 
-/// read/8: dictionary references to no dictionary block (before the block, or at all), and the
-/// import blocks 58 to 5F, which no reader here takes.
+/// read/8: dictionary references to no dictionary block (before the block, or at all), and
+/// import blocks 58 to 5F of data that is not an import block's.
 #[test]
 fn dictionaries_and_imports_refused() {
     let n = natives();
@@ -3389,7 +3389,7 @@ fn dictionaries_and_imports_refused() {
         });
         assert!(matches!(decode_value(&late, &n), Err(Failure::Invalid(_))), "type {ty:#x} late");
     }
-    // imports, of any size and content, wherever
+    // imports of data not checksummed Zstandard data
     // (the type with a size field of 1 byte, widened by the size of the data)
     for ty in [0x58, 0x5c] {
         for data in [&[][..], &[0u8; 5], &[0xffu8; 300]] {
@@ -3402,10 +3402,7 @@ fn dictionaries_and_imports_refused() {
                 );
             });
             let r = decode_value(&c, &n).map(|_| ());
-            assert!(
-                matches!(&r, Err(Failure::Unsupported(e)) if e.contains("undefined critical type")),
-                "{ty:#x}: {r:?}"
-            );
+            assert!(matches!(&r, Err(Failure::Invalid(_))), "{ty:#x}: {r:?}");
             for r in [
                 open(&c, &n).map(drop),
                 open_indexed(Payload::Plain(&c), &n, 1).map(drop),

@@ -100,6 +100,9 @@ pub struct Archive<'c, 'n> {
     let_go: bool,
     /// The payload decrypted as its data blocks are read, where it is ([`open_decrypting`]).
     sealed: Option<&'c envelope::Decrypting<'c>>,
+    /// The archive as it is read, opened again as it was before a segment to resolve its imports
+    /// ([`Imports`]).
+    payload: Payload<'c>,
 }
 
 /// A journal point of an archive (spec, "`journal`"): the state after a segment, named by a time
@@ -277,6 +280,7 @@ fn open_indexed_with<'c, 'n>(
         items: Vec::new(),
         let_go: false,
         sealed: None,
+        payload: p,
     })
 }
 
@@ -292,6 +296,7 @@ pub fn open_decrypting<'c, 'n>(d: &'c envelope::Decrypting<'c>, runner: &'n dyn 
     // is read (`Contents::ensure`), and let go of after (`Contents::read`)
     let mut a = open_as(unsafe { d.unread() }, runner, true)?;
     a.sealed = Some(d);
+    a.payload = Payload::Sealed(d);
     Ok(a)
 }
 
@@ -349,6 +354,7 @@ fn open_with<'c, 'n>(
         items: Vec::new(),
         let_go: false,
         sealed: None,
+        payload: Payload::Plain(c),
     })
 }
 
@@ -719,8 +725,9 @@ impl<'c, 'n> Archive<'c, 'n> {
         let contents = Contents {
             need: vec![u64::MAX; refs.len()],
             refs: refs.into_iter().map(AtomicUsize::new).collect(),
-            data: blocks.non_leaf.iter().map(|n| Waited::new(Slot::Raw(n.data, n.zstd, n.dict))).collect(),
+            data: blocks.non_leaf.iter().map(|n| Waited::new(slot(n))).collect(),
             pointed: blocks.non_leaf.iter().map(NonLeaf::pointed).collect(),
+            imported: None,
             dictionaries: &blocks.dictionaries,
             tally: &tally,
             let_go: self.let_go,
@@ -734,6 +741,11 @@ impl<'c, 'n> Archive<'c, 'n> {
                     let d = decoded_with(raw, zstd, checked, dict.map(|d| &blocks.dictionaries[d]))?;
                     contents.read(raw);
                     Some(vec![(Ch::of(&d), Vec::new())])
+                }
+                (LeafBlock::Formula { .. }, Some(p))
+                    if p.blocks.iter().any(|&o| blocks.non_leaf[o].import.is_some()) =>
+                {
+                    None
                 }
                 (LeafBlock::Formula { .. }, Some(p)) => eval::hashed(
                     p,
@@ -904,11 +916,15 @@ impl<'c, 'n> Archive<'c, 'n> {
             totals: (data_len, picked.iter().fold(0u64, |a, &i| a.saturating_add(lens[i]))),
         };
         tally.add(0, 0);
+        // (the imports sliced, resolved as they are first sliced)
+        let imports = Imports::new(self, blocks, &refs, threads);
+        let imported = |o: usize| imports.get(o);
         let contents = Contents {
             need,
             refs: refs.into_iter().map(AtomicUsize::new).collect(),
-            data: blocks.non_leaf.iter().map(|n| Waited::new(Slot::Raw(n.data, n.zstd, n.dict))).collect(),
+            data: blocks.non_leaf.iter().map(|n| Waited::new(slot(n))).collect(),
             pointed: blocks.non_leaf.iter().map(NonLeaf::pointed).collect(),
+            imported: Some(&imported),
             dictionaries: &blocks.dictionaries,
             tally: &tally,
             let_go: self.let_go,
@@ -1028,6 +1044,137 @@ impl<'c, 'n> Archive<'c, 'n> {
             }
             Ok(())
         })
+    }
+}
+
+/// The slot of non-leaf item `n` before it is sliced.
+fn slot<'c>(n: &NonLeaf<'c>) -> Slot<'c> {
+    match n.import {
+        Some(_) => Slot::Import,
+        None => Slot::Raw(n.data, n.zstd, n.dict),
+    }
+}
+
+/// The imports of an archive's leaves evaluated (spec, "Resolving an import"), resolved as their
+/// items are first sliced: the archive opened again as it is after the segment before each one's
+/// ([`open_indexed_upto`]), for the paths of those of that segment sliced alone, and the file at
+/// the path evaluated there. The content of a file is kept while imports of it are left to be
+/// resolved (several ranges of a file, each an import).
+pub(crate) struct Imports<'a, 'c, 'n> {
+    archive: &'a Archive<'c, 'n>,
+    blocks: &'a Blocks<'c>,
+    threads: usize,
+    /// By the metadata block of the segment before (that of the imports of the segment after it),
+    /// the archive as it is there, opened for the paths of those imports, with the content at
+    /// each path.
+    priors: Mutex<HashMap<usize, Arc<OnceLock<Decoded<Prior<'c, 'n>>>>>>,
+    /// The files' contents evaluated (by the metadata block before and path), and the imports of
+    /// each left to be resolved.
+    kept: Mutex<Kept>,
+}
+
+/// A file's content, once evaluated for its imports ([`Imports`]).
+type Evaluated = Arc<OnceLock<Decoded<Arc<Vec<u8>>>>>;
+
+/// The files' contents evaluated for imports, by the metadata block before and path, each with
+/// the imports of it left ([`Imports`]).
+type Kept = HashMap<(usize, Vec<Vec<u8>>), (Evaluated, usize)>;
+
+/// An archive as it is after a segment, opened for the paths of the imports of the segment
+/// after it ([`Imports`]): the content of the file at each path (none where it is not a file).
+pub(crate) struct Prior<'c, 'n> {
+    archive: Archive<'c, 'n>,
+    at: HashMap<Vec<Vec<u8>>, Option<usize>>,
+}
+
+impl<'a, 'c, 'n> Imports<'a, 'c, 'n> {
+    /// The imports of the items of `blocks` (of `archive`) sliced, by their slices (`refs`).
+    pub(crate) fn new(archive: &'a Archive<'c, 'n>, blocks: &'a Blocks<'c>, refs: &[usize], threads: usize) -> Self {
+        let mut kept = HashMap::new();
+        for (_, n) in blocks.non_leaf.iter().enumerate().filter(|&(o, _)| refs[o] > 0) {
+            if let Some(i) = n.import
+                && let Some(prior) = blocks.imports[i].prior
+            {
+                kept.entry((prior, blocks.imports[i].path.clone())).or_insert_with(|| (Arc::default(), 0)).1 += 1;
+            }
+        }
+        Imports { archive, blocks, threads, priors: Mutex::default(), kept: Mutex::new(kept) }
+    }
+
+    /// The archive as it is after the segment whose metadata block is at `prior`, opened for the
+    /// paths of the imports sliced of the segment after it.
+    fn prior(&self, prior: usize) -> Decoded<Arc<OnceLock<Decoded<Prior<'c, 'n>>>>> {
+        let cell = self.priors.lock().unwrap().entry(prior).or_default().clone();
+        cell.get_or_init(|| {
+            let mut paths: Vec<Vec<Vec<u8>>> =
+                self.kept.lock().unwrap().keys().filter(|k| k.0 == prior).map(|k| k.1.clone()).collect();
+            paths.sort();
+            let a = self.archive;
+            let archive = open_indexed_with(a.payload, a.runner, self.threads, Some(&paths), Some(prior))?;
+            let t = archive.tree().expect("an archive of a tree");
+            // (each entry by its directory and name)
+            let by: HashMap<(Option<usize>, &[u8]), usize> =
+                t.entries.iter().enumerate().map(|(i, e)| ((e.parent, &e.name[..]), i)).collect();
+            let at = paths
+                .into_iter()
+                .map(|p| {
+                    let mut dir = None;
+                    let mut found = None;
+                    for name in &p {
+                        found = by.get(&(dir, &name[..])).copied();
+                        dir = found;
+                        if found.is_none() {
+                            break;
+                        }
+                    }
+                    let content = match found.map(|i| &t.entries[i].node) {
+                        Some(&EntryNode::File(c)) => Some(c),
+                        _ => None,
+                    };
+                    (p, content)
+                })
+                .collect();
+            Ok(Prior { archive, at })
+        });
+        Ok(cell)
+    }
+
+    /// The imported content of item `o`, an import's.
+    pub(crate) fn get(&self, o: usize) -> Decoded<Vec<u8>> {
+        let i = &self.blocks.imports[self.blocks.non_leaf[o].import.expect("an import's item")];
+        let Some(prior) = i.prior else { return invalid("an import of a file not there") };
+        let cell = self.prior(prior)?;
+        let p = cell.get().expect("initialised").as_ref().map_err(Failure::clone)?;
+        let Some(c) = p.at.get(&i.path).copied().flatten() else { return invalid("an import of a file not there") };
+        let key = (prior, i.path.clone());
+        let file = self.kept.lock().unwrap().get(&key).map(|k| k.0.clone()).unwrap_or_default();
+        let content = file.get_or_init(|| {
+            let only: Vec<bool> = (0..p.archive.contents_len()).map(|k| k == c).collect();
+            let got = Mutex::new(None);
+            p.archive.contents_of(self.threads, Some(&only), |_, d| {
+                *got.lock().unwrap() = Some(Arc::new(d));
+                Ok(())
+            })?;
+            got.into_inner().unwrap().ok_or_else(|| Failure::Invalid("an import of a file not evaluated".into()))
+        });
+        // (let go of once no import of it is left)
+        {
+            let mut kept = self.kept.lock().unwrap();
+            if let Some(k) = kept.get_mut(&key) {
+                k.1 = k.1.saturating_sub(1);
+                if k.1 == 0 {
+                    kept.remove(&key);
+                }
+            }
+        }
+        let content = content.as_ref().map_err(Failure::clone)?;
+        let range = usize::try_from(i.offset)
+            .ok()
+            .zip(usize::try_from(i.size).ok())
+            .and_then(|(s, n)| content.get(s..s.checked_add(n)?))
+            .ok_or_else(|| Failure::Invalid("an import past the end of its file".into()))?;
+        imported_holds(i, range)?;
+        Ok(range.to_vec())
     }
 }
 

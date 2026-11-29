@@ -65,6 +65,8 @@ pub(crate) struct Blocks<'c> {
     pub(crate) non_leaf: Vec<NonLeaf<'c>>,
     /// Where the block of each non-leaf item starts, in the archive.
     pub(crate) non_leaf_at: Vec<usize>,
+    /// The imports of the import blocks ([`NonLeaf::import`]).
+    pub(crate) imports: Vec<Import>,
     pub(crate) modules: Vec<ModuleSrc>,
     pub(crate) resources: Vec<Resource>,
     /// The data of each module and resource block as stored, for ModuleBytes and ResourceBytes
@@ -106,18 +108,25 @@ impl Blocks<'_> {
 
 /// A non-leaf item (spec, "Content blocks"): the data of the non-leaf data block that holds it
 /// as it is in the archive, whether it is Zstandard data, and its dictionary; of a data pointer
-/// block, those of the block it points to, once resolved ([`resolve_pointers`]).
+/// block, those of the block it points to, once resolved ([`resolve_pointers`]); of an import,
+/// none, but the import (by index among the archive's).
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct NonLeaf<'c> {
     pub(crate) data: &'c [u8],
     pub(crate) zstd: bool,
     pub(crate) dict: Option<usize>,
     pub(crate) pointer: Option<Pointer>,
+    pub(crate) import: Option<usize>,
 }
 
 impl<'c> NonLeaf<'c> {
     pub(crate) fn data(data: &'c [u8], zstd: bool, dict: Option<usize>) -> Self {
-        NonLeaf { data, zstd, dict, pointer: None }
+        NonLeaf { data, zstd, dict, pointer: None, import: None }
+    }
+
+    /// The item of import `i`.
+    pub(crate) fn import(i: usize) -> Self {
+        NonLeaf { data: &[], zstd: false, dict: None, pointer: None, import: Some(i) }
     }
 
     /// The checksum its content is to have where it is of a data pointer block: the checksum
@@ -139,6 +148,80 @@ pub(crate) struct Pointer {
 
 /// The block type of a data pointer block.
 pub(crate) const DATA_POINTER: u64 = 0x68;
+
+/// An internal import (spec, "Import block"): a byte range of the file at a path of the archive
+/// as it is after the segments before the import's, where the metadata block of the one just
+/// before it is (none for the first segment, whose preceding result is empty); and the
+/// SHA-512/256 of those bytes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Import {
+    pub(crate) prior: Option<usize>,
+    /// The path's names (as entry names are encoded), none for the root.
+    pub(crate) path: Vec<Vec<u8>>,
+    pub(crate) offset: u64,
+    pub(crate) size: u64,
+    pub(crate) checksum: [u8; 32],
+}
+
+/// Whether block type `ty` is of an import block, and of an external one.
+pub(crate) fn import_type(ty: u64) -> Option<bool> {
+    (0x58..=0x5f).contains(&ty).then_some(ty & 0x04 != 0)
+}
+
+/// The imports of the decoded data `d` of an internal import block (spec, "Import block"), of a
+/// segment whose preceding one's metadata block is at `prior`. An external one (`external`) is
+/// invalid: no archive read here is an overlay archive.
+pub(crate) fn imports_of(d: &[u8], external: bool, prior: Option<usize>) -> Decoded<Vec<Import>> {
+    if external {
+        return invalid("an external import block in a standalone archive");
+    }
+    let mut at = 0;
+    let n = leb(d, &mut at)?;
+    if n == 0 {
+        return invalid("an import block of no imports");
+    }
+    let mut out = Vec::new();
+    for _ in 0..n {
+        let Some(end) = d.get(at..).and_then(|r| r.iter().position(|&b| b == 0)) else {
+            return invalid("truncated import block");
+        };
+        let raw = &d[at..at + end];
+        at += end + 1;
+        let mut path = Vec::new();
+        if !raw.is_empty() {
+            for name in raw.split(|&b| b == b'/') {
+                if !tree::valid_name(name) {
+                    return invalid("an import path of a name not allowed");
+                }
+                path.push(name.to_vec());
+            }
+        }
+        let (offset, size) = (leb(d, &mut at)?, leb(d, &mut at)?);
+        let checksum: [u8; 32] = d
+            .get(at..at + 32)
+            .and_then(|c| c.try_into().ok())
+            .ok_or_else(|| Failure::Invalid("truncated import block".into()))?;
+        at += 32;
+        out.push(Import { prior, path, offset, size, checksum });
+    }
+    if at != d.len() {
+        return invalid("an import block of bytes after its imports");
+    }
+    Ok(out)
+}
+
+/// Whether `content` is the imported content of import `i`: of its size and checksum.
+pub(crate) fn imported_holds(i: &Import, content: &[u8]) -> Decoded<()> {
+    use sha2::Digest;
+    if content.len() as u64 != i.size {
+        return invalid("an import of another size than its file's range");
+    }
+    let sum: [u8; 32] = sha2::Sha512_256::digest(content).into();
+    if !sum_holds(sum, i.checksum) {
+        return invalid("an import of another checksum than its content's");
+    }
+    Ok(())
+}
 
 /// The fields of a data pointer block of data `d`: segments back, ordinal, checksum.
 pub(crate) fn pointer_fields(d: &[u8]) -> Decoded<(u64, u64, u64)> {
@@ -179,6 +262,9 @@ pub(crate) fn resolve_pointers(b: &mut Blocks) -> Decoded<()> {
         let t = b.non_leaf[o];
         if t.pointer.is_some() {
             return invalid("a data pointer block to another data pointer block");
+        }
+        if t.import.is_some() {
+            return invalid("a data pointer block to an import");
         }
         b.non_leaf[i] = NonLeaf { pointer: Some(p), ..t };
     }
@@ -244,6 +330,7 @@ pub(crate) fn parse(d: &[u8], base: usize, size_hint: u64, metadata: bool, seale
         decoded_formulas: Vec::new(),
         non_leaf: Vec::new(),
         non_leaf_at: Vec::new(),
+        imports: Vec::new(),
         modules: Vec::new(),
         resources: Vec::new(),
         module_data: Vec::new(),
@@ -269,6 +356,8 @@ pub(crate) fn parse(d: &[u8], base: usize, size_hint: u64, metadata: bool, seale
         resources: b.resources.len(),
         dictionaries: b.dictionaries.len(),
     };
+    // (where the metadata block before the blocks is: the preceding segment's, of imports)
+    let mut prior = None;
     for (start, ty, data, size) in framed {
         let at = base + start + HEADER_MAGIC.len();
         // (a dictionary of the segment's, by its index in it)
@@ -303,9 +392,20 @@ pub(crate) fn parse(d: &[u8], base: usize, size_hint: u64, metadata: bool, seale
                 let (back, ordinal, sum) = pointer_fields(data)?;
                 let segment = b.segments.len();
                 let p = Pointer { segment, back, ordinal, sum };
-                b.non_leaf.push(NonLeaf { data: &[], zstd: false, dict: None, pointer: Some(p) });
+                b.non_leaf.push(NonLeaf { pointer: Some(p), ..NonLeaf::data(&[], false, None) });
                 b.non_leaf_at.push(at);
                 b.sizes.non_leaf.push(size);
+            }
+            // import blocks: `0101 1ess`, of an item each import (the block's bytes those of the
+            // first)
+            0x58..=0x5f => {
+                let imports = imports_of(&decoded(data, true, true)?, ty & 0x04 != 0, prior)?;
+                for (k, i) in imports.into_iter().enumerate() {
+                    b.non_leaf.push(NonLeaf::import(b.imports.len()));
+                    b.imports.push(i);
+                    b.non_leaf_at.push(at);
+                    b.sizes.non_leaf.push(if k == 0 { size } else { 0 });
+                }
             }
             // a shorthand block: the hash of a registered dictionary
             0x50 => return resource("registered dictionaries are not supported yet"),
@@ -360,6 +460,7 @@ pub(crate) fn parse(d: &[u8], base: usize, size_hint: u64, metadata: bool, seale
             // mirror blocks and undefined non-critical blocks, not read
             _ if !critical(ty) => {}
             0x10..=0x17 if metadata => {
+                prior = Some(at);
                 let end = counts(&b);
                 let m = Some((at, decoded(data, ty & 0x04 != 0, true)?));
                 b.segments.push(Segmented { first, end, metadata: m });
@@ -438,7 +539,7 @@ pub(crate) fn defined(ty: u64) -> bool {
             | 0x10..=0x17
             | 0x20..=0x37
             | 0x40..=0x4b
-            | 0x50..=0x57
+            | 0x50..=0x5f
             | 0x60..=0x68
             | 0x70..=0x77
             | HEADER_TYPE

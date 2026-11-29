@@ -322,15 +322,19 @@ What the READMEs may not say up front: how each was made and what is left in bri
   footer after the old one, then makes the old one a spacer block by its first 2 bytes; a stop
   (first Ctrl-C) ends the archive as it is, telling what it left out (`segment-status`). Not with
   `-P` (nonces) nor `-A` (Mirroring owns the footer), which end as they are but do not commit.
-- aqr-archive's decoder (`defined()` in `src/parse.rs`) does not accept import blocks 58–5F,
-  though the spec has them. Implement them together with import resolution and overlays when
-  extraction work starts, not by just adding them to `defined()`.
+- Internal import blocks (58–5B) are read (`parse::Import`, an item each import); external ones
+  (5C–5F) are invalid, as no overlay archive is read. An import is resolved as its item is first
+  sliced (`open::Imports`): the archive opened again as it is after the segment before the
+  import's (`open_indexed_upto`, for the paths of that segment's imports sliced), the file
+  evaluated there and kept while ranges of it are left to be imported, its range checked by
+  SHA-512/256. Chains of imports resolve so too. A content hash (`Archive::hashed_leaves`) is
+  not told of a leaf of imports.
 - Data pointer blocks (68) are read: an item of a non-leaf data block of an earlier segment
   (`parse::NonLeaf`, its data that block's, its checksum compared as it is decoded). Read whole,
   they are resolved once all segments are parsed (`resolve_pointers`); for some paths
   (`index.rs`), as their walk reaches them, the segments before those read for the paths read
-  then (`Index::segment_back`). `--convert` copies them; the other rewrites refuse them. No
-  encoder writes them yet.
+  then (`Index::segment_back`). `--convert` copies them, and import blocks too; the other
+  rewrites refuse both. No encoder writes them yet.
 - Near-duplicate files: reference coding in aqr-png, multi-output formulas (`Node::Output`,
   `Node::Patch`), png-set and generic per-class patches (`Formula::merge_classes`;
   `docs/xform-design.md` §4.6). Left: a byte bound on the dependency closure of top-level entries

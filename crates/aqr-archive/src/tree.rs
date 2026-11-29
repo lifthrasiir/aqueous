@@ -286,7 +286,7 @@ fn wtf8(d: &[u8]) -> bool {
 }
 
 /// Whether encoded `name` is an entry name the spec allows.
-fn valid_name(name: &[u8]) -> bool {
+pub(crate) fn valid_name(name: &[u8]) -> bool {
     let (bytes, raw) = name_bytes(name);
     !bytes.is_empty()
         && !bytes.iter().any(|&b| b == 0 || b == b'/')

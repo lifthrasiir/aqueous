@@ -470,6 +470,9 @@ pub(crate) struct Contents<'c, 't> {
     pub(crate) need: Vec<u64>,
     /// Of each item of a data pointer block, the checksum it tells ([`NonLeaf::pointed`]).
     pub(crate) pointed: Vec<Option<u64>>,
+    /// What gives the imported content of an import's item (by its index), where imports are
+    /// resolved ([`Imports`]).
+    pub(crate) imported: Option<&'t (dyn Fn(usize) -> Decoded<Vec<u8>> + Sync)>,
     /// Told of the blocks as they are decoded.
     pub(crate) tally: &'t Tally<'t>,
     /// Whether the pages of a block are let go of once it is read ([`Archive::let_go_read`]).
@@ -535,6 +538,8 @@ impl Tally<'_> {
 /// first sliced (or being decoded ahead), then decoded until no slice of it is left.
 pub(crate) enum Slot<'c> {
     Raw(&'c [u8], bool, Option<usize>),
+    /// An import's, resolved as it is first sliced.
+    Import,
     Ahead,
     Decoded(Arc<Vec<u8>>),
     Gone,
@@ -546,6 +551,10 @@ impl<'c> Contents<'c, '_> {
         let mut s = self.data[o].lock().unwrap();
         while let Slot::Ahead = *s {
             s = self.data[o].wait(s).unwrap();
+        }
+        if let Slot::Import = *s {
+            let Some(imported) = self.imported else { return resource("imports are not resolved here") };
+            *s = Slot::Decoded(Arc::new(imported(o)?));
         }
         if let Slot::Raw(d, zstd, dict) = *s {
             self.ensure(d)?;
