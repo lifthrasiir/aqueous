@@ -1,0 +1,32 @@
+# A resource block has to precede the formula block listing it: here the only resource block of
+# the segment follows it (and no formula block uses it).
+{
+  "title": "A resource block after the formula block listing it",
+  "spec": ["#F8", "#block-order"],
+  "archive": {
+    "header_magic": "HEADER_MAGIC",
+    "blocks": [
+      80001(["@f", {"type": 0x70, "data": {"formula_data": {
+        "compression_params": {"window_descriptor": 0},
+        "data": {"decoded": {
+          "block_ordinal_deltas": [],
+          "resource_indices": [0],
+          "instructions": [
+            {"opcode": "ResourceBytes", "resource_bytes_resource": 0, "resource_bytes_size": 17},
+          ],
+        }},
+      }}}]),
+      {"type": 0x64, "data": {"compressed_data": {
+        "compression_params": {"window_descriptor": 0},
+        "data": {"decoded": 'res'},
+      }}},
+      80001(["@meta", {"type": 0x10, "data": {"uncompressed_data": {"data": {
+        "entry_parents": [],
+        "file_params": [{"file_offset": ["@f", "@meta"]}],
+        "entries": [{"entry_name": "a", "original_size": 17}],
+      }}}}]),
+    ],
+    "footer_magic": "FOOTER_MAGIC",
+  },
+  "interpreted": "invalid",
+}
