@@ -1,0 +1,35 @@
+# The registered module bcj-delta@1 (by its shorthand block) applied with a memory limit under its
+# memories (an input and an output of a page each): a resource failure even where the decompressor
+# has an implementation of its own.
+{
+  "title": "A registered module over its memory limit, by its shorthand block",
+  "spec": ["#M8"],
+  "level": 1,
+  "requires": [h'2d07cd639eadb1f671367f73a37ef64270dc4e1b324604832ea22cb5194bb9c2'],
+  "archive": {
+    "header_magic": "HEADER_MAGIC",
+    "blocks": [
+      {"type": 0x60, "data": h'2d07cd639eadb1f671367f73a37ef64270dc4e1b324604832ea22cb5194bb9c2'},
+      80001(["@f", {"type": 0x70, "data": {"formula_data": {
+        "compression_params": {"window_descriptor": 0},
+        "data": {"decoded": {
+          "block_ordinal_deltas": [],
+          "module_indices": [0],
+          "instructions": [
+            {"opcode": "Literal", "literal_data": 'abc'},
+            {"opcode": "Apply", "apply_module": 0, "apply_resources": [], "apply_params": h'00',
+             "apply_memory_limit": 65536, "apply_task_limits": [], "apply_num_inputs": 1,
+             "apply_output_sizes": [3]},
+          ],
+        }},
+      }}}]),
+      80001(["@meta", {"type": 0x10, "data": {"uncompressed_data": {"data": {
+        "entry_parents": [],
+        "file_params": [{"file_offset": ["@f", "@meta"]}],
+        "entries": [{"entry_name": "a", "original_size": undefined}],
+      }}}}]),
+    ],
+    "footer_magic": "FOOTER_MAGIC",
+  },
+  "interpreted": "resource",
+}
