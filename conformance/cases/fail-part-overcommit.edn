@@ -1,7 +1,7 @@
 # aqr_commit goes no further than the output's declared size (data/part-overcommit.wat).
 {
   "title": "A commit past the output",
-  "spec": ["#module-execution", "#insn-apply"],
+  "spec": ["#module-execution"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

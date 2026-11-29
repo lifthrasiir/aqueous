@@ -2,7 +2,7 @@
 # formula-patch.edn (by zstd --patch-from) of its source cut short.
 {
   "title": "A patch reaching past its source",
-  "spec": ["#insn-patch"],
+  "spec": ["#F45"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

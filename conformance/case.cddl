@@ -38,7 +38,8 @@
 
 aqr-case = {
   ? "title": tstr,
-  ? "spec": [+ tstr],                 ; anchors of the sections tested, e.g. "#insn-apply"
+  ? "spec": [+ tstr],                 ; what is tested: requirement numbers ("#F12"), section
+                                      ; anchors ("#module-execution") where not numbered yet
   ? "level": 0..2,                    ; the conformance level needed to get `interpreted`
   ? "requires": [* registered-hash],  ; registry entries a decompressor has to know
   ? "leading": bytes,                 ; bytes before the archive in the file (locating an archive)

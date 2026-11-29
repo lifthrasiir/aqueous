@@ -2,7 +2,7 @@
 # the memory limit counts the windows, two pages, not the data.
 {
   "title": "A part module",
-  "spec": ["#module-execution", "#insn-apply"],
+  "spec": ["#module-execution"],
   "level": 2,
   "archive": {
     "header_magic": "HEADER_MAGIC",

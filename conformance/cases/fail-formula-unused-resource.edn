@@ -1,7 +1,7 @@
 # Each resource a formula block lists has to be used by an instruction.
 {
   "title": "A listed resource no instruction uses",
-  "spec": ["#formula-data"],
+  "spec": ["#F11"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

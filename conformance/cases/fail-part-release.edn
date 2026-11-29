@@ -1,7 +1,7 @@
 # aqr_release goes no further than what was requested (data/part-release.wat).
 {
   "title": "A release past the request",
-  "spec": ["#module-execution", "#insn-apply"],
+  "spec": ["#module-execution"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

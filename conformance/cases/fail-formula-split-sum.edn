@@ -1,7 +1,7 @@
 # The sizes of a Split have to add up to the length of what it splits.
 {
   "title": "Split sizes not adding up",
-  "spec": ["#insn-split"],
+  "spec": ["#F38"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

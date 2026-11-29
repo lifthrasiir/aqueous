@@ -1,7 +1,7 @@
 # ResourceBytes pushes the data of a resource block as stored, not its decoded data.
 {
   "title": "ResourceBytes",
-  "spec": ["#insn-resource-bytes", "#resource-block"],
+  "spec": ["#F24", "#resource-block"],
   "level": 0,
   "archive": {
     "header_magic": "HEADER_MAGIC",

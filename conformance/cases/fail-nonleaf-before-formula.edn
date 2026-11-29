@@ -1,7 +1,7 @@
 # A non-leaf block follows the formula blocks referencing it; one before is no item of them.
 {
   "title": "A non-leaf block before its formula block",
-  "spec": ["#block-order", "#formula-data"],
+  "spec": ["#block-order", "#F3", "#F4"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

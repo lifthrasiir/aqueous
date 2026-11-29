@@ -1,7 +1,7 @@
 # A module applied: its output is its input (data/copy.wat), checked by an output checksum.
 {
   "title": "A module applied",
-  "spec": ["#insn-apply", "#module-execution", "#module-block"],
+  "spec": ["#F34", "#module-execution", "#module-block"],
   "level": 2,
   "archive": {
     "header_magic": "HEADER_MAGIC",

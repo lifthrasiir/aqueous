@@ -1,7 +1,7 @@
 # A spawn names a class of the module (data/tasks-class.wat).
 {
   "title": "A spawn of no class",
-  "spec": ["#tasks", "#module-execution", "#insn-apply"],
+  "spec": ["#tasks", "#module-execution"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

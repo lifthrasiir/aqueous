@@ -1,7 +1,7 @@
 # A formula block of a Literal instruction alone.
 {
   "title": "A formula of a literal",
-  "spec": ["#formula-block", "#formula-data", "#insn-literal", "#formula-evaluation"],
+  "spec": ["#F17", "#F50"],
   "level": 0,
   "archive": {
     "header_magic": "HEADER_MAGIC",

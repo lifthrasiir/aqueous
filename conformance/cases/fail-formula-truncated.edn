@@ -1,7 +1,7 @@
 # An instruction cut short at the end of the formula data.
 {
   "title": "A truncated instruction",
-  "spec": ["#formula-data", "#insn-literal"],
+  "spec": ["#F9"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

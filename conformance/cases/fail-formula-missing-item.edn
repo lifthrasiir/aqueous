@@ -1,7 +1,7 @@
 # A referenced item has to exist among the non-leaf items after the formula block.
 {
   "title": "A referenced item that doesn't exist",
-  "spec": ["#formula-data"],
+  "spec": ["#F4"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

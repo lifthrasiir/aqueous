@@ -1,7 +1,7 @@
 # A part module can't request more of an input than its window holds (data/part-greedy.wat).
 {
   "title": "A request past the window",
-  "spec": ["#module-execution", "#insn-apply"],
+  "spec": ["#module-execution"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

@@ -1,7 +1,7 @@
 # Slices of the non-leaf blocks after a formula block, concatenated.
 {
   "title": "Slices of non-leaf blocks",
-  "spec": ["#formula-data", "#insn-slice", "#insn-concat", "#content-blocks", "#block-order"],
+  "spec": ["#F29", "#F35", "#content-blocks", "#block-order"],
   "level": 0,
   "archive": {
     "header_magic": "HEADER_MAGIC",

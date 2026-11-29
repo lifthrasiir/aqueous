@@ -1,7 +1,7 @@
 # A module importing a function not of the interface. (data/bad-import.wat)
 {
   "title": "A module of an unknown import",
-  "spec": ["#insn-apply", "#module-execution", "#module-block"],
+  "spec": ["#module-execution", "#module-block"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

@@ -1,7 +1,7 @@
 # Checksum instructions covering each output, brought to the top by Swap and back.
 {
   "title": "Output checksums",
-  "spec": ["#insn-checksum", "#insn-swap"],
+  "spec": ["#F48", "#F26"],
   "level": 0,
   "archive": {
     "header_magic": "HEADER_MAGIC",

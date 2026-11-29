@@ -1,7 +1,7 @@
 # Entry names are equal only when their encodings and bytes are.
 {
   "title": "Names told apart by encoding and bytes",
-  "spec": ["#archive-model", "#entry-names"],
+  "spec": ["#archive-model"],
   "level": 0,
   "archive": {
     "header_magic": "HEADER_MAGIC",

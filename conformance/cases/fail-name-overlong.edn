@@ -1,7 +1,7 @@
 # WTF-8, as UTF-8, has no overlong encodings: C0 AF is not `/`.
 {
   "title": "An overlong encoding in an entry name",
-  "spec": ["#entry-names", "#archive-model"],
+  "spec": ["#archive-model"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

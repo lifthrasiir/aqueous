@@ -2,7 +2,7 @@
 # (data/channel-not-gang.wat).
 {
   "title": "A channel and a spawn not of a gang",
-  "spec": ["#tasks", "#module-execution", "#insn-apply"],
+  "spec": ["#tasks", "#module-execution"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

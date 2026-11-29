@@ -1,7 +1,7 @@
 # An Apply gives a task limit for each class of the module, which has none.
 {
   "title": "Task limits for a module of no classes",
-  "spec": ["#insn-apply", "#module-execution", "#module-block"],
+  "spec": ["#F33", "#module-execution", "#module-block"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

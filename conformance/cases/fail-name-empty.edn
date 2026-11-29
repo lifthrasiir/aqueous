@@ -1,7 +1,7 @@
 # An entry name isn't empty.
 {
   "title": "An empty entry name",
-  "spec": ["#entry-names", "#archive-model"],
+  "spec": ["#archive-model"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

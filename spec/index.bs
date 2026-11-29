@@ -20,6 +20,35 @@ td:has(+td>a[href="#type-offset"])>dfn {
 a[href="#type-offset"] {
   font-style: italic;
 }
+/* Numbers of requirements (see Conformance), each a link to itself. */
+a.req {
+  font: 0.75em/1 ui-monospace, monospace;
+  color: var(--text, inherit);
+  opacity: 0.6;
+  text-decoration: none;
+  border: none;
+  margin-right: 0.3em;
+  vertical-align: 0.15em;
+  &:hover, &:active { opacity: 1; text-decoration: underline; }
+  /* What a number of several in a sentence stands for, shown above it (also by a tap). */
+  &[title] { position: relative; }
+  &[title]:is(:hover, :active)::after {
+    content: attr(title);
+    position: absolute;
+    left: 0;
+    bottom: calc(100% + 0.4em);
+    z-index: 10;
+    width: max-content;
+    max-width: 20em;
+    padding: 0.3em 0.5em;
+    border-radius: 0.3em;
+    background: var(--text, black);
+    color: var(--bg, white);
+    font: 0.9rem/1.3 system-ui, sans-serif;
+    white-space: normal;
+    pointer-events: none;
+  }
+}
 svg.pikchr {
   max-width: 100%;
   height: auto;
@@ -2317,9 +2346,9 @@ Its data consists of the following:
   </tbody>
 </table>
 
-If a dictionary is in use, its <em>0-based</em> index is specified as [=formula/dictionary_index=], as in data blocks.
+<a class=req id=F1 href=#F1>F1</a>If a dictionary is in use, its <em>0-based</em> index is specified as [=formula/dictionary_index=], as in data blocks.
 
-[=formula/num_outputs=] is the number of outputs of the formula block, which MUST be at least 1 ([[#formula-evaluation]]).
+<a class=req id=F2 href=#F2>F2</a>[=formula/num_outputs=] is the number of outputs of the formula block, which MUST be at least 1 ([[#formula-evaluation]]).
 
 <div class=note>
   Every instruction pops and pushes a number of items that its operands give,
@@ -2386,19 +2415,19 @@ and the byte sequences remaining on the stack after the last instruction are the
 [=formula/block_ordinal_deltas=] lists the [=non-leaf items=] referenced by the formula block.
 Despite their names, [=formula/num_blocks=], [=formula/block_ordinal_deltas=] and [=formula/slice_block=] count non-leaf items,
 which are blocks (non-leaf data blocks and data pointer blocks) except for [=import/import|imports=].
-Their <em>0-based</em> ordinals among the non-leaf items supplied by the non-leaf blocks following the formula block
+<a class=req id=F3 href=#F3>F3</a>Their <em>0-based</em> ordinals among the non-leaf items supplied by the non-leaf blocks following the formula block
 within the [=segment=], in the order of appearance,
 are |o|<sub>0</sub> = [=formula/block_ordinal_deltas=][0] and
 |o|<sub>|i|</sub> = |o|<sub>|i| - 1</sub> + [=formula/block_ordinal_deltas=][|i|] + 1 for |i| ≥ 1,
 so the ordinals are strictly increasing.
-The |i|-th <dfn>referenced item</dfn> is the non-leaf item with the ordinal |o|<sub>|i|</sub>, which MUST exist.
+<a class=req id=F4 href=#F4>F4</a>The |i|-th <dfn>referenced item</dfn> is the non-leaf item with the ordinal |o|<sub>|i|</sub>, which MUST exist.
 
 [=formula/resource_indices=] and [=formula/module_indices=] list the resource and module blocks
 referenced by the formula block, as <em>0-based</em> indices within the [=segment=] ([[#content-blocks]]).
-Each of them MUST refer to an existing block, which precedes the formula block by [[#block-order]].
+<a class=req id=F5 href=#F5 title="module_indices: an existing module block">F5</a><a class=req id=F6 href=#F6 title="resource_indices: an existing resource block">F6</a><a class=req id=F7 href=#F7 title="module_indices: a module block preceding the formula block">F7</a><a class=req id=F8 href=#F8 title="resource_indices: a resource block preceding the formula block">F8</a>Each of them MUST refer to an existing block, which precedes the formula block by [[#block-order]].
 
-[=formula/instructions=] fill the rest of [=formula/formula_data=].
-Each item or block listed in the above lists MUST be used by at least one instruction,
+<a class=req id=F9 href=#F9>F9</a>[=formula/instructions=] fill the rest of [=formula/formula_data=].
+<a class=req id=F10 href=#F10 title="every referenced item used">F10</a><a class=req id=F11 href=#F11 title="every listed resource used">F11</a><a class=req id=F12 href=#F12 title="every listed module used">F12</a>Each item or block listed in the above lists MUST be used by at least one instruction,
 and is said to be referenced by the formula block only in that case.
 
 <div class=note>
@@ -2416,7 +2445,7 @@ and is said to be referenced by the formula block only in that case.
 
 Each <dfn>instruction</dfn> consists of an <dfn>opcode</dfn> of type [=u8=] followed by its operands,
 whose structure is determined by the opcode as described in the following sections.
-[=formula/opcode=] MUST be one of the following:
+<a class=req id=F13 href=#F13>F13</a>[=formula/opcode=] MUST be one of the following:
 
 <table class=data>
   <thead>
@@ -2498,7 +2527,7 @@ and 20<sub>16</sub> through 2F<sub>16</sub> check them.
 Other opcodes are reserved.
 Opcode 11<sub>16</sub> is reserved as well: it was an earlier Apply instruction, which gave no [=task limits=],
 and a decoder MUST NOT give it another meaning.
-A formula with the opcode 11<sub>16</sub> is an [=invalid archive=] failure.
+<a class=req id=F14 href=#F14>F14</a>A formula with the opcode 11<sub>16</sub> is an [=invalid archive=] failure.
 
 Issue: A reference to a preceding block in the same segment, e.g. to patch a file stored earlier in the segment, is not yet defined.
 A reference to another file is made by an [=import/import=] ([[#import-block]]) rather than by an instruction,
@@ -2528,13 +2557,13 @@ and an item of an import block by decoding that block.
 
 To <dfn>execute an instruction</dfn> on a stack, which is a [=list=] of [=byte sequences=] whose last item is the top,
 perform the steps described for its [=formula/opcode=] in the following sections.
-To pop |n| items, the stack MUST have at least |n| items,
+<a class=req id=F15 href=#F15>F15</a>To pop |n| items, the stack MUST have at least |n| items,
 and the last |n| items are removed from the stack and used in their order in the stack.
 
 <h4 id=insn-nop>
 Nop instruction</h4>
 
-Opcode 00<sub>16</sub> denotes a **Nop instruction**, which has no operands and does nothing.
+<a class=req id=F16 href=#F16>F16</a>Opcode 00<sub>16</sub> denotes a **Nop instruction**, which has no operands and does nothing.
 
 <h4 id=insn-literal>
 Literal instruction</h4>
@@ -2557,7 +2586,7 @@ Opcode 01<sub>16</sub> denotes a **Literal instruction**. Its operands consist o
   </tbody>
 </table>
 
-It pushes [=formula/literal_data=].
+<a class=req id=F17 href=#F17>F17</a>It pushes [=formula/literal_data=].
 
 <h4 id=insn-module-bytes>
 ModuleBytes instruction</h4>
@@ -2581,11 +2610,11 @@ Opcode 02<sub>16</sub> denotes a **ModuleBytes instruction**. Its operands consi
 </table>
 
 <ol class=algorithm>
-    1. [=formula/module_bytes_module=] MUST be less than [=formula/num_modules=].
+    1. <a class=req id=F18 href=#F18>F18</a>[=formula/module_bytes_module=] MUST be less than [=formula/num_modules=].
     2. Let |b| be the module block at [=formula/module_indices=][[=formula/module_bytes_module=]].
-        |b| MUST NOT be a [=shorthand block=].
-    3. The length of [=block/data=] of |b| MUST be [=formula/module_bytes_size=].
-    4. Push [=block/data=] of |b|.
+        <a class=req id=F19 href=#F19>F19</a>|b| MUST NOT be a [=shorthand block=].
+    3. <a class=req id=F20 href=#F20>F20</a>The length of [=block/data=] of |b| MUST be [=formula/module_bytes_size=].
+    4. <a class=req id=F21 href=#F21>F21</a>Push [=block/data=] of |b|.
 </ol>
 
 <h4 id=insn-resource-bytes>
@@ -2610,10 +2639,10 @@ Opcode 03<sub>16</sub> denotes a **ResourceBytes instruction**. Its operands con
 </table>
 
 <ol class=algorithm>
-    1. [=formula/resource_bytes_resource=] MUST be less than [=formula/num_resources=].
+    1. <a class=req id=F22 href=#F22>F22</a>[=formula/resource_bytes_resource=] MUST be less than [=formula/num_resources=].
     2. Let |b| be the resource block at [=formula/resource_indices=][[=formula/resource_bytes_resource=]].
-    3. The length of [=block/data=] of |b| MUST be [=formula/resource_bytes_size=].
-    4. Push [=block/data=] of |b|.
+    3. <a class=req id=F23 href=#F23>F23</a>The length of [=block/data=] of |b| MUST be [=formula/resource_bytes_size=].
+    4. <a class=req id=F24 href=#F24>F24</a>Push [=block/data=] of |b|.
 </ol>
 
 <div class=note>
@@ -2654,8 +2683,8 @@ Opcode 0F<sub>16</sub> denotes a **Swap instruction**. Its operands consist of t
   </tbody>
 </table>
 
-The stack MUST have more than [=formula/swap_depth=] items.
-It exchanges the top of the stack with the item [=formula/swap_depth=] items below it.
+<a class=req id=F25 href=#F25>F25</a>The stack MUST have more than [=formula/swap_depth=] items.
+<a class=req id=F26 href=#F26>F26</a>It exchanges the top of the stack with the item [=formula/swap_depth=] items below it.
 
 <h4 id=insn-slice>
 Slice instruction</h4>
@@ -2682,10 +2711,10 @@ Opcode 10<sub>16</sub> denotes a **Slice instruction**. Its operands consist of 
 </table>
 
 <ol class=algorithm>
-    1. [=formula/slice_block=] MUST be less than [=formula/num_blocks=].
+    1. <a class=req id=F27 href=#F27>F27</a>[=formula/slice_block=] MUST be less than [=formula/num_blocks=].
     2. Let |c| be the [=stored content=] of the [=formula/slice_block=]-th [=referenced item=].
-    3. [=formula/slice_start=] + [=formula/slice_length=] MUST be at most the length of |c|.
-    4. Push the bytes of |c| in [[=formula/slice_start=], [=formula/slice_start=] + [=formula/slice_length=]).
+    3. <a class=req id=F28 href=#F28>F28</a>[=formula/slice_start=] + [=formula/slice_length=] MUST be at most the length of |c|.
+    4. <a class=req id=F29 href=#F29>F29</a>Push the bytes of |c| in [[=formula/slice_start=], [=formula/slice_start=] + [=formula/slice_length=]).
 </ol>
 
 <h4 id=insn-apply>
@@ -2737,12 +2766,12 @@ Opcode 16<sub>16</sub> denotes an **Apply instruction**. Its operands consist of
 </table>
 
 <ol class=algorithm>
-    1. [=formula/apply_module=] MUST be less than [=formula/num_modules=],
-        and each item of [=formula/apply_resources=] MUST be less than [=formula/num_resources=].
-    2. [=formula/apply_num_outputs=] MUST be at least 1.
-        [=formula/apply_num_task_limits=] MUST be the number of [=classes=] of the module.
+    1. <a class=req id=F30 href=#F30>F30</a>[=formula/apply_module=] MUST be less than [=formula/num_modules=],
+        <a class=req id=F31 href=#F31>F31</a>and each item of [=formula/apply_resources=] MUST be less than [=formula/num_resources=].
+    2. <a class=req id=F32 href=#F32>F32</a>[=formula/apply_num_outputs=] MUST be at least 1.
+        <a class=req id=F33 href=#F33>F33</a>[=formula/apply_num_task_limits=] MUST be the number of [=classes=] of the module.
     3. Pop [=formula/apply_num_inputs=] items as |inputs|.
-    4. Let |outputs| be the result of [=apply a module|applying=]
+    4. <a class=req id=F34 href=#F34>F34</a>Let |outputs| be the result of [=apply a module|applying=]
         the module block at [=formula/module_indices=][[=formula/apply_module=]]
         with |inputs|, the resource blocks at [=formula/resource_indices=][|r|] for each |r| of [=formula/apply_resources=],
         [=formula/apply_params=], [=formula/apply_output_sizes=], [=formula/apply_memory_limit=]
@@ -2768,7 +2797,7 @@ Opcode 12<sub>16</sub> denotes a **Concatenate instruction**. Its operands consi
   </tbody>
 </table>
 
-It pops [=formula/concat_count=] items and pushes their concatenation in order.
+<a class=req id=F35 href=#F35>F35</a>It pops [=formula/concat_count=] items and pushes their concatenation in order.
 
 <h4 id=insn-pack>
 Pack instruction</h4>
@@ -2788,7 +2817,7 @@ Opcode 13<sub>16</sub> denotes a **Pack instruction**. Its operands consist of t
   </tbody>
 </table>
 
-It pops [=formula/pack_count=] items and pushes the [=packed byte sequence=] of them in order ([[#packed-byte-sequences]]).
+<a class=req id=F36 href=#F36>F36</a>It pops [=formula/pack_count=] items and pushes the [=packed byte sequence=] of them in order ([[#packed-byte-sequences]]).
 
 <h4 id=insn-split>
 Split instruction</h4>
@@ -2812,9 +2841,9 @@ Opcode 14<sub>16</sub> denotes a **Split instruction**. Its operands consist of 
 </table>
 
 <ol class=algorithm>
-    1. [=formula/split_count=] MUST be at least 1.
-    2. Pop an item |x|. The sum of [=formula/split_sizes=] MUST be equal to the length of |x|.
-    3. For each |n| of [=formula/split_sizes=] in order, push the next |n| bytes of |x|.
+    1. <a class=req id=F37 href=#F37>F37</a>[=formula/split_count=] MUST be at least 1.
+    2. Pop an item |x|. <a class=req id=F38 href=#F38>F38</a>The sum of [=formula/split_sizes=] MUST be equal to the length of |x|.
+    3. <a class=req id=F39 href=#F39>F39</a>For each |n| of [=formula/split_sizes=] in order, push the next |n| bytes of |x|.
 </ol>
 
 <h4 id=insn-patch>
@@ -2837,14 +2866,14 @@ Opcode 15<sub>16</sub> denotes a **Patch instruction**. Its operands consist of 
 
 <ol class=algorithm>
     1. Pop 2 items as |source| and |patch|.
-    2. |patch| MUST consist of one or more [=Zstandard blocks=] without any other bytes,
+    2. <a class=req id=F40 href=#F40 title="at least one block">F40</a><a class=req id=F41 href=#F41 title="no other bytes">F41</a><a class=req id=F42 href=#F42 title="only the last block final">F42</a><a class=req id=F43 href=#F43 title="at most 128 KiB in a block">F43</a>|patch| MUST consist of one or more [=Zstandard blocks=] without any other bytes,
         where only the last block is signalled as the final block by its block header,
         and each block holds at most 128 KiB of data.
-    3. Let |output| be the result of decompressing |patch| as a sequence of Zstandard blocks [[!RFC8878]]
+    3. <a class=req id=F44 href=#F44>F44</a>Let |output| be the result of decompressing |patch| as a sequence of Zstandard blocks [[!RFC8878]]
         with |source| as the `Content` of a raw content dictionary,
         i.e. the entropy tables start empty and the repeat offsets start at their initial values (1, 4, 8).
-        The offset of every match MUST be at most the length of |source| plus the number of bytes already decompressed.
-    4. The length of |output| MUST be [=formula/patch_size=].
+        <a class=req id=F45 href=#F45>F45</a>The offset of every match MUST be at most the length of |source| plus the number of bytes already decompressed.
+    4. <a class=req id=F46 href=#F46>F46</a>The length of |output| MUST be [=formula/patch_size=].
     5. Push |output|.
 </ol>
 
@@ -2898,8 +2927,8 @@ Opcode 20<sub>16</sub> denotes a **Checksum instruction**. Its operands consist 
   </tbody>
 </table>
 
-The stack MUST NOT be empty.
-The [[#xxh64-checksum-method|XXH64]] checksum of the top of the stack MUST be equal to [=formula/checksum_value=].
+<a class=req id=F47 href=#F47>F47</a>The stack MUST NOT be empty.
+<a class=req id=F48 href=#F48>F48</a>The [[#xxh64-checksum-method|XXH64]] checksum of the top of the stack MUST be equal to [=formula/checksum_value=].
 
 A Checksum instruction <dfn>covers</dfn> the byte sequence at the top of the stack when it is executed,
 and the byte sequence remains the same item when moved by Swap instructions.
@@ -2926,8 +2955,8 @@ To <dfn>evaluate a formula block</dfn> |block|:
     2. Let |stack| be an empty [=list=] of [=byte sequences=].
     3. For each |insn| of [=formula/instructions=] of |data| in order,
         [=execute an instruction|execute=] |insn| on |stack| as described for its [=formula/opcode=] in [[#formula-data]].
-    4. The number of items of |stack| MUST be [=formula/num_outputs=] of |block|.
-    5. Return |stack| as the outputs of |block|, numbered from 0 in order from the bottom of the stack.
+    4. <a class=req id=F49 href=#F49>F49</a>The number of items of |stack| MUST be [=formula/num_outputs=] of |block|.
+    5. <a class=req id=F50 href=#F50>F50</a>Return |stack| as the outputs of |block|, numbered from 0 in order from the bottom of the stack.
 </ol>
 
 <div class=note>
@@ -5965,6 +5994,10 @@ Everything else in this specification is normative.
 The key words MAY, MUST, MUST NOT, RECOMMENDED, SHOULD and SHOULD NOT in this specification
 are to be interpreted as described in BCP 14 [[!RFC2119]] [[!RFC8174]]
 when, and only when, they appear in all capitals, as shown here.
+
+A requirement is numbered for reference, e.g. <a href=#F12>F12</a> before the sentence or step stating it,
+by a letter for the part of this specification holding it and a number;
+the conformance suite of this specification refers to requirements by these numbers.
 
 <h3 id=conformance-levels>
 Conformance levels</h3>

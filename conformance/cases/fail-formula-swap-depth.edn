@@ -1,7 +1,7 @@
 # Swap needs more items on the stack than its depth.
 {
   "title": "A Swap too deep",
-  "spec": ["#insn-swap"],
+  "spec": ["#F25"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

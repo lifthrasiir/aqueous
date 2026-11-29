@@ -1,7 +1,7 @@
 # Each item a formula block lists has to be used by an instruction.
 {
   "title": "A listed item no instruction uses",
-  "spec": ["#formula-data"],
+  "spec": ["#F10"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

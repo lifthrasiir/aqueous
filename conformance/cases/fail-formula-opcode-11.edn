@@ -1,7 +1,7 @@
 # Opcode 11 was an earlier Apply instruction, and is invalid now.
 {
   "title": "The opcode 11",
-  "spec": ["#formula-data"],
+  "spec": ["#F14"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

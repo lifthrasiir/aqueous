@@ -1,7 +1,7 @@
 # The working memory has 32-bit addresses. (data/wide-working.wat)
 {
   "title": "A working memory of 64-bit addresses",
-  "spec": ["#insn-apply", "#module-execution", "#module-block"],
+  "spec": ["#module-execution", "#module-block"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

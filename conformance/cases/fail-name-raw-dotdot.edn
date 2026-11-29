@@ -1,7 +1,7 @@
 # The bytes of a raw name can't be `..` either.
 {
   "title": "A raw entry name of two dots",
-  "spec": ["#entry-names", "#archive-model"],
+  "spec": ["#archive-model"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

@@ -1,7 +1,7 @@
 # A reserved opcode is invalid, not unsupported: the formula can't be read past it.
 {
   "title": "A reserved opcode",
-  "spec": ["#formula-data"],
+  "spec": ["#F13"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

@@ -1,7 +1,7 @@
 # A patch's last Zstandard block is signalled as the final one.
 {
   "title": "A patch without a final block",
-  "spec": ["#insn-patch"],
+  "spec": ["#F42"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

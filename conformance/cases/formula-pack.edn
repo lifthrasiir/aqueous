@@ -1,7 +1,7 @@
 # Pack makes a packed byte sequence, of no items too; Concatenate of no items is empty.
 {
   "title": "Pack and Concatenate",
-  "spec": ["#insn-pack", "#packed-byte-sequences", "#insn-concat"],
+  "spec": ["#F36", "#F35"],
   "level": 0,
   "archive": {
     "header_magic": "HEADER_MAGIC",

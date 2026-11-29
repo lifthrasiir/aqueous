@@ -1,7 +1,7 @@
 # A whole module doesn't import the functions of a part module (data/whole-request.wat).
 {
   "title": "A whole module importing aqr_request",
-  "spec": ["#module-execution", "#insn-apply"],
+  "spec": ["#module-execution"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

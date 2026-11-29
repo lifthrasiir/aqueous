@@ -1,7 +1,7 @@
 # A patch has to be Zstandard blocks and nothing else: here the final block is followed by a byte.
 {
   "title": "A patch with bytes after its last block",
-  "spec": ["#insn-patch"],
+  "spec": ["#F41"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

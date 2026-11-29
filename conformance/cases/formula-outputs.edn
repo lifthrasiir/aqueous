@@ -2,7 +2,7 @@
 # file_offset + 1 and file_output.
 {
   "title": "Outputs of a formula block",
-  "spec": ["#formula-evaluation", "#insn-split", "#insn-swap", "#insn-nop", "#metadata-block"],
+  "spec": ["#F50", "#F39", "#F26", "#F16", "#metadata-block"],
   "level": 0,
   "archive": {
     "header_magic": "HEADER_MAGIC",

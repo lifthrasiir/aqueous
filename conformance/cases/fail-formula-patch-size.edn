@@ -1,7 +1,7 @@
 # patch_size has to be the length of what the patch decompresses to.
 {
   "title": "A wrong patch_size",
-  "spec": ["#insn-patch"],
+  "spec": ["#F46"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

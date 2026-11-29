@@ -1,7 +1,7 @@
 # resource_bytes_size has to be the length of the resource block's data.
 {
   "title": "A wrong resource_bytes_size",
-  "spec": ["#insn-resource-bytes"],
+  "spec": ["#F23"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

@@ -1,7 +1,7 @@
 # A resource given to a module, as its stored content (data/resource.wat).
 {
   "title": "A resource of a module",
-  "spec": ["#module-execution", "#insn-apply", "#resource-block"],
+  "spec": ["#module-execution", "#F34", "#resource-block"],
   "level": 2,
   "archive": {
     "header_magic": "HEADER_MAGIC",

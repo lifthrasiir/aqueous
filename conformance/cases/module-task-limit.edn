@@ -1,7 +1,7 @@
 # A task over its class's declared task limit: a resource failure (data/tasks.wat).
 {
   "title": "A task over its limit",
-  "spec": ["#tasks", "#module-execution", "#insn-apply"],
+  "spec": ["#tasks", "#module-execution"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

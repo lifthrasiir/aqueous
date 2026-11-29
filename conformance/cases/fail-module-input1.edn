@@ -1,7 +1,7 @@
 # A module importing an input that the application doesn't give. (data/input1.wat)
 {
   "title": "A module of an input not given",
-  "spec": ["#insn-apply", "#module-execution", "#module-block"],
+  "spec": ["#module-execution", "#module-block"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

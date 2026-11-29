@@ -1,7 +1,7 @@
 # An instruction popping more items than the stack has.
 {
   "title": "A stack underflow",
-  "spec": ["#formula-data", "#insn-concat"],
+  "spec": ["#F15"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

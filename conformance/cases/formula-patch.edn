@@ -2,7 +2,7 @@
 # blocks, a compressed block matching the source, and the empty final raw block that drops a source.
 {
   "title": "Patch instructions",
-  "spec": ["#insn-patch"],
+  "spec": ["#F44"],
   "level": 0,
   "archive": {
     "header_magic": "HEADER_MAGIC",

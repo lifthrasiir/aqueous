@@ -1,7 +1,7 @@
 # A Slice reaching past the end of its item.
 {
   "title": "A slice out of range",
-  "spec": ["#insn-slice"],
+  "spec": ["#F28"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

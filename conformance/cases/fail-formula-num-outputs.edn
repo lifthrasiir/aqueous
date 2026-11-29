@@ -1,7 +1,7 @@
 # num_outputs has to be the number of items left on the stack.
 {
   "title": "num_outputs not the stack's",
-  "spec": ["#formula-block", "#formula-evaluation"],
+  "spec": ["#F49"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

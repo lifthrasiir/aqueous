@@ -2,7 +2,7 @@
 # limit: a resource failure, the one a case expects.
 {
   "title": "An application over its memory limit",
-  "spec": ["#insn-apply", "#module-execution", "#module-block"],
+  "spec": ["#module-execution", "#module-block"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

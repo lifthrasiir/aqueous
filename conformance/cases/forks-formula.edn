@@ -1,7 +1,7 @@
 # A fork of another output of a formula block.
 {
   "title": "A fork of a formula's output",
-  "spec": ["#fork-streams", "#formula-evaluation"],
+  "spec": ["#fork-streams", "#F50"],
   "level": 0,
   "archive": {
     "header_magic": "HEADER_MAGIC",

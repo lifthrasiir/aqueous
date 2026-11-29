@@ -1,7 +1,7 @@
 # A formula block has at least one output.
 {
   "title": "A formula block of no outputs",
-  "spec": ["#formula-block"],
+  "spec": ["#F2"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

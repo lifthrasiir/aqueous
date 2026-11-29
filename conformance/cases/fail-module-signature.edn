@@ -1,7 +1,7 @@
 # The entry point takes the lengths of the parameters, the inputs and the outputs. (data/signature.wat)
 {
   "title": "An entry point of the wrong parameters",
-  "spec": ["#insn-apply", "#module-execution", "#module-block"],
+  "spec": ["#module-execution", "#module-block"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

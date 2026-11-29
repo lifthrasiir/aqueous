@@ -1,7 +1,7 @@
 # resource_indices has to name a resource block of the segment.
 {
   "title": "A resource index of no resource block",
-  "spec": ["#formula-data", "#insn-resource-bytes"],
+  "spec": ["#F6"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

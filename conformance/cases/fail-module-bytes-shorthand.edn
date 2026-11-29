@@ -1,7 +1,7 @@
 # ModuleBytes can't take a shorthand block: the block it stands for is never stored.
 {
   "title": "ModuleBytes of a shorthand block",
-  "spec": ["#insn-module-bytes", "#registered-blocks"],
+  "spec": ["#F19", "#registered-blocks"],
   "requires": [h'2d07cd639eadb1f671367f73a37ef64270dc4e1b324604832ea22cb5194bb9c2'],
   "archive": {
     "header_magic": "HEADER_MAGIC",

@@ -1,7 +1,7 @@
 # A wtf-8 name has to be valid WTF-8: FF never is.
 {
   "title": "An entry name not WTF-8",
-  "spec": ["#entry-names", "#archive-model"],
+  "spec": ["#archive-model"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

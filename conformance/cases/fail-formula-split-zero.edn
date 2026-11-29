@@ -1,7 +1,7 @@
 # A Split makes one piece at least, even of an empty item.
 {
   "title": "A Split of no pieces",
-  "spec": ["#insn-split"],
+  "spec": ["#F37"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

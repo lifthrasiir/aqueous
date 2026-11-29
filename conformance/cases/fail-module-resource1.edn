@@ -1,7 +1,7 @@
 # A module importing a resource the application doesn't give (data/resource1.wat).
 {
   "title": "A module of a resource not given",
-  "spec": ["#module-execution", "#insn-apply"],
+  "spec": ["#module-execution"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

@@ -2,7 +2,7 @@
 # (data/copy.wat): what aqr accepts of it for the modules of its releases is outside the spec.
 {
   "title": "The earlier Apply of a module",
-  "spec": ["#insn-apply", "#module-execution", "#module-block"],
+  "spec": ["#F14", "#module-execution", "#module-block"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [
