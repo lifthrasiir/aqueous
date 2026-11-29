@@ -2,7 +2,7 @@
 # its place, a new one goes last.
 {
   "title": "Archive-wide members merged",
-  "spec": ["#S55", "#comments", "#extension-keys"],
+  "spec": ["#S55", "#A21"],
   "level": 0,
   "archive": {
     "header_magic": "HEADER_MAGIC",

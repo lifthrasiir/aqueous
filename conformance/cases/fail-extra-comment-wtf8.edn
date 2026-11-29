@@ -1,7 +1,7 @@
 # An aqr-text of #6.273 contains a lone surrogate; text that can be a tstr is one.
 {
   "title": "A comment of WTF-8 that is UTF-8",
-  "spec": ["#optional-metadata", "#comments"],
+  "spec": ["#A33", "#A31"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

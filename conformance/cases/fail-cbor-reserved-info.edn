@@ -1,7 +1,7 @@
 # Additional information 28 is reserved: not well-formed CBOR.
 {
   "title": "CBOR of a reserved additional information",
-  "spec": ["#optional-metadata"],
+  "spec": ["#A2"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

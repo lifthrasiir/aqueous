@@ -1,7 +1,7 @@
 # An entry extra is a map or null.
 {
   "title": "An entry extra not a map",
-  "spec": ["#optional-metadata"],
+  "spec": ["#A6"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

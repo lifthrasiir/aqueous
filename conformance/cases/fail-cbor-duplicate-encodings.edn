@@ -1,7 +1,7 @@
 # Keys are equal as data items, however encoded: -1 and -1 of two bytes are duplicates.
 {
   "title": "Duplicate keys of different encodings",
-  "spec": ["#optional-metadata"],
+  "spec": ["#A4"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

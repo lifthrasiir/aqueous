@@ -1,7 +1,7 @@
 # archive-label is an aqr-text.
 {
   "title": "An archive label not text",
-  "spec": ["#optional-metadata", "#comments"],
+  "spec": ["#A5"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

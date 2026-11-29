@@ -1,7 +1,7 @@
 # optional_metadata_size is the length of the optional metadata, to the end.
 {
   "title": "A wrong optional_metadata_size",
-  "spec": ["#S27", "#optional-metadata"],
+  "spec": ["#S27"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

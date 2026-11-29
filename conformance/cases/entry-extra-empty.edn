@@ -1,7 +1,7 @@
 # An empty map is an extra, unlike null.
 {
   "title": "An empty entry extra",
-  "spec": ["#optional-metadata", "#S70"],
+  "spec": ["#A6", "#S70"],
   "level": 0,
   "archive": {
     "header_magic": "HEADER_MAGIC",

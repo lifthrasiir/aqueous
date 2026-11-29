@@ -1,7 +1,7 @@
 # aqr-incomplete has the keys 0 and 1 alone.
 {
   "title": "segment-status of another key",
-  "spec": ["#optional-metadata", "#segment-status"],
+  "spec": ["#A7"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

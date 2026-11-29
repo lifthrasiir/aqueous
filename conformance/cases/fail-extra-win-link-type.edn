@@ -1,7 +1,7 @@
 # win-link-type is 0, 1 or 2.
 {
   "title": "A Windows link type not defined",
-  "spec": ["#windows-extras"],
+  "spec": ["#A13"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

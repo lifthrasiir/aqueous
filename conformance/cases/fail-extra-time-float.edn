@@ -1,7 +1,7 @@
 # A timestamp is never a float.
 {
   "title": "A timestamp of a float",
-  "spec": ["#optional-metadata", "#timestamps"],
+  "spec": ["#A22"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

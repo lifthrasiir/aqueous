@@ -1,7 +1,7 @@
 # Nor a map inside it.
 {
   "title": "Duplicate keys in an entry extra",
-  "spec": ["#optional-metadata"],
+  "spec": ["#A4"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

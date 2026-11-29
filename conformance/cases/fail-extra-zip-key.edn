@@ -1,7 +1,7 @@
 # A key of zip-extras is a header ID (0..65535) or its central one (-65536..-1).
 {
   "title": "A ZIP extra field of no header ID",
-  "spec": ["#optional-metadata", "#zip-extras"],
+  "spec": ["#A19"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

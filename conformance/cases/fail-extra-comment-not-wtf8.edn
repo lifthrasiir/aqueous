@@ -1,7 +1,7 @@
 # The byte string of #6.273 is valid WTF-8.
 {
   "title": "A comment of WTF-8 that is not WTF-8",
-  "spec": ["#optional-metadata", "#comments"],
+  "spec": ["#A32"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

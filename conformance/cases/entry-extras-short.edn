@@ -1,7 +1,7 @@
 # entry-extras may be shorter than the entries; the root directory has an extra too.
 {
   "title": "Entry extras of the root alone",
-  "spec": ["#optional-metadata", "#S69"],
+  "spec": ["#A6", "#S69"],
   "level": 0,
   "archive": {
     "header_magic": "HEADER_MAGIC",

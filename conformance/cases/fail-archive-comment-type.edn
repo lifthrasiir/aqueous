@@ -1,7 +1,7 @@
 # archive-comment is an aqr-text.
 {
   "title": "An archive comment not text",
-  "spec": ["#optional-metadata", "#comments"],
+  "spec": ["#A5"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

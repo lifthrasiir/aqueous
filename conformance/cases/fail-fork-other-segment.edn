@@ -1,7 +1,7 @@
 # A fork's block is in its own segment.
 {
   "title": "A fork of a block of an earlier segment",
-  "spec": ["#fork-streams", "#S13", "#S71"],
+  "spec": ["#A40", "#S13", "#S71"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

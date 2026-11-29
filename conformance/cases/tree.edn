@@ -1,7 +1,7 @@
 # Directories, files sharing a block, a link group, comments of the root and of the archive.
 {
   "title": "A tree of directories and files",
-  "spec": ["#S38", "#S62", "#link-groups", "#comments"],
+  "spec": ["#S38", "#S62", "#A10", "#A5"],
   "level": 0,
   "archive": {
     "header_magic": "HEADER_MAGIC",

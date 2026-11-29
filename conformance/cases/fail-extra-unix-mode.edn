@@ -1,7 +1,7 @@
 # unix-mode holds the permission bits alone, at most 0o7777.
 {
   "title": "A unix-mode with a file type",
-  "spec": ["#optional-metadata", "#unix-extras"],
+  "spec": ["#A15"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

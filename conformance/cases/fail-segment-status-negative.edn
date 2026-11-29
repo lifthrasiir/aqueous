@@ -1,7 +1,7 @@
 # The counts of aqr-incomplete are unsigned.
 {
   "title": "segment-status of a negative count",
-  "spec": ["#optional-metadata", "#segment-status"],
+  "spec": ["#A7"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

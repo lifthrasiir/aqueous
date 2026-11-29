@@ -1,7 +1,7 @@
 # A break code outside an indefinite length is not well-formed.
 {
   "title": "A stray break code",
-  "spec": ["#optional-metadata"],
+  "spec": ["#A2"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

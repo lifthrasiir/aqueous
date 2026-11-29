@@ -1,7 +1,7 @@
 # A fork is [offset, output, size].
 {
   "title": "A fork of the wrong shape",
-  "spec": ["#optional-metadata", "#fork-streams"],
+  "spec": ["#A12"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

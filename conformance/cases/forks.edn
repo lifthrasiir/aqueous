@@ -2,7 +2,7 @@
 # file's content and a fork.
 {
   "title": "Forks",
-  "spec": ["#fork-streams", "#S70", "#S71"],
+  "spec": ["#A40", "#A41", "#A12", "#S70", "#S71"],
   "level": 0,
   "archive": {
     "header_magic": "HEADER_MAGIC",

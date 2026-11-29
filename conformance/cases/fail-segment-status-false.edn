@@ -1,7 +1,7 @@
 # segment-status is true or a map, never false.
 {
   "title": "segment-status false",
-  "spec": ["#optional-metadata", "#segment-status"],
+  "spec": ["#A7"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

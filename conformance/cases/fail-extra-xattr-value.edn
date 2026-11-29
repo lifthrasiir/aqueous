@@ -1,7 +1,7 @@
 # The value of an extended attribute is a byte string.
 {
   "title": "An extended attribute of text",
-  "spec": ["#optional-metadata", "#xattrs"],
+  "spec": ["#A11"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

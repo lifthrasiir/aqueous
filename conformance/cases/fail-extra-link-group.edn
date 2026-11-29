@@ -1,7 +1,7 @@
 # link-group is an integer.
 {
   "title": "A link group of text",
-  "spec": ["#optional-metadata", "#link-groups"],
+  "spec": ["#A10"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

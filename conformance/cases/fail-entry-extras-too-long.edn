@@ -1,7 +1,7 @@
 # entry-extras has no more elements than the entries, the root directory included.
 {
   "title": "Too many entry extras",
-  "spec": ["#optional-metadata", "#S69"],
+  "spec": ["#S69"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

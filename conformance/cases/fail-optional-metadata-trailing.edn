@@ -1,7 +1,7 @@
 # The optional metadata is a single CBOR item, without bytes after it.
 {
   "title": "Bytes after the optional metadata",
-  "spec": ["#optional-metadata"],
+  "spec": ["#A3"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

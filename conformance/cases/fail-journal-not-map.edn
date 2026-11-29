@@ -1,7 +1,7 @@
 # journal is a map.
 {
   "title": "A journal not a map",
-  "spec": ["#optional-metadata", "#journal"],
+  "spec": ["#A8"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

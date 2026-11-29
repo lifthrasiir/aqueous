@@ -5134,7 +5134,7 @@ The [=meta/optional_metadata=] field of the metadata block ([[#metadata-block]])
 This part encodes any metadata that is not strictly necessary to read the file,
 including associated dates and times, access control information and comments.
 
-The optional metadata is described by the following CDDL [[RFC8610]] definitions:
+<a class=req id=A1 href=#A1 title="a map of aqr-opt-metadata">A1</a>The optional metadata is described by the following CDDL [[RFC8610]] definitions:
 
 <pre class=cddl>
 aqr-opt-metadata = {
@@ -5172,10 +5172,10 @@ aqr-extension-member = (tstr => any)  ; Extension keys
 ; Key -8 is reserved for access control lists.
 </pre>
 
-It MUST be a single well-formed CBOR data item [[!RFC8949]] without any following bytes,
+<a class=req id=A2 href=#A2 title="well-formed CBOR">A2</a><a class=req id=A3 href=#A3 title="no bytes after it">A3</a><a class=req id=A4 href=#A4 title="no duplicate keys">A4</a>It MUST be a single well-formed CBOR data item [[!RFC8949]] without any following bytes,
 and no map in it can have duplicate keys.
-The value of every key defined by this specification MUST match its definition.
-If [=meta/optional_metadata_size=] is 0, the optional metadata is an empty map `{}`.
+<a class=req id=A5 href=#A5 title="archive-comment, archive-label, comment: an aqr-text">A5</a><a class=req id=A6 href=#A6 title="entry-extras: an array of extras or null">A6</a><a class=req id=A7 href=#A7 title="segment-status: true or a map of files and bytes">A7</a><a class=req id=A8 href=#A8 title="journal: a map of uint to aqr-text">A8</a><a class=req id=A9 href=#A9 title="crtime, ctime, mtime, atime, arctime: an aqr-time">A9</a><a class=req id=A10 href=#A10 title="link-group: an int">A10</a><a class=req id=A11 href=#A11 title="xattrs: a map of aqr-text to bstr">A11</a><a class=req id=A12 href=#A12 title="forks: a map of aqr-text to [offset, output, size]">A12</a><a class=req id=A13 href=#A13 title="win-link-type: 0, 1 or 2">A13</a><a class=req id=A14 href=#A14 title="win-attrs: a uint">A14</a><a class=req id=A15 href=#A15 title="unix-mode: a uint up to 4095">A15</a><a class=req id=A16 href=#A16 title="unix-uid, unix-gid: a uint">A16</a><a class=req id=A17 href=#A17 title="unix-uname, unix-gname: an aqr-text">A17</a><a class=req id=A18 href=#A18 title="mac-flags: a uint">A18</a><a class=req id=A19 href=#A19 title="zip-extras: keys of -65536..65535, values of 0..65531 bytes">A19</a>The value of every key defined by this specification MUST match its definition.
+<a class=req id=A20 href=#A20>A20</a>If [=meta/optional_metadata_size=] is 0, the optional metadata is an empty map `{}`.
 
 The members of `aqr-entry-extra` are grouped by their purposes, and each group is described in the following sections.
 Keys of `aqr-entry-extra` from -1 to -59 are platform-neutral.
@@ -5199,7 +5199,7 @@ it holds metadata that a program defines for its own use, outside this specifica
 * An extension key describes the entry it is in (or, at the top level, the archive) and its content.
     It MUST NOT depend on how the archive is laid out, such as its blocks, segments or offsets,
     so that it still holds when the archive is written again with the same entries and contents.
-* A decompressor MUST NOT reject an archive because of an extension key it does not know.
+* <a class=req id=A21 href=#A21>A21</a>A decompressor MUST NOT reject an archive because of an extension key it does not know.
 * A program that writes an archive again from another (compacting it, or moving its entries)
     SHOULD keep the extension keys of each entry whose content and metadata it keeps.
     It MUST drop those of an entry whose content it changes, unless it knows the key,
@@ -5290,14 +5290,14 @@ $aqr-instant /= #6.125(int)  ; 100ns (NTFS, RAR*, 7z)
 $aqr-instant /= #6.126(int)  ; 1ns (ext4, ZFS, Btrfs, APFS)
 </pre>
 
-A base time value `$aqr-base-time` is an integer, either untagged or tagged as follows.
+<a class=req id=A22 href=#A22 title="an integer">A22</a><a class=req id=A23 href=#A23 title="untagged or of a tag of the table">A23</a>A base time value `$aqr-base-time` is an integer, either untagged or tagged as follows.
 The integer multiplied by the scale is the number of seconds since 1970-01-01T00:00:00Z,
 not counting leap seconds as in the CBOR tag 1 [[!RFC8949]];
 negative values denote the time before that epoch.
 The tag also determines the quantization interval,
 which is relative to the time value and specified in [[#etime-quantization-interval]].
 `#6.100` is the number of days since 1970-01-01 [[!RFC8943]],
-and is the only base time value that is not an `$aqr-instant`, i.e. it can't be given a time zone offset.
+<a class=req id=A24 href=#A24>A24</a>and is the only base time value that is not an `$aqr-instant`, i.e. it can't be given a time zone offset.
 <table class=data>
 <thead>
 <tr>
@@ -5382,20 +5382,20 @@ Each alternative of `aqr-time` has the following meaning:
 :: A local date and time in an unknown time zone, encoded as if it were UTC.
     It does not identify a single point in time.
 : `[$aqr-instant, aqr-tz-offset]`
-:: A point in time, as in the bare `$aqr-base-time`,
+:: <a class=req id=A25 href=#A25 title="an offset in -48..56">A25</a>A point in time, as in the bare `$aqr-base-time`,
     with the offset of the time zone where it was recorded, in 15-minute increments as in ISO 9660.
     The offset is positive east of UTC: UTC+<var>x</var> hours is 4<var>x</var> and UTC&minus;<var>x</var> hours is &minus;4<var>x</var>.
     The local time is the base time value plus 900 times the offset in seconds.
 : `etime`
-:: An extended time [[RFC9581]] (tag 1001), for any value which doesn't fit the other alternatives.
+:: <a class=req id=A26 href=#A26>A26</a>An extended time [[RFC9581]] (tag 1001), for any value which doesn't fit the other alternatives.
     The time zone information, if any, is given as a Time Zone Hint (key -10 or 10),
     and the quantization interval is given as a key described in [[#etime-quantization-interval]].
 : `[etime]`
 :: A local date and time in an unknown time zone, encoded as if it were UTC.
-    The extended time MUST NOT contain a Time Zone Hint (key -10 or 10),
+    <a class=req id=A27 href=#A27 title="no Time Zone Hint">A27</a><a class=req id=A28 href=#A28 title="timescale 0">A28</a>The extended time MUST NOT contain a Time Zone Hint (key -10 or 10),
     and its timescale (key -1, -13 or 13), if present, MUST be 0 (UTC).
 
-`etime` or `[etime]` MUST NOT be used
+<a class=req id=A29 href=#A29>A29</a>`etime` or `[etime]` MUST NOT be used
 if another alternative of `aqr-time` represents the same time value,
 the same quantization interval and the same time zone information.
 A Time Zone Hint is the same as an `aqr-tz-offset`
@@ -5416,7 +5416,7 @@ an extended time without any quantization interval is never the same as other al
   They are rare enough in file metadata not to deserve their own encodings.
 </div>
 
-Two `aqr-time` values in different encodings are different even when they denote the same point in time.
+<a class=req id=A30 href=#A30>A30</a>Two `aqr-time` values in different encodings are different even when they denote the same point in time.
 For example, `1` and `122(100)` differ in their quantization intervals.
 A compressor converting a timestamp from a file system or another archive format
 SHOULD preserve its precision, i.e. use an encoding whose quantization interval matches the source.
@@ -5474,11 +5474,11 @@ aqr-text =
   bstr            ; In unknown encoding
 </pre>
 
-An `aqr-text` MUST be a `tstr` if it can be represented as one,
+<a class=req id=A31 href=#A31 title="a tstr where it can be">A31</a>An `aqr-text` MUST be a `tstr` if it can be represented as one,
 i.e. if it is a sequence of Unicode scalar values.
-The byte string in `#6.273(bstr)` MUST be a valid WTF-8 string that is not a valid UTF-8 string,
+<a class=req id=A32 href=#A32 title="valid WTF-8">A32</a><a class=req id=A33 href=#A33 title="not valid UTF-8">A33</a>The byte string in `#6.273(bstr)` MUST be a valid WTF-8 string that is not a valid UTF-8 string,
 i.e. it MUST contain at least one encoded lone surrogate.
-A `bstr` is not subject to these requirements even if it happens to be a valid UTF-8 string,
+<a class=req id=A34 href=#A34>A34</a>A `bstr` is not subject to these requirements even if it happens to be a valid UTF-8 string,
 as its encoding is not known.
 
 Comments from ZIP are discussed in [[#comments-from-zip]].
@@ -5516,7 +5516,7 @@ aqr-incomplete = {
     A later writing may append the rest.
 * No `segment-status` tells that no footer was meant directly after the segment.
 
-It doesn't affect the result of [=interpret an archive|interpreting an archive=] ([[#interpretation]]):
+<a class=req id=A35 href=#A35>A35</a>It doesn't affect the result of [=interpret an archive|interpreting an archive=] ([[#interpretation]]):
 a later segment may still follow it, e.g. a segment appended to the archive afterwards,
 and it is not a part of the [=archive value/extra=] of the result.
 Conforming compressors SHOULD put `true` in the optional metadata of the last segment of a writing that completes,
@@ -5564,7 +5564,7 @@ Several points of a segment therefore name the same state,
 as when a writing found nothing to change and added a segment of no entries to name the state again.
 Journal points need not be unique in their labels.
 
-The `journal` doesn't affect the result of [=interpret an archive|interpreting an archive=] ([[#interpretation]]),
+<a class=req id=A36 href=#A36>A36</a>The `journal` doesn't affect the result of [=interpret an archive|interpreting an archive=] ([[#interpretation]]),
 and it is not a part of the [=archive value/extra=] of the result.
 A decompressor MAY be asked for the state of a point, and then interprets only the segments up to the point's.
 An archive in a file may also be [=roll back|rolled back=] to the state of a point ([[#appending]]), the later segments removed.
@@ -5588,7 +5588,7 @@ aqr-entry-link-group = (
 
 `link-group` records that [=file nodes=] were originally the same file,
 i.e. hard links to the same inode on Unix or to the same file record on NTFS.
-It has no effect on other nodes, and a compressor SHOULD NOT give it to them.
+<a class=req id=A37 href=#A37>A37</a>It has no effect on other nodes, and a compressor SHOULD NOT give it to them.
 A non-negative value is <dfn>segment-local</dfn> and denotes the same group only within the same [=segment=],
 while a negative value is <dfn>archive-wide</dfn> and denotes the same group in every segment.
 The resulting [=file node/link group=] in the [=archive value=] is determined by [=interpret a segment|interpreting a segment=].
@@ -5616,7 +5616,7 @@ and SHOULD have the same [=entry extra=] as them except for `link-group` and `co
 
 A [=file node/link group=] is <dfn>consistent</dfn> if all file nodes with that group
 in the final [=archive value=] have the same [=file node/content=].
-An inconsistent group, e.g. after a later segment has replaced only some of its file nodes,
+<a class=req id=A38 href=#A38>A38</a>An inconsistent group, e.g. after a later segment has replaced only some of its file nodes,
 is not an [=invalid archive=] failure, but has no effect on extraction ([[#extraction]]).
 
 <div class=note>
@@ -5642,7 +5642,7 @@ aqr-entry-xattrs = (
 `xattrs` records the extended attributes of a node, i.e. named values that the file system attaches to it:
 extended attributes of Linux, macOS and BSDs, and extended attributes (EAs) of NTFS.
 Each key is the name of an attribute as the platform gives it, including any namespace prefix
-(e.g. `user.` and `security.` on Linux), and MUST NOT be empty.
+(e.g. `user.` and `security.` on Linux), <a class=req id=A39 href=#A39>A39</a>and MUST NOT be empty.
 Each value is the value of the attribute.
 
 A compressor MUST NOT put the following attributes into `xattrs`:
@@ -5683,14 +5683,14 @@ aqr-fork = [
 aqr-seg-offset = uint  ; Relative offset from the metadata block, as in [[#metadata-block]]
 </pre>
 
-`forks` records the [=forks=] of a node, i.e. its named data streams other than the content of a file.
+<a class=req id=A40 href=#A40>A40</a>`forks` records the [=forks=] of a node, i.e. its named data streams other than the content of a file.
 Each key is a [=fork name=], and each value refers to the content of the fork:
 `offset` is the relative offset to a [=leaf block=] in the same [=segment=],
 measured backward from the beginning of the metadata block as other relative offsets in [[#metadata-block]],
 `output` is an output index of that block, and `size` is the length of the content.
 They are resolved when [=set the extra and forks|setting the forks=] of the node,
 and a leaf block referenced by `forks` is described by the metadata block ([[#content-blocks]]).
-Any number of [=meta/file_params=] and `forks` MAY refer to the same leaf block and output.
+<a class=req id=A41 href=#A41>A41</a>Any number of [=meta/file_params=] and `forks` MAY refer to the same leaf block and output.
 
 <div class=note>
   Forks are stored in leaf blocks rather than in the metadata block, as files are,
@@ -5723,13 +5723,13 @@ aqr-entry-windows = (
 )
 </pre>
 
-`win-link-type` determines the kind of a link to be created on Windows ([[#extraction]]).
+<a class=req id=A42 href=#A42>A42</a>`win-link-type` determines the kind of a link to be created on Windows ([[#extraction]]).
 It has no effect on nodes other than [=link nodes=], and a compressor SHOULD NOT give it to them.
 "`file`" and "`directory`" denote a symbolic link to a file and to a directory respectively,
 and "`junction`" denotes a junction (a mount point reparse point).
 
 `win-attrs` holds the file attributes of Windows (`FILE_ATTRIBUTE_*`),
-limited to the following bits; any other bit MUST be zero.
+<a class=req id=A43 href=#A43>A43</a>limited to the following bits; any other bit MUST be zero.
 
 <table class=data>
   <thead>
@@ -5769,12 +5769,12 @@ aqr-entry-unix = (
 )
 </pre>
 
-`unix-mode` only holds the permission bits, including the set-user-ID, set-group-ID and sticky bits.
+<a class=req id=A44 href=#A44>A44</a>`unix-mode` only holds the permission bits, including the set-user-ID, set-group-ID and sticky bits.
 The kind of an entry is solely determined by its node ([[#archive-model]]), so `unix-mode` never includes the file type bits (`S_IFMT`).
 
 `unix-uid` and `unix-gid` are the numeric user and group IDs of the owner,
 and `unix-uname` and `unix-gname` are the names of that user and group, as `uname` and `gname` of tar.
-An entry MAY have a name without the ID, and vice versa.
+<a class=req id=A45 href=#A45>A45</a>An entry MAY have a name without the ID, and vice versa.
 
 Unix metadata from ZIP is discussed in [[#unix-extras-from-zip]].
 
@@ -5787,7 +5787,7 @@ aqr-entry-macos = (
 </pre>
 
 `mac-flags` holds the file flags of macOS (`st_flags`, as set by `chflags`),
-limited to the following bits; any other bit MUST be zero.
+<a class=req id=A46 href=#A46>A46</a>limited to the following bits; any other bit MUST be zero.
 
 <table class=data>
   <thead>
@@ -5832,7 +5832,7 @@ aqr-zip-extra-key =
 ; TODO: multiple extra fields with the same header ID
 </pre>
 
-A key |n| from 0 to 65535 denotes the extra field with the header ID |n| in the local header,
+<a class=req id=A47 href=#A47>A47</a>A key |n| from 0 to 65535 denotes the extra field with the header ID |n| in the local header,
 and a key &minus;1 &minus; |n| from &minus;65536 to &minus;1 denotes the extra field with the header ID |n| in the central header.
 The value is the data of the extra field, excluding its 4-byte header of the header ID and the data size.
 Therefore a value with a non-negative key is always in the format for the local header,
@@ -5852,7 +5852,7 @@ A compressor converting a ZIP archive MAY put any extra field of an entry into `
 Extra fields known to be subject to these requirements are listed in [[#zip-extras-to-remove]].
 Any other extra field, including one with an unregistered header ID, can be put into `zip-extras` as is.
 
-`zip-extras` is never authoritative.
+<a class=req id=A48 href=#A48>A48</a>`zip-extras` is never authoritative.
 If information in a preserved extra field disagrees with the archive model or any other key of `aqr-entry-extra`,
 the latter MUST be used.
 A decompressor finding an extra field that a compressor is not allowed to put SHOULD ignore that field only,
