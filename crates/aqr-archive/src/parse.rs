@@ -163,6 +163,10 @@ pub(crate) struct Import {
     pub(crate) checksum: [u8; 32],
 }
 
+/// The block type of an internal import block (with a size field of a byte, widened as
+/// [`super::block`] widens it).
+pub(crate) const IMPORT_INTERNAL: u64 = 0x58;
+
 /// Whether block type `ty` is of an import block, and of an external one.
 pub(crate) fn import_type(ty: u64) -> Option<bool> {
     (0x58..=0x5f).contains(&ty).then_some(ty & 0x04 != 0)

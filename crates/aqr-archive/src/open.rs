@@ -763,6 +763,35 @@ impl<'c, 'n> Archive<'c, 'n> {
         Ok(out)
     }
 
+    /// The XXH64 ([`checksum`]) each content of the tree is to have as its leaf block tells it,
+    /// nothing evaluated: the checksum of a leaf data block's content, the output checksum of a
+    /// formula block's output; none where there is neither (or the formula block does not read).
+    pub fn content_sums(&self) -> Decoded<Vec<Option<u64>>> {
+        let Some((_, refs)) = &self.tree else { return invalid("an archive of a single file") };
+        let blocks = self.parsed()?;
+        let mut used = vec![false; blocks.non_leaf.len()];
+        let mut of_leaf: HashMap<usize, Vec<Option<u64>>> = HashMap::new();
+        let mut out = Vec::with_capacity(refs.len());
+        for &(l, o, _) in refs {
+            let sums = of_leaf.entry(l).or_insert_with(|| match blocks.leaves[l] {
+                LeafBlock::Stored(d, _, true, _) => {
+                    vec![d.len().checked_sub(8).map(|e| u64::from_le_bytes(d[e..].try_into().unwrap()))]
+                }
+                ref leaf @ LeafBlock::Formula { outputs, data, .. } => {
+                    let (d, dict) = blocks.formulas[data];
+                    let Ok(d) = decoded_with(d, true, true, dict.map(|d| &blocks.dictionaries[d])) else {
+                        return Vec::new();
+                    };
+                    let (env, end) = blocks.env(leaf, &self.loaded, self.runner);
+                    read(&d, outputs, &env, end, &mut used).map(|p| p.output_sums()).unwrap_or_default()
+                }
+                _ => Vec::new(),
+            });
+            out.push(sums.get(o).copied().flatten());
+        }
+        Ok(out)
+    }
+
     /// How far the archive conforms to the archival profile (spec, "Archival profile"), as its
     /// blocks tell: its leaf data blocks without a checksum, and its formula blocks with an output
     /// no Checksum instruction covers (every formula block read). An archive opened is standalone

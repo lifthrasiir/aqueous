@@ -120,6 +120,33 @@ impl Program<'_> {
         st.iter().all(|&c| c)
     }
 
+    /// The checksum each output is to have, where a Checksum instruction covers it (the item
+    /// on top of the stack as it runs, the same item as Swap instructions move it): the last of
+    /// those covering it.
+    pub(crate) fn output_sums(&self) -> Vec<Option<u64>> {
+        let mut st: Vec<Option<u64>> = Vec::new();
+        let replace = |st: &mut Vec<Option<u64>>, n: usize, m: usize| {
+            st.truncate(st.len() - n);
+            st.resize(st.len() + m, None);
+        };
+        for insn in &self.insns {
+            match insn {
+                Insn::Nop => {}
+                Insn::Literal(_) | Insn::Slice { .. } => st.push(None),
+                &Insn::Swap(d) => {
+                    let top = st.len() - 1;
+                    st.swap(top, top - d);
+                }
+                Insn::Apply(a) => replace(&mut st, a.num_inputs, a.output_sizes.len()),
+                &Insn::Concat(n) | &Insn::Pack(n) => replace(&mut st, n, 1),
+                Insn::Split(sizes) => replace(&mut st, 1, sizes.len()),
+                Insn::Patch(_) => replace(&mut st, 2, 1),
+                &Insn::Checksum(v) => *st.last_mut().expect("checked when read") = Some(v),
+            }
+        }
+        st
+    }
+
     /// The most bytes on the stack at once (with the inputs and outputs of an instruction as it
     /// runs both, or an application's memory limit where larger: the working memory of its module,
     /// which a native one takes too), as the sizes the program tells: the weight of its leaf
