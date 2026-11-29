@@ -206,6 +206,69 @@ fn appended() {
     fs::remove_dir_all(&d).unwrap();
 }
 
+/// Bytes that do not compress, of `seed`.
+fn noise(seed: u64, n: usize) -> Vec<u8> {
+    let mut x = seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1;
+    (0..n)
+        .map(|_| {
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            (x >> 32) as u8
+        })
+        .collect()
+}
+
+/// Files appended that the archive holds already (moved, of another modification time alone,
+/// copied) imported from it rather than archived again (spec, "Import block"): the archive grows
+/// by little, and reads back whole and file by file; a file changed is archived again. Written
+/// again (`--compact`), the files imported are those they import.
+#[test]
+fn reused() {
+    let d = scratch("reused");
+    let src = d.join("src");
+    fs::create_dir_all(src.join("sub")).unwrap();
+    fs::write(src.join("a.bin"), noise(1, 300_000)).unwrap();
+    fs::write(src.join("b.bin"), noise(2, 200_000)).unwrap();
+    fs::write(src.join("c.bin"), noise(3, 100_000)).unwrap();
+    fs::write(src.join("small.txt"), b"too small to import").unwrap();
+    ok(&d, &["-q", "-o", "r.aqr", "src"]);
+    let before = fs::metadata(d.join("r.aqr")).unwrap().len();
+    // moved, touched, copied (and the small file moved: archived again); one changed
+    fs::rename(src.join("a.bin"), src.join("sub/moved.bin")).unwrap();
+    touched(&src.join("b.bin"), 77);
+    fs::copy(src.join("b.bin"), src.join("sub/copy.bin")).unwrap();
+    fs::rename(src.join("small.txt"), src.join("sub/small.txt")).unwrap();
+    fs::write(src.join("c.bin"), noise(4, 100_000)).unwrap();
+    touched(&src.join("c.bin"), 78);
+    ok(&d, &["-q", "-s", "r.aqr", "src"]);
+    let after = fs::metadata(d.join("r.aqr")).unwrap().len();
+    // (c.bin's 100 KB again, and little but for it)
+    assert!(after > before + 100_000 && after < before + 104_000, "{before} -> {after}");
+    assert_eq!(extracted(&d, "r.aqr"), files(&src));
+    for p in ["sub/moved.bin", "sub/copy.bin", "b.bin"] {
+        let _ = fs::remove_dir_all(d.join("y"));
+        ok(&d, &["-q", "-d", "-o", "y", "r.aqr", p]);
+        assert_eq!(fs::read(d.join("y").join(p)).unwrap(), fs::read(src.join(p)).unwrap(), "{p}");
+    }
+    ok(&d, &["-q", "-t", "r.aqr"]);
+    // moved again, of a file itself imported: an import of an import
+    fs::rename(src.join("sub/moved.bin"), src.join("moved-again.bin")).unwrap();
+    ok(&d, &["-q", "-s", "r.aqr", "src"]);
+    assert!(fs::metadata(d.join("r.aqr")).unwrap().len() < after + 2_000);
+    assert_eq!(extracted(&d, "r.aqr"), files(&src));
+    let _ = fs::remove_dir_all(d.join("y"));
+    ok(&d, &["-q", "-d", "-o", "y", "r.aqr", "moved-again.bin"]);
+    assert_eq!(fs::read(d.join("y/moved-again.bin")).unwrap(), noise(1, 300_000));
+    // written again: the files imported as those they import, c.bin as it was left out
+    let grown = fs::metadata(d.join("r.aqr")).unwrap().len();
+    ok(&d, &["-q", "--compact", "r.aqr"]);
+    let compacted = fs::metadata(d.join("r.aqr")).unwrap().len();
+    assert!(compacted < grown - 95_000, "{grown} -> {compacted}");
+    assert_eq!(extracted(&d, "r.aqr"), files(&src));
+    fs::remove_dir_all(&d).unwrap();
+}
+
 /// An archive synchronized (`-s`) holds what `-c` of the inputs would: what is not among them
 /// taken away at the top too, a file made a directory and a directory a file, a single
 /// directory given archived as what it holds; the file grows all the same. `--delete` is no more.

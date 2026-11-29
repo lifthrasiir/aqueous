@@ -594,6 +594,10 @@ impl<S: Source + ?Sized> Source for Rewriting<'_, S> {
         self.src.len()
     }
 
+    fn imported(&self, c: usize) -> Option<aqr_archive::Imported> {
+        self.src.imported(c)
+    }
+
     fn name(&self, c: usize) -> &[u8] {
         self.src.name(c)
     }

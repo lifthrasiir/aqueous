@@ -200,7 +200,10 @@ fn renamed(want: &[(String, Vec<u8>)], moves: &[(&str, &str)]) -> Vec<(String, V
 }
 
 /// Paths moved, a file and a directory, into a directory not there yet and out of a directory
-/// into the top; the metadata kept (a file's mode), the archive written again.
+/// into the top; the metadata kept (a file's mode): by a segment appended, its files imported
+/// from where they were (the archive growing by little), and moved again so; with `--compact`,
+/// the archive written again; and written again where a segment cannot tell the move (a path
+/// moved where another was moved from).
 #[test]
 fn moved() {
     let d = scratch("moved");
@@ -212,14 +215,23 @@ fn moved() {
     }
     ok(&d, &["-q", "-o", "a.aqr", "src"]);
     ok(&d, &["-q", "--delete", "a.aqr", "t3.txt"]);
+    fs::copy(d.join("a.aqr"), d.join("c.aqr")).unwrap();
     let moves = [("sub/deep", "new/place/deep"), ("sub/t1.txt", "t1-moved.txt"), ("t0.txt", "sub/t0.txt")];
-    let mut args = vec!["-q", "--move", "a.aqr"];
-    for (from, to) in &moves {
-        args.extend([*from, "--rename", *to]);
-    }
-    ok(&d, &args);
+    let args = |archive: &'static str, moves: &[(&'static str, &'static str)]| {
+        let mut args = vec!["--move", archive];
+        for (from, to) in moves {
+            args.extend([*from, "--rename", *to]);
+        }
+        args
+    };
+    let before = fs::metadata(d.join("a.aqr")).unwrap().len();
+    let o = ok(&d, &args("a.aqr", &moves));
+    assert!(stderr(&o).contains("3 paths moved (+"), "{}", stderr(&o));
+    let after = fs::metadata(d.join("a.aqr")).unwrap().len();
+    assert!(after > before && after < before + 2_000, "{before} -> {after}");
     ok(&d, &["-K", "a.aqr"]);
-    assert_eq!(extracted(&d, "a.aqr"), renamed(&without(&want, &["t3.txt"]), &moves));
+    let moved = renamed(&without(&want, &["t3.txt"]), &moves);
+    assert_eq!(extracted(&d, "a.aqr"), moved);
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -227,7 +239,23 @@ fn moved() {
         assert_eq!(fs::metadata(d.join("x/t1-moved.txt")).unwrap().permissions().mode() & 0o777, 0o600);
     }
     let o = ok(&d, &["-I", "a.aqr"]);
+    assert!(String::from_utf8_lossy(&o.stdout).contains("tombstone"));
+    // moved again: of files imported, imported in turn
+    let again = [("new", "newer")];
+    ok(&d, &["-q", "--move", "a.aqr", "new", "--rename", "newer"]);
+    assert_eq!(extracted(&d, "a.aqr"), renamed(&moved, &again));
+    // written again (--compact): no tombstone
+    let mut compacted = args("c.aqr", &moves);
+    compacted.push("--compact");
+    ok(&d, &compacted);
+    assert_eq!(extracted(&d, "c.aqr"), moved);
+    let o = ok(&d, &["-I", "c.aqr"]);
     assert!(!String::from_utf8_lossy(&o.stdout).contains("tombstone"));
+    // a path moved where another was moved from: written again
+    let over = [("t6.txt", "t6-moved.txt"), ("sub/t0.txt", "t6.txt")];
+    let o = ok(&d, &args("a.aqr", &over));
+    assert!(stderr(&o).contains("written again: paths moved over others moved"), "{}", stderr(&o));
+    assert_eq!(extracted(&d, "a.aqr"), renamed(&renamed(&moved, &again), &over));
     fs::remove_dir_all(&d).unwrap();
 }
 

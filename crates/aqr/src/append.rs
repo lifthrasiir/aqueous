@@ -18,6 +18,12 @@
 //! Synchronizing (`-s`), what the archive holds and the inputs do not is taken away too (a
 //! tombstone at the top of each such subtree), so that the archive holds what `-c` of the inputs
 //! would, as the quick check sees it. Its file still grows: what is taken away is only marked so.
+//!
+//! A file taken that the archive holds already, at its path or at another (moved, renamed, copied,
+//! or of another modification time alone), is imported from it rather than archived again
+//! (spec, "Import block"; [`reuse`]): one of [`REUSE_MIN`] bytes at least, of no forks, whose
+//! bytes are those of a file of the archive of the same size and of the checksum its leaf block
+//! tells, the archive's file decoded to compare them.
 
 use std::collections::HashMap;
 use std::fs;
@@ -48,6 +54,8 @@ pub struct Opened {
     prior: Prior,
     old: Tree,
     sizes: Vec<u64>,
+    /// By content, the XXH64 its leaf block tells it is to have ([`aqr_archive::Archive::content_sums`]).
+    sums: Vec<Option<u64>>,
 }
 
 /// Archive `path` opened to be appended to: locked, located, the bytes after it of an append not
@@ -96,9 +104,11 @@ pub fn open(path: &Path, quiet: bool) -> Result<Opened, String> {
         let archive = aqr_archive::open(a, &aqr_archive::NoModules).map_err(|e| err(&e))?;
         let old = archive.tree().cloned().ok_or_else(|| err(&"an archive of a single file, not of paths"))?;
         let sizes: Vec<u64> = (0..archive.contents_len()).map(|c| archive.content_size(c).unwrap_or(0)).collect();
+        let sums = archive.content_sums().unwrap_or_default();
         let kill = !aqr_archive::crossing(at.start as u64 + footer.start as u64, aqr_archive::kill(footer.len()).len());
-        ((at.start as u64)..(at.end as u64), footer, metadata, kill, old, sizes)
+        ((at.start as u64)..(at.end as u64), footer, metadata, kill, old, (sizes, sums))
     };
+    let (sizes, sums) = sizes;
     if let Some(n) = cut {
         file.set_len(at.end).map_err(|e| err(&e))?;
         crate::sync_file(&file).map_err(|e| err(&e))?;
@@ -107,15 +117,19 @@ pub fn open(path: &Path, quiet: bool) -> Result<Opened, String> {
         }
     }
     let link_groups = old.entries.iter().filter_map(|e| e.extra.link_group).min().unwrap_or(0).min(0);
-    Ok(Opened { prior: Prior { file, at, footer, metadata, link_groups, kill }, old, sizes })
+    Ok(Opened { prior: Prior { file, at, footer, metadata, link_groups, kill }, old, sizes, sums })
 }
 
 impl Opened {
     /// Of `g` (gathered of the inputs; `sync`: synchronizing): `g` left as what is to be appended
-    /// ([module](self)), the archive, and whether anything is to be (else the archive is left as
-    /// it is).
-    pub fn against(self, g: &mut Gathered, sync: bool) -> (Prior, bool) {
+    /// ([module](self)), the files the archive holds already among it imported ([`reuse`], its
+    /// files decoded on up to `threads` threads), the archive, and whether anything is to be (else
+    /// the archive is left as it is).
+    pub fn against(self, g: &mut Gathered, sync: bool, threads: usize) -> (Prior, bool) {
         let any = diff(g, &self.old, &self.sizes, sync);
+        if any {
+            reuse(g, &self, threads);
+        }
         (self.prior, any)
     }
 
@@ -159,6 +173,88 @@ fn tail(c: &[u8], at: Range<usize>, path: &Path) -> Result<usize, String> {
         return Err(err(&"bytes after the archive not of an append: not appended to"));
     }
     Ok(c.len() - at.end)
+}
+
+aqr_common::zopt! {
+    /// Files of fewer bytes are archived again rather than imported from the archive appended to
+    /// ([`reuse`]): an import takes about a hundred bytes (a formula block, its import's path and
+    /// checksum), and the archive's file is decoded to tell it is the same.
+    pub(crate) static REUSE_MIN: Opt<usize> = Opt::size("reuse-min", 1 << 10, "files of fewer bytes are archived again, not imported from the archive appended to");
+}
+
+/// The contents of `g` (what is to be appended to archive `o`) that the archive holds already,
+/// marked to be imported from it ([`Gathered::imports`]): each of [`REUSE_MIN`] bytes at least,
+/// of an entry of no forks, whose bytes are those of a content of the archive of the same size
+/// and XXH64 (as its leaf block tells it), decoded to compare them (on up to `threads` threads).
+/// The path imported is that of a file of the content as the archive is. What does not read or
+/// decode is archived again.
+fn reuse(g: &mut Gathered, o: &Opened, threads: usize) {
+    use aqr_compress::Source;
+    g.imports = vec![None; g.contents.len()];
+    let min = REUSE_MIN.get().max(1) as u64;
+    // the archive's contents by size and checksum, each with a path of a file of it
+    let old_paths = paths(&o.old);
+    // (by size and checksum: the content, and a path of a file of it)
+    type Held<'a> = (usize, &'a [Vec<u8>]);
+    let mut by: HashMap<(u64, u64), Held> = HashMap::new();
+    for (k, e) in o.old.entries.iter().enumerate() {
+        if let EntryNode::File(c) = e.node
+            && let (Some(&size), Some(&Some(sum))) = (o.sizes.get(c), o.sums.get(c))
+            && size >= min
+        {
+            by.entry((size, sum)).or_insert((c, &old_paths[k]));
+        }
+    }
+    if by.is_empty() {
+        return;
+    }
+    // the contents taken of entries of no forks, of a size of the archive's
+    let sizes: std::collections::HashSet<u64> = by.keys().map(|k| k.0).collect();
+    let mut forked = vec![false; g.contents.len()];
+    g.tree.root.forks.iter().for_each(|f| forked[f.1] = true);
+    for e in &g.tree.entries {
+        if !e.extra.forks.is_empty() {
+            e.extra.forks.iter().for_each(|f| forked[f.1] = true);
+            if let EntryNode::File(c) = e.node {
+                forked[c] = true;
+            }
+        }
+    }
+    let candidates: Vec<usize> =
+        (0..g.contents.len()).filter(|&c| !forked[c] && sizes.contains(&g.contents[c].2)).collect();
+    // (their checksums, each read)
+    let found = aqr_common::pool::par_map(candidates.len(), threads, |k| {
+        let c = candidates[k];
+        let d = g.read(c).ok()?;
+        by.get(&(d.len() as u64, aqr_archive::checksum(&d))).map(|&(old, path)| (c, old, path.to_vec()))
+    });
+    let found: Vec<(usize, usize, Vec<Vec<u8>>)> = found.into_iter().flatten().collect();
+    if found.is_empty() {
+        return;
+    }
+    // the archive's contents decoded, each compared with the files of it
+    let mut of: HashMap<usize, Vec<usize>> = HashMap::new();
+    found.iter().enumerate().for_each(|(k, f)| of.entry(f.1).or_default().push(k));
+    // SAFETY: the archive is locked against other writers; where it changes all the same, its
+    // checksums tell
+    let Ok(c) = (unsafe { memmap2::Mmap::map(&o.prior.file) }) else { return };
+    let a = &c[o.prior.at.start as usize..o.prior.at.end as usize];
+    let decoder = crate::decompress::Decoder::new(threads);
+    let Ok(archive) = aqr_archive::open(a, &decoder) else { return };
+    let only: Vec<bool> = (0..archive.contents_len()).map(|c| of.contains_key(&c)).collect();
+    let same = std::sync::Mutex::new(Vec::new());
+    let _ = archive.contents_of(threads, Some(&only), |old, d| {
+        for &k in &of[&old] {
+            let (c, _, ref path) = found[k];
+            if g.read(c).is_ok_and(|n| n[..] == d[..]) {
+                same.lock().unwrap().push((c, aqr_archive::Imported::of(path.clone(), &d)));
+            }
+        }
+        Ok(())
+    });
+    for (c, i) in same.into_inner().unwrap() {
+        g.imports[c] = Some(i);
+    }
 }
 
 /// The path of each entry of `t`, by its names.

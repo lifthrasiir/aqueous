@@ -130,6 +130,8 @@ impl<'g> View<'g> {
             let len = f.len as f64;
             let what = match f.same_as {
                 Some(s) => format!("same as {}", path(s)),
+                // (as the archive appended to holds it already)
+                None if f.imported => format!("imported, {} -> {}", size(len), size(f.archived)),
                 None => {
                     let modules: Vec<String> = f.modules.iter().map(|m| m.to_string()).collect();
                     let mut what = format!(

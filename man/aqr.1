@@ -156,10 +156,17 @@ of the archive given after it (a directory with what is under it) to the
 .Ar to
 of the
 .Fl -rename
-after it, in the order given, making the directories on the way; the archive is then
-written again as
+after it, in the order given, making the directories on the way: a segment saying so is
+appended and committed, as
+.Fl -delete
+appends, each file moved imported from where it was rather than stored again (its old
+path taken out), so that the file grows by little.
+Where a segment cannot tell the move (a file with forks or of hard links moved, or a path
+moved where another was moved from), and with
+.Fl -compact ,
+the archive is written again as
 .Fl -compact
-writes it, in place.
+writes it, in place, instead.
 A
 .Ar to
 there already, under the path moved or under what is not a directory is an error, before
@@ -192,7 +199,9 @@ needs as they are (those shared with what is gone made again of what is left): w
 .Fl s
 and
 .Fl -delete
-replaced or took out leaves the file.
+replaced or took out leaves the file, and a file imported
+.Pq Fl a , Fl -move
+is written as the file it imports.
 It is written beside the archive, checked, and put in its place by a rename, so that the
 file holds the archive as it was or as written again whatever happens meanwhile; bytes
 before the archive (a stub) are kept.
@@ -615,6 +624,10 @@ run (Ctrl-C) leaves an archive of what was written.
 Append the inputs to an archive (the first input, or
 .Fl o ) :
 what is not in it, or changed by size and modification time.
+A file the archive holds already, at its path or another (moved, renamed, copied, or of
+another modification time alone), is imported from it rather than stored again: one of
+1 KiB or more, of no forks, whose bytes are those of a file of the archive of its size,
+that file decoded to compare them.
 .It Fl s , Fl -sync
 As
 .Fl a ,

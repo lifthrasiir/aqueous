@@ -5,10 +5,13 @@
 //!   directories on the way (without their metadata, which keeps theirs). What was taken out is
 //!   only marked so: the file grows by the segment.
 //! - `--move ARCHIVE PATH --rename TO...`: each path given (a directory with what is under it)
-//!   moved to `TO`, in the order given, the directories on the way to it made (of no extra),
-//!   and the archive written again as `--compact` writes it: a segment cannot refer to the
-//!   contents of another (spec, "Content blocks") but by an import, which is not read yet. `TO`
-//!   there already, under the path moved, or under what is not a directory, is an error.
+//!   moved to `TO`, in the order given, the directories on the way to it made (of no extra), by
+//!   a segment appended and committed: a tombstone at each path moved, and the entries moved
+//!   at their new paths, each file of them imported from where it was (spec, "Import block"; the
+//!   files decoded for the checksums of their imports). Where that cannot tell the move (a file
+//!   of forks or of a link group moved, or paths moved over others moved), and with
+//!   `--compact`, the archive is written again as `--compact` writes it instead. `TO` there
+//!   already, under the path moved, or under what is not a directory, is an error.
 //! - `--compact ARCHIVE` (alone, or with `--delete`, the paths then taken out of the tree): the
 //!   archive written again of what its tree holds ([`aqr_archive::rewrite`]), every block it still needs
 //!   copied as it is (a non-leaf block solid with what is gone made again of what is left, the
@@ -103,6 +106,18 @@ fn edit_in(a: &Args, path: &PathBuf) -> Result<(), String> {
             for (k, &e) in gone.iter().enumerate() {
                 let to = crate::path_names(sel.paths[k].1.as_deref().expect("--rename TO"))?;
                 moved(&mut t, e, &to).map_err(|e| format!("{}: {}: {e}", path.display(), sel.shown(k)))?;
+            }
+            // (a segment of the move appended, where it tells it)
+            match (a.compact, move_segment(opened.tree(), &t)) {
+                (false, Ok(m)) => {
+                    let imports = imports_of(a, path, &opened, &m.contents)?;
+                    let added = commit_with(a, path, opened.into_prior(), &m.tree, None, &imports)?;
+                    told(format!("{} (+{added} bytes)", paths(gone.len())));
+                    crate::end(Some(path), 0, 0, added, start);
+                    return Ok(());
+                }
+                (false, Err(why)) => told(format!("written again: {why}")),
+                (true, _) => {}
             }
             ordered(&t)
         }
@@ -279,6 +294,134 @@ fn moved(t: &mut Tree, e: usize, to: &[Vec<u8>]) -> Result<(), String> {
     Ok(())
 }
 
+/// The segment of a move ([`move_segment`]): its tree, and of each of its contents, the
+/// content of the archive it is and the path of a file of it there, imported from it.
+struct MoveSegment {
+    tree: Tree,
+    contents: Vec<(usize, Vec<Vec<u8>>)>,
+}
+
+/// The segment telling the move of archive tree `old` to `t` (the entries of `old` moved, at the
+/// same indices, and the directories made after them; an entry maybe before its parent): a
+/// tombstone at the top of each subtree moved (with the directories on the way, of no extra), and
+/// each entry moved at its new path (with its extra), its file imported from where it was. Why it
+/// cannot tell it where it cannot: an entry moved of forks (which no import takes) or of a link
+/// group (numbered by segment), or paths moved to or from within others moved.
+fn move_segment(old: &Tree, t: &Tree) -> Result<MoveSegment, &'static str> {
+    let old_paths = append::paths(old);
+    // (the paths of `t`, an entry maybe before its parent)
+    let mut new_paths: Vec<Option<Vec<Vec<u8>>>> = vec![None; t.entries.len()];
+    fn path_of(t: &Tree, k: usize, memo: &mut Vec<Option<Vec<Vec<u8>>>>) -> Vec<Vec<u8>> {
+        if let Some(p) = &memo[k] {
+            return p.clone();
+        }
+        let mut p = t.entries[k].parent.map_or_else(Vec::new, |q| path_of(t, q, memo));
+        p.push(t.entries[k].name.clone());
+        memo[k] = Some(p.clone());
+        p
+    }
+    let new_paths: Vec<Vec<Vec<u8>>> = (0..t.entries.len()).map(|k| path_of(t, k, &mut new_paths)).collect();
+    let n = old.entries.len();
+    let moved: Vec<usize> = (0..t.entries.len()).filter(|&k| k >= n || new_paths[k] != old_paths[k]).collect();
+    if moved.is_empty() {
+        return Err("nothing moved");
+    }
+    let is_moved: std::collections::HashSet<usize> = moved.iter().copied().collect();
+    for &k in &moved {
+        let x = &t.entries[k].extra;
+        if !x.forks.is_empty() {
+            return Err("a file of forks moved");
+        }
+        if x.link_group.is_some() {
+            return Err("a file of a link group moved");
+        }
+    }
+    // the tops of the subtrees moved, where they were; none within another, nor around one
+    let tops: Vec<usize> = (moved.iter().copied())
+        .filter(|&k| k < n && old.entries[k].parent.is_none_or(|p| !is_moved.contains(&p)))
+        .collect();
+    let within = |a: &[Vec<u8>], b: &[Vec<u8>]| a.len() <= b.len() && b[..a.len()] == *a;
+    for &g in &tops {
+        for &k in &moved {
+            if within(&old_paths[g], &new_paths[k]) || within(&new_paths[k], &old_paths[g]) {
+                return Err("paths moved over others moved");
+            }
+        }
+    }
+    let mut entries: Vec<Entry> = Vec::new();
+    let mut dirs: HashMap<Vec<Vec<u8>>, usize> = HashMap::new();
+    // (the directory at path `p` of the segment, made of no extra where it is not yet)
+    fn dir(p: &[Vec<u8>], entries: &mut Vec<Entry>, dirs: &mut HashMap<Vec<Vec<u8>>, usize>) -> Option<usize> {
+        let mut parent = None;
+        for i in 0..p.len() {
+            let at = *dirs.entry(p[..=i].to_vec()).or_insert_with(|| {
+                let name = p[i].clone();
+                entries.push(Entry { parent, name, node: EntryNode::Dir, extra: Extra::default() });
+                entries.len() - 1
+            });
+            parent = Some(at);
+        }
+        parent
+    }
+    for &g in &tops {
+        let (up, name) = old_paths[g].split_at(old_paths[g].len() - 1);
+        let parent = dir(up, &mut entries, &mut dirs);
+        entries.push(Entry::tombstone(parent, name[0].clone()));
+    }
+    let mut order = moved.clone();
+    order.sort_by(|&a, &b| new_paths[a].cmp(&new_paths[b]));
+    let mut contents: Vec<(usize, Vec<Vec<u8>>)> = Vec::new();
+    let mut content: HashMap<usize, usize> = HashMap::new();
+    for k in order {
+        let e = &t.entries[k];
+        let (up, _) = new_paths[k].split_at(new_paths[k].len() - 1);
+        let parent = dir(up, &mut entries, &mut dirs);
+        let node = match e.node {
+            EntryNode::File(c) => EntryNode::File(*content.entry(c).or_insert_with(|| {
+                contents.push((c, old_paths[k].clone()));
+                contents.len() - 1
+            })),
+            ref node => node.clone(),
+        };
+        entries.push(Entry { parent, name: e.name.clone(), node, extra: e.extra.clone() });
+        if matches!(e.node, EntryNode::Dir) {
+            dirs.insert(new_paths[k].clone(), entries.len() - 1);
+        }
+    }
+    Ok(MoveSegment { tree: Tree { root: Extra::default(), entries }, contents })
+}
+
+/// The imports of `contents` (each a content of archive `path`, opened as `o`, and the path of a
+/// file of it there): each content decoded for its checksums.
+fn imports_of(
+    a: &Args,
+    path: &Path,
+    o: &append::Opened,
+    contents: &[(usize, Vec<Vec<u8>>)],
+) -> Result<Vec<aqr_archive::Imported>, String> {
+    let err = |e: &dyn std::fmt::Display| format!("{}: {e}", path.display());
+    let p = o.prior();
+    // SAFETY: the archive is locked against other writers; where it changes all the same, its
+    // checksums tell
+    let map = unsafe { memmap2::Mmap::map(&p.file) }.map_err(|e| err(&e))?;
+    let decoder = crate::Decoder::new(a.opt.threads);
+    let archive = aqr_archive::open(&map[p.at.start as usize..p.at.end as usize], &decoder).map_err(|e| err(&e))?;
+    let mut of: HashMap<usize, Vec<usize>> = HashMap::new();
+    contents.iter().enumerate().for_each(|(k, (c, _))| of.entry(*c).or_default().push(k));
+    let only: Vec<bool> = (0..archive.contents_len()).map(|c| of.contains_key(&c)).collect();
+    let got: std::sync::Mutex<Vec<Option<aqr_archive::Imported>>> = std::sync::Mutex::new(vec![None; contents.len()]);
+    archive
+        .contents_of(a.opt.threads, Some(&only), |c, d| {
+            let mut got = got.lock().unwrap();
+            for &k in &of[&c] {
+                got[k] = Some(aqr_archive::Imported::of(contents[k].1.clone(), &d));
+            }
+            Ok(())
+        })
+        .map_err(|e| err(&e))?;
+    got.into_inner().unwrap().into_iter().map(|i| i.ok_or_else(|| err(&"a file moved not decoded"))).collect()
+}
+
 /// Tree `t` of its entries in an order each after its parent (each directory's as they were).
 fn ordered(t: &Tree) -> Tree {
     let mut children: Vec<Vec<usize>> = vec![Vec::new(); t.entries.len()];
@@ -353,22 +496,24 @@ fn tombstones(t: &Tree, gone: &[usize]) -> Tree {
 /// Appends a segment of no entries naming the archive's state again by `point` (a time and a
 /// label, `-j`) to archive `path` as `p` found it, and commits it: the bytes the file grew by.
 pub fn journal(a: &Args, path: &Path, p: append::Prior, point: &(u64, String)) -> Result<u64, String> {
-    commit_with(a, path, p, &Tree::default(), Some(point))
+    commit_with(a, path, p, &Tree::default(), Some(point), &[])
 }
 
 /// Appends a segment of tree `t` (of no contents) to archive `path` as `p` found it, and commits
 /// it: the bytes the file grew by.
 fn commit(a: &Args, path: &Path, p: append::Prior, t: &Tree) -> Result<u64, String> {
-    commit_with(a, path, p, t, None)
+    commit_with(a, path, p, t, None, &[])
 }
 
-/// [`commit`], the segment naming a state by `point` where it is given.
+/// [`commit`], the segment naming a state by `point` where it is given, and of the files
+/// `imports` (the contents of `t`, in turn) imported from the archive.
 fn commit_with(
     a: &Args,
     path: &Path,
     p: append::Prior,
     t: &Tree,
     point: Option<&(u64, String)>,
+    imports: &[aqr_archive::Imported],
 ) -> Result<u64, String> {
     let err = |e: &dyn std::fmt::Display| format!("{}: {e}", path.display());
     let io = |e: std::io::Error| err(&exit::seen(e));
@@ -388,7 +533,12 @@ fn commit_with(
     if let Some(point) = point {
         w.set_journal(vec![point.clone()]).map_err(|e| err(&e))?;
     }
-    out.extend(w.close_as(&enc, t, &[], aqr_archive::Status::Complete).map_err(|e| err(&e))?);
+    let mut leaf_at = Vec::with_capacity(imports.len());
+    out.extend(w.imports(&enc, imports, &mut leaf_at).map_err(|e| err(&e))?);
+    let contents: Vec<aqr_archive::ContentAt> = (leaf_at.iter().zip(imports))
+        .map(|(&leaf, i)| aqr_archive::ContentAt { leaf, output: 0, size: i.size })
+        .collect();
+    out.extend(w.close_as(&enc, t, &contents, aqr_archive::Status::Complete).map_err(|e| err(&e))?);
     let (footer, before) = w.footer(p.at.start);
     out.extend(footer);
     let len = file.metadata().map_err(io)?.len();

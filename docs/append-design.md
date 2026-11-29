@@ -36,8 +36,15 @@ aqr-compress의 `Output`·`Stop`·`Appending`, `crates/aqr-archive/src/rewrite.r
 - **Windows**: 파일 잠금(`File::try_lock`)과 콘솔 닫힘의 처리는 type check만 하고 실행해 보지 않았다.
 - **10gb에서 commit의 비용과 멈출 때의 지연**은 Mac에서 재야 한다(이 머신에서 16 MB 시험 디렉터리를
   `-T 1 -B 100K -S 1`로 만들면 SIGTERM부터 끝까지 50 ms 안에 끝났다).
-- **internal import**(블록 58–5F)가 디코더에 없다(`docs/crates.md`). 이것이 없으면 옮기거나 이름을
-  바꾼 파일, mtime만 바뀐 파일의 내용을 다시 저장한다. 증분 백업을 실용적으로 만드는 다음 작업.
+- **바뀐 파일의 delta.** 옮기거나 이름을 바꾼 파일, mtime만 바뀐 파일, 복사본은 이제 import로
+  가져온다(아래 "import로 가져오기"). 내용이 바뀐 파일은 여전히 통째로 다시 저장한다. 다음 단계는 옛 버전의
+  스트림(key frame)을 data pointer block으로 가리키고 그에 대한 Patch를 저장하는 것(spec "Data pointer block",
+  `xform-design.md` §4.3)이다. 압축기가 옛 leaf의 formula를 풀어 새 formula와 모양을 맞춰야 한다.
+- **import의 메모리.** 디코더는 import의 원본 파일을 통째로 평가해 그 범위를 잘라 쓰므로, 큰 파일을 옮긴
+  경우 해제할 때 원본과 item 사본이 함께 메모리에 있다(파일 크기의 약 두 배). 원본의 범위만 평가하거나
+  출력으로 바로 넘기는 것은 남은 일이다.
+- **`--compact`과 import.** 통째 import(aqr가 쓰는 유일한 꼴)는 가져온 파일로 접어 쓴다(`rewrite.rs`).
+  파일의 일부를 가져오는 import와 data pointer block이 있는 아카이브는 `--convert` 말고는 다시 쓰지 않는다.
 - **암호화한 증분 백업**: 별도 설계가 필요하다. 증분마다 따로 암호화한 overlay 아카이브의 사슬이나, commit마다
   새 `payload_nonce`로 STREAM을 잇는 spec 확장이 후보.
 - **시간으로 닫는 segment**(예: 10분): `-S`를 크기로 줄이면 비용이 크므로(`recovery-design.md` §5.1) 나중에
@@ -153,6 +160,25 @@ commit은 쓰기 한 번이 찢어지지 않는다는 데 기댄다.
 - 암호화(`-P`)와 단일 파일 아카이브(metadata block이 없어 앞부분만 있으면 짧은 파일로 풀릴 뿐 실패하지 않음)는
   `.part`에 쓰고 끝에 rename한다. 단일 파일 해제도 같다.
 - 잡을 수 없는 중단에서 `.part`는 남고, 닫힌 segment까지는 footer 재구성으로 읽힌다.
+
+## import로 가져오기
+
+`-a`/`-s`가 넣을 파일 가운데 아카이브가 이미 가진 것(같은 경로나 다른 경로; 옮김, 이름 바꿈, 복사, mtime만
+바뀐 것)은 다시 압축하지 않고 아카이브에서 import한다(`append.rs`의 `reuse`). 이 실행의 첫 segment 맨 앞에
+쓰므로 import는 항상 실행 전의 아카이브를 읽는다(뒤의 segment가 그 경로를 바꾸거나 지워도 상관없다).
+
+- **후보**: 1 KiB 이상(`-Z reuse-min`), fork 없는 엔트리, 아카이브에 같은 크기의 내용이 있고 그 leaf가 알려
+  주는 XXH64(`Archive::content_sums`: leaf data block의 체크섬, formula의 output checksum)가 새 파일의 것과
+  같은 것. 체크섬이 없는 내용은 후보가 아니다.
+- **확인**: 후보마다 아카이브의 내용을 실제로 풀어 바이트 단위로 비교한다. XXH64는 일부러 만든 충돌을 막지
+  못하고, import의 SHA-512/256이 틀리면 그 파일이 풀리지 않기 때문이다. 비용은 일치할 때만 들고, 대개 다시
+  압축하는 것보다 싸다. 풀리지 않거나 다르면 그냥 다시 저장한다.
+- **쓰기**: `SegmentWriter::imports`가 파일마다 formula block(통째 Slice, output checksum)을 쓰고 256개마다
+  import block 하나를 쓴다. 파일 하나에 대략 100바이트(경로 길이에 따라)이다.
+- **`--move`**도 같은 방식이다. 아카이브를 다시 쓰지 않고, 옮긴 subtree의 옛 경로에 tombstone을, 새 경로에
+  엔트리(파일은 옛 경로의 import)를 담은 segment 하나를 덧붙인다. 옮긴 파일은 import 체크섬을 위해 한 번
+  풀린다. fork나 link group이 있는 파일, 앞의 이동이 비운 경로로 옮기는 것처럼 segment 하나로 나타낼 수
+  없는 경우와 `--compact`를 함께 준 경우에는 예전처럼 다시 쓴다.
 
 ## `-a`의 의미
 

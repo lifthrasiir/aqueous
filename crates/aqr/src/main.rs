@@ -158,10 +158,11 @@
 //!   (as `--at`), what was written after the point's segment taken out of the file, the footer
 //!   after it written again before the file is cut ([`rollback`]).
 //! - `--move ARCHIVE PATH --rename TO...`: each path moved to its `TO` (in the order given, the
-//!   directories on the way made, without their metadata), the archive written again as
-//!   `--compact` writes it, as a segment cannot take the contents of another but by an import
-//!   (not read yet). `TO` there already, under the path or under what is not a directory, is
-//!   an error, before anything is written.
+//!   directories on the way made, without their metadata), by a segment appended of tombstones
+//!   and the entries moved, their files imported from where they were ([`edit`]); the archive
+//!   written again as `--compact` writes it where a segment cannot tell the move, and with
+//!   `--compact`. `TO` there already, under the path or under what is not a directory, is an
+//!   error, before anything is written.
 //! - `-P`: compressing, the archives encrypted with a passphrase ([`aqr_archive::envelope`]), asked for
 //!   as the work begins (twice on a terminal); decompressing, asked for then rather than as an
 //!   archive needs it. An encrypted archive (of either kind) is opened by the passphrases that
@@ -397,7 +398,7 @@ Modes:
       --delete          take the PATHs of an archive (and what is under them) out of
                         it, appending to it what says so
       --move            move each PATH of an archive to the TO of its --rename (in order,
-                        the directories on the way made), writing it again as --compact
+                        the directories on the way made), appending what says so
       --compact         write an archive again of what it holds (with --delete, of what
                         is left), what was taken out or replaced out of the file
       --keep-since SPEC with --compact, of an archive with journal points (-j): keep
@@ -510,8 +511,9 @@ Compression:
       --atomic          make the archive whole or not at all: stopped (Ctrl-C), nothing
                         kept, rather than what was written ended as an archive
   -a, --append          append the inputs to an archive (the first input, or -o): what
-                        is not in it, or changed (by size and modification time)
-  -s, --sync            as -a, and take away what the archive holds that the inputs do
+                        is not in it, or changed (by size and modification time); a
+                        file it holds already (moved, copied) imported from it
+  -s, --sync           as -a, and take away what the archive holds that the inputs do
                         not: it then holds what -c of them would (the file still grows)
   -j, --journal LABEL   with -c, -a or -s: name the state the archive is left in as a
                         point to return to (--at), also where nothing is changed;

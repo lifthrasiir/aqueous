@@ -334,7 +334,14 @@ What the READMEs may not say up front: how each was made and what is left in bri
   they are resolved once all segments are parsed (`resolve_pointers`); for some paths
   (`index.rs`), as their walk reaches them, the segments before those read for the paths read
   then (`Index::segment_back`). `--convert` copies them, and import blocks too; the other
-  rewrites refuse both. No encoder writes them yet.
+  rewrites refuse pointers and imports of parts of files, and write a file imported whole as
+  the file it imports (`rewrite.rs`, `whole_imports`). No encoder writes pointers yet.
+- Files imported whole: `SegmentWriter::imports` (a formula block a file, an import block of
+  256 at most after them); aqr-compress takes them of `Source::imported`, written first in the
+  first segment, out of the batches. aqr's `-a`/`-s` imports the files the archive holds
+  already (`append::reuse`: same size and stored XXH64, then decoded and compared), and
+  `--move` appends a segment of tombstones and imports (`edit::move_segment`);
+  `docs/append-design.md`, "import로 가져오기".
 - Near-duplicate files: reference coding in aqr-png, multi-output formulas (`Node::Output`,
   `Node::Patch`), png-set and generic per-class patches (`Formula::merge_classes`;
   `docs/xform-design.md` §4.6). Left: a byte bound on the dependency closure of top-level entries

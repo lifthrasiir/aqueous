@@ -23,6 +23,12 @@
 //! integer keys of no meaning known would be lost, so an archive having any is not written
 //! again.
 //!
+//! A file imported whole from the segments before its own ([`super::SegmentWriter::imports`]) is
+//! written again as the file it imports, as far back as that is (spec, "Resolving an import"):
+//! its entry goes in the segment of that file's leaf, the import's leaf and block left out. An
+//! archive of other imports in the segments written again is not written again (but whole), as
+//! what is before them changes.
+//!
 //! Written again whole ([`History::Whole`]: `aqr --convert`), every segment is as it was, but for
 //! the blocks of no segment (spacer, mirror and size hint blocks) and the footer; what is around
 //! the blocks may then be changed ([`Layers`]): mirror blocks written as `aqr -c -A` writes them,
@@ -271,7 +277,7 @@ pub fn rewrite_payload(
     };
     let until = layers.until;
     let (blocks, tree, _, _, mut archive) = opened(c, false, false, keeping.map(|k| k.0).or(until)).map_err(fail)?;
-    let (own, refs) = tree.ok_or_else(|| Error::new("an archive of a single file, not of paths"))?;
+    let (own, mut refs) = tree.ok_or_else(|| Error::new("an archive of a single file, not of paths"))?;
     // (the segments before the first point kept, as one state; and each segment as it is told)
     let mut infos: Vec<SegmentInfo> = Vec::new();
     let at = |s: &super::Segmented| s.metadata.as_ref().map(|m| m.0);
@@ -307,6 +313,32 @@ pub fn rewrite_payload(
     if t.entries.is_empty() {
         return Err(Error::new("nothing left in it"));
     }
+    // the contents of files imported whole, in the segments written again, at the files they import
+    let segment_of_leaf =
+        |leaf: usize| blocks.segments.iter().position(|s| (s.first.leaves..s.end.leaves).contains(&leaf));
+    if !whole && !blocks.imports.is_empty() {
+        if infos.is_empty() {
+            opened_with(c, false, false, until, Some(&mut infos)).map_err(fail)?;
+        }
+        let wholes = whole_imports(&blocks).map_err(fail)?;
+        let trees = Lookup::new(&infos);
+        for r in refs.iter_mut() {
+            let mut hops = 0;
+            while let Some(&i) = wholes.get(&r.0) {
+                if segment_of_leaf(r.0).is_none_or(|s| s >= base_n) {
+                    break;
+                }
+                let i = &blocks.imports[i];
+                let before = i.prior.and_then(|m| blocks.segments.iter().position(|s| at(s) == Some(m)));
+                let found = before.and_then(|k| trees.find(k, &i.path)).filter(|f| f.2 == i.size);
+                *r = found.ok_or_else(|| Error::new("an import of a file not there, not written again"))?;
+                hops += 1;
+                if hops > infos.len() {
+                    return Err(Error::new("imports of each other"));
+                }
+            }
+        }
+    }
     let (footer, _) = footer_of(c).ok_or_else(|| Error::new("no footer"))?;
 
     // every block, by segment, as it is written again
@@ -338,15 +370,13 @@ pub fn rewrite_payload(
             super::DATA_POINTER => {
                 return Err(Error::new("an archive of data pointer blocks is not written again but whole yet"));
             }
-            // (an item each import: their number first in the block's data)
-            _ if super::import_type(ty).is_some() && whole => {
+            // (an item each import: their number first in the block's data; left out with the leaves
+            // of the files imported whole, written again as the files they import)
+            _ if super::import_type(ty).is_some() => {
                 let d = super::decoded(data, true, true).map_err(fail)?;
                 let n = super::leb(&d, &mut 0).map_err(fail)? as usize;
                 non_leaf += n;
                 Kind::NonLeaf(non_leaf - n)
-            }
-            _ if super::import_type(ty).is_some() => {
-                return Err(Error::new("an archive of import blocks is not written again but whole yet"));
             }
             0x51..=0x57 => Kind::Aux(Copied::Dictionary),
             0x61..=0x63 => Kind::Aux(Copied::Module),
@@ -381,6 +411,18 @@ pub fn rewrite_payload(
     // (the segments after the first point kept are copied whole)
     for seg in &blocks.segments[base_n..end_n] {
         live[seg.first.leaves..seg.end.leaves].fill(true);
+    }
+    // (no import left in the segments written again: what is before them changes)
+    if !whole && !blocks.imports.is_empty() {
+        for seg in &blocks.segments[..base_n] {
+            for l in (seg.first.leaves..seg.end.leaves).filter(|&l| live[l]) {
+                if let Some(p) = referred(&blocks, l, seg.end.non_leaf).map_err(fail)?
+                    && p.ordinals.iter().any(|&o| blocks.non_leaf[o].import.is_some())
+                {
+                    return Err(Error::new("an archive of imports of parts of files is not written again but whole"));
+                }
+            }
+        }
     }
     let segment_of = |leaf: usize| blocks.segments.iter().position(|s| (s.first.leaves..s.end.leaves).contains(&leaf));
     let kept: Vec<usize> = (0..base_n)
@@ -691,6 +733,87 @@ fn told_tree(told: &SegmentInfo, leaf_at: &[usize]) -> Result<(Tree, Vec<Content
     }
     let contents = (st.refs.iter()).map(|&(l, output, size)| ContentAt { leaf: leaf_at[l], output, size }).collect();
     Ok((tree, contents))
+}
+
+/// The leaves (by index) that are files imported whole, as [`super::SegmentWriter::imports`] writes
+/// them, and the import of each (by index): formula blocks of a Slice of all of an import of a
+/// whole file (and a Checksum instruction maybe), of nothing else.
+fn whole_imports(blocks: &super::Blocks) -> super::Decoded<HashMap<usize, usize>> {
+    let mut out = HashMap::new();
+    for (l, leaf) in blocks.leaves.iter().enumerate() {
+        let &LeafBlock::Formula { outputs: 1, data, non_leaf, .. } = leaf else { continue };
+        let (d, dict) = blocks.formulas[data];
+        let d = decoded_with(d, true, true, dict.map(|i| &blocks.dictionaries[i]))?;
+        let mut r = Reader { d: &d, at: 0 };
+        let (deltas, res, mods) = (r.nums()?, r.nums()?, r.nums()?);
+        let [delta] = deltas[..] else { continue };
+        if !res.is_empty() || !mods.is_empty() || d.get(r.at) != Some(&super::SLICE) {
+            continue;
+        }
+        r.at += 1;
+        let (block, start, len) = (r.num()?, r.num()?, r.num()?);
+        if r.at + 9 == d.len() && d[r.at] == super::CHECKSUM {
+            r.at += 9;
+        }
+        let item = usize::try_from(delta).ok().and_then(|x| blocks.non_leaf.get(non_leaf.checked_add(x)?));
+        match item.and_then(|n| n.import) {
+            Some(i) if block == 0 && start == 0 && r.at == d.len() => {
+                let imp = &blocks.imports[i];
+                if imp.offset == 0 && imp.size == len {
+                    out.insert(l, i);
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(out)
+}
+
+/// An entry of a segment's tree by its directory (none for the root) and name.
+type Named<'a> = (Option<usize>, &'a [u8]);
+
+/// The trees of the segments of an archive as they were told, to look paths up in as the archive
+/// is after a segment (spec, "Resolving an import").
+struct Lookup<'a> {
+    infos: &'a [SegmentInfo],
+    /// By segment, its entries by their directories and names (none for the root).
+    by: Vec<HashMap<Named<'a>, usize>>,
+    tombstones: Vec<std::collections::HashSet<Named<'a>>>,
+}
+
+impl<'a> Lookup<'a> {
+    fn new(infos: &'a [SegmentInfo]) -> Self {
+        let by = (infos.iter())
+            .map(|s| s.tree.tree.entries.iter().enumerate().map(|(i, e)| ((e.parent, &e.name[..]), i)).collect())
+            .collect();
+        let tombstones = infos.iter().map(|s| s.tree.tombstones.iter().map(|(p, n)| (*p, &n[..])).collect()).collect();
+        Lookup { infos, by, tombstones }
+    }
+
+    /// The content (a leaf, its output, its size) of the file at `path` as the archive is after
+    /// segment `last`: none where no file is there.
+    fn find(&self, last: usize, path: &[Vec<u8>]) -> Option<(usize, usize, u64)> {
+        if path.is_empty() {
+            return None;
+        }
+        'segments: for s in (0..=last.min(self.infos.len().saturating_sub(1))).rev() {
+            let st = &self.infos[s].tree;
+            let mut dir = None;
+            for (d, name) in path.iter().enumerate() {
+                if self.tombstones[s].contains(&(dir, &name[..])) {
+                    return None;
+                }
+                let Some(&i) = self.by[s].get(&(dir, &name[..])) else { continue 'segments };
+                match st.tree.entries[i].node {
+                    EntryNode::File(c) if d + 1 == path.len() => return st.refs.get(c).copied(),
+                    EntryNode::Dir if d + 1 < path.len() => dir = Some(i),
+                    _ => return None,
+                }
+            }
+            return None;
+        }
+        None
+    }
 }
 
 /// A formula block's references to non-leaf blocks ([`referred`]): their ordinals among all,

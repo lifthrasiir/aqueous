@@ -148,6 +148,9 @@ pub(crate) struct Gathered {
     pub(crate) itself: Option<PathBuf>,
     /// By content, the kind its attributes give it, where there are any ([`attributes::hints`]).
     pub(crate) kinds: Option<Vec<aqr_formula::Kind>>,
+    /// By content, the file of the archive appended to that it is, imported from it rather than
+    /// archived again (`-a`, [`append::reuse`]); none for all of them where empty.
+    pub(crate) imports: Vec<Option<aqr_archive::Imported>>,
 }
 
 /// The access times of the paths read as they were before (`-p`, as they are archived), put
@@ -186,6 +189,7 @@ impl Gathered {
             atimes: Atimes(preserve.then(Vec::new)),
             itself: None,
             kinds: None,
+            imports: Vec::new(),
         }
     }
 
@@ -261,6 +265,10 @@ impl aqr_compress::Source for Gathered {
             true => Err(std::io::Error::other(format!("{}: cut short while archived", p.display()))),
             false => Ok(()),
         }
+    }
+
+    fn imported(&self, c: usize) -> Option<aqr_archive::Imported> {
+        self.imports.get(c).cloned().flatten()
     }
 }
 
@@ -514,7 +522,7 @@ fn compress_aqr(a: &Args, inputs: Inputs, out: &Path, force: bool) -> Result<Vec
     };
     // appending: what the archive holds already left out
     let prior = match opened {
-        Some(o) => match o.against(&mut g, a.sync) {
+        Some(o) => match o.against(&mut g, a.sync, a.opt.threads) {
             (p, true) => Some(p),
             (p, false) => {
                 // (a point named all the same, by a segment of no entries)

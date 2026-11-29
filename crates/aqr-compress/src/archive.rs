@@ -115,6 +115,17 @@ pub trait Source: Sync {
     fn done(&self, c: usize) {
         let _ = c;
     }
+
+    /// The file of the archive appended to that content `c` is, imported whole rather than read
+    /// and archived again ([`aqr_archive::SegmentWriter::imports`]): its path there as the archive
+    /// is before the segments written, and what tells its bytes. None for a content to read. The
+    /// imports are written first, in the first segment written; whoever tells them vouches for
+    /// them (an import of a path not there, or of other bytes, fails as the archive is read). A
+    /// content imported is of an entry of no other content (no forks).
+    fn imported(&self, c: usize) -> Option<aqr_archive::Imported> {
+        let _ = c;
+        None
+    }
 }
 
 impl Source for [Input<'_>] {
@@ -316,6 +327,8 @@ pub struct FileReport {
     pub classes: Vec<ClassBytes>,
     /// The content it is the same as, stored once.
     pub same_as: Option<usize>,
+    /// Whether it was imported from the archive appended to ([`Source::imported`]).
+    pub imported: bool,
     /// Bytes of the content (as archived: R where it is [`crate::lossy::Rewrite::Made`]).
     pub len: u64,
     /// What became of it, where a rewriter of [`Options::lossy`] took it.
@@ -388,7 +401,9 @@ pub fn compress_tree_into<S: Source + ?Sized>(
     tell: &(dyn Fn(Event) + Sync),
 ) -> io::Result<Report> {
     let opt = &crate::verifying(opt);
-    let (tracker, notes) = Tracker::new((0..src.len()).map(|c| src.size(c)).collect());
+    // (the contents imported none of the work told of)
+    let work = |c: usize| if src.imported(c).is_some() { 0 } else { src.size(c) };
+    let (tracker, notes) = Tracker::new((0..src.len()).map(work).collect());
     crate::compressing(opt);
     // (none below level 2: each batch is read, compressed and written, and nothing of it held
     // longer than the batches made at once, [`analyze_plain`])
@@ -427,7 +442,11 @@ fn compress_tree_noting<S: Source + ?Sized>(
         false => Out::Plain(out),
     };
     let n = src.len();
-    let mut order: Vec<usize> = (0..n).collect();
+    if from.is_none() && (0..n).any(|c| src.imported(c).is_some()) {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "contents imported but no archive appended to"));
+    }
+    // (the contents imported in no batch)
+    let mut order: Vec<usize> = (0..n).filter(|&c| src.imported(c).is_none()).collect();
     order.sort_by(|&a, &b| sort_key(src.name(a)).cmp(&sort_key(src.name(b))).then(a.cmp(&b)));
     // the contents that may hold each other together, in the place of the first, a batch never
     // cutting them apart
@@ -443,7 +462,7 @@ fn compress_tree_noting<S: Source + ?Sized>(
     let mut led = 0;
     if !opt.lead.is_empty() {
         for &c in &opt.lead {
-            let Some(unit) = members.remove(&group[c]) else { continue };
+            let Some(unit) = members.remove(&group[c]).filter(|_| src.imported(c).is_none()) else { continue };
             batches[0].extend(unit);
         }
         if !batches[0].is_empty() {
@@ -539,6 +558,7 @@ fn compress_tree_noting<S: Source + ?Sized>(
         files_of: files_of(tree, n),
         link_groups: from.map_or(0, |a| a.link_groups.min(0)),
     };
+    wr.imports(&cx, tell, &mut out)?;
     std::thread::scope(|s| {
         // (a thread of no worker of the pool, which takes one only as one is free: as the
         // batches being made leave threads idle; below level 2, where a batch is little more than
@@ -1055,6 +1075,41 @@ fn entry_units(tree: &Tree, group: &mut [usize]) {
 }
 
 impl Writer {
+    /// Writes the leaves of the contents imported ([`Source::imported`]), the first of the
+    /// segment: of the archive appended to as it was, before what the segments written change
+    /// of it.
+    fn imports<S: Source + ?Sized>(
+        &mut self,
+        cx: &Ctx<S>,
+        tell: &(dyn Fn(Event) + Sync),
+        out: &mut Out,
+    ) -> io::Result<()> {
+        let imported: Vec<(usize, aqr_archive::Imported)> =
+            (0..cx.src.len()).filter_map(|c| Some((c, cx.src.imported(c)?))).collect();
+        if imported.is_empty() {
+            return Ok(());
+        }
+        let enc = aqr_archive::Encoder::with_threads(cx.opt.level, cx.opt.threads);
+        let files: Vec<aqr_archive::Imported> = imported.iter().map(|(_, i)| i.clone()).collect();
+        let mut leaf_at = Vec::with_capacity(files.len());
+        let pad = self.w.pad().to_vec();
+        let blocks = self.w.imports(&enc, &files, &mut leaf_at).map_err(bad_tree)?;
+        out.write_all(&pad)?;
+        out.write_all(&blocks)?;
+        // (each file's share of the blocks: of its formula block, and of the import block's by
+        // its number)
+        let share = blocks.len() as f64 / files.len() as f64;
+        let contents: Vec<usize> = imported.iter().map(|&(c, _)| c).collect();
+        for (&(c, ref i), &leaf) in imported.iter().zip(&leaf_at) {
+            self.at[c] = Some(ContentAt { leaf, output: 0, size: i.size });
+            let f = &mut self.r.files[c];
+            (f.imported, f.len, f.archived) = (true, i.size, share);
+        }
+        self.segment.extend_from_slice(&contents);
+        tell(Event::Written { contents: &contents, report: &self.r });
+        Ok(())
+    }
+
     /// Writes the batches in order: the next as it is analyzed, else analyzing the next to let
     /// in where there is room for it, else waiting.
     fn run<S: Source + ?Sized>(
@@ -2680,6 +2735,7 @@ fn report(
                 archived: bytes[l] * share,
                 classes: classes[l].iter().map(|c| ClassBytes { archived: c.archived * share, ..c.clone() }).collect(),
                 same_as: None,
+                imported: false,
                 len: files[k].len as u64,
                 // (told once its batch is written)
                 lossy: None,

@@ -874,8 +874,8 @@ fn edit_args(a: &mut Args, renames: Vec<(usize, PathBuf)>, dir: bool) -> Result<
     if a.keep_since.is_some() && a.edit.is_some() {
         return Err("--keep-since is for --compact alone (the paths edited are not in the states between)".into());
     }
-    if (a.keep_since.is_some() || a.drop_history) && a.edit == Some(edit::Edit::Delete) && !a.compact {
-        return Err("--drop-history is for --compact (--delete alone only adds)".into());
+    if (a.keep_since.is_some() || a.drop_history) && a.edit.is_some() && !a.compact {
+        return Err("--drop-history is for --compact (--delete and --move alone only add)".into());
     }
     if a.inputs.iter().any(|i| stdio::is(i)) {
         return Err(format!("{o}: an archive in place, not - (standard input)"));
