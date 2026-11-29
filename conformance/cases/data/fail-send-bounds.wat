@@ -1,0 +1,16 @@
+;; aqr_send of 2 bytes from the offset 65535
+(module
+  (import "aqr" "aqr_memory" (memory $work 1))
+  (import "aqr" "aqr_spawn" (func $spawn (param i32 i32 i32 i32 i32) (result i32)))
+  (import "aqr" "aqr_join" (func $join (param i32 i32) (result i32)))
+  (import "aqr" "aqr_take" (func $take (param i32 i32 i32 i32)))
+  (import "aqr" "aqr_chan" (func $chan (param i32) (result i32)))
+  (import "aqr" "aqr_send" (func $send (param i32 i32 i32)))
+  (import "aqr" "aqr_recv" (func $recv (param i32 i32 i32) (result i32)))
+  (@custom "aqr_task_slots" "\81")
+  (func (export "aqr_apply_whole") (param $params i64) (param $output i64)
+    (local $c i32) (local $h i32)
+    (local.set $c (call $chan (i32.const 1)))
+    (local.set $h (call $spawn (i32.const 0) (i32.const 0) (i32.const 0) (local.get $c) (i32.const 1)))
+    (call $send (local.get $c) (i32.const 65535) (i32.const 2)))
+  (func (export "aqr_task") (param $arg i32) (param $i i32)))
