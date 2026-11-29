@@ -719,7 +719,8 @@ impl<'c, 'n> Archive<'c, 'n> {
         let contents = Contents {
             need: vec![u64::MAX; refs.len()],
             refs: refs.into_iter().map(AtomicUsize::new).collect(),
-            data: blocks.non_leaf.iter().map(|&(d, zstd, dict)| Waited::new(Slot::Raw(d, zstd, dict))).collect(),
+            data: blocks.non_leaf.iter().map(|n| Waited::new(Slot::Raw(n.data, n.zstd, n.dict))).collect(),
+            pointed: blocks.non_leaf.iter().map(NonLeaf::pointed).collect(),
             dictionaries: &blocks.dictionaries,
             tally: &tally,
             let_go: self.let_go,
@@ -738,7 +739,7 @@ impl<'c, 'n> Archive<'c, 'n> {
                     p,
                     &env(leaf).0,
                     &contents,
-                    &blocks.non_leaf,
+                    &blocks.non_leaf.iter().map(|n| (n.data, n.zstd, n.dict)).collect::<Vec<_>>(),
                     &blocks.dictionaries,
                     records,
                     identify,
@@ -894,7 +895,7 @@ impl<'c, 'n> Archive<'c, 'n> {
             LeafBlock::Stored(d, ..) => d.len() as u64,
             _ => 0,
         });
-        let sliced = blocks.non_leaf.iter().zip(&refs).filter(|(_, n)| **n > 0).map(|((d, ..), _)| d.len() as u64);
+        let sliced = blocks.non_leaf.iter().zip(&refs).filter(|(_, n)| **n > 0).map(|(b, _)| b.data.len() as u64);
         let data_len = stored.sum::<u64>() + sliced.sum::<u64>();
         let tally = Tally {
             tell: self.tell.as_deref(),
@@ -906,7 +907,8 @@ impl<'c, 'n> Archive<'c, 'n> {
         let contents = Contents {
             need,
             refs: refs.into_iter().map(AtomicUsize::new).collect(),
-            data: blocks.non_leaf.iter().map(|&(d, zstd, dict)| Waited::new(Slot::Raw(d, zstd, dict))).collect(),
+            data: blocks.non_leaf.iter().map(|n| Waited::new(Slot::Raw(n.data, n.zstd, n.dict))).collect(),
+            pointed: blocks.non_leaf.iter().map(NonLeaf::pointed).collect(),
             dictionaries: &blocks.dictionaries,
             tally: &tally,
             let_go: self.let_go,

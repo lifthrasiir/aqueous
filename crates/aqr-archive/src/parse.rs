@@ -61,9 +61,9 @@ pub(crate) struct Blocks<'c> {
     /// formula blocks of the leaves taken are where they are read for what they refer to
     /// ([`index::Index::blocks_for`]).
     pub(crate) decoded_formulas: Vec<Option<Vec<u8>>>,
-    /// The data of each non-leaf block, whether it is Zstandard data, and its dictionary.
-    pub(crate) non_leaf: Vec<(&'c [u8], bool, Option<usize>)>,
-    /// Where each non-leaf block starts, in the archive.
+    /// The non-leaf items, of all segments in their order.
+    pub(crate) non_leaf: Vec<NonLeaf<'c>>,
+    /// Where the block of each non-leaf item starts, in the archive.
     pub(crate) non_leaf_at: Vec<usize>,
     pub(crate) modules: Vec<ModuleSrc>,
     pub(crate) resources: Vec<Resource>,
@@ -102,6 +102,87 @@ impl Blocks<'_> {
         };
         (env, s.end.non_leaf)
     }
+}
+
+/// A non-leaf item (spec, "Content blocks"): the data of the non-leaf data block that holds it
+/// as it is in the archive, whether it is Zstandard data, and its dictionary; of a data pointer
+/// block, those of the block it points to, once resolved ([`resolve_pointers`]).
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct NonLeaf<'c> {
+    pub(crate) data: &'c [u8],
+    pub(crate) zstd: bool,
+    pub(crate) dict: Option<usize>,
+    pub(crate) pointer: Option<Pointer>,
+}
+
+impl<'c> NonLeaf<'c> {
+    pub(crate) fn data(data: &'c [u8], zstd: bool, dict: Option<usize>) -> Self {
+        NonLeaf { data, zstd, dict, pointer: None }
+    }
+
+    /// The checksum its content is to have where it is of a data pointer block: the checksum
+    /// stored at the end of the data block pointed to is then to be the pointer's.
+    pub(crate) fn pointed(&self) -> Option<u64> {
+        self.pointer.map(|p| p.sum)
+    }
+}
+
+/// A data pointer block (spec, "Data pointer block"): its segment (by index among those parsed)
+/// and its fields.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Pointer {
+    pub(crate) segment: usize,
+    pub(crate) back: u64,
+    pub(crate) ordinal: u64,
+    pub(crate) sum: u64,
+}
+
+/// The block type of a data pointer block.
+pub(crate) const DATA_POINTER: u64 = 0x68;
+
+/// The fields of a data pointer block of data `d`: segments back, ordinal, checksum.
+pub(crate) fn pointer_fields(d: &[u8]) -> Decoded<(u64, u64, u64)> {
+    let mut at = 0;
+    let (back, ordinal) = (leb(d, &mut at)?, leb(d, &mut at)?);
+    match d.get(at..) {
+        Some(sum) if sum.len() == 8 => Ok((back, ordinal, u64::from_le_bytes(sum.try_into().unwrap()))),
+        _ => invalid("a data pointer block not of its fields alone"),
+    }
+}
+
+/// Whether `d`, the data of a non-leaf data block as it is in the archive (with its checksum at
+/// its end), is of the content data pointer block checksum `sum` tells (where it is one's): the
+/// block's own checksum, checked as it is decoded, then that of the content.
+pub(crate) fn pointed_holds(d: &[u8], sum: Option<u64>) -> Decoded<()> {
+    let Some(sum) = sum else { return Ok(()) };
+    let stored = d.len().checked_sub(8).map(|e| u64::from_le_bytes(d[e..].try_into().unwrap()));
+    match stored {
+        Some(s) if sum_holds(s, sum) => Ok(()),
+        _ => invalid("a data pointer block of another checksum than the block it points to"),
+    }
+}
+
+/// The data pointer blocks of `b` (of every segment from the first) resolved: each to the
+/// non-leaf data block it points to, whose data, dictionary and all it then has.
+pub(crate) fn resolve_pointers(b: &mut Blocks) -> Decoded<()> {
+    for i in 0..b.non_leaf.len() {
+        let Some(p) = b.non_leaf[i].pointer else { continue };
+        let target = usize::try_from(p.back)
+            .ok()
+            .and_then(|back| p.segment.checked_sub(back.checked_add(1)?))
+            .and_then(|t| b.segments.get(t))
+            .and_then(|t| {
+                let o = t.first.non_leaf.checked_add(usize::try_from(p.ordinal).ok()?)?;
+                (o < t.end.non_leaf).then_some(o)
+            });
+        let Some(o) = target else { return invalid("a data pointer block to an item not there") };
+        let t = b.non_leaf[o];
+        if t.pointer.is_some() {
+            return invalid("a data pointer block to another data pointer block");
+        }
+        b.non_leaf[i] = NonLeaf { pointer: Some(p), ..t };
+    }
+    Ok(())
 }
 
 /// The blocks of each kind before a point of an archive (as [`Blocks`] indexes them): those
@@ -213,7 +294,16 @@ pub(crate) fn parse(d: &[u8], base: usize, size_hint: u64, metadata: bool, seale
             }
             0x40..=0x4b => {
                 let (data, dict) = dictionary_of(data, ty & 0x08 != 0)?;
-                b.non_leaf.push((data, ty & 0x0c != 0, dict));
+                b.non_leaf.push(NonLeaf::data(data, ty & 0x0c != 0, dict));
+                b.non_leaf_at.push(at);
+                b.sizes.non_leaf.push(size);
+            }
+            // a data pointer block, resolved once the segments before it are all parsed
+            DATA_POINTER => {
+                let (back, ordinal, sum) = pointer_fields(data)?;
+                let segment = b.segments.len();
+                let p = Pointer { segment, back, ordinal, sum };
+                b.non_leaf.push(NonLeaf { data: &[], zstd: false, dict: None, pointer: Some(p) });
                 b.non_leaf_at.push(at);
                 b.sizes.non_leaf.push(size);
             }
@@ -286,6 +376,10 @@ pub(crate) fn parse(d: &[u8], base: usize, size_hint: u64, metadata: bool, seale
     if !metadata {
         b.segments.push(Segmented { first, end, metadata: None });
     }
+    // (of the whole archive: a segment parsed alone, [`inspect`], has those it points to apart)
+    if base == 0 {
+        resolve_pointers(&mut b)?;
+    }
     Ok(b)
 }
 
@@ -345,7 +439,7 @@ pub(crate) fn defined(ty: u64) -> bool {
             | 0x20..=0x37
             | 0x40..=0x4b
             | 0x50..=0x57
-            | 0x60..=0x67
+            | 0x60..=0x68
             | 0x70..=0x77
             | HEADER_TYPE
             | OVERLAY_HEADER_TYPE

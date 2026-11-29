@@ -237,7 +237,7 @@ pub fn inspect<'c>(
         cuts.push((0, framed.len()));
     }
     // (past the last metadata block, blocks of no segment: content blocks there are invalid)
-    let content = |ty: u64| matches!(ty, 0x20..=0x37 | 0x40..=0x4b | 0x50..=0x5f | 0x60..=0x67 | 0x70..=0x77);
+    let content = |ty: u64| matches!(ty, 0x20..=0x37 | 0x40..=0x4b | 0x50..=0x5f | 0x60..=0x68 | 0x70..=0x77);
     if has_metadata && framed[first..].iter().any(|b| content(b.1)) {
         return invalid("content blocks after the last metadata block");
     }
@@ -436,6 +436,7 @@ fn kind_of(ty: u64) -> &'static str {
         0x60 => "module (registered)",
         0x61..=0x63 => "module",
         0x64..=0x67 => "resource",
+        0x68 => "data pointer",
         0x70..=0x77 => "formula",
         0x80..=0x87 => "mirror",
         _ if !critical(ty) => "ignored",

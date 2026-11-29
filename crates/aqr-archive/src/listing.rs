@@ -374,7 +374,7 @@ impl Archive<'_, '_> {
                     match &node.shape {
                         &Shape::Slice(b, _) => {
                             blocks_of.insert(Taken::NonLeaf(b));
-                            dicts.extend(blocks.non_leaf[b].2);
+                            dicts.extend(blocks.non_leaf[b].dict);
                         }
                         Shape::Apply { module, resources: r, .. } => {
                             blocks_of.insert(Taken::Module(*module));

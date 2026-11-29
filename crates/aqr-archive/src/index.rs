@@ -18,16 +18,19 @@ use aqr_common::varint;
 use super::JournalPoint;
 use super::tree::{self, Read, Status, Tree};
 use super::{
-    BlockSizes, Blocks, ContentRef, Counts, Decoded, Failure, HEADER_MAGIC, LeafBlock, ModuleSrc, Payload, Resource,
-    SIZE_HINT, Segmented, critical, decoded, decoded_with, defined, dict, invalid, leb, module_of_decoded, opened,
-    resource, tree_of,
+    BlockSizes, Blocks, ContentRef, Counts, DATA_POINTER, Decoded, Failure, HEADER_MAGIC, LeafBlock, ModuleSrc,
+    NonLeaf, Payload, Pointer, Resource, SIZE_HINT, Segmented, critical, decoded, decoded_with, defined, dict, invalid,
+    leb, module_of_decoded, opened, pointer_fields, resource, tree_of,
 };
 
 /// A segment's blocks as its metadata block tells where they are.
+#[derive(Clone)]
 pub(super) struct SegmentIndex {
-    /// Where its blocks may start, and where its metadata block is (where they end).
+    /// Where its blocks may start, and where its metadata block is (where they end); and where
+    /// the metadata block before it is (the end of the header magic less 1 where it is the first).
     start: usize,
     end: usize,
+    prev: usize,
     module_at: Vec<usize>,
     resource_at: Vec<usize>,
     dictionary_at: Vec<usize>,
@@ -252,6 +255,7 @@ pub(super) fn open<'c>(
         let s = SegmentIndex {
             start,
             end: at,
+            prev: at.wrapping_sub(m.prev as usize),
             module_at: places(&m.modules)?,
             resource_at: places(&m.resources)?,
             dictionary_at: places(&m.dictionaries)?,
@@ -348,6 +352,17 @@ type Stored<'c, T> = Decoded<(T, &'c [u8])>;
 /// where it started, where it ended and the non-leaf items it went over.
 type Walked = BTreeMap<usize, (usize, usize)>;
 
+/// What [`Index::blocks_for`] reads as it goes: the segments (those read as the archive was
+/// opened, then those before them that data pointer blocks point to, each the one before the
+/// last, as they are read), the walks over each, the non-leaf items by where they are, and the
+/// module, resource and dictionary blocks.
+struct Reading<'c> {
+    segments: Vec<SegmentIndex>,
+    walked: Vec<Walked>,
+    items: BTreeMap<usize, NonLeaf<'c>>,
+    aux: Auxiliary<'c>,
+}
+
 impl<'c> Index<'c> {
     /// The number of leaf blocks.
     pub(super) fn leaves_len(&self) -> usize {
@@ -378,17 +393,8 @@ impl<'c> Index<'c> {
         r.as_ref().map_err(Clone::clone)
     }
 
-    /// The segment of the block at `at` (which is in one) and its dictionaries before it: those
-    /// from the first of the segment to the one before `at`, by index among all.
-    fn dictionaries_before(&self, s: usize, at: usize) -> (usize, usize) {
-        let seg = &self.segments[s];
-        let first = seg.first.dictionaries;
-        (first, first + seg.dictionary_at.partition_point(|&d| d < at))
-    }
-
-    /// Dictionary `d` (by index among all, of segment `s`) decoded, once.
-    fn dictionary(&self, s: usize, d: usize, aux: &mut Auxiliary<'c>) -> Decoded<()> {
-        let seg = &self.segments[s];
+    /// Dictionary `d` (by index among all, of segment `seg`) decoded, once.
+    fn dictionary(&self, seg: &SegmentIndex, d: usize, aux: &mut Auxiliary<'c>) -> Decoded<()> {
         let r = aux.dictionaries.entry(d).or_insert_with(|| {
             let at = seg.dictionary_at[d - seg.first.dictionaries];
             match frame(self.p, at, seg.end)? {
@@ -432,40 +438,97 @@ impl<'c> Index<'c> {
         d.as_ref().map(|_| ()).map_err(Clone::clone)
     }
 
-    /// The data of a block of segment `s` at `at` past its dictionary index where it has one
-    /// (`has`), and its dictionary (decoded), by index among all.
+    /// The data of a block of segment `seg` at `at` past its dictionary index where it has one
+    /// (`has`), and its dictionary (decoded), by index among all: one of those of the segment
+    /// before `at`.
     fn dictionary_of(
         &self,
-        s: usize,
+        seg: &SegmentIndex,
         at: usize,
         d: &'c [u8],
         has: bool,
         aux: &mut Auxiliary<'c>,
     ) -> Decoded<(&'c [u8], Option<usize>)> {
-        let (first, before) = self.dictionaries_before(s, at);
+        let first = seg.first.dictionaries;
+        let before = first + seg.dictionary_at.partition_point(|&d| d < at);
         let (d, dict) = super::dictionary_of(d, has, first, before)?;
         if let Some(i) = dict {
-            self.dictionary(s, i, aux)?;
+            self.dictionary(seg, i, aux)?;
         }
         Ok((d, dict))
     }
 
-    /// Walks the blocks of segment `s` from `from` (where a formula block ends) over `need`
-    /// non-leaf items, putting the non-leaf blocks in `items` by where they are; along walks
-    /// before (`walked`), which it takes into its own.
-    fn walk(
-        &self,
-        s: usize,
-        from: usize,
-        need: usize,
-        walked: &mut Walked,
-        items: &mut BTreeMap<usize, (&'c [u8], bool, Option<usize>)>,
-        aux: &mut Auxiliary<'c>,
-    ) -> Decoded<()> {
-        let end = self.segments[s].end;
+    /// The segment (by index in `r.segments`) `back` + 1 segments before segment `s`: of those
+    /// before the ones read as the archive was opened, read (each one's metadata block, as far
+    /// back as it is), their dictionaries numbered after all the others.
+    fn segment_back(&self, s: usize, back: u64, r: &mut Reading<'c>) -> Decoded<usize> {
+        let n = self.segments.len();
+        let missing = || Failure::Invalid("a data pointer block to an item not there".into());
+        let not_before = || Failure::Invalid("a metadata block not pointing to the one before it".into());
+        // (by place: the segments read in their order from 0, those before them -1, -2, ...)
+        let place = if s < n { s as i128 } else { -((s - n) as i128) - 1 };
+        let t = place - 1 - i128::from(back);
+        if t >= 0 {
+            return Ok(t as usize);
+        }
+        let k = usize::try_from(-t - 1).map_err(|_| missing())?;
+        while r.segments.len() - n <= k {
+            // (the first of those read, or the one before them read last)
+            let after = if r.segments.len() == n { &r.segments[0] } else { r.segments.last().expect("read") };
+            let at = after.prev;
+            if at < HEADER_MAGIC.len() {
+                return Err(missing());
+            }
+            let (ty, data, end) = frame(self.p, at, after.start)?;
+            if !crate::locate::metadata(ty) || end != after.start {
+                return Err(not_before());
+            }
+            let m = tree::read(&decoded(data, ty & 0x04 != 0, true)?)?;
+            let prev = usize::try_from(m.prev)
+                .ok()
+                .filter(|&b| b > 0)
+                .and_then(|b| at.checked_sub(b))
+                .filter(|&b| b >= HEADER_MAGIC.len() - 1)
+                .ok_or_else(not_before)?;
+            let start = match prev {
+                b if b == HEADER_MAGIC.len() - 1 => HEADER_MAGIC.len(),
+                b => match frame_at(self.p, b, at)? {
+                    (ty, _, end) if crate::locate::metadata(ty) => end,
+                    _ => return Err(not_before()),
+                },
+            };
+            let dictionary_at: Option<Vec<usize>> = (m.dictionaries.iter())
+                .map(|&o| usize::try_from(o).ok().and_then(|o| at.checked_sub(o)).filter(|&b| b >= start))
+                .collect();
+            let dictionary_at = dictionary_at.filter(|d| d.is_sorted_by(|a, b| a < b)).ok_or_else(|| {
+                Failure::Invalid("module, resource or dictionary offsets not those of the blocks".into())
+            })?;
+            let dictionaries = r.segments.iter().map(|s| s.first.dictionaries + s.dictionary_at.len()).max();
+            let first = Counts { dictionaries: dictionaries.unwrap_or(0), ..Counts::default() };
+            r.segments.push(SegmentIndex {
+                start,
+                end: at,
+                prev,
+                module_at: Vec::new(),
+                resource_at: Vec::new(),
+                dictionary_at,
+                first,
+            });
+            r.walked.push(Walked::new());
+        }
+        Ok(n + k)
+    }
+
+    /// Walks the blocks of segment `s` (of `r.segments`) from `from` (where a formula block ends,
+    /// or where the segment starts) over `need` non-leaf items, putting them in `r.items` by where
+    /// their blocks are; along walks before (`r.walked`), which it takes into its own. A data
+    /// pointer block is resolved as it is walked over: the segment it points to walked from its
+    /// start as far as the item it points to.
+    fn walk(&self, s: usize, from: usize, need: usize, r: &mut Reading<'c>) -> Decoded<()> {
+        let end = r.segments[s].end;
         let (mut at, mut n) = (from, 0);
         while n < need {
-            if let Some((to, k)) = walked.remove(&at) {
+            if let Some((to, k)) = r.walked[s].remove(&at) {
                 (at, n) = (to, n + k);
                 continue;
             }
@@ -475,8 +538,27 @@ impl<'c> Index<'c> {
             let (ty, data, next) = frame(self.p, at, end)?;
             match ty {
                 0x40..=0x4b => {
-                    let (data, dict) = self.dictionary_of(s, at, data, ty & 0x08 != 0, aux)?;
-                    items.insert(at, (data, ty & 0x0c != 0, dict));
+                    let seg = r.segments[s].clone();
+                    let (data, dict) = self.dictionary_of(&seg, at, data, ty & 0x08 != 0, &mut r.aux)?;
+                    r.items.insert(at, NonLeaf::data(data, ty & 0x0c != 0, dict));
+                    n += 1;
+                }
+                DATA_POINTER => {
+                    let (back, ordinal, sum) = pointer_fields(data)?;
+                    let missing = || Failure::Invalid("a data pointer block to an item not there".into());
+                    let t = self.segment_back(s, back, r)?;
+                    let want = usize::try_from(ordinal).ok().and_then(|o| o.checked_add(1)).ok_or_else(missing)?;
+                    let (start, t_end) = (r.segments[t].start, r.segments[t].end);
+                    self.walk(t, start, want, r).map_err(|e| match e {
+                        Failure::Invalid(m) if m == "a referenced block that does not exist" => missing(),
+                        e => e,
+                    })?;
+                    let target = *r.items.range(start..t_end).nth(want - 1).expect("walked over").1;
+                    if target.pointer.is_some() {
+                        return invalid("a data pointer block to another data pointer block");
+                    }
+                    let p = Pointer { segment: s, back, ordinal, sum };
+                    r.items.insert(at, NonLeaf { pointer: Some(p), ..target });
                     n += 1;
                 }
                 _ if critical(ty) && !defined(ty) => {
@@ -490,7 +572,7 @@ impl<'c> Index<'c> {
             }
             at = next;
         }
-        walked.insert(from, (at, n));
+        r.walked[s].insert(from, (at, n));
         Ok(())
     }
 
@@ -500,11 +582,9 @@ impl<'c> Index<'c> {
     fn leaf(
         &self,
         l: usize,
-        walked: &mut [Walked],
-        items: &mut BTreeMap<usize, (&'c [u8], bool, Option<usize>)>,
+        r: &mut Reading<'c>,
         formulas: &mut Vec<(&'c [u8], Option<usize>)>,
         decoded_formulas: &mut Vec<Option<Vec<u8>>>,
-        aux: &mut Auxiliary<'c>,
     ) -> Decoded<(LeafBlock<'c>, Option<usize>)> {
         let (at, s) = (self.leaf_at[l], self.leaf_segment[l]);
         let seg = &self.segments[s];
@@ -519,12 +599,12 @@ impl<'c> Index<'c> {
         };
         match ty {
             0x20..=0x37 => {
-                let (data, dict) = self.dictionary_of(s, at, data, ty & 0x10 != 0, aux)?;
+                let (data, dict) = self.dictionary_of(seg, at, data, ty & 0x10 != 0, &mut r.aux)?;
                 told(dict)?;
                 Ok((LeafBlock::Stored(data, ty & 0x18 != 0, ty & 0x04 != 0, dict), None))
             }
             0x70..=0x77 => {
-                let (data, dict) = self.dictionary_of(s, at, data, ty & 0x04 != 0, aux)?;
+                let (data, dict) = self.dictionary_of(seg, at, data, ty & 0x04 != 0, &mut r.aux)?;
                 told(dict)?;
                 let mut q = 0;
                 let outputs = leb(data, &mut q)?;
@@ -535,26 +615,26 @@ impl<'c> Index<'c> {
                 // the lists of what it refers to, before its instructions
                 let d = {
                     let dictionary = match dict {
-                        Some(i) => Some(aux.dictionaries[&i].as_ref().expect("decoded")),
+                        Some(i) => Some(r.aux.dictionaries[&i].as_ref().expect("decoded")),
                         None => None,
                     };
                     decoded_with(data, true, true, dictionary)?
                 };
-                let mut r = super::Reader { d: &d, at: 0 };
-                let deltas = r.nums()?;
-                let (res, mods) = (r.nums()?, r.nums()?);
+                let mut fr = super::Reader { d: &d, at: 0 };
+                let deltas = fr.nums()?;
+                let (res, mods) = (fr.nums()?, fr.nums()?);
                 let need = deltas.iter().try_fold(0u64, |n, &d| n.checked_add(d)?.checked_add(1));
                 let need = need.and_then(|n| usize::try_from(n).ok()).unwrap_or(usize::MAX);
                 let modules = seg.module_at.partition_point(|&m| m < at);
                 let resources = seg.resource_at.partition_point(|&r| r < at);
                 // (those out of range left to be told of as the formula block is read)
                 for &m in mods.iter().filter(|&&m| m < modules as u64) {
-                    self.module(s, seg.first.modules + m as usize, aux)?;
+                    self.module(s, seg.first.modules + m as usize, &mut r.aux)?;
                 }
-                for &r in res.iter().filter(|&&r| r < resources as u64) {
-                    self.resource(s, seg.first.resources + r as usize, aux)?;
+                for &k in res.iter().filter(|&&k| k < resources as u64) {
+                    self.resource(s, seg.first.resources + k as usize, &mut r.aux)?;
                 }
-                self.walk(s, next, need, &mut walked[s], items, aux)?;
+                self.walk(s, next, need, r)?;
                 formulas.push((data, dict));
                 decoded_formulas.push(Some(d));
                 let leaf = LeafBlock::Formula {
@@ -577,14 +657,17 @@ impl<'c> Index<'c> {
     /// that those refer to (the others empty); a leaf whose blocks do not read is its failure.
     pub(super) fn blocks_for(&self, picked: &[usize]) -> Blocks<'c> {
         let mut leaves: Vec<LeafBlock<'c>> = (0..self.leaf_at.len()).map(|_| LeafBlock::Unread).collect();
-        let mut walked: Vec<Walked> = (0..self.segments.len()).map(|_| Walked::new()).collect();
-        let mut items = BTreeMap::new();
+        let mut r = Reading {
+            segments: self.segments.clone(),
+            walked: (0..self.segments.len()).map(|_| Walked::new()).collect(),
+            items: BTreeMap::new(),
+            aux: Auxiliary::default(),
+        };
         let (mut formulas, mut decoded_formulas) = (Vec::new(), Vec::new());
-        let mut aux = Auxiliary::default();
         let mut firsts = Vec::new();
         // (the last first: a formula block's walk takes those of the formula blocks after it)
         for &l in picked.iter().rev() {
-            leaves[l] = match self.leaf(l, &mut walked, &mut items, &mut formulas, &mut decoded_formulas, &mut aux) {
+            leaves[l] = match self.leaf(l, &mut r, &mut formulas, &mut decoded_formulas) {
                 Ok((leaf, first)) => {
                     firsts.extend(first.map(|f| (l, f)));
                     leaf
@@ -592,6 +675,7 @@ impl<'c> Index<'c> {
                 Err(e) => LeafBlock::Bad(e),
             };
         }
+        let Reading { segments: read, items, mut aux, .. } = r;
         let non_leaf_at: Vec<usize> = items.keys().copied().collect();
         for (l, f) in firsts {
             if let LeafBlock::Formula { non_leaf, .. } = &mut leaves[l] {
@@ -624,10 +708,11 @@ impl<'c> Index<'c> {
                 Segmented { first, end, metadata: None }
             })
             .collect();
+        // (the dictionaries of the segments before those read numbered after the others')
         let last = self.segments.last().map_or(Counts::default(), |s| Counts {
             modules: s.first.modules + s.module_at.len(),
             resources: s.first.resources + s.resource_at.len(),
-            dictionaries: s.first.dictionaries + s.dictionary_at.len(),
+            dictionaries: read.iter().map(|s| s.first.dictionaries + s.dictionary_at.len()).max().unwrap_or(0),
             ..Counts::default()
         });
         let (mut modules, mut module_data) = (Vec::with_capacity(last.modules), Vec::with_capacity(last.modules));

@@ -468,6 +468,8 @@ pub(crate) struct Contents<'c, 't> {
     pub(crate) refs: Vec<AtomicUsize>,
     /// Of each block, the bytes of it to decode: those its slices reach (`u64::MAX`: all of it).
     pub(crate) need: Vec<u64>,
+    /// Of each item of a data pointer block, the checksum it tells ([`NonLeaf::pointed`]).
+    pub(crate) pointed: Vec<Option<u64>>,
     /// Told of the blocks as they are decoded.
     pub(crate) tally: &'t Tally<'t>,
     /// Whether the pages of a block are let go of once it is read ([`Archive::let_go_read`]).
@@ -547,6 +549,7 @@ impl<'c> Contents<'c, '_> {
         }
         if let Slot::Raw(d, zstd, dict) = *s {
             self.ensure(d)?;
+            pointed_holds(d, self.pointed[o])?;
             let decoded = decoded_upto(d, zstd, true, dict.map(|d| &self.dictionaries[d]), self.need[o]);
             self.tally.add(d.len() as u64, 0);
             *s = Slot::Decoded(Arc::new(decoded?));
@@ -564,7 +567,7 @@ impl<'c> Contents<'c, '_> {
         let Slot::Raw(d, false, _) = *self.data[o].lock().unwrap() else { return None };
         // (of the part its slices reach alone, where that is shorter: not checked, as `block`)
         let part = usize::try_from(self.need[o]).ok().filter(|&n| n < d.len().saturating_sub(8));
-        let d = self.ensure(d).and_then(|()| match part {
+        let d = self.ensure(d).and_then(|()| pointed_holds(d, self.pointed[o])).and_then(|()| match part {
             Some(n) => Ok(&d[..n]),
             None => stored_checked(d),
         });
@@ -583,6 +586,7 @@ impl<'c> Contents<'c, '_> {
         drop(s);
         let decoded = self
             .ensure(d)
+            .and_then(|()| pointed_holds(d, self.pointed[o]))
             .and_then(|()| decoded_upto(d, zstd, true, dict.map(|d| &self.dictionaries[d]), self.need[o]));
         let mut s = self.data[o].lock().unwrap();
         *s = match decoded {

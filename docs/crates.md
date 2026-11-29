@@ -325,6 +325,12 @@ What the READMEs may not say up front: how each was made and what is left in bri
 - aqr-archive's decoder (`defined()` in `src/parse.rs`) does not accept import blocks 58–5F,
   though the spec has them. Implement them together with import resolution and overlays when
   extraction work starts, not by just adding them to `defined()`.
+- Data pointer blocks (68) are read: an item of a non-leaf data block of an earlier segment
+  (`parse::NonLeaf`, its data that block's, its checksum compared as it is decoded). Read whole,
+  they are resolved once all segments are parsed (`resolve_pointers`); for some paths
+  (`index.rs`), as their walk reaches them, the segments before those read for the paths read
+  then (`Index::segment_back`). `--convert` copies them; the other rewrites refuse them. No
+  encoder writes them yet.
 - Near-duplicate files: reference coding in aqr-png, multi-output formulas (`Node::Output`,
   `Node::Patch`), png-set and generic per-class patches (`Formula::merge_classes`;
   `docs/xform-design.md` §4.6). Left: a byte bound on the dependency closure of top-level entries

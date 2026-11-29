@@ -330,6 +330,14 @@ pub fn rewrite_payload(
                 non_leaf += 1;
                 Kind::NonLeaf(non_leaf - 1)
             }
+            // (where every segment is written as it is, so is what a data pointer block points to)
+            super::DATA_POINTER if whole => {
+                non_leaf += 1;
+                Kind::NonLeaf(non_leaf - 1)
+            }
+            super::DATA_POINTER => {
+                return Err(Error::new("an archive of data pointer blocks is not written again but whole yet"));
+            }
             0x51..=0x57 => Kind::Aux(Copied::Dictionary),
             0x61..=0x63 => Kind::Aux(Copied::Module),
             0x64..=0x67 => Kind::Aux(Copied::Resource),
@@ -788,7 +796,7 @@ fn pack(
     enc: &Encoder,
     ensure: &dyn Fn(&[u8]) -> Result<()>,
 ) -> Result<Option<Packed>> {
-    let (data, zstd, dict) = blocks.non_leaf[o];
+    let super::NonLeaf { data, zstd, dict, .. } = blocks.non_leaf[o];
     ensure(data)?;
     let d =
         decoded_with(data, zstd, true, dict.map(|i| &blocks.dictionaries[i])).map_err(|f| Error::new(f.to_string()))?;

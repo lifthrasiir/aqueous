@@ -1109,7 +1109,7 @@ fn erased_blocks(a: &[u8], untrusted: &[Range<usize>], known: &[usize]) -> (Span
                 return (lost, bad(&(at..a.len())).then_some(at));
             }
             Some(Some((ty, data, end))) if !(ty == FOOTER_TYPE || ty == OVERLAY_FOOTER_TYPE) => {
-                let b = (at..end.min(a.len()), (0x40..=0x4b).contains(&ty));
+                let b = (at..end.min(a.len()), (0x40..=0x4b).contains(&ty) || ty == super::DATA_POINTER);
                 match &mut suspect {
                     Some((read, _)) => read.push(b),
                     None if bad(&(at..data)) => suspect = Some((vec![b], at)),

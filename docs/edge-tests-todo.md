@@ -87,8 +87,8 @@ against `aqr -Z interpret`: of 342, 309 pass, 24 fail, 1 is a resource failure a
 skipped (overlay archives given a base). Where aqr differs from the spec:
 - Import blocks (58-5F) are not taken: `import-*`, `fail-import-*` (14 cases, their expectations
   not checked by any decoder yet).
-- Data pointer blocks (68, added 2026-11-29) are not taken: `data-pointer*`, `fail-pointer-*`
-  (10 cases, likewise not checked by a decoder yet).
+- Data pointer blocks (68, 2026-11-29): `data-pointer*`, `fail-pointer-*` pass but
+  `fail-pointer-to-import`, which needs import blocks.
 - Overlay archives are not taken: `overlay-no-base`, `encrypted-overlay`,
   `unsupported-overlay-before-base` (and `fail-overlay-invalid-before-base` passes only because
   of that); the 8 overlay cases given a base are skipped, as `aqr` takes no base.
