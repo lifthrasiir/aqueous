@@ -130,7 +130,7 @@ def main(argv):
     if a.list:
         for num in sorted(reqs, key=key):
             line, text = reqs[num]
-            by = ", ".join(cited[num]) or (f"waived: {waived[num]}" if num in waived else "UNCOVERED")
+            by = ", ".join(cited.get(num, [])) or (f"waived: {waived[num]}" if num in waived else "UNCOVERED")
             print(f"{num:5} spec:{line:<5} {text[:100]}\n      {by}")
     else:
         for num in sorted(uncovered, key=key):

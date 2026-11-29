@@ -1,7 +1,7 @@
 # Outside the profile of modules: exception handling (not allowed). (data/profile-exceptions.wat)
 {
   "title": "A module of exception handling",
-  "spec": ["#module-execution", "#module-block"],
+  "spec": ["#M56"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

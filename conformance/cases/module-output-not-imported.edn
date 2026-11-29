@@ -2,7 +2,7 @@
 # nothing, aqr_log even of a range out of bounds (data/nothing.wat).
 {
   "title": "An output not imported",
-  "spec": ["#module-execution", "#module-block"],
+  "spec": ["#M92", "#M108", "#M109"],
   "level": 2,
   "archive": {
     "header_magic": "HEADER_MAGIC",

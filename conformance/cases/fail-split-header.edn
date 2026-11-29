@@ -1,7 +1,7 @@
 # The skeleton starts with the header of a module of version 1.
 {
   "title": "A split module of version 2",
-  "spec": ["#split-modules", "#split-sections", "#split-expressions", "#module-block"],
+  "spec": ["#M14"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

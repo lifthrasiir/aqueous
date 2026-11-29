@@ -1,7 +1,7 @@
 # An application where every instance waits is invalid (data/channel-wait.wat).
 {
   "title": "Every instance waiting",
-  "spec": ["#tasks", "#module-execution"],
+  "spec": ["#M89"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

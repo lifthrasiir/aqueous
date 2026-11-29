@@ -1,7 +1,7 @@
 # The lengths of the streams fit in the payload.
 {
   "title": "Stream lengths past the payload",
-  "spec": ["#split-modules", "#split-sections", "#split-expressions", "#module-block"],
+  "spec": ["#M11"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

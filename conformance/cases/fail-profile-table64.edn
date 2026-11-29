@@ -1,7 +1,7 @@
 # Outside the profile of modules: a table of 64-bit addresses (not allowed). (data/profile-table64.wat)
 {
   "title": "A module of a 64-bit table",
-  "spec": ["#module-execution", "#module-block"],
+  "spec": ["#M58"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

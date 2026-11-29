@@ -1,7 +1,7 @@
 # A module importing aqr_spawn exports aqr_task (data/tasks-no-entry.wat).
 {
   "title": "No task entry point",
-  "spec": ["#tasks", "#module-execution"],
+  "spec": ["#M68"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

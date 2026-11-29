@@ -1,7 +1,7 @@
 # aqr_take takes no more than the result (data/take-too-much.wat).
 {
   "title": "A take past the result",
-  "spec": ["#tasks", "#module-execution"],
+  "spec": ["#M135"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

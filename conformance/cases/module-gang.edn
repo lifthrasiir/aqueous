@@ -1,7 +1,7 @@
 # A gang of two tasks, one sending to the other through a channel (data/gang.wat).
 {
   "title": "A channel within a gang",
-  "spec": ["#tasks", "#module-execution"],
+  "spec": ["#M125", "#M147", "#M151"],
   "level": 2,
   "archive": {
     "header_magic": "HEADER_MAGIC",

@@ -1,7 +1,7 @@
 # Every task spawned is taken before the application returns (data/tasks-untaken.wat).
 {
   "title": "A task not taken",
-  "spec": ["#tasks", "#module-execution"],
+  "spec": ["#M90"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

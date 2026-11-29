@@ -1,7 +1,7 @@
 # Outside the profile of modules: a tail call (not allowed). (data/profile-tail-call.wat)
 {
   "title": "A module of a tail call",
-  "spec": ["#module-execution", "#module-block"],
+  "spec": ["#M52"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

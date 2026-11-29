@@ -1,7 +1,7 @@
 # count is 13, one less than the streams.
 {
   "title": "A split form of another count",
-  "spec": ["#split-modules", "#split-sections", "#split-expressions", "#module-block"],
+  "spec": ["#M9"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

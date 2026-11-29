@@ -1,7 +1,7 @@
 # A channel's capacity is 1 at least (data/chan-no-capacity.wat).
 {
   "title": "A channel of no capacity",
-  "spec": ["#tasks"],
+  "spec": ["#M143"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

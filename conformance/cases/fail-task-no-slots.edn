@@ -1,7 +1,7 @@
 # A class has 1 to 64 task slots (data/tasks-no-slots.wat).
 {
   "title": "A class of no slots",
-  "spec": ["#tasks", "#module-execution"],
+  "spec": ["#M70"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

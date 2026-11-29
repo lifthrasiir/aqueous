@@ -2,7 +2,7 @@
 # (data/tasks.wat).
 {
   "title": "Tasks",
-  "spec": ["#tasks", "#module-execution"],
+  "spec": ["#M127", "#M114", "#M130", "#M133", "#M137"],
   "level": 2,
   "archive": {
     "header_magic": "HEADER_MAGIC",

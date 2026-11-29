@@ -1,7 +1,7 @@
 # A task of class 0 spawning one of class 1 (data/tasks-nested.wat).
 {
   "title": "Tasks spawning tasks",
-  "spec": ["#tasks", "#module-execution"],
+  "spec": ["#M110", "#M127"],
   "level": 2,
   "archive": {
     "header_magic": "HEADER_MAGIC",

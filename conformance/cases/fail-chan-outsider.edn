@@ -1,7 +1,7 @@
 # An end of a channel is taken only by a task of its gang or the instance that spawned the gang (data/chan-outsider.wat).
 {
   "title": "An end of a channel taken by an outsider",
-  "spec": ["#tasks"],
+  "spec": ["#M140"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

@@ -2,7 +2,7 @@
 # declares (data/grow.wat).
 {
   "title": "A memory grown past its limit",
-  "spec": ["#module-execution", "#module-block"],
+  "spec": ["#M95", "#M87"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

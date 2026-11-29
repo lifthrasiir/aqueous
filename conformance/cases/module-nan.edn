@@ -2,7 +2,7 @@
 # deterministic profile (data/nan.wat).
 {
   "title": "Canonical NaNs",
-  "spec": ["#module-execution"],
+  "spec": ["#M50"],
   "level": 2,
   "archive": {
     "header_magic": "HEADER_MAGIC",

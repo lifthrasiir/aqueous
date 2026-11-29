@@ -2,7 +2,7 @@
 # is zero bytes.
 {
   "title": "A memory grown within its limit",
-  "spec": ["#module-execution", "#module-block"],
+  "spec": ["#M95"],
   "level": 2,
   "archive": {
     "header_magic": "HEADER_MAGIC",

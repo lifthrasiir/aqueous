@@ -1,7 +1,7 @@
 # Outside the profile of modules: a whole module's output memory of a maximum (only a part module's may have one, its window). (data/profile-output-maximum.wat)
 {
   "title": "A whole module's output memory of a maximum",
-  "spec": ["#module-execution", "#module-block"],
+  "spec": ["#M65"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

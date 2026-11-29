@@ -2,7 +2,7 @@
 # as far as its declared size, zero past what the module wrote.
 {
   "title": "Parameters and outputs of a module",
-  "spec": ["#F34", "#module-execution", "#module-block"],
+  "spec": ["#F34", "#M80", "#M92"],
   "level": 2,
   "archive": {
     "header_magic": "HEADER_MAGIC",

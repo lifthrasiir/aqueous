@@ -2,7 +2,7 @@
 # registered-apply.edn.
 {
   "title": "A registered module applied from its bytes",
-  "spec": ["#registered-blocks", "#module-block", "#F34", "#conformance-levels"],
+  "spec": ["#registered-blocks", "#M7", "#F34", "#conformance-levels"],
   "level": 1,
   "requires": [h'2d07cd639eadb1f671367f73a37ef64270dc4e1b324604832ea22cb5194bb9c2'],
   "archive": {

@@ -2,7 +2,7 @@
 # and data sections split, local indices coded by recency.
 {
   "title": "A split module",
-  "spec": ["#split-modules", "#split-sections", "#split-expressions", "#module-block"],
+  "spec": ["#M3", "#M6", "#M10", "#M16", "#M17", "#M22", "#M26", "#M46", "#M47", "#M49", "#M29", "#M32", "#M36", "#M37", "#M40", "#M41", "#M45"],
   "level": 2,
   "archive": {
     "header_magic": "HEADER_MAGIC",

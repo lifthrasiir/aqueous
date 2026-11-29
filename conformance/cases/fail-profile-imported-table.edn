@@ -1,7 +1,7 @@
 # Outside the profile of modules: an imported table (not allowed). (data/profile-imported-table.wat)
 {
   "title": "A module importing a table",
-  "spec": ["#module-execution", "#module-block"],
+  "spec": ["#M60"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

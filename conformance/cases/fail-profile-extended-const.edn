@@ -1,7 +1,7 @@
 # Outside the profile of modules: an extended constant expression (not allowed). (data/profile-extended-const.wat)
 {
   "title": "A module of an extended constant expression",
-  "spec": ["#module-execution", "#module-block"],
+  "spec": ["#M53"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

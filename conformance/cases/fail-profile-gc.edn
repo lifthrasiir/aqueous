@@ -1,7 +1,7 @@
 # Outside the profile of modules: a type of garbage collection (not allowed). (data/profile-gc.wat)
 {
   "title": "A module of a GC type",
-  "spec": ["#module-execution", "#module-block"],
+  "spec": ["#M55"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

@@ -1,7 +1,7 @@
 # Outside the profile of modules: an output memory of a minimum of 1 page (the minimum is 0). (data/profile-output-minimum.wat)
 {
   "title": "An output memory of a minimum",
-  "spec": ["#module-execution", "#module-block"],
+  "spec": ["#M65"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

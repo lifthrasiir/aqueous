@@ -1,7 +1,7 @@
 # aqr_recv of a cap too short tells the message's length and leaves it (data/recv-cap.wat).
 {
   "title": "A receive of a short cap",
-  "spec": ["#tasks", "#module-execution"],
+  "spec": ["#M149"],
   "level": 2,
   "archive": {
     "header_magic": "HEADER_MAGIC",

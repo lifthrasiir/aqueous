@@ -1,7 +1,7 @@
 # A spawn's region records are within the working memory (data/records-bounds.wat).
 {
   "title": "Region records out of bounds",
-  "spec": ["#tasks", "#module-execution"],
+  "spec": ["#M122"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

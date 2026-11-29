@@ -1,7 +1,7 @@
 # Outside the profile of modules: relaxed SIMD (not allowed). (data/profile-relaxed-simd.wat)
 {
   "title": "A module of relaxed SIMD",
-  "spec": ["#module-execution", "#module-block"],
+  "spec": ["#M57"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

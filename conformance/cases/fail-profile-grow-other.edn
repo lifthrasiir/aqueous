@@ -1,7 +1,7 @@
 # Outside the profile of modules: memory.grow of a memory other than the working memory (not allowed). (data/profile-grow-other.wat)
 {
   "title": "memory.grow of an output memory",
-  "spec": ["#module-execution", "#module-block"],
+  "spec": ["#M64"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

@@ -1,7 +1,7 @@
 # A module has no start function. (data/start.wat)
 {
   "title": "A module of a start function",
-  "spec": ["#module-execution", "#module-block"],
+  "spec": ["#M61"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

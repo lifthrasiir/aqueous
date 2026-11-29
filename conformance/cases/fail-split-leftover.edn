@@ -1,7 +1,7 @@
 # Every stream is read to its end.
 {
   "title": "A byte left in a stream",
-  "spec": ["#split-modules", "#split-sections", "#split-expressions", "#module-block"],
+  "spec": ["#M18"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

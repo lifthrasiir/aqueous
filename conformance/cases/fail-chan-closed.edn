@@ -1,7 +1,7 @@
 # aqr_send to a closed channel is an error (data/chan-closed.wat).
 {
   "title": "A send to a closed channel",
-  "spec": ["#tasks"],
+  "spec": ["#M145"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

@@ -1,0 +1,3 @@
+# Requirements no case tests, and why (conformance/tools/reqs.py).
+M20 a code or data section of 4 GiB joined: too big for a case
+M23 a function body of 4 GiB joined: too big for a case

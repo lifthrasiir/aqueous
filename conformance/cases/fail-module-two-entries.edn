@@ -1,7 +1,7 @@
 # A module exports exactly one entry point. (data/two-entries.wat)
 {
   "title": "A module of two entry points",
-  "spec": ["#module-execution", "#module-block"],
+  "spec": ["#M67"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [
