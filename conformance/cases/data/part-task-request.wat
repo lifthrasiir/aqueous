@@ -1,0 +1,22 @@
+;; A part module whose task calls aqr_request, with arguments that a call by the application's
+;; instance would accept (the input 0, hi 0); the application joins the task.
+(module
+  (import "aqr" "aqr_memory" (memory $work 1))
+  (import "aqr" "aqr_input0" (memory $in i64 0 1))
+  (import "aqr" "aqr_output0" (memory $out i64 0 1))
+  (import "aqr" "aqr_request" (func $request (param i32 i64)))
+  (import "aqr" "aqr_commit" (func $commit (param i32 i64)))
+  (import "aqr" "aqr_spawn" (func $spawn (param i32 i32 i32 i32 i32) (result i32)))
+  (import "aqr" "aqr_join" (func $join (param i32 i32) (result i32)))
+  (import "aqr" "aqr_take" (func $take (param i32 i32 i32 i32)))
+  (@custom "aqr_task_slots" "\01")
+  (func (export "aqr_apply_part") (param $params i64) (param $input i64) (param $output i64)
+    (local $h i32)
+    (call $request (i32.const 0) (local.get $input))
+    (memory.copy $out $in (i64.const 0) (i64.const 0) (local.get $input))
+    (call $commit (i32.const 0) (local.get $output))
+    (local.set $h (call $spawn (i32.const 0) (i32.const 1) (i32.const 0) (i32.const 0) (i32.const 1)))
+    (drop (call $join (local.get $h) (i32.const 0)))
+    (call $take (local.get $h) (i32.const 0) (i32.const 0) (i32.const 0)))
+  (func (export "aqr_task") (param $arg i32) (param $i i32)
+    (call $request (i32.const 0) (i64.const 0))))
