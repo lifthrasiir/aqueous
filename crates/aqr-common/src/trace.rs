@@ -818,11 +818,44 @@ mod tests {
     }
 
     /// Spans, waits and items as sampled, work moved to another thread under them, and the
-    /// heap's large blocks by their label.
+    /// heap's large blocks by their label. Each state lasts until a sample has seen it, not for
+    /// a time: a busy machine may leave the sampler unscheduled for many intervals.
     #[test]
     fn sampled() {
+        /// Whether a sample of `t` had a thread of the stack of `names` at work for `item`.
+        fn seen(t: &Trace, names: &[(&str, bool)], item: u32) -> bool {
+            let Some(stack) = names
+                .iter()
+                .map(|n| t.labels.iter().position(|l| l == n).map(|i| i as u32))
+                .collect::<Option<Vec<u32>>>()
+            else {
+                return false;
+            };
+            t.samples
+                .iter()
+                .any(|s| s.threads.iter().any(|&(st, it)| st != DEAD && t.stacks[st as usize] == stack && it == item))
+        }
+        /// Whether a sample of `t` had a block of `label` of at least 4 MiB.
+        fn has_block(t: &Trace, label: (&str, bool)) -> bool {
+            let Some(l) = t.labels.iter().position(|&n| n == label) else { return false };
+            t.samples.iter().any(|s| s.bytes.iter().any(|&(b, n)| b == l as u32 && n >= 4 << 20))
+        }
+        /// Waits until `f` holds of what `w` sampled (failing after a long while).
+        fn until(w: &Watch, f: impl Fn(&Trace) -> bool) {
+            let deadline = Instant::now() + Duration::from_secs(30);
+            while !f(&w.trace()) {
+                assert!(Instant::now() < deadline, "not sampled in 30 s");
+                std::thread::sleep(INTERVAL);
+            }
+        }
+        const OUTER: (&str, bool) = ("outer", false);
+        const INNER: (&str, bool) = ("inner", false);
+        const MOVED: (&str, bool) = ("moved", false);
+        const WAITING: (&str, bool) = ("waiting", true);
+
         enable();
         let r = record().unwrap();
+        let w = r.watch();
         let (tx, rx) = std::sync::mpsc::channel();
         {
             let _s = span("outer");
@@ -834,32 +867,25 @@ mod tests {
             // SAFETY: a block of this layout, freed below
             let block = unsafe { crate::mem::Mapped.alloc(l) };
             let cx = context();
+            let w2 = w.clone();
             std::thread::spawn(move || {
                 let _a = adopt(cx);
                 let _s = span("moved");
-                std::thread::sleep(Duration::from_millis(60));
+                until(&w2, |t| seen(t, &[OUTER, INNER, MOVED], 7));
                 tx.send(()).unwrap();
             });
             let _w = wait("waiting");
             rx.recv().unwrap();
-            std::thread::sleep(Duration::from_millis(30));
+            until(&w, |t| seen(t, &[OUTER, INNER, WAITING], 7) && has_block(t, INNER));
             // SAFETY: allocated above, of `l`
             unsafe { crate::mem::Mapped.dealloc(block, l) };
         }
-        std::thread::sleep(Duration::from_millis(30));
         let t = r.finish();
-        let id = |n: &str, w: bool| t.labels.iter().position(|&l| l == (n, w)).unwrap() as u32;
-        let (outer, inner, moved, waiting) =
-            (id("outer", false), id("inner", false), id("moved", false), id("waiting", true));
-        let seen = |stack: &[u32], item: u32| {
-            t.samples
-                .iter()
-                .any(|s| s.threads.iter().any(|&(st, it)| st != DEAD && t.stacks[st as usize] == stack && it == item))
-        };
-        assert!(seen(&[outer, inner, waiting], 7));
-        assert!(seen(&[outer, inner, moved], 7));
-        assert!(t.samples.iter().any(|s| s.bytes.iter().any(|&(l, n)| l == inner && n >= 4 << 20)));
-        // (the block gone)
+        assert!(seen(&t, &[OUTER, INNER, WAITING], 7));
+        assert!(seen(&t, &[OUTER, INNER, MOVED], 7));
+        assert!(has_block(&t, INNER));
+        // (the block gone: the last sample is taken as the recording finishes)
+        let inner = t.labels.iter().position(|&n| n == INNER).unwrap() as u32;
         assert!(t.samples.last().unwrap().bytes.iter().all(|&(l, _)| l != inner));
     }
 }
