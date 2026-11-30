@@ -2,7 +2,7 @@
 # separate from interpreting the archive.
 {
   "title": "A damaged metadata block and its intact mirror",
-  "spec": ["#mirror-block", "#repair"],
+  "spec": ["#R20", "#R47"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

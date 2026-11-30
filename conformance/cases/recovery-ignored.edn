@@ -1,7 +1,7 @@
 # Recovery blocks don't affect interpreting an archive, even when they are not what they should be.
 {
   "title": "Recovery blocks not interpreted",
-  "spec": ["#recovery-sets", "#C6"],
+  "spec": ["#R43", "#R44", "#C6"],
   "level": 0,
   "archive": {
     "header_magic": "HEADER_MAGIC",

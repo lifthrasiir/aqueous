@@ -11,3 +11,12 @@ E10 the mirrored fields of a mirrored header not intact: used in repairing alone
 G5 a partial result equal to the full one: partial access is left out of the suite
 G7 checksums verified in a partial result: partial access is left out of the suite
 X1-X17 writing an archive value to a file system: outside interpreting, for a suite of extraction
+# Recovery: what a tool reports, the requirements on mirror and recovery blocks (on compressors:
+# a block violating them is not intact, never invalid), and repairing and salvaging, processes
+# apart from interpreting; for a suite of repair (none yet).
+R6-R8 recovery: reports, mirror block types
+R10-R11 recovery: mirror block types
+R13-R18 recovery: mirror block fields
+R21-R42 recovery: restoring from mirror blocks, mirrored archives, recovery sets and parity shards
+R45-R46 recovery: restoring from recovery blocks, reports
+R48-R90 recovery: decrypting a damaged encrypted archive, repairing, salvaging

@@ -1,7 +1,7 @@
 # A metadata block's checksum covers its decoded data.
 {
   "title": "A metadata block of a wrong checksum",
-  "spec": ["#S25", "#D16"],
+  "spec": ["#S25", "#D16", "#R1"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

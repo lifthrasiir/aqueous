@@ -1,7 +1,7 @@
 # Mirror blocks, intact or not, widened or not, don't affect interpreting an archive.
 {
   "title": "Mirror blocks not interpreted",
-  "spec": ["#mirror-block"],
+  "spec": ["#R19", "#R20", "#R9"],
   "level": 0,
   "archive": {
     "header_magic": "HEADER_MAGIC",

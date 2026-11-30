@@ -4040,28 +4040,28 @@ The following table summarizes every checksum defined by this specification:
   </thead>
   <tbody>
     <tr>
-      <td>[[#metadata-block|Metadata]], [[#dictionary-block|dictionary]], [[#import-block|import]],
+      <td><a class=req id=R1 href=#R1 title="metadata, dictionary, import, module and resource blocks: always">R1</a>[[#metadata-block|Metadata]], [[#dictionary-block|dictionary]], [[#import-block|import]],
         [[#module-block|module]] and [[#resource-block|resource blocks]], except [=shorthand blocks=]
       <td>XXH64
       <td>[=Decoded data=]
       <td>Always
     <tr>
-      <td>[=Shorthand blocks=]
+      <td><a class=req id=R2 href=#R2 title="shorthand blocks: never">R2</a>[=Shorthand blocks=]
       <td>None (the [=registered hash=] identifies the entry but is not checked)
       <td>
       <td>Never
     <tr>
-      <td>Non-leaf [[#data-block|data blocks]]
+      <td><a class=req id=R3 href=#R3 title="non-leaf data blocks: always">R3</a>Non-leaf [[#data-block|data blocks]]
       <td>XXH64
       <td>[=Decoded data=]
       <td>Always
     <tr>
-      <td>Leaf [[#data-block|data blocks]]
+      <td><a class=req id=R4 href=#R4 title="leaf data blocks: by type">R4</a>Leaf [[#data-block|data blocks]]
       <td>XXH64
       <td>[=Decoded data=]
       <td>By [=block/type=]
     <tr>
-      <td>[=formula/formula_data=] of [[#formula-block|formula blocks]]
+      <td><a class=req id=R5 href=#R5 title="formula_data: always">R5</a>[=formula/formula_data=] of [[#formula-block|formula blocks]]
       <td>XXH64
       <td>[=Decoded data=]
       <td>Always
@@ -4182,7 +4182,7 @@ An archive conforms to the <dfn>archival profile</dfn> when the content of every
 
 A conforming compressor producing an archive for long-term preservation SHOULD conform to the archival profile,
 and SHOULD make it a [=mirrored archive=].
-A tool verifying an archive SHOULD report whether it conforms to the archival profile.
+<a class=req id=R6 href=#R6>R6</a>A tool verifying an archive SHOULD report whether it conforms to the archival profile.
 
 <div class=note>
   Other blocks always have checksums, so an archive conforming to the archival profile
@@ -4199,7 +4199,7 @@ Mirror block</h3>
 
 A **mirror block** holds a verbatim copy of another block, called its <dfn for=mirror>target block</dfn>,
 so that the target block can be restored when it is damaged.
-Mirror blocks are only defined for block types whose damage affects more than a single [=parcel=]
+<a class=req id=R7 href=#R7>R7</a>Mirror blocks are only defined for block types whose damage affects more than a single [=parcel=]
 and can be detected by reading the block alone, i.e. that have a checksum:
 
 <table class=data>
@@ -4235,13 +4235,13 @@ and counts the bytes of its own [=block/data=].
 Since a mirror block is longer than its target block, its [=block/size=] field may have to be wider.
 Therefore a mirror block is either:
 
-* <dfn for=mirror>Unwidened</dfn>, where the [=block/size=] fields of the mirror block and its target block have the same width,
+* <a class=req id=R8 href=#R8>R8</a><dfn for=mirror>Unwidened</dfn>, where the [=block/size=] fields of the mirror block and its target block have the same width,
     and its [=mirror/target type=] is its [=block/type=] minus C00<sub>16</sub>; or
-* <dfn for=mirror>Widened</dfn>, where the [=block/size=] field of the mirror block is one step wider than that of its target block,
+* <a class=req id=R9 href=#R9 title="widened">R9</a><a class=req id=R10 href=#R10 title="not of a size of u8">R10</a><dfn for=mirror>Widened</dfn>, where the [=block/size=] field of the mirror block is one step wider than that of its target block,
     and its [=mirror/target type=] is its [=block/type=] minus C01<sub>16</sub>.
     Its [=block/type=] % 4 MUST NOT be 0.
 
-The [=mirror/target block=] MUST be of the <dfn for=mirror>target type</dfn>,
+<a class=req id=R11 href=#R11>R11</a>The [=mirror/target block=] MUST be of the <dfn for=mirror>target type</dfn>,
 which MUST be a block type listed above for the mirror block's [=block/type=].
 Whether a mirror block is widened is signalled by [=mirror/archive_offset=].
 
@@ -4286,9 +4286,9 @@ Its data consists of the following:
 
 [=mirror/mirror_magic=] is a fixed byte sequence that allows mirror blocks to be found by scanning
 when the surrounding structure, such as the header, the footer or the metadata chain, is damaged.
-It MUST be [=const/OVERLAY_MIRROR_MAGIC=] in an [=overlay archive=] and [=const/MIRROR_MAGIC=] otherwise.
+<a class=req id=R12 href=#R12>R12</a>It MUST be [=const/OVERLAY_MIRROR_MAGIC=] in an [=overlay archive=] and [=const/MIRROR_MAGIC=] otherwise.
 
-[=mirror/archive_offset=] is the offset from [=archive/archive_start=] to the [=block/block_start=] of the mirror block,
+<a class=req id=R13 href=#R13>R13</a>[=mirror/archive_offset=] is the offset from [=archive/archive_start=] to the [=block/block_start=] of the mirror block,
 plus 1 if the mirror block is [=mirror/widened=].
 Since the offset of every block from [=archive/archive_start=] is even, [=mirror/archive_offset=] % 2 tells whether the mirror block is widened,
 and [=mirror/archive_offset=] − ([=mirror/archive_offset=] % 2) is the offset itself.
@@ -4304,13 +4304,13 @@ and [=mirror/archive_offset=] − ([=mirror/archive_offset=] % 2) is the offset 
   so that [=mirror/target_offset=] has its own bit for the direction below.
 </div>
 
-[=mirror/target_offset=] is the distance between the [=block/block_start=] of the [=mirror/target block=]
+<a class=req id=R14 href=#R14 title="target_offset">R14</a><a class=req id=R15 href=#R15 title="not overlapping">R15</a>[=mirror/target_offset=] is the distance between the [=block/block_start=] of the [=mirror/target block=]
 and the [=block/block_start=] of the mirror block, plus 1 if the target block follows the mirror block.
 Since the distance between any two blocks is even and not 0,
 [=mirror/target_offset=] % 2 tells which of the two comes first, and [=mirror/target_offset=] is at least 2.
 The target block either precedes or follows the mirror block, and the two MUST NOT overlap.
 
-[=mirror/target_data=] is a copy of the [=block/data=] of the target block.
+<a class=req id=R16 href=#R16 title="the bytes of the target block">R16</a><a class=req id=R17 href=#R17 title="its padding not compared">R17</a>[=mirror/target_data=] is a copy of the [=block/data=] of the target block.
 The bytes of the target block, from its [=block/block_start=] to its [=block/block_end=],
 MUST be equal to the concatenation of the following:
 
@@ -4321,7 +4321,7 @@ MUST be equal to the concatenation of the following:
 The [=block/padding=] of the target block, if any, is not compared, and is restored as a zero byte.
 The [=block/type=] of the mirror block itself is 2 bytes long, as every block type uses the shortest [=leb128=] encoding.
 
-[=mirror/mirror_checksum=] is the XXH64 [[!XXHASH]] hash with the seed zero
+<a class=req id=R18 href=#R18>R18</a>[=mirror/mirror_checksum=] is the XXH64 [[!XXHASH]] hash with the seed zero
 of all bytes from the [=block/block_start=] of the mirror block to [=mirror/checksum_end=],
 including its [=block/type=] and [=block/size=] fields.
 
@@ -4375,7 +4375,7 @@ A mirror block SHOULD be [=mirror/unwidened=] unless its [=block/data=] doesn't 
   every structure that can be found without the header has to tell whether the archive is an overlay archive.
 </div>
 
-A mirror block doesn't belong to any [=segment=] and MAY occur anywhere in [=archive/blocks=],
+<a class=req id=R19 href=#R19 title="anywhere, several for a target">R19</a><a class=req id=R20 href=#R20 title="no effect on interpreting">R20</a>A mirror block doesn't belong to any [=segment=] and MAY occur anywhere in [=archive/blocks=],
 before or after its target block, including after the last metadata block.
 A single target block MAY have multiple mirror blocks.
 The requirements on a mirror block in this section are requirements on conforming compressors,
@@ -4384,7 +4384,7 @@ Mirror blocks don't affect the result of [=interpret an archive|interpreting an 
 
 A mirror block is <dfn for=mirror>intact</dfn> if its [=mirror/mirror_checksum=] verifies
 and it satisfies the requirements above other than being equal to its target block.
-A decompressor MUST NOT restore a target block from a mirror block that is not [=mirror/intact=],
+<a class=req id=R21 href=#R21 title="only from intact mirror blocks">R21</a><a class=req id=R22 href=#R22 title="reported where not intact or different">R22</a>A decompressor MUST NOT restore a target block from a mirror block that is not [=mirror/intact=],
 and SHOULD report a mirror block that is not intact or differs from its intact target block when it reads one.
 
 <div class=note>
@@ -4450,7 +4450,7 @@ An archive is a <dfn>mirrored archive</dfn> when every block whose damage affect
     or in an [[#encrypted-archive|encrypted archive]], has at least one entire encrypted chunk between them.
 * An encrypted archive is [=envelope/mirrored=].
 
-A tool verifying an archive SHOULD report whether it is mirrored,
+<a class=req id=R23 href=#R23>R23</a>A tool verifying an archive SHOULD report whether it is mirrored,
 and SHOULD report the blocks that have no [=mirror/intact=] mirror block,
 whose mirror blocks are all nearer than above,
 and that differ from an intact mirror block.
@@ -4496,7 +4496,7 @@ A recovery set consists of the following blocks, called <dfn>recovery blocks</df
   </tbody>
 </table>
 
-Block type C0<sub>16</sub> is reserved, as a [=parity block=] is always longer than 255 bytes:
+<a class=req id=R24 href=#R24>R24</a>Block type C0<sub>16</sub> is reserved, as a [=parity block=] is always longer than 255 bytes:
 its [=recovery/shard=] alone takes a [=recovery/slice size=] of at least 4096 bytes.
 
 A recovery set without any parity shard consists of index blocks only,
@@ -4528,11 +4528,11 @@ Its data consists of the following:
       <td>
     <tr>
       <td><dfn>range_length</dfn>
-      <td>[=leb128=] ≥ 1
+      <td><a class=req id=R25 href=#R25 title="range_length at least 1">R25</a>[=leb128=] ≥ 1
       <td>
     <tr>
       <td><dfn>lg_slice_size</dfn>
-      <td>[=u8=], 12 ≤ [=recovery/lg_slice_size=] ≤ 63
+      <td><a class=req id=R26 href=#R26 title="lg_slice_size in 12..63">R26</a>[=u8=], 12 ≤ [=recovery/lg_slice_size=] ≤ 63
       <td>
     <tr>
       <td><dfn>parity_count</dfn>
@@ -4540,7 +4540,7 @@ Its data consists of the following:
       <td>
     <tr>
       <td><dfn>shard_index</dfn>
-      <td>[=leb128=] &lt; [=recovery/parity_count=]
+      <td><a class=req id=R27 href=#R27 title="shard_index below parity_count">R27</a>[=leb128=] &lt; [=recovery/parity_count=]
       <td>[=If=] a [=parity block=]
     <tr>
       <td><dfn>shard</dfn>
@@ -4563,26 +4563,26 @@ Its data consists of the following:
 
 [=recovery/recovery_magic=] is a fixed byte sequence that allows recovery blocks to be found by scanning,
 as [=mirror/mirror_magic=] does for mirror blocks.
-It MUST be [=const/OVERLAY_RECOVERY_MAGIC=] in an [=overlay archive=] and [=const/RECOVERY_MAGIC=] otherwise.
+<a class=req id=R28 href=#R28>R28</a>It MUST be [=const/OVERLAY_RECOVERY_MAGIC=] in an [=overlay archive=] and [=const/RECOVERY_MAGIC=] otherwise.
 
-[=recovery/archive_offset=] is the offset from [=archive/archive_start=] to the [=block/block_start=] of the recovery block,
+<a class=req id=R29 href=#R29>R29</a>[=recovery/archive_offset=] is the offset from [=archive/archive_start=] to the [=block/block_start=] of the recovery block,
 for the same purpose as [=mirror/archive_offset=] of a mirror block.
 
 The protected range of the set is [<dfn>range_start</dfn>, <dfn>range_end</dfn>),
 where [=recovery/range_start=] is the [=block/block_start=] of the recovery block minus [=recovery/range_offset=]
 and [=recovery/range_end=] is [=recovery/range_start=] + [=recovery/range_length=].
-The range MUST lie within [[=archive/archive_start=], [=archive/archive_end=]),
+<a class=req id=R30 href=#R30 title="the range within the archive">R30</a><a class=req id=R31 href=#R31 title="recovery blocks after the range">R31</a>The range MUST lie within [[=archive/archive_start=], [=archive/archive_end=]),
 and every recovery block MUST start at or after [=recovery/range_end=],
 i.e. [=recovery/range_offset=] ≥ [=recovery/range_length=].
 The range MAY start or end in the middle of a block, and MAY contain recovery blocks of other recovery sets and mirror blocks.
 
 The <dfn>slice size</dfn> |S| is 2<sup>[=recovery/lg_slice_size=]</sup>,
 and the number of parity shards |p| is [=recovery/parity_count=].
-Recovery blocks of an archive with the same [=recovery/range_start=], [=recovery/range_length=],
+<a class=req id=R32 href=#R32>R32</a>Recovery blocks of an archive with the same [=recovery/range_start=], [=recovery/range_length=],
 [=recovery/lg_slice_size=] and [=recovery/parity_count=] belong to the same recovery set,
 and all others belong to other recovery sets.
 
-[=recovery/recovery_checksum=] is the XXH64 [[!XXHASH]] hash with the seed zero
+<a class=req id=R33 href=#R33>R33</a>[=recovery/recovery_checksum=] is the XXH64 [[!XXHASH]] hash with the seed zero
 of all bytes from the [=block/block_start=] of the recovery block to [=recovery/checksum_end=],
 including its [=block/type=] and [=block/size=] fields.
 
@@ -4598,12 +4598,12 @@ including its [=block/type=] and [=block/size=] fields.
 <h4 id=slices>
 Slices and shards</h4>
 
-The <dfn>slice grid</dfn> of an archive has its origin at the start of its [=archive/header_magic=],
+<a class=req id=R34 href=#R34>R34</a>The <dfn>slice grid</dfn> of an archive has its origin at the start of its [=archive/header_magic=],
 i.e. at [=archive/archive_start=] − 6, which is the start of the payload in an [[#encrypted-archive|encrypted archive]].
 The <dfn>slice</dfn> |k| of a recovery set, for every integer |k| ≥ 0,
 consists of the bytes from the offset |k| × |S| to the offset (|k| + 1) × |S| from the origin of the [=slice grid=].
 
-The <dfn>data shards</dfn> of a recovery set are its [=slices=] overlapping its range, in their order.
+<a class=req id=R35 href=#R35>R35</a>The <dfn>data shards</dfn> of a recovery set are its [=slices=] overlapping its range, in their order.
 Let <var>k<sub>0</sub></var> be ⌊([=recovery/range_start=] − |o|) / |S|⌋, where |o| is the origin;
 the <dfn for=recovery>data shard count</dfn> |n| is ⌈([=recovery/range_end=] − |o|) / |S|⌉ − <var>k<sub>0</sub></var>,
 and the data shard <var>d<sub>i</sub></var> for 0 ≤ |i| &lt; |n| is the slice <var>k<sub>0</sub></var> + |i|
@@ -4612,13 +4612,13 @@ Only the first and the last data shards may be partly outside the range.
 
 Every recovery set with |p| ≥ 1 also has |p| <dfn>parity shards</dfn> <var ignore>P<sub>0</sub></var>, …, <var ignore>P<sub>p−1</sub></var>
 of |S| bytes each, computed from its data shards as in [[#rs-code]].
-If |p| ≥ 1, |n| + |m| MUST NOT exceed 65,536, where |m| is the smallest power of two that is |p| or greater.
+<a class=req id=R36 href=#R36>R36</a>If |p| ≥ 1, |n| + |m| MUST NOT exceed 65,536, where |m| is the smallest power of two that is |p| or greater.
 
-The [=recovery/shard=] of a [=parity block=] is the parity shard <var>P<sub>j</sub></var> for |j| = [=recovery/shard_index=],
+<a class=req id=R37 href=#R37>R37</a>The [=recovery/shard=] of a [=parity block=] is the parity shard <var>P<sub>j</sub></var> for |j| = [=recovery/shard_index=],
 and MUST be equal to it.
-A parity block MUST NOT belong to a recovery set with |p| = 0.
+<a class=req id=R38 href=#R38>R38</a>A parity block MUST NOT belong to a recovery set with |p| = 0.
 
-The [=recovery/slice_hashes=] of an [=index block=] has an entry for every data shard,
+<a class=req id=R39 href=#R39>R39</a>The [=recovery/slice_hashes=] of an [=index block=] has an entry for every data shard,
 and the entry |i| MUST be the XXH64 [[!XXHASH]] hash with the seed zero
 of the bytes of <var>d<sub>i</sub></var> within the range, without the zeros outside it.
 
@@ -4637,12 +4637,12 @@ of the bytes of <var>d<sub>i</sub></var> within the range, without the zeros out
 <h4 id=rs-code>
 Parity shards</h4>
 
-A shard of |S| bytes is a sequence of |S| / 2 16-bit symbols.
+<a class=req id=R40 href=#R40>R40</a>A shard of |S| bytes is a sequence of |S| / 2 16-bit symbols.
 The symbol |c| of a shard, for 0 ≤ |c| &lt; |S| / 2, has its least significant byte at the offset 64 × ⌊|c| / 32⌋ + (|c| mod 32) in the shard
 and its most significant byte at the offset 64 × ⌊|c| / 32⌋ + 32 + (|c| mod 32).
 In other words, every 64 bytes of a shard hold 32 symbols, their least significant bytes followed by their most significant bytes.
 
-Symbols are elements of the finite field GF(2<sup>16</sup>) represented as GF(2)[|x|] / (|x|<sup>16</sup> + |x|<sup>5</sup> + |x|<sup>3</sup> + |x|<sup>2</sup> + 1),
+<a class=req id=R41 href=#R41>R41</a>Symbols are elements of the finite field GF(2<sup>16</sup>) represented as GF(2)[|x|] / (|x|<sup>16</sup> + |x|<sup>5</sup> + |x|<sup>3</sup> + |x|<sup>2</sup> + 1),
 in which a polynomial is written as a 16-bit integer whose bit |b| is the coefficient of |x|<sup>|b|</sup>.
 A symbol |v|, however, denotes the element Σ<sub>|b|</sub> <var>v<sub>b</sub></var> × <var>β<sub>b</sub></var>,
 where <var>v<sub>b</sub></var> is the bit |b| of |v| and <var>β<sub>0</sub></var>, …, <var ignore>β<sub>15</sub></var> are the following elements:
@@ -4708,7 +4708,7 @@ For 0 ≤ |k| &lt; 65,536, <var>ω<sub>k</sub></var> denotes the element denoted
   which allows the parity shards to be computed by an additive fast Fourier transform.
 </div>
 
-The data shards are divided into groups of |m| shards:
+<a class=req id=R42 href=#R42>R42</a>The data shards are divided into groups of |m| shards:
 the group |g| ≥ 0 consists of <var ignore>d<sub>gm</sub></var>, …, <var ignore>d<sub>gm+m−1</sub></var>,
 where <var>d<sub>i</sub></var> for |i| ≥ |n| is taken as |S| zero bytes,
 and the data shard <var>d<sub>gm+r</sub></var> is placed at the point <var>ω<sub>(g+1)m+r</sub></var>.
@@ -4746,7 +4746,7 @@ is Σ<sub>|g|</sub> <var>f<sub>g</sub></var>(<var>ω<sub>j</sub></var>).
 <h4 id=recovery-placement>
 Placement</h4>
 
-A recovery block doesn't belong to any [=segment=] and MAY occur anywhere in [=archive/blocks=] after the range of its set.
+<a class=req id=R43 href=#R43 title="anywhere after its range, several">R43</a><a class=req id=R44 href=#R44 title="no effect on interpreting">R44</a>A recovery block doesn't belong to any [=segment=] and MAY occur anywhere in [=archive/blocks=] after the range of its set.
 A recovery set MAY have multiple parity blocks with the same [=recovery/shard_index=] and multiple index blocks,
 and need not have a parity block for every parity shard.
 As for mirror blocks, the requirements on a recovery block in this section are requirements on conforming compressors,
@@ -4756,7 +4756,7 @@ Recovery blocks don't affect the result of [=interpret an archive|interpreting a
 A recovery block is <dfn for=recovery>intact</dfn> if its [=recovery/recovery_checksum=] verifies
 and it satisfies the requirements above other than those on the values of [=recovery/shard=] and [=recovery/slice_hashes=],
 and other than the range lying before [=archive/archive_end=].
-A decompressor MUST NOT restore any byte from a recovery block that is not intact.
+<a class=req id=R45 href=#R45>R45</a>A decompressor MUST NOT restore any byte from a recovery block that is not intact.
 
 A recovery set with |p| ≥ 1 SHOULD have at least two index blocks,
 separated from each other as a mirror block is recommended to be separated from its target block ([[#mirror-block]]),
@@ -4801,7 +4801,7 @@ In an encrypted archive, the [=slice size=] SHOULD be 64 KiB or greater.
   An index block alone tells which slices are damaged without decompressing anything.
 </div>
 
-A tool verifying an archive SHOULD report its recovery sets, the slices whose hash doesn't match,
+<a class=req id=R46 href=#R46>R46</a>A tool verifying an archive SHOULD report its recovery sets, the slices whose hash doesn't match,
 and the recovery sets that couldn't restore their damaged slices.
 
 <div class=note>
@@ -4818,31 +4818,31 @@ Repair</h3>
 
 Restoring damaged blocks from mirror blocks and damaged slices from recovery sets is a process separate from [=interpret an archive|interpreting an archive=]:
 it takes a damaged [=byte sequence=] and returns a byte sequence that is then interpreted as any archive is.
-A decompressor MAY [=repair an archive=] before interpreting it, and SHOULD report the blocks it restored.
+<a class=req id=R47 href=#R47>R47</a>A decompressor MAY [=repair an archive=] before interpreting it, and SHOULD report the blocks it restored.
 
 To <dfn>decrypt a damaged encrypted archive</dfn> |c|, a [=byte sequence=] starting where an encrypted archive starts,
 given the passphrase:
 
 <ol class=algorithm>
-    1. If |c| starts with [=const/ENCRYPTED_HEADER_MAGIC=] or [=const/ENCRYPTED_MIRRORED_HEADER_MAGIC=]
+    1. <a class=req id=R48 href=#R48>R48</a>If |c| starts with [=const/ENCRYPTED_HEADER_MAGIC=] or [=const/ENCRYPTED_MIRRORED_HEADER_MAGIC=]
         and its header is whole, with an [=envelope/header_checksum=] that verifies if it has one,
         take its [=header fields=] and whether it is [=envelope/mirrored=].
-    2. Otherwise, take the [=emirror/mirrored_fields=] of a mirrored header found by scanning |c| for [=const/ENCRYPTED_MIRROR_MAGIC=]
+    2. <a class=req id=R49 href=#R49>R49</a>Otherwise, take the [=emirror/mirrored_fields=] of a mirrored header found by scanning |c| for [=const/ENCRYPTED_MIRROR_MAGIC=]
         that is [=emirror/intact=] and is at the position its [=emirror/mirror_index=] tells in an archive starting at the start of |c|,
         and take the archive as [=envelope/mirrored=].
         If there is none, return failure.
-    3. Unwrap the file key as in [[#encrypted-archive]]; a failure there is a failure of this algorithm.
-    4. Divide the bytes after the header into encrypted chunks and mirrored headers at the positions [[#encrypted-archive]] gives them.
+    3. <a class=req id=R50 href=#R50>R50</a>Unwrap the file key as in [[#encrypted-archive]]; a failure there is a failure of this algorithm.
+    4. <a class=req id=R51 href=#R51>R51</a>Divide the bytes after the header into encrypted chunks and mirrored headers at the positions [[#encrypted-archive]] gives them.
         If the bytes after the last whole encrypted chunk are 16 or fewer, leave them out.
-    5. Decrypt each encrypted chunk with the flag of the last chunk set if it is the last one,
+    5. <a class=req id=R52 href=#R52>R52</a>Decrypt each encrypted chunk with the flag of the last chunk set if it is the last one,
         and if it is the last one and fails to authenticate, again with the flag not set.
-    6. Decrypt each encrypted chunk failing to authenticate anyway, as ChaCha20 [[!RFC8439]] without its authentication tag,
+    6. <a class=req id=R53 href=#R53>R53</a>Decrypt each encrypted chunk failing to authenticate anyway, as ChaCha20 [[!RFC8439]] without its authentication tag,
         and take its bytes as [=untrusted=].
-    7. Return the payload, the concatenation of the decrypted chunks, and its untrusted bytes,
+    7. <a class=req id=R54 href=#R54>R54</a>Return the payload, the concatenation of the decrypted chunks, and its untrusted bytes,
         and whether it is <dfn>cut after a chunk</dfn>: whether the last chunk authenticated only with the flag not set.
 </ol>
 
-A decompressor MUST report a payload [=cut after a chunk=] and MUST treat it as a failure of the extraction or the test,
+<a class=req id=R55 href=#R55>R55</a>A decompressor MUST report a payload [=cut after a chunk=] and MUST treat it as a failure of the extraction or the test,
 even if what is left of it can be interpreted:
 every chunk then authenticates, but whatever came after the last one is lost, including any later segment.
 
@@ -4867,8 +4867,8 @@ from its [=archive/header_magic=] on, with a set |untrusted| of the bytes of |a|
 (those of encrypted chunks that fail to authenticate, [=decrypt a damaged encrypted archive=]; none for an unencrypted archive):
 
 <ol class=algorithm>
-    1. Let |start| be 6 if |a| starts with [=const/HEADER_MAGIC=] or [=const/OVERLAY_HEADER_MAGIC=], and null otherwise.
-    2. Let |found| be the list of mirror blocks found by scanning |a| for [=const/MIRROR_MAGIC=] and [=const/OVERLAY_MIRROR_MAGIC=]
+    1. <a class=req id=R56 href=#R56>R56</a>Let |start| be 6 if |a| starts with [=const/HEADER_MAGIC=] or [=const/OVERLAY_HEADER_MAGIC=], and null otherwise.
+    2. <a class=req id=R57 href=#R57 title="mirror blocks found by scanning">R57</a><a class=req id=R58 href=#R58 title="in an encrypted archive, by reading blocks">R58</a><a class=req id=R59 href=#R59 title="recovery blocks found">R59</a>Let |found| be the list of mirror blocks found by scanning |a| for [=const/MIRROR_MAGIC=] and [=const/OVERLAY_MIRROR_MAGIC=]
         as described in [[#mirror-block]], in the order of their [=block/block_start=],
         that are [=mirror/intact=] when [=archive/archive_start=] is taken as the start of the archive they imply
         and that have no [=untrusted=] byte.
@@ -4883,13 +4883,13 @@ from its [=archive/header_magic=] on, with a set |untrusted| of the bytes of |a|
         for [=const/RECOVERY_MAGIC=] and [=const/OVERLAY_RECOVERY_MAGIC=] ([[#recovery-sets]]),
         that are [=recovery/intact=] and have no [=untrusted=] byte.
         If |start| is not null, remove from |found| and |rfound| every block implying a start of the archive other than |start|.
-    3. If |start| is null:
+    3. <a class=req id=R60 href=#R60>R60</a>If |start| is null:
         1. Set |start| to the smallest start of the archive implied by the blocks of |found| and |rfound|.
             Remove from |found| and |rfound| every block implying another start.
         2. If |start| is 6, replace the first 6 bytes of |a| with [=const/OVERLAY_HEADER_MAGIC=]
             if the blocks of |found| and |rfound| have [=const/OVERLAY_MIRROR_MAGIC=] or [=const/OVERLAY_RECOVERY_MAGIC=],
             and with [=const/HEADER_MAGIC=] otherwise.
-    4. For each [=mirror/target block=] position |t| of the mirror blocks of |found|, in the order of |found|:
+    4. <a class=req id=R61 href=#R61>R61</a>For each [=mirror/target block=] position |t| of the mirror blocks of |found|, in the order of |found|:
         1. Let |restored| be the bytes that the first mirror block of |found| for |t| requires of its target block.
         2. If the bytes of |a| from |t| are those required by any mirror block of |found| for |t|,
             remove the bytes of the target block from |untrusted| and continue.
@@ -4899,10 +4899,10 @@ from its [=archive/header_magic=] on, with a set |untrusted| of the bytes of |a|
         5. Replace the bytes of |a| from |t| with |restored|,
             and the following byte with 0 if the length of |restored| is odd and |a| has a following byte.
             Remove those bytes from |untrusted|.
-    5. For each [=recovery set=] of the blocks of |rfound|, in the order of decreasing [=recovery/range_end=],
+    5. <a class=req id=R62 href=#R62>R62</a>For each [=recovery set=] of the blocks of |rfound|, in the order of decreasing [=recovery/range_end=],
         [=restore from a recovery set|restore=] |a| from it.
-    6. If the step 5 restored any byte that no earlier repetition of it has restored, repeat from the step 2.
-    7. If |start| is 6, [=reconstruct the footer=] of |a|.
+    6. <a class=req id=R63 href=#R63>R63</a>If the step 5 restored any byte that no earlier repetition of it has restored, repeat from the step 2.
+    7. <a class=req id=R64 href=#R64>R64</a>If |start| is 6, [=reconstruct the footer=] of |a|.
     8. Return |a| and |untrusted|.
 </ol>
 
@@ -4910,14 +4910,14 @@ To <dfn>restore from a recovery set</dfn> with the blocks |r| of |rfound| in [=r
 taking |start| as [=archive/archive_start=]:
 
 <ol class=algorithm>
-    1. If |p| is 0, return.
-    2. Let |h| be the [=recovery/slice_hashes=] of the first [=index block=] of |r|, or null if there is none.
-    3. A [=data shard=] <var>d<sub>i</sub></var> is <dfn for=recovery>erased</dfn> if any of its bytes within the range is [=untrusted=],
+    1. <a class=req id=R65 href=#R65>R65</a>If |p| is 0, return.
+    2. <a class=req id=R66 href=#R66>R66</a>Let |h| be the [=recovery/slice_hashes=] of the first [=index block=] of |r|, or null if there is none.
+    3. <a class=req id=R67 href=#R67>R67</a>A [=data shard=] <var>d<sub>i</sub></var> is <dfn for=recovery>erased</dfn> if any of its bytes within the range is [=untrusted=],
         or if |h| is not null and the hash of its bytes within the range ([[#slices]]) is not |h|[|i|].
         If no data shard is erased, return.
-    4. Let |q| be the set of every |j| for which |r| has a [=parity block=] with [=recovery/shard_index=] |j|,
+    4. <a class=req id=R68 href=#R68>R68</a>Let |q| be the set of every |j| for which |r| has a [=parity block=] with [=recovery/shard_index=] |j|,
         with the [=recovery/shard=] of the first such parity block as <var>P<sub>j</sub></var>.
-    5. If there is exactly one choice of the bytes within the range of the [=recovery/erased=] data shards
+    5. <a class=req id=R69 href=#R69>R69</a>If there is exactly one choice of the bytes within the range of the [=recovery/erased=] data shards
         for which the data shards and <var>P<sub>j</sub></var> for every |j| in |q| are as [[#rs-code]] requires,
         and every erased data shard has the hash |h| tells if |h| is not null,
         replace those bytes of |a| with that choice, and remove them from |untrusted|.
@@ -4965,21 +4965,21 @@ taking |start| as [=archive/archive_start=]:
 To <dfn>reconstruct the footer</dfn> of a [=byte sequence=] |a| starting with a header magic:
 
 <ol class=algorithm>
-    1. Read blocks from the offset 6 by the generic structure ([[#block]]), with [=block/data=] of every block taken without parsing,
+    1. <a class=req id=R70 href=#R70>R70</a>Read blocks from the offset 6 by the generic structure ([[#block]]), with [=block/data=] of every block taken without parsing,
         until the bytes at the current offset start with the shortest [=leb128=] encoding of [=FOOTER_TYPE=] or [=OVERLAY_FOOTER_TYPE=],
         until |a| ends at or before the end of the block being read, or until the bytes at the current offset are not a [=leb128=]
         in the shortest encoding.
-    2. If the reading reached a footer whose [=archive/footer_size=] tells that it ends at the end of |a| and that has no [=untrusted=] byte, return.
-    3. If the reading stopped otherwise than by |a| ending or by reaching the start of a footer, return.
-    4. Let |m| be the last block read that is a [[#metadata-block|metadata block]].
+    2. <a class=req id=R71 href=#R71>R71</a>If the reading reached a footer whose [=archive/footer_size=] tells that it ends at the end of |a| and that has no [=untrusted=] byte, return.
+    3. <a class=req id=R72 href=#R72>R72</a>If the reading stopped otherwise than by |a| ending or by reaching the start of a footer, return.
+    4. <a class=req id=R73 href=#R73>R73</a>Let |m| be the last block read that is a [[#metadata-block|metadata block]].
         If there is none, or any block read after |m| is neither a [[#spacer-block|spacer block]] nor of a non-[=critical=] type,
         or the bytes after the last block read start with the shortest [=leb128=] encoding of a [=critical=] type
         other than those of spacer blocks, [=FOOTER_TYPE=] and [=OVERLAY_FOOTER_TYPE=], return.
-    5. Let |e| be the offset after the [=block/padding=] of the last block read (the [=block/block_end=] if it has none).
+    5. <a class=req id=R74 href=#R74>R74</a>Let |e| be the offset after the [=block/padding=] of the last block read (the [=block/block_end=] if it has none).
         Truncate |a| to |e| bytes, appending zero bytes if it is shorter.
-    6. Append a footer with the footer magic [=match|matching=] the header magic of |a|,
+    6. <a class=req id=R75 href=#R75>R75</a>Append a footer with the footer magic [=match|matching=] the header magic of |a|,
         [=archive/size_hint=] |e| − 6 and [=archive/metadata_backward_offset=] from [=archive/footer_start=] back to the [=block/block_start=] of |m|.
-    7. If the first block read is a [[#size-hint-block|size hint block]] whose [=block/data=] is 10 bytes long,
+    7. <a class=req id=R76 href=#R76>R76</a>If the first block read is a [[#size-hint-block|size hint block]] whose [=block/data=] is 10 bytes long,
         set its [=szhint/size_hint=] to |e| − 6, encoded in 10 bytes as an encrypted archive's payload has it.
 </ol>
 
@@ -5020,13 +5020,13 @@ Salvaging an archive extracts what can still be read from an archive that is an 
 e.g. one cut short before its last metadata block or one with a damaged [=leaf block=] that no mirror block covers.
 Its result is not the result of [=interpret an archive|interpreting an archive=]:
 a decompressor MAY [=salvage an archive=] it can't interpret,
-and then MUST report every file it doesn't extract and why,
+<a class=req id=R77 href=#R77 title="every file not extracted reported">R77</a><a class=req id=R78 href=#R78 title="the archive never reported valid">R78</a>and then MUST report every file it doesn't extract and why,
 and MUST NOT report the archive as valid.
 
 To <dfn>salvage an archive</dfn> |a|, a [=byte sequence=] as for [=repair an archive=]:
 
 <ol class=algorithm>
-    1. [=Repair an archive|Repair=] |a|, except that, if |a| starts with a header magic,
+    1. <a class=req id=R79 href=#R79 title="a target beyond the end kept, the bytes before it lost">R79</a>[=Repair an archive|Repair=] |a|, except that, if |a| starts with a header magic,
         a target block position |t| beyond the end of |a| isn't skipped in the step 4.3:
         1. Read blocks from the offset 6 by the generic structure ([[#block]]) as far as they are whole,
             and let |e| be the offset after the [=block/padding=] of the last block read (6 if none).
@@ -5035,9 +5035,9 @@ To <dfn>salvage an archive</dfn> |a|, a [=byte sequence=] as for [=repair an arc
             The bytes from |e| to |t| are <dfn for=salvage>lost</dfn>.
         4. Continue with the step 4.4.
 
-        Before reconstructing the footer in the step 7, if any byte of |a| is still [=untrusted=],
+        <a class=req id=R80 href=#R80>R80</a>Before reconstructing the footer in the step 7, if any byte of |a| is still [=untrusted=],
         [=lose the untrusted blocks=] of |a|.
-        When [=reconstruct the footer|reconstructing the footer=] returns in its step 4
+        <a class=req id=R81 href=#R81 title="the bytes after the last metadata block lost">R81</a><a class=req id=R82 href=#R82 title="their leaf blocks salvaged unnamed, reported">R82</a>When [=reconstruct the footer|reconstructing the footer=] returns in its step 4
         only because of blocks after |m| or a block cut short after the last block read,
         the bytes from the end of |m| (after its [=block/padding=]) to the end of |a| are [=salvage/lost=]:
         truncate |a| to the end of |m| and continue with its step 5.
@@ -5048,13 +5048,13 @@ To <dfn>salvage an archive</dfn> |a|, a [=byte sequence=] as for [=repair an arc
         which a decompressor MUST report as such if it extracts them.
     2. Interpret |a| as in [=interpret an archive=], with the following exceptions,
         each of which makes the files and forks concerned [=salvage/lost=] rather than |a| an invalid archive:
-        * A file or a fork whose leaf block offset doesn't refer to a leaf block is lost.
-        * The [=meta/module_offsets=], [=meta/resource_offsets=] and [=meta/dictionary_offsets=] may list more blocks than there are,
+        * <a class=req id=R83 href=#R83>R83</a>A file or a fork whose leaf block offset doesn't refer to a leaf block is lost.
+        * <a class=req id=R84 href=#R84>R84</a>The [=meta/module_offsets=], [=meta/resource_offsets=] and [=meta/dictionary_offsets=] may list more blocks than there are,
             if those there are the first ones listed.
-        * A formula block whose [=formula/formula_data=] fails to decode or to parse,
+        * <a class=req id=R85 href=#R85>R85</a>A formula block whose [=formula/formula_data=] fails to decode or to parse,
             including a reference to a non-leaf block that isn't there, makes the files and forks of its outputs lost.
-        * If any file or fork is lost, a non-leaf block that no formula block references is not a failure.
-        * Every [=leaf block=] is evaluated by itself:
+        * <a class=req id=R86 href=#R86>R86</a>If any file or fork is lost, a non-leaf block that no formula block references is not a failure.
+        * <a class=req id=R87 href=#R87>R87</a>Every [=leaf block=] is evaluated by itself:
             a failure of its evaluation, including a checksum that doesn't verify, makes the files and forks of its outputs lost,
             and the other leaf blocks are evaluated as usual.
 </ol>
@@ -5068,17 +5068,17 @@ and of the footer if one ends at the end of |a| and has no [=untrusted=] byte:
     1. Let |o| be 6.
     2. While |o| is less than the length of |a|:
         1. Read blocks from |o| by the generic structure as far as they go, until the start of a footer.
-        2. Let |s| be the [=block/block_start=] of the first block read whose [=block/type=] or [=block/size=] has an untrusted byte, if any.
+        2. <a class=req id=R88 href=#R88 title="read astray: lost to the next known position">R88</a>Let |s| be the [=block/block_start=] of the first block read whose [=block/type=] or [=block/size=] has an untrusted byte, if any.
             If there is such a block, and the reading from |s| doesn't reach exactly a position in |known| greater than |s|
             before failing, reaching the end of |a|, or passing such a position:
             1. Let |k| be the smallest position in |known| greater than |s|, or the length of |a| if there is none.
             2. The bytes from |s| to |k| are [=salvage/lost=]: replace them with a [[#spacer-block|spacer block]] of their length.
             3. Set |o| to |k| and continue.
-        3. Every block read with an untrusted byte is [=salvage/lost=]:
+        3. <a class=req id=R89 href=#R89>R89</a>Every block read with an untrusted byte is [=salvage/lost=]:
             replace its bytes, [=block/padding=] included, with a [[#data-block|non-leaf data block]] of the same length
             without compression whose checksum doesn't verify if it is a non-leaf data block,
             and with a spacer block of the same length otherwise.
-        4. If the reading stopped at a footer with an untrusted byte, truncate |a| to the start of that footer.
+        4. <a class=req id=R90 href=#R90>R90</a>If the reading stopped at a footer with an untrusted byte, truncate |a| to the start of that footer.
         5. Stop.
 </ol>
 
