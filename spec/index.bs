@@ -3693,6 +3693,9 @@ Each <dfn>import</dfn> consists of the following:
   </tbody>
 </table>
 
+<a class=req id=O24 href=#O24>O24</a>The decoded data of an import block MUST be these fields alone:
+it holds [=import/num_imports=] imports, and no byte follows the last one.
+
 An import in an [=internal import block|internal=] or [=external import block=]
 is an <dfn>internal import</dfn> or an <dfn>external import</dfn> respectively.
 <a class=req id=O4 href=#O4>O4</a>Each import supplies a single [=non-leaf item=],

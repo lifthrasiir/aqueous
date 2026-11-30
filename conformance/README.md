@@ -37,5 +37,6 @@ either conforms. A case
 that `aqr` doesn't pass is not wrong for that: `check.py` lists where `aqr` differs from the
 specification as well as where a case is wrong.
 
-Left: registered dictionaries, partial access,
-and the suites of extraction and of compressors.
+Left: registered dictionaries, partial access, and the suites of extraction, of repair (a damaged
+input and what repairing or salvaging it gives) and of compressors; `waived.txt` names the numbers
+each would cite.
