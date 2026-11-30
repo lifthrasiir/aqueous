@@ -1,7 +1,7 @@
 # An import's checksum is the SHA-512/256 of what it imports.
 {
   "title": "An import of a wrong checksum",
-  "spec": ["#import-resolution"],
+  "spec": ["#O14", "#O16"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

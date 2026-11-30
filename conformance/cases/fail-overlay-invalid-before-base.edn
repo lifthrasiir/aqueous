@@ -1,7 +1,7 @@
 # An overlay archive that doesn't parse is invalid, before the base failure of being given none.
 {
   "title": "An invalid overlay archive without its base",
-  "spec": ["#S49", "#overlays"],
+  "spec": ["#S49"],
   "archive": {
     "header_magic": "OVERLAY_HEADER_MAGIC",
     "blocks": [{"type": 0x20, "data": {"uncompressed_data": {"data": 'x'}}}],

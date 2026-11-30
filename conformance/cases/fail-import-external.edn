@@ -1,7 +1,7 @@
 # An external import block is only of an overlay archive.
 {
   "title": "An external import in a standalone archive",
-  "spec": ["#import-block"],
+  "spec": ["#O2"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

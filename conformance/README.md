@@ -20,10 +20,10 @@ archive written field by field in EDN, and the archive value or failure they int
   (`<a class=req id=F12 …>` before the sentence or step stating one) against what the cases cite
   in `"spec"`: malformed or repeated numbers, anchors the specification hasn't, sections cited of a
   part whose requirements are numbered (cite the numbers instead), and the requirements no case
-  cites, unless `waived.txt` says why (`F12 why`). The letter of each part is in `PARTS`, and
-  `reqs.py` tells the parts numbered so far. A number is never given again once taken away; a
-  requirement added takes the next number of its part wherever it stands, and one rewritten to
-  mean something else takes a new number. Run by the spec's workflow.
+  cites, unless `waived.txt` says why (`F12 why`, `F12-F15 why`). The letter of each part is in
+  `PARTS`, and `reqs.py` tells the parts numbered so far. A number is never given again once taken
+  away; a requirement added takes the next number of its part wherever it stands, and one rewritten
+  to mean something else takes a new number. Run by the spec's workflow.
 - `tools/check.py [CASE.edn...]` — checks the cases against `aqr -Z interpret` (through
   `cargo aqr`; `--aqr` for another command), which prints the archive value an archive is
   interpreted to in the notation of `case.cddl`: the failure by its exit code, an archive value

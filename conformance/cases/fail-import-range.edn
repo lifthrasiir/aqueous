@@ -1,7 +1,7 @@
 # An import's range is within the file.
 {
   "title": "An import past the end of its file",
-  "spec": ["#import-resolution"],
+  "spec": ["#O13", "#O16"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

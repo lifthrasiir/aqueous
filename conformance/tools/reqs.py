@@ -11,7 +11,7 @@ where its part is numbered, or else section anchors ("#module-execution").
 Errors (exit 1): a malformed or repeated number, a number outside its part, a case citing an
 anchor the specification hasn't or a section of a numbered part, a waiver of a number not there
 or of one cited. A requirement no case cites is uncovered, unless conformance/waived.txt gives
-it (a line `F12 why`, `#` comments) — told, and an error with --strict. --list prints every
+it (a line `F12 why` or `F12-F15 why`, `#` comments) — told, and an error with --strict. --list prints every
 requirement with the cases citing it.
 """
 
@@ -119,12 +119,14 @@ def main(argv):
             line = line.split("#", 1)[0].strip()
             if not line:
                 continue
-            num, _, why = line.partition(" ")
-            if num not in reqs:
-                errors.append(f"waived.txt:{n}: {num} is no requirement")
-            elif num in cited:
-                errors.append(f"waived.txt:{n}: {num} is cited by {', '.join(cited[num])}")
-            waived[num] = why.strip()
+            nums, _, why = line.partition(" ")
+            r = re.fullmatch(r"([A-Z])(\d+)-\1(\d+)", nums)
+            for num in [f"{r[1]}{i}" for i in range(int(r[2]), int(r[3]) + 1)] if r else [nums]:
+                if num not in reqs:
+                    errors.append(f"waived.txt:{n}: {num} is no requirement")
+                elif num in cited:
+                    errors.append(f"waived.txt:{n}: {num} is cited by {', '.join(cited[num])}")
+                waived[num] = why.strip()
 
     uncovered = [num for num in reqs if num not in cited and num not in waived]
     if a.list:

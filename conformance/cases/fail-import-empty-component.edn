@@ -1,7 +1,7 @@
 # An import path has no empty component.
 {
   "title": "An import path of an empty component",
-  "spec": ["#import-resolution"],
+  "spec": ["#O7", "#O9", "#O16"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

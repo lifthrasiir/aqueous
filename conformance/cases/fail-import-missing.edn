@@ -1,7 +1,7 @@
 # An import finds a file at its path.
 {
   "title": "An import of no file",
-  "spec": ["#import-resolution"],
+  "spec": ["#O11", "#O16"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

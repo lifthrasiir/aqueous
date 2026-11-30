@@ -1,7 +1,7 @@
 # An internal import reads the preceding result, before its own segment replaces the file.
 {
   "title": "An import of a file its segment replaces",
-  "spec": ["#import-resolution", "#S56"],
+  "spec": ["#O5", "#S56"],
   "level": 0,
   "archive": {
     "header_magic": "HEADER_MAGIC",

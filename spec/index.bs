@@ -3642,11 +3642,11 @@ and their data is [=checksummed Zstandard data=] ([[#shared-external-structure]]
 
 <div dfn-for=import>
 
-|e| determines the source (<dfn>external</dfn>): preceding segments if 0, and the [=base=] if 1.
+<a class=req id=O1 href=#O1>O1</a>|e| determines the source (<dfn>external</dfn>): preceding segments if 0, and the [=base=] if 1.
 
 An import block is an <dfn>internal import block</dfn> if [=import/external=] is false,
 and an <dfn>external import block</dfn> otherwise.
-An external import block MUST NOT occur in an archive other than an [=overlay archive=] ([[#unencrypted-archive]]).
+<a class=req id=O2 href=#O2>O2</a>An external import block MUST NOT occur in an archive other than an [=overlay archive=] ([[#unencrypted-archive]]).
 
 The internal structure after decompression is as follows:
 
@@ -3659,7 +3659,7 @@ The internal structure after decompression is as follows:
   <tbody>
     <tr>
       <td><dfn>num_imports</dfn>
-      <td>[=leb128=] ≠ 0
+      <td><a class=req id=O3 href=#O3 title="num_imports not 0">O3</a>[=leb128=] ≠ 0
     <tr>
       <td><dfn>imports</dfn>
       <td>[=import/import=][[=import/num_imports=]]
@@ -3695,20 +3695,20 @@ Each <dfn>import</dfn> consists of the following:
 
 An import in an [=internal import block|internal=] or [=external import block=]
 is an <dfn>internal import</dfn> or an <dfn>external import</dfn> respectively.
-Each import supplies a single [=non-leaf item=],
+<a class=req id=O4 href=#O4>O4</a>Each import supplies a single [=non-leaf item=],
 so the import block supplies [=import/num_imports=] items in the order of [=import/imports=].
 The stored content of the item is the [=imported content=] of the import, given by [=resolve an import|resolving=] it,
 the bytes in [[=import/import_offset=], [=import/import_offset=] + [=import/import_size=])
 of the file found at [=import/import_path=]:
 
-* An internal import finds the file in the [=preceding result=] of its segment,
+* <a class=req id=O5 href=#O5>O5</a>An internal import finds the file in the [=preceding result=] of its segment,
     i.e. the result of applying all preceding segments to the base, which is empty for a [=standalone archive=].
-* An external import finds the file in the [=base=] as given.
+* <a class=req id=O6 href=#O6>O6</a>An external import finds the file in the [=base=] as given.
 
 [=import/import_path=] is a sequence of zero or more components separated by 2F<sub>16</sub> (`/`).
-Each component uses the same encodings as [=meta/entry_name=],
+<a class=req id=O7 href=#O7 title="components as entry names">O7</a>Each component uses the same encodings as [=meta/entry_name=],
 and its decoded name is subject to the same restrictions as an [=entry name=], so no component can be empty.
-An empty [=import/import_path=] denotes the root itself, which is a file when the base is a single file.
+<a class=req id=O8 href=#O8>O8</a>An empty [=import/import_path=] denotes the root itself, which is a file when the base is a single file.
 
 [=import/import_checksum=] is the SHA-512/256 hash [[!FIPS180-4]] of the [=imported content=].
 
@@ -3752,23 +3752,23 @@ Resolving an import</h3>
 To <dfn>resolve an import</dfn> |import| of an import block in a [=segment=]:
 
 <ol class=algorithm>
-    1. Split |import|.[=import/import_path=] at every 2F<sub>16</sub> into components, unless it is empty,
+    1. <a class=req id=O9 href=#O9>O9</a>Split |import|.[=import/import_path=] at every 2F<sub>16</sub> into components, unless it is empty,
         and let |names| be the result of [=decode an entry name|decoding=] each component as an entry name.
         If any component fails to decode, return an [=invalid archive=] failure.
     2. Let |node| be the [=preceding result=] of the segment if |import| is an [=internal import=],
         or the [=archive value/root=] of the [=archive base=] otherwise.
     3. For each |name| of |names| in order:
-        1. |node| MUST be a [=directory node=], and |node|.[=directory node/children=][|name|] MUST [=map/exist=].
+        1. <a class=req id=O10 href=#O10 title="a directory">O10</a><a class=req id=O11 href=#O11 title="the name there">O11</a>|node| MUST be a [=directory node=], and |node|.[=directory node/children=][|name|] MUST [=map/exist=].
         2. Set |node| to |node|.[=directory node/children=][|name|].
-    4. |node| MUST be a [=file node=].
-    5. |import|.[=import/import_offset=] + |import|.[=import/import_size=] MUST be at most the length of |node|.[=file node/content=].
+    4. <a class=req id=O12 href=#O12>O12</a>|node| MUST be a [=file node=].
+    5. <a class=req id=O13 href=#O13>O13</a>|import|.[=import/import_offset=] + |import|.[=import/import_size=] MUST be at most the length of |node|.[=file node/content=].
     6. Let |content| be the bytes of |node|.[=file node/content=]
         in [|import|.[=import/import_offset=], |import|.[=import/import_offset=] + |import|.[=import/import_size=]).
-    7. The SHA-512/256 hash [[!FIPS180-4]] of |content| MUST be equal to |import|.[=import/import_checksum=].
+    7. <a class=req id=O14 href=#O14>O14</a>The SHA-512/256 hash [[!FIPS180-4]] of |content| MUST be equal to |import|.[=import/import_checksum=].
     8. Return |content| as the <dfn>imported content</dfn> of |import|.
 </ol>
 
-A violation of any MUST in this algorithm is a [=base failure=] in an [=overlay archive=],
+<a class=req id=O15 href=#O15 title="a base failure in an overlay archive">O15</a><a class=req id=O16 href=#O16 title="invalid in a standalone archive">O16</a>A violation of any MUST in this algorithm is a [=base failure=] in an [=overlay archive=],
 and an [=invalid archive=] failure in a [=standalone archive=].
 
 <div class=note>
@@ -3786,17 +3786,17 @@ Reading a base</h3>
 Reading a [=base=] from a file system is outside the archive model, as is extraction.
 A decompressor doing so maps a directory or a single file to an [=archive value=], and is subject to the following requirements:
 
-* It MUST NOT use a base unless explicitly given one,
+* <a class=req id=O17 href=#O17>O17</a>It MUST NOT use a base unless explicitly given one,
     and in particular MUST NOT use the current directory or the destination directory as a base by default.
-* It MUST NOT read anything outside the given directory,
+* <a class=req id=O18 href=#O18>O18</a>It MUST NOT read anything outside the given directory,
     including through symbolic links or other redirections already present in the base.
     A symbolic link in the base is a [=link node=] and is never followed,
     so an [=import/import=] whose path leads through or to a link fails to resolve ([[#import-resolution]]).
-* It MUST NOT read a file other than a regular file as the content of a [=file node=].
+* <a class=req id=O19 href=#O19>O19</a>It MUST NOT read a file other than a regular file as the content of a [=file node=].
     A FIFO or a device file in the base is a [=special node=].
 * It SHOULD map a file system name to an [=entry name=] as the reverse of the mapping in [[#extraction]].
-    If a name can't be mapped, or multiple names map to the same entry name, it MUST either fail or report it to the user.
-* The base MUST appear the same throughout the interpretation, as if it were read at a single point in time.
+    <a class=req id=O20 href=#O20>O20</a>If a name can't be mapped, or multiple names map to the same entry name, it MUST either fail or report it to the user.
+* <a class=req id=O21 href=#O21>O21</a>The base MUST appear the same throughout the interpretation, as if it were read at a single point in time.
     A decompressor MAY read only the parts of the base needed by [=import/import|imports=] and by the result,
     and the checksums of imports detect a part that changed while reading.
 
@@ -3811,9 +3811,9 @@ A decompressor doing so maps a directory or a single file to an [=archive value=
 A decompressor MAY write the result of an [=overlay archive=] into its base directory, i.e. apply it in place.
 In that case:
 
-* The result MUST be the same as if every [=imported content=] were read before anything is written,
+* <a class=req id=O22 href=#O22>O22</a>The result MUST be the same as if every [=imported content=] were read before anything is written,
     e.g. by writing new files under temporary names and renaming them after all of them are written.
-* It MAY remove a node of the base only when the node is absent from the result,
+* <a class=req id=O23 href=#O23>O23</a>It MAY remove a node of the base only when the node is absent from the result,
     and SHOULD leave every node not given by any segment as it is.
 
 <div class=note>

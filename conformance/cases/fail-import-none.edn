@@ -1,7 +1,7 @@
 # An import block has one import at least.
 {
   "title": "An import block of no imports",
-  "spec": ["#import-block"],
+  "spec": ["#O3"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

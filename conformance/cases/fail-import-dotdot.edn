@@ -1,7 +1,7 @@
 # An import path's components are entry names: `..` is none.
 {
   "title": "An import path through ..",
-  "spec": ["#import-resolution"],
+  "spec": ["#O9", "#O16"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

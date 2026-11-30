@@ -1,7 +1,7 @@
 # An import never follows a link: a link node is no directory.
 {
   "title": "An import through a link",
-  "spec": ["#import-resolution"],
+  "spec": ["#O10", "#O16"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [
