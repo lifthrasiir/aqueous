@@ -1,7 +1,7 @@
 # A segment never points to its own blocks, and the first segment has none before it.
 {
   "title": "A data pointer block in the first segment",
-  "spec": ["#data-pointer-block"],
+  "spec": ["#D27", "#D33"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

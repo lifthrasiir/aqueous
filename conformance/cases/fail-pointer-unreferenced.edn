@@ -1,7 +1,7 @@
 # A data pointer block supplies a non-leaf item, which a formula block references.
 {
   "title": "A data pointer block no formula block references",
-  "spec": ["#block-order", "#data-pointer-block"],
+  "spec": ["#S17"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

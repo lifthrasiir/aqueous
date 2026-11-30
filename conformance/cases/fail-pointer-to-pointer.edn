@@ -2,7 +2,7 @@
 # same content here).
 {
   "title": "A data pointer block to a data pointer block",
-  "spec": ["#data-pointer-block"],
+  "spec": ["#D29"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

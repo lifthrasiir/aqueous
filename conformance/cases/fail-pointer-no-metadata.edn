@@ -1,0 +1,26 @@
+# An archive without a metadata block has a single segment, so a data pointer block in it has no
+# segment before it to point to.
+{
+  "title": "A data pointer block in an archive without a metadata block",
+  "spec": ["#D34", "#D27"],
+  "archive": {
+    "header_magic": "HEADER_MAGIC",
+    "blocks": [
+      {"type": 0x70, "data": {"formula_data": {
+        "compression_params": {"window_descriptor": 0},
+        "data": {"decoded": {
+          "block_ordinal_deltas": [0, 0],
+          "instructions": [
+            {"opcode": "Slice", "slice_block": 0, "slice_start": 0, "slice_length": 45},
+            {"opcode": "Slice", "slice_block": 1, "slice_start": 0, "slice_length": 45},
+            {"opcode": "Concatenate", "concat_count": 2},
+          ],
+        }},
+      }}},
+      {"type": 0x40, "data": {"uncompressed_data": {"data": 'The quick brown fox jumps over the lazy dog. '}}},
+      {"type": 0x68, "data": {"pointer_segment": 0, "pointer_ordinal": 0, "pointer_checksum": h'ce96fca51f773f4e'}},
+    ],
+    "footer_magic": "FOOTER_MAGIC",
+  },
+  "interpreted": "invalid",
+}

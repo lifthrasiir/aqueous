@@ -2,7 +2,7 @@
 # content here).
 {
   "title": "A data pointer block to an import",
-  "spec": ["#data-pointer-block"],
+  "spec": ["#D30"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

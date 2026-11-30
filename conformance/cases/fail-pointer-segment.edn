@@ -1,7 +1,7 @@
 # pointer_segment counts back from the segment just before; there is one segment before.
 {
   "title": "A data pointer block to a segment not there",
-  "spec": ["#data-pointer-block"],
+  "spec": ["#D27", "#D33"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

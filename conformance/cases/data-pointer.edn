@@ -2,7 +2,7 @@
 # segment: the source of a patch, and the block of a file replaced since.
 {
   "title": "Data pointer blocks",
-  "spec": ["#data-pointer-block", "#block-contents", "#insn-patch"],
+  "spec": ["#D25", "#D26", "#D18", "#D35", "#F44"],
   "level": 0,
   "archive": {
     "header_magic": "HEADER_MAGIC",

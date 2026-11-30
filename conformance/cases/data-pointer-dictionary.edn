@@ -1,7 +1,7 @@
 # The block pointed to is decoded with the dictionary of its own segment.
 {
   "title": "A data pointer block to a block of a dictionary",
-  "spec": ["#data-pointer-block", "#dictionary-block"],
+  "spec": ["#D31"],
   "level": 0,
   "archive": {
     "header_magic": "HEADER_MAGIC",

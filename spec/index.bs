@@ -2123,7 +2123,7 @@ so its [=block/size=] is always a [=u8=].
 
 <div dfn-for=pointer>
 
-Its data consists of the following, and nothing else:
+<a class=req id=D24 href=#D24>D24</a>Its data consists of the following, and nothing else:
 
 <table class=data>
   <thead>
@@ -2144,35 +2144,35 @@ Its data consists of the following, and nothing else:
   </tbody>
 </table>
 
-[=pointer/pointer_segment=] counts the segments back from the segment containing the data pointer block:
+<a class=req id=D25 href=#D25>D25</a>[=pointer/pointer_segment=] counts the segments back from the segment containing the data pointer block:
 0 is the segment immediately preceding it, 1 the one before that, and so on.
 Every segment counts, including one without [=content blocks=].
-[=pointer/pointer_ordinal=] is the <em>0-based</em> ordinal of a [=non-leaf item=] within that segment,
+<a class=req id=D26 href=#D26>D26</a>[=pointer/pointer_ordinal=] is the <em>0-based</em> ordinal of a [=non-leaf item=] within that segment,
 among all non-leaf items supplied by its non-leaf blocks in the order of appearance,
 i.e. the ordinals by which formula blocks of that segment refer to non-leaf items ([[#formula-data]]).
 
 To <dfn>resolve a data pointer block</dfn> |pointer| in a [=segment=] |segment|:
 
 <ol class=algorithm>
-    1. There MUST be more than |pointer|.[=pointer/pointer_segment=] segments before |segment|.
+    1. <a class=req id=D27 href=#D27>D27</a>There MUST be more than |pointer|.[=pointer/pointer_segment=] segments before |segment|.
         Let |target| be the segment |pointer|.[=pointer/pointer_segment=] + 1 segments before |segment|.
-    2. |target| MUST have a non-leaf item with the ordinal |pointer|.[=pointer/pointer_ordinal=].
-    3. That item MUST be supplied by a non-leaf [[#data-block|data block]] |block|,
+    2. <a class=req id=D28 href=#D28>D28</a>|target| MUST have a non-leaf item with the ordinal |pointer|.[=pointer/pointer_ordinal=].
+    3. <a class=req id=D29 href=#D29 title="not a data pointer block">D29</a><a class=req id=D30 href=#D30 title="not an import">D30</a>That item MUST be supplied by a non-leaf [[#data-block|data block]] |block|,
         not by another data pointer block or an [[#import-block|import block]].
-    4. Let |content| be the [=stored content=] of |block|,
+    4. <a class=req id=D31 href=#D31>D31</a>Let |content| be the [=stored content=] of |block|,
         decoded with the dictionary block at its [=dblock/dictionary_index=] within |target| if it uses one.
-    5. The [[#xxh64-checksum-method|XXH64]] checksum of |content| MUST be equal to |pointer|.[=pointer/pointer_checksum=].
+    5. <a class=req id=D32 href=#D32>D32</a>The [[#xxh64-checksum-method|XXH64]] checksum of |content| MUST be equal to |pointer|.[=pointer/pointer_checksum=].
     6. Return |content| as the <dfn>pointed content</dfn> of |pointer|.
 </ol>
 
-A violation of any MUST in this algorithm is an [=invalid archive=] failure,
+<a class=req id=D33 href=#D33>D33</a>A violation of any MUST in this algorithm is an [=invalid archive=] failure,
 in an [=overlay archive=] as well, since it doesn't depend on the [=base=].
-An archive without a metadata block has a single segment, so a data pointer block in it is always an invalid archive failure.
+<a class=req id=D34 href=#D34>D34</a>An archive without a metadata block has a single segment, so a data pointer block in it is always an invalid archive failure.
 
-A data pointer block can always be replaced by a non-leaf data block whose stored content is its [=pointed content=],
+<a class=req id=D35 href=#D35>D35</a>A data pointer block can always be replaced by a non-leaf data block whose stored content is its [=pointed content=],
 without changing the ordinals of non-leaf items or the result of interpreting the archive.
 The data block it points to remains subject to the rules of its own segment,
-and in particular MUST be referenced by a formula block of that segment ([[#block-order]]).
+<a class=req id=D36 href=#D36>D36</a>and in particular MUST be referenced by a formula block of that segment ([[#block-order]]).
 
 <div class=note>
   A data pointer block lets a later version of a file refer to the streams of an earlier version,

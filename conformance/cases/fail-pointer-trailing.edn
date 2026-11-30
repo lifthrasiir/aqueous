@@ -1,7 +1,7 @@
 # The data of a data pointer block is its three fields and nothing else.
 {
   "title": "A data pointer block of a byte more",
-  "spec": ["#data-pointer-block"],
+  "spec": ["#D24"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

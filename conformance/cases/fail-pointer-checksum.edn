@@ -1,7 +1,7 @@
 # pointer_checksum is the XXH64 of the content pointed to.
 {
   "title": "A data pointer block of another checksum",
-  "spec": ["#data-pointer-block"],
+  "spec": ["#D32", "#D33"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [
