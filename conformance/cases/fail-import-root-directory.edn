@@ -1,0 +1,29 @@
+# The preceding result of an archive without metadata is its base: a directory for a standalone
+# one.
+{
+  "title": "An import of the root directory",
+  "spec": ["#O8", "#O12", "#O16", "#S56"],
+  "archive": {
+    "header_magic": "HEADER_MAGIC",
+    "blocks": [
+      80001(["@f", {"type": 0x70, "data": {"formula_data": {
+        "compression_params": {"window_descriptor": 0},
+        "data": {"decoded": {
+          "block_ordinal_deltas": [0],
+          "instructions": [
+            {"opcode": "Slice", "slice_block": 0, "slice_start": 0, "slice_length": 6},
+          ],
+        }},
+      }}}]),
+      # internal, u8: 0101 1 0 00
+      {"type": 0x58, "data": {"compressed_data": {
+        "compression_params": {"window_descriptor": 0},
+        "data": {"decoded": {"imports": [
+          {"import_path": 80000(h''), "import_offset": 0, "import_size": 6, "import_checksum": h'556e8d57bb7ec91a2ae12cd30edea341a7ce19f4530fb60b0b73e31a708fb363'},
+        ]}},
+      }}},
+    ],
+    "footer_magic": "FOOTER_MAGIC",
+  },
+  "interpreted": "invalid",
+}

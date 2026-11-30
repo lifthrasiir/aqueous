@@ -1,0 +1,34 @@
+# The range of an external import is within the file of the base.
+{
+  "title": "An external import past the end of a base file",
+  "spec": ["#O13", "#O15"],
+  "base": {"root": {"children": {"x": {"content": 'from the base'}, "d": {"children": {"y": {"content": 'in d'}}}, "l": {"target": "x"}}}},
+  "archive": {
+    "header_magic": "OVERLAY_HEADER_MAGIC",
+    "blocks": [
+      80001(["@f", {"type": 0x70, "data": {"formula_data": {
+        "compression_params": {"window_descriptor": 0},
+        "data": {"decoded": {
+          "block_ordinal_deltas": [0],
+          "instructions": [
+            {"opcode": "Slice", "slice_block": 0, "slice_start": 0, "slice_length": 4},
+          ],
+        }},
+      }}}]),
+      # external, u8: 0101 1 1 00
+      {"type": 0x5C, "data": {"compressed_data": {
+        "compression_params": {"window_descriptor": 0},
+        "data": {"decoded": {"imports": [
+          {"import_path": "x", "import_offset": 10, "import_size": 4, "import_checksum": h'c6658457cb70de4dfaa4ca54df2ae62d54541c9bd32fc8a618c0759bc97fe3a5'},
+        ]}},
+      }}},
+      80001(["@meta", {"type": 0x10, "data": {"uncompressed_data": {"data": {
+        "entry_parents": [],
+        "file_params": [{"file_offset": ["@f", "@meta"]}],
+        "entries": [{"entry_name": "c", "original_size": undefined}],
+      }}}}]),
+    ],
+    "footer_magic": "OVERLAY_FOOTER_MAGIC",
+  },
+  "interpreted": "base",
+}

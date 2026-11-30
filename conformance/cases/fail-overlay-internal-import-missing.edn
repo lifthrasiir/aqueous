@@ -1,0 +1,35 @@
+# An internal import of an overlay archive may lead into the base: a path absent there is a base
+# failure.
+{
+  "title": "An internal import of a file absent from the base",
+  "spec": ["#O5", "#O11", "#O15"],
+  "base": {"root": {"children": {"x": {"content": 'from the base'}, "d": {"children": {"y": {"content": 'in d'}}}, "l": {"target": "x"}}}},
+  "archive": {
+    "header_magic": "OVERLAY_HEADER_MAGIC",
+    "blocks": [
+      80001(["@f", {"type": 0x70, "data": {"formula_data": {
+        "compression_params": {"window_descriptor": 0},
+        "data": {"decoded": {
+          "block_ordinal_deltas": [0],
+          "instructions": [
+            {"opcode": "Slice", "slice_block": 0, "slice_start": 0, "slice_length": 4},
+          ],
+        }},
+      }}}]),
+      # internal, u8: 0101 1 0 00
+      {"type": 0x58, "data": {"compressed_data": {
+        "compression_params": {"window_descriptor": 0},
+        "data": {"decoded": {"imports": [
+          {"import_path": "missing", "import_offset": 0, "import_size": 4, "import_checksum": h'd2891c7978be0e24948f37caa415b87cb5cbe2b26b7bad9dc6391b8a6f6ddcc9'},
+        ]}},
+      }}},
+      80001(["@meta", {"type": 0x10, "data": {"uncompressed_data": {"data": {
+        "entry_parents": [],
+        "file_params": [{"file_offset": ["@f", "@meta"]}],
+        "entries": [{"entry_name": "c", "original_size": undefined}],
+      }}}}]),
+    ],
+    "footer_magic": "OVERLAY_FOOTER_MAGIC",
+  },
+  "interpreted": "base",
+}
