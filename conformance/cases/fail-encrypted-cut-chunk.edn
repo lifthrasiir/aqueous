@@ -1,0 +1,16 @@
+# The last chunk of encrypted cut short, within its tag, doesn't authenticate.
+{
+  "title": "A chunk cut inside",
+  "spec": ["#E5"],
+  "passphrase": "correct horse",
+  "archive": {
+    "encrypted_header_magic": "ENCRYPTED_HEADER_MAGIC",
+    "lg_work_factor": 12,
+    "scrypt_ephemeral_secret": h'a1a2a3a4a5a6a7a8a9aaabacadaeafa0',
+    "payload_nonce": h'b1b2b3b4b5b6b7b8b9babbbcbdbebfb0',
+    "chunks": h'4d8c60e14f80fd6ed05f25995db2910945ec28162030d8d8c1561127d1e092c1074226',
+    "file_key": h'c1c2c3c4c5c6c7c8c9cacbcccdcecfc0',
+    "key_passphrase": "correct horse",
+  },
+  "interpreted": "invalid",
+}

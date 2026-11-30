@@ -1,0 +1,27 @@
+# The checksum of a dictionary block covers its decoded data, as that of any block.
+{
+  "title": "A dictionary block of a wrong checksum",
+  "spec": ["#D16", "#C16"],
+  "archive": {
+    "header_magic": "HEADER_MAGIC",
+    "blocks": [
+      # raw content dictionary: 0101 0 0 01
+      {"type": 0x51, "data": {"compressed_data": {
+        "compression_params": {"window_descriptor": 0},
+        "data": {"decoded": {"content": '8 bytes!'}},
+        "checksum": h'0000000000000000',
+      }}},
+      80001(["@blk", {"type": 0x30, "data": {
+        "dictionary_index": 0,
+        "compressed_data": {"compression_params": {"window_descriptor": 0}, "data": {"decoded": 'x'}},
+      }}]),
+      80001(["@meta", {"type": 0x10, "data": {"uncompressed_data": {"data": {
+        "entry_parents": [],
+        "file_params": [{"file_offset": ["@blk", "@meta"]}],
+        "entries": [{"entry_name": "a", "original_size": undefined}],
+      }}}}]),
+    ],
+    "footer_magic": "FOOTER_MAGIC",
+  },
+  "interpreted": "invalid",
+}

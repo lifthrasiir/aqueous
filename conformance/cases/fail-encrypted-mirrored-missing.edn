@@ -1,0 +1,18 @@
+# In a mirrored archive a mirrored header precedes the chunk 1 (2 is a power of two): without it
+# every later chunk is misplaced (data/encrypted-chunks-plain.bin: the chunks of encrypted-
+# mirrored, without its mirrored header).
+{
+  "title": "A mirrored archive without its mirrored header",
+  "spec": ["#E8", "#E5"],
+  "passphrase": "correct horse",
+  "archive": {
+    "encrypted_header_magic": "ENCRYPTED_MIRRORED_HEADER_MAGIC",
+    "lg_work_factor": 12,
+    "scrypt_ephemeral_secret": h'a1a2a3a4a5a6a7a8a9aaabacadaeafa0',
+    "payload_nonce": h'b1b2b3b4b5b6b7b8b9babbbcbdbebfb0',
+    "chunks": 80003("data/encrypted-chunks-plain.bin"),
+    "file_key": h'c1c2c3c4c5c6c7c8c9cacbcccdcecfc0',
+    "key_passphrase": "correct horse",
+  },
+  "interpreted": "invalid",
+}

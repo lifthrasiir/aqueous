@@ -1,0 +1,41 @@
+# A sequence may reach back exactly to the first byte of the dictionary's content (the last it can).
+{
+  "title": "A match reaching the first byte of the content",
+  "spec": ["#D11"],
+  "level": 0,
+  "archive": {
+    "header_magic": "HEADER_MAGIC",
+    "blocks": [
+      # with entropy tables: 0101 0 1 01; the content (43 bytes) is what a sequence can reach
+      {"type": 0x55, "data": {"compressed_data": {
+        "compression_params": {"window_descriptor": 0x10},
+        "data": {"decoded": {
+          "entropy_tables": h'2810105bd201000000007800000000309bf152362c89945b4949d90aabf22a096984ecb67f0980280153000010181e22a14d4d9d0100048004c30b10a99d1a1caa3325a20c0080000008000000000000000000000700000014d954220100000000000000000000000000',
+          "repeat_offsets": [1, 4, 8],
+          "content": '0123456789abcdefghijklmnopqrstuvwxyz ABCDEF',
+        }},
+      }}},
+      # leaf, Zstandard with a dictionary, XXH64: 001 10 1 00. The Compressed_Block 085801000f5042:
+      #   08 58         literals: Raw_Literals_Block of 1 byte (size 1 << 3), "X"
+      #   01 00         1 sequence; all three FSE modes Predefined
+      #   0f5042  the bitstream read backwards: LL state 2 (code 1: 1 literal), OF state 10 (code 5),
+      #                 ML state 0 (code 0: match length 3), the extra bits of Offset_Value, then the sentinel bit.
+      #   Offset_Value 47 = offset 44 + 3 = 2^5 + 15: the match starts 44 bytes before the
+      #   output position 1, i.e. the first byte of the content.
+      80001(["@blk", {"type": 0x34, "data": {
+        "dictionary_index": 0,
+        "compressed_data": {
+          "compression_params": {"window_descriptor": 0x10},
+          "data": [{"block_type": "Compressed_Block", "content": h'085801000f5042', "decoded": 'X012'}],
+        },
+      }}]),
+      80001(["@meta", {"type": 0x10, "data": {"uncompressed_data": {"data": {
+        "entry_parents": [],
+        "file_params": [{"file_offset": ["@blk", "@meta"]}],
+        "entries": [{"entry_name": "a", "original_size": undefined}],
+      }}}}]),
+    ],
+    "footer_magic": "FOOTER_MAGIC",
+  },
+  "interpreted": {"root": {"children": {"a": {"content": 'X012'}}}},
+}
