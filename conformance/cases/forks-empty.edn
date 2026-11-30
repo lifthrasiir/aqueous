@@ -1,0 +1,21 @@
+# A fork of size 0, of an empty data block.
+{
+  "title": "An empty fork",
+  "spec": ["#A40"],
+  "level": 0,
+  "archive": {
+    "header_magic": "HEADER_MAGIC",
+    "blocks": [
+      80001(["@empty", {"type": 0x24, "data": {"uncompressed_data": {"data": h'', "checksum": h'99e9d85137db46ef'}}}]),
+      80001(["@blk", {"type": 0x20, "data": {"uncompressed_data": {"data": 'xyz'}}}]),
+      80001(["@meta", {"type": 0x10, "data": {"uncompressed_data": {"data": {
+        "entry_parents": [],
+        "file_params": [{"file_offset": ["@blk", "@meta"]}],
+        "entries": [{"entry_name": "a", "original_size": undefined}],
+        "optional_metadata": {-2: [null, {-50: {"s": [80000(["@empty", "@meta"]), 0, 0]}}]},
+      }}}}]),
+    ],
+    "footer_magic": "FOOTER_MAGIC",
+  },
+  "interpreted": {"root": {"children": {"a": {"content": 'xyz', "extra": {}, "forks": {"s": h''}}}}},
+}

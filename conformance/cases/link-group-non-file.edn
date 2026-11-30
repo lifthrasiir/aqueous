@@ -1,0 +1,27 @@
+# link-group of a directory, a link and a FIFO has no effect: no failure, the extra keeps it.
+{
+  "title": "A link group on nodes other than files",
+  "spec": ["#A37"],
+  "level": 0,
+  "archive": {
+    "header_magic": "HEADER_MAGIC",
+    "blocks": [
+      {"type": 0x10, "data": {"uncompressed_data": {"data": {
+        "entry_parents": [0, 0],
+        "file_params": [],
+        "entries": [
+          {"entry_name": "d"},
+          {"entry_name": "l", "special_kind": 1, "link_target": "t"},
+          {"entry_name": "p", "special_kind": 2},
+        ],
+        "optional_metadata": {-2: [null, {-7: 3}, {-7: 3}, {-7: 3}]},
+      }}}},
+    ],
+    "footer_magic": "FOOTER_MAGIC",
+  },
+  "interpreted": {"root": {"children": {
+    "d": {"children": {}, "extra": {-7: 3}},
+    "l": {"target": "t", "extra": {-7: 3}},
+    "p": {"kind": "fifo", "extra": {-7: 3}},
+  }}},
+}

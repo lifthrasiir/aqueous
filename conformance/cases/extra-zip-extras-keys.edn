@@ -1,0 +1,21 @@
+# Keys of local header IDs (0..65535) and central ones (-1 - n); a value of 65531 bytes (the
+# metadata block has a 32-bit size field).
+{
+  "title": "ZIP extra fields of both headers",
+  "spec": ["#A47", "#A19"],
+  "level": 0,
+  "archive": {
+    "header_magic": "HEADER_MAGIC",
+    "blocks": [
+      80001(["@blk", {"type": 0x20, "data": {"uncompressed_data": {"data": 'x'}}}]),
+      80001(["@meta", {"type": 0x12, "data": {"uncompressed_data": {"data": {
+        "entry_parents": [],
+        "file_params": [{"file_offset": ["@blk", "@meta"]}],
+        "entries": [{"entry_name": "a", "original_size": undefined}],
+        "optional_metadata": {-2: [null, {-100: {0: h'01', 7: h'0304', -8: h'05', -1: h'', 65535: h'ff', -65536: h'fe', 22: 80003("data/zip-extra-65531.bin")}}]},
+      }}}}]),
+    ],
+    "footer_magic": "FOOTER_MAGIC",
+  },
+  "interpreted": {"root": {"children": {"a": {"content": 'x', "extra": {-100: {0: h'01', 7: h'0304', -8: h'05', -1: h'', 65535: h'ff', -65536: h'fe', 22: 80003("data/zip-extra-65531.bin")}}}}}},
+}

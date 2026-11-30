@@ -1,0 +1,20 @@
+# Every bit of win-attrs (0x2127) and of mac-flags (0x17800f) the list has, set at once.
+{
+  "title": "All the listed Windows attributes and macOS flags",
+  "spec": ["#A43", "#A46"],
+  "level": 0,
+  "archive": {
+    "header_magic": "HEADER_MAGIC",
+    "blocks": [
+      80001(["@blk", {"type": 0x20, "data": {"uncompressed_data": {"data": 'x'}}}]),
+      80001(["@meta", {"type": 0x10, "data": {"uncompressed_data": {"data": {
+        "entry_parents": [],
+        "file_params": [{"file_offset": ["@blk", "@meta"]}],
+        "entries": [{"entry_name": "a", "original_size": undefined}],
+        "optional_metadata": {-2: [null, {-61: 0x2127, -80: 0x17800f}]},
+      }}}}]),
+    ],
+    "footer_magic": "FOOTER_MAGIC",
+  },
+  "interpreted": {"root": {"children": {"a": {"content": 'x', "extra": {-61: 0x2127, -80: 0x17800f}}}}},
+}

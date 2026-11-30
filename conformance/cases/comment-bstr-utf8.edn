@@ -1,0 +1,23 @@
+# A bstr is an aqr-text of an unknown encoding, even where it is valid UTF-8; it is kept as it is.
+{
+  "title": "A byte string comment that is UTF-8",
+  "spec": ["#A34"],
+  "level": 0,
+  "archive": {
+    "header_magic": "HEADER_MAGIC",
+    "blocks": [
+      80001(["@blk", {"type": 0x20, "data": {"uncompressed_data": {"data": 'x'}}}]),
+      80001(["@meta", {"type": 0x10, "data": {"uncompressed_data": {"data": {
+        "entry_parents": [],
+        "file_params": [{"file_offset": ["@blk", "@meta"]}],
+        "entries": [{"entry_name": "a", "original_size": undefined}],
+        "optional_metadata": {-1: h'6162', -2: [null, {-6: h'6162'}], -5: h''},
+      }}}}]),
+    ],
+    "footer_magic": "FOOTER_MAGIC",
+  },
+  "interpreted": {
+    "root": {"children": {"a": {"content": 'x', "extra": {-6: h'6162'}}}},
+    "extra": {-1: h'6162', -5: h''},
+  },
+}

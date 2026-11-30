@@ -1,0 +1,20 @@
+# A local extended time: no hint, a timescale of 0 (UTC) or none.
+{
+  "title": "Local extended times",
+  "spec": ["#A27", "#A28"],
+  "level": 0,
+  "archive": {
+    "header_magic": "HEADER_MAGIC",
+    "blocks": [
+      80001(["@blk", {"type": 0x20, "data": {"uncompressed_data": {"data": 'x'}}}]),
+      80001(["@meta", {"type": 0x10, "data": {"uncompressed_data": {"data": {
+        "entry_parents": [],
+        "file_params": [{"file_offset": ["@blk", "@meta"]}],
+        "entries": [{"entry_name": "a", "original_size": undefined}],
+        "optional_metadata": {-2: [null, {-3: [1001({1: 1697724754, -14: [0.5, 0.5]})], -4: [1001({1: 1697724754, -1: 0, -14: [0.5, 0.5]})]}]},
+      }}}}]),
+    ],
+    "footer_magic": "FOOTER_MAGIC",
+  },
+  "interpreted": {"root": {"children": {"a": {"content": 'x', "extra": {-3: [1001({1: 1697724754, -14: [0.5, 0.5]})], -4: [1001({1: 1697724754, -1: 0, -14: [0.5, 0.5]})]}}}}},
+}

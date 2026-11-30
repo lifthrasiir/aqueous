@@ -1,0 +1,20 @@
+# Extended times as they are: any quantization interval, a time zone hint that is no offset.
+{
+  "title": "Extended times",
+  "spec": ["#A26"],
+  "level": 0,
+  "archive": {
+    "header_magic": "HEADER_MAGIC",
+    "blocks": [
+      80001(["@blk", {"type": 0x20, "data": {"uncompressed_data": {"data": 'x'}}}]),
+      80001(["@meta", {"type": 0x10, "data": {"uncompressed_data": {"data": {
+        "entry_parents": [],
+        "file_params": [{"file_offset": ["@blk", "@meta"]}],
+        "entries": [{"entry_name": "a", "original_size": undefined}],
+        "optional_metadata": {-2: [null, {-1: 1001({1: 1697724754, -14: 0.01, -10: "Europe/Paris"}), -2: 1001({1: 1697641200, -14: 86400, -10: "+09:00"}), -3: 1001({1: 1697724754, -14: [0.5, 0.5]})}]},
+      }}}}]),
+    ],
+    "footer_magic": "FOOTER_MAGIC",
+  },
+  "interpreted": {"root": {"children": {"a": {"content": 'x', "extra": {-1: 1001({1: 1697724754, -14: 0.01, -10: "Europe/Paris"}), -2: 1001({1: 1697641200, -14: 86400, -10: "+09:00"}), -3: 1001({1: 1697724754, -14: [0.5, 0.5]})}}}}},
+}

@@ -1,0 +1,30 @@
+# A name without an ID and an ID without a name, each way.
+{
+  "title": "Unix names and IDs apart",
+  "spec": ["#A45"],
+  "level": 0,
+  "archive": {
+    "header_magic": "HEADER_MAGIC",
+    "blocks": [
+      80001(["@blk", {"type": 0x20, "data": {"uncompressed_data": {"data": 'x'}}}]),
+      80001(["@meta", {"type": 0x10, "data": {"uncompressed_data": {"data": {
+        "entry_parents": [0, 0, 0],
+        "file_params": [{"file_offset": ["@blk", "@meta"]}, {"file_offset": ["@blk", "@meta"]}, {"file_offset": ["@blk", "@meta"]}, {"file_offset": ["@blk", "@meta"]}],
+        "entries": [
+          {"entry_name": "a", "original_size": undefined},
+          {"entry_name": "b", "original_size": undefined},
+          {"entry_name": "c", "original_size": undefined},
+          {"entry_name": "d", "original_size": undefined},
+        ],
+        "optional_metadata": {-2: [null, {-73: "root"}, {-72: 0}, {-71: 1000}, {-74: "wheel"}]},
+      }}}}]),
+    ],
+    "footer_magic": "FOOTER_MAGIC",
+  },
+  "interpreted": {"root": {"children": {
+    "a": {"content": 'x', "extra": {-73: "root"}},
+    "b": {"content": 'x', "extra": {-72: 0}},
+    "c": {"content": 'x', "extra": {-71: 1000}},
+    "d": {"content": 'x', "extra": {-74: "wheel"}},
+  }}},
+}
