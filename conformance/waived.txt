@@ -8,3 +8,6 @@ A48 which of zip-extras and the rest a consumer believes: interpreting keeps bot
 C10 FOOTER_TYPE as a block: its shortest leb128 is FOOTER_MAGIC itself, so such a block is a footer (as fail-locate-stray-footer)
 O17-O23 reading a base from a file system and applying in place: outside interpreting, for a suite of extraction
 E10 the mirrored fields of a mirrored header not intact: used in repairing alone, never in interpreting
+G5 a partial result equal to the full one: partial access is left out of the suite
+G7 checksums verified in a partial result: partial access is left out of the suite
+X1-X17 writing an archive value to a file system: outside interpreting, for a suite of extraction

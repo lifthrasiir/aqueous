@@ -1,7 +1,7 @@
 # A shorthand module block of a hash not registered (nor known by anyone).
 {
   "title": "A shorthand module block not known",
-  "spec": ["#S48", "#S22"],
+  "spec": ["#S48", "#S22", "#G6"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

@@ -1,7 +1,7 @@
 # A module block can't decode to nothing.
 {
   "title": "An empty module block",
-  "spec": ["#M4"],
+  "spec": ["#M4", "#G6"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

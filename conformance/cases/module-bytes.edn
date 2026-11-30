@@ -1,7 +1,7 @@
 # ModuleBytes pushes a module block's data as stored, not applying it: of level 0.
 {
   "title": "ModuleBytes",
-  "spec": ["#F21", "#conformance-levels"],
+  "spec": ["#F21", "#G4"],
   "level": 0,
   "archive": {
     "header_magic": "HEADER_MAGIC",

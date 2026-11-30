@@ -5881,32 +5881,32 @@ Extraction</h2>
 Writing an [=archive value=] to a file system is outside the archive model.
 A decompressor doing so is subject to the following requirements:
 
-* It MUST NOT create, modify or remove any file outside the destination directory,
+* <a class=req id=X1 href=#X1>X1</a>It MUST NOT create, modify or remove any file outside the destination directory,
     including through symbolic links or other redirections already present in the destination
     or created during the extraction.
-* It SHOULD map an [=entry name=] whose [=entry name/encoding=] is "`wtf-8`" to the platform's native Unicode name
+* <a class=req id=X2 href=#X2>X2</a>It SHOULD map an [=entry name=] whose [=entry name/encoding=] is "`wtf-8`" to the platform's native Unicode name
     (e.g. UTF-16 with lone surrogates on Windows), and
     an [=entry name=] whose [=entry name/encoding=] is "`raw`" to the identical byte sequence where the platform allows.
-* If an [=entry name=] can't be represented on the platform or has a special meaning there
+* <a class=req id=X3 href=#X3>X3</a>If an [=entry name=] can't be represented on the platform or has a special meaning there
     (e.g. a name containing `\` or `:`, or a reserved device name on Windows),
     it MUST either fail or report a substituted name to the user; it MUST NOT silently use a different name.
-* If multiple [=entry names=] in a directory map to the same file system name
+* <a class=req id=X4 href=#X4>X4</a>If multiple [=entry names=] in a directory map to the same file system name
     (e.g. due to case insensitivity or Unicode normalization),
     it MUST either fail or report the conflict, and MUST NOT write a later entry through an earlier one.
-* It MAY ignore the extra of any node, e.g. [=file node/extra=] and [=directory node/extra=].
+* <a class=req id=X5 href=#X5 title="the extra may be ignored">X5</a><a class=req id=X6 href=#X6 title="no ownership, SF_ flags nor privileged attributes unless requested">X6</a>It MAY ignore the extra of any node, e.g. [=file node/extra=] and [=directory node/extra=].
     It SHOULD NOT apply ownership information, i.e. `unix-uid`, `unix-gid`, `unix-uname` and `unix-gname`,
     nor flags only the superuser can change, i.e. the `SF_` flags of `mac-flags`, unless explicitly requested.
     Nor SHOULD it apply extended attributes, in `xattrs` or written for [=forks=], that may grant privileges or access,
     e.g. those outside the `user.` namespace on Linux (`security.capability`, `trusted.*`, `system.posix_acl_access`),
     unless explicitly requested; an attribute not applied for this reason is reported as any other not written.
-    When applying the ownership, it SHOULD use `unix-uname` and `unix-gname` where they name a user and a group on the platform,
+    <a class=req id=X7 href=#X7>X7</a>When applying the ownership, it SHOULD use `unix-uname` and `unix-gname` where they name a user and a group on the platform,
     and `unix-uid` and `unix-gid` otherwise.
-* It SHOULD write the [=forks=] of a node where the platform allows:
+* <a class=req id=X8 href=#X8>X8</a>It SHOULD write the [=forks=] of a node where the platform allows:
     as alternate data streams of the same names on Windows;
     on macOS, the fork `AFP_Resource` of a [=file node=] as the resource fork (`com.apple.ResourceFork`),
     and any other fork as an extended attribute of the same name;
     and elsewhere, as extended attributes of the same names.
-* A fork not written MUST be reported to the user,
+* <a class=req id=X9 href=#X9>X9</a>A fork not written MUST be reported to the user,
     and so MUST an extended attribute in `xattrs` not written when the decompressor applies `xattrs`.
     Reasons include a name invalid or reserved on the platform,
     e.g. `com.apple.ResourceFork` for anything but the resource fork and `AFP_Resource` of a non-file node on macOS,
@@ -5935,7 +5935,7 @@ A decompressor doing so is subject to the following requirements:
 
 A decompressor extracting a [=link node=] is subject to the following additional requirements:
 
-* It MUST NOT create a link whose target escapes the destination directory unless explicitly requested,
+* <a class=req id=X10 href=#X10>X10</a>It MUST NOT create a link whose target escapes the destination directory unless explicitly requested,
     and SHOULD provide a way to request it.
     A [=link target=] escapes the destination directory
     if it is absolute or relative to a drive or a root on the platform,
@@ -5951,17 +5951,17 @@ A decompressor extracting a [=link node=] is subject to the following additional
       when `d/e/l` is a link to `../../q`, a link to `d/e/l/../..` lexically resolves to `d`
       but actually reaches the parent of the destination directory.
     </div>
-* On Windows, it SHOULD replace every `/` in the [=link target=] with `\`.
+* <a class=req id=X11 href=#X11 title="/ as \">X11</a><a class=req id=X12 href=#X12 title="the kind of link">X12</a>On Windows, it SHOULD replace every `/` in the [=link target=] with `\`.
     It SHOULD create the kind of link given by `win-link-type`, if any.
     Otherwise, it SHOULD create a symbolic link to a directory if the target resolves to a [=directory node=]
     in the [=archive value=] as above, and a symbolic link to a file otherwise.
-* If a link can't be created, e.g. due to the lack of privilege, the file system or the length of its target,
+* <a class=req id=X13 href=#X13>X13</a>If a link can't be created, e.g. due to the lack of privilege, the file system or the length of its target,
     it MUST either fail or report it to the user; it MUST NOT silently create a different kind of node.
     It MAY create a copy of the target instead if it reports so.
-* It MUST NOT apply the [=link node/extra=] of a link node to its target.
+* <a class=req id=X14 href=#X14>X14</a>It MUST NOT apply the [=link node/extra=] of a link node to its target.
     Timestamps, ownership and permissions SHOULD be applied to the link itself where the platform allows (e.g. `lutimes`, `lchown`).
 
-A decompressor MAY create hard links among [=file nodes=] with the same [=consistent=] [=file node/link group=].
+<a class=req id=X15 href=#X15>X15</a>A decompressor MAY create hard links among [=file nodes=] with the same [=consistent=] [=file node/link group=].
 It MUST NOT create hard links among any other file nodes, even when they have the same content.
 
 <div class=note>
@@ -5970,7 +5970,7 @@ It MUST NOT create hard links among any other file nodes, even when they have th
   But files that were independent have to remain independent.
 </div>
 
-A decompressor SHOULD NOT create a FIFO or a device file for a [=special node=] unless explicitly requested,
+<a class=req id=X16 href=#X16>X16</a>A decompressor SHOULD NOT create a FIFO or a device file for a [=special node=] unless explicitly requested,
 as with ownership information.
 A special node not created for this reason, or because the platform can't represent it
 (e.g. the lack of privilege, or a device number out of the platform's range),
@@ -5982,7 +5982,7 @@ MUST be reported to the user.
   FIFOs are harmless by themselves, but are treated the same for simplicity.
 </div>
 
-A decompressor MUST NOT create anything for an [=unknown node=], and MUST report it to the user.
+<a class=req id=X17 href=#X17>X17</a>A decompressor MUST NOT create anything for an [=unknown node=], and MUST report it to the user.
 It MAY continue extracting other nodes.
 
 <h2 id=conformance>
@@ -6005,7 +6005,7 @@ Conformance levels</h3>
 A conforming decompressor has a <dfn>conformance level</dfn>,
 one of the following according to the modules ([[#modules]]) it applies:
 
-: <dfn>Level 0</dfn>
+: <a class=req id=G1 href=#G1 title="the modules of each level">G1</a><dfn>Level 0</dfn>
 :: Applies no module.
 : <dfn>Level 1</dfn>
 :: Applies every [=registered module=], i.e. every module whose [=module hash=] is the [=registered hash=]
@@ -6013,11 +6013,11 @@ one of the following according to the modules ([[#modules]]) it applies:
 : <dfn>Level 2</dfn>
 :: Applies every module.
 
-A decompressor at [=level 0=] or [=level 1=] MAY refuse to apply a module that its level doesn't include,
+<a class=req id=G2 href=#G2>G2</a>A decompressor at [=level 0=] or [=level 1=] MAY refuse to apply a module that its level doesn't include,
 in which case a [=resource failure=] occurs.
-A decompressor at [=level 2=] MUST NOT refuse to apply a module,
+<a class=req id=G3 href=#G3>G3</a>A decompressor at [=level 2=] MUST NOT refuse to apply a module,
 though it may still fail with a [=resource failure=] when a module exceeds its limits.
-A level doesn't change any other requirement on a decompressor,
+<a class=req id=G4 href=#G4>G4</a>A level doesn't change any other requirement on a decompressor,
 e.g. a decompressor at [=level 0=] still reads formula blocks without [[#insn-apply|Apply instructions]].
 
 <div class=note>
@@ -6033,11 +6033,11 @@ Partial access</h3>
 
 A decompressor MAY compute only a part of the result of [=interpret an archive|interpreting an archive=],
 such as a subset of entries, a byte range of a [=file node/content=], or entry names without contents.
-Such a partial result MUST be equal to the corresponding part of the full result, if the full result is an [=archive value=].
+<a class=req id=G5 href=#G5>G5</a>Such a partial result MUST be equal to the corresponding part of the full result, if the full result is an [=archive value=].
 
-A decompressor computing a partial result is not required to detect an [=invalid archive=] failure
+<a class=req id=G6 href=#G6>G6</a>A decompressor computing a partial result is not required to detect an [=invalid archive=] failure
 caused only by parts it doesn't compute.
-It SHOULD verify every checksum covering only the bytes it has computed.
+<a class=req id=G7 href=#G7>G7</a>It SHOULD verify every checksum covering only the bytes it has computed.
 
 <div class=note>
   For example, a decompressor reading a byte range of a file defined by a formula block

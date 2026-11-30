@@ -1,7 +1,7 @@
 # No content block follows the last metadata block.
 {
   "title": "A data block after the last metadata block",
-  "spec": ["#S11"],
+  "spec": ["#S11", "#G6"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

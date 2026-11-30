@@ -1,7 +1,7 @@
 # A module block's decoded data starts with 00 (the stored form) or 0D (the split form).
 {
   "title": "A module block of neither form",
-  "spec": ["#M4"],
+  "spec": ["#M4", "#G6"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

@@ -2,7 +2,7 @@
 # may search for the header magic instead (spec, "Locating an archive"), and then interprets it.
 {
   "title": "An archive between leading and trailing bytes",
-  "spec": ["#C45"],
+  "spec": ["#C45", "#G6"],
   "leading": 'leading',
   "archive": {
     "header_magic": "HEADER_MAGIC",

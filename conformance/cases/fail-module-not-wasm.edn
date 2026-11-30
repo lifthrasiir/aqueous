@@ -1,7 +1,7 @@
 # A module block of the stored form has to be a WebAssembly module.
 {
   "title": "A module block that is not WebAssembly",
-  "spec": ["#M5"],
+  "spec": ["#M5", "#G6"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [
