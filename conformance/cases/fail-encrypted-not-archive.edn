@@ -1,7 +1,7 @@
 # The payload decrypts to an unencrypted archive.
 {
   "title": "A payload not an archive",
-  "spec": ["#encrypted-archive", "#S46"],
+  "spec": ["#E11", "#S46"],
   "passphrase": "correct horse",
   "archive": {
     "encrypted_header_magic": "ENCRYPTED_HEADER_MAGIC",

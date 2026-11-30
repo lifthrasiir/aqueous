@@ -2,7 +2,7 @@
 # whatever blocks it has.
 {
   "title": "A wrong passphrase, before an unsupported block",
-  "spec": ["#S44", "#encrypted-archive"],
+  "spec": ["#S44"],
   "passphrase": "wrong horse",
   "archive": {
     "encrypted_header_magic": "ENCRYPTED_HEADER_MAGIC",

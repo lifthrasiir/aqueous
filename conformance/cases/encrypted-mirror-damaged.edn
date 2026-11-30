@@ -1,7 +1,7 @@
 # A damaged mirrored header doesn't affect interpreting the archive.
 {
   "title": "A damaged mirrored header",
-  "spec": ["#encrypted-archive", "#S45"],
+  "spec": ["#E9", "#S45"],
   "level": 0,
   "passphrase": "correct horse",
   "archive": {

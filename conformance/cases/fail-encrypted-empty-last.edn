@@ -2,7 +2,7 @@
 # empty one.
 {
   "title": "An empty chunk after a full one",
-  "spec": ["#encrypted-archive", "#S45"],
+  "spec": ["#E5", "#E6", "#S45"],
   "passphrase": "correct horse",
   "archive": {
     "encrypted_header_magic": "ENCRYPTED_HEADER_MAGIC",

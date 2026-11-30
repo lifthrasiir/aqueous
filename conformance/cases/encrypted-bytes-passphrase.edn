@@ -1,7 +1,7 @@
 # A passphrase is bytes, not only text.
 {
   "title": "A passphrase not UTF-8",
-  "spec": ["#encrypted-archive", "#S44"],
+  "spec": ["#E4", "#S44"],
   "level": 0,
   "passphrase": h'ff7066',
   "archive": {

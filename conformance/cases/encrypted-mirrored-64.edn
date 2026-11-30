@@ -2,7 +2,7 @@
 # every 64).
 {
   "title": "Mirrored headers past 64 chunks",
-  "spec": ["#encrypted-archive"],
+  "spec": ["#E8"],
   "level": 0,
   "passphrase": "correct horse",
   "archive": {

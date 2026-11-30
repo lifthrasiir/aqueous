@@ -1,7 +1,7 @@
 # A damaged chunk doesn't authenticate.
 {
   "title": "A damaged chunk",
-  "spec": ["#encrypted-archive", "#S45"],
+  "spec": ["#E5", "#S45"],
   "passphrase": "correct horse",
   "archive": {
     "encrypted_header_magic": "ENCRYPTED_HEADER_MAGIC",

@@ -2,7 +2,7 @@
 # precedes the chunk 1.
 {
   "title": "A mirrored encrypted archive",
-  "spec": ["#encrypted-archive", "#S41"],
+  "spec": ["#E1", "#E3", "#E8", "#S41"],
   "level": 0,
   "passphrase": "correct horse",
   "archive": {

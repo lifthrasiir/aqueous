@@ -1,7 +1,7 @@
 # A mirrored encrypted archive of 129 chunks: mirrored headers precede the chunks 1, 3, 7, 15, 31, 63 and 127.
 {
   "title": "Mirrored headers every 64 chunks",
-  "spec": ["#encrypted-archive"],
+  "spec": ["#E8"],
   "level": 0,
   "passphrase": "correct horse",
   "archive": {

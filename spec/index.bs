@@ -3827,7 +3827,7 @@ Encrypted archives</h2>
 
 An archive might have been **encrypted**,
 in which case it consists of a block-like header of type [=const/ENCRYPTED_HEADER_TYPE=] followed by encrypted chunks.
-An encrypted archive is <dfn for=envelope>mirrored</dfn> if it starts with [=const/ENCRYPTED_MIRRORED_HEADER_MAGIC=],
+<a class=req id=E1 href=#E1>E1</a>An encrypted archive is <dfn for=envelope>mirrored</dfn> if it starts with [=const/ENCRYPTED_MIRRORED_HEADER_MAGIC=],
 in which case copies of its header are placed between encrypted chunks.
 
 <div dfn-for=envelope>
@@ -3850,7 +3850,7 @@ in which case copies of its header are placed between encrypted chunks.
       <td>
     <tr>
       <td><dfn>lg_work_factor</dfn>
-      <td>[=u8=] ∈ [0C<sub>16</sub>, 3F<sub>16</sub>)
+      <td><a class=req id=E2 href=#E2 title="lg_work_factor in [0C, 3F)">E2</a>[=u8=] ∈ [0C<sub>16</sub>, 3F<sub>16</sub>)
       <td>
     <tr>
       <td><dfn>scrypt_ephemeral_secret</dfn>
@@ -3885,7 +3885,7 @@ in which case copies of its header are placed between encrypted chunks.
 
 The 97 bytes from [=envelope/lg_work_factor=] to [=envelope/payload_nonce=] are called the <dfn>header fields</dfn>.
 
-[=envelope/header_checksum=] is the XXH64 [[!XXHASH]] hash with the seed zero
+<a class=req id=E3 href=#E3>E3</a>[=envelope/header_checksum=] is the XXH64 [[!XXHASH]] hash with the seed zero
 of all bytes from [=envelope/checksum_start=] to [=envelope/checksum_end=].
 
 <div class=note>
@@ -3895,7 +3895,7 @@ of all bytes from [=envelope/checksum_start=] to [=envelope/checksum_end=].
   and damage to [=envelope/lg_work_factor=] may make scrypt run for an arbitrarily long time.
 </div>
 
-All fields from [=envelope/lg_work_factor=] to [=envelope/age_header_mac=] are used to reconstruct an age v1 textual file header [[!AGE]] as follows:
+<a class=req id=E4 href=#E4>E4</a>All fields from [=envelope/lg_work_factor=] to [=envelope/age_header_mac=] are used to reconstruct an age v1 textual file header [[!AGE]] as follows:
 
 <pre>
 age-encryption.org/v1
@@ -3911,12 +3911,12 @@ Where,
 * |encrypted_file_key_base64| is the base64 encoding of [=envelope/encrypted_file_key=] without padding;
 * |age_header_mac_base64| is the base64 encoding of [=envelope/age_header_mac=] without padding.
 
-The <dfn>age payload</dfn> consists of [=envelope/payload_nonce=] followed by the encrypted chunks in [=envelope/chunks=]
+<a class=req id=E5 href=#E5>E5</a>The <dfn>age payload</dfn> consists of [=envelope/payload_nonce=] followed by the encrypted chunks in [=envelope/chunks=]
 and is interpreted in accordance with the age v1 format.
-Every encrypted chunk except the last one is 65,552 bytes long,
+<a class=req id=E6 href=#E6>E6</a>Every encrypted chunk except the last one is 65,552 bytes long,
 i.e. 64 KiB of plaintext followed by a 16-byte authentication tag.
 
-If the archive is not [=envelope/mirrored=], [=envelope/chunks=] consists of the encrypted chunks alone.
+<a class=req id=E7 href=#E7 title="chunks alone where not mirrored">E7</a><a class=req id=E8 href=#E8 title="mirrored headers before the chunks m, m + 1 a power of two to 32 or a multiple of 64">E8</a>If the archive is not [=envelope/mirrored=], [=envelope/chunks=] consists of the encrypted chunks alone.
 Otherwise [=envelope/chunks=] also contains **mirrored headers**:
 for each encrypted chunk <var>C<sub>m</sub></var> numbered from 0,
 a mirrored header immediately precedes <var>C<sub>m</sub></var>
@@ -3960,11 +3960,11 @@ A mirrored header consists of the following:
 of all bytes from [=emirror/checksum_start=] to [=emirror/checksum_end=].
 
 As with [[#mirror-block|mirror blocks]], the constraints on the fields of a mirrored header are requirements on conforming compressors.
-A mirrored header always occupies 117 bytes at its position,
+<a class=req id=E9 href=#E9>E9</a>A mirrored header always occupies 117 bytes at its position,
 and its content doesn't affect the result of [=interpret an archive|interpreting an archive=].
 A mirrored header is <dfn>intact</dfn> if its [=emirror/mirror_checksum=] verifies
 and its fields other than [=emirror/mirrored_fields=] satisfy the constraints above.
-A decompressor MUST NOT use the [=emirror/mirrored_fields=] of a mirrored header that is not [=emirror/intact=].
+<a class=req id=E10 href=#E10>E10</a>A decompressor MUST NOT use the [=emirror/mirrored_fields=] of a mirrored header that is not [=emirror/intact=].
 
 </div>
 
@@ -3990,12 +3990,12 @@ A decompressor MUST NOT use the [=emirror/mirrored_fields=] of a mirrored header
 
 Issue: The interval of 64 encrypted chunks follows the tentative distance of 4 MiB in [[#mirror-block]] and changes with it.
 
-The [=age payload=] MUST decrypt into a valid unencrypted archive ([[#unencrypted-archive]]),
+<a class=req id=E11 href=#E11>E11</a>The [=age payload=] MUST decrypt into a valid unencrypted archive ([[#unencrypted-archive]]),
 either a [=standalone archive=] or an [=overlay archive=],
 with the following additional constraints:
 
-* [=archive/size_hint_block=] is no longer optional;
-* No trailing bytes are allowed after the archive.
+* <a class=req id=E12 href=#E12>E12</a>[=archive/size_hint_block=] is no longer optional;
+* <a class=req id=E13 href=#E13>E13</a>No trailing bytes are allowed after the archive.
 
 Conforming compressors MUST NOT encrypt two different plaintexts of an encrypted chunk
 with the same file key, [=envelope/payload_nonce=] and chunk number,

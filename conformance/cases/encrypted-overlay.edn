@@ -1,7 +1,7 @@
 # An encrypted overlay archive, given no base: decrypted first, then a base failure.
 {
   "title": "An encrypted overlay archive without its base",
-  "spec": ["#encrypted-archive", "#S50"],
+  "spec": ["#E11", "#S50"],
   "passphrase": "correct horse",
   "archive": {
     "encrypted_header_magic": "ENCRYPTED_HEADER_MAGIC",

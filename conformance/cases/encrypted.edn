@@ -1,7 +1,7 @@
 # An encrypted archive: an age header of a scrypt stanza, and the payload in chunks.
 {
   "title": "An encrypted archive",
-  "spec": ["#encrypted-archive", "#S41", "#S44", "#S45"],
+  "spec": ["#E4", "#E5", "#E7", "#S41", "#S44", "#S45"],
   "level": 0,
   "passphrase": "correct horse",
   "archive": {

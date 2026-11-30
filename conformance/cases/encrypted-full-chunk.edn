@@ -1,7 +1,7 @@
 # A payload of exactly 64 KiB is a single full chunk, the last.
 {
   "title": "A payload of one full chunk",
-  "spec": ["#encrypted-archive", "#S45"],
+  "spec": ["#E6", "#S45"],
   "level": 0,
   "passphrase": "correct horse",
   "archive": {
