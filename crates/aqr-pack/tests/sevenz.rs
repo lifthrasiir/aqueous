@@ -234,8 +234,10 @@ fn encrypted() {
     for level in [Some(0), None] {
         let o = Options { level, threads: 3, passphrase: Some("pässword".as_bytes().to_vec()), ..Options::default() };
         let out = round_trip(&tree, &files, &o);
-        // (the names are not to be seen)
-        assert!(!out.windows(4).any(|w| w == b"f\0i\0"));
+        // (the names are not to be seen: a whole one in UTF-16, which random ciphertext does not
+        // make up by chance as it did a few bytes of one)
+        let name: Vec<u8> = "file1 한글.bin".encode_utf16().flat_map(u16::to_le_bytes).collect();
+        assert!(!out.windows(name.len()).any(|w| w == name));
         if sevenzz().is_some() {
             let l = by_7zz("enc", &out, Some("pässword")).unwrap();
             assert!(l.contains("7zAES"), "{l}");
