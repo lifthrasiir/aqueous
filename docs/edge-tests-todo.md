@@ -111,7 +111,6 @@ To decide, in the spec:
   skipped where negative; neither is what the metadata now does for negative ones.
 - A passphrase: a byte sequence (age takes bytes; rage takes UTF-8)? Then aqr takes standard
   input's line as bytes.
-- An empty fork name: the archive model forbids it, `aqr-entry-forks`'s CDDL doesn't.
 - A text string of bad UTF-8 in the optional metadata: well-formed CBOR, not valid; the spec
   asks for well-formed only.
 

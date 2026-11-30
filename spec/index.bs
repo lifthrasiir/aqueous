@@ -1344,7 +1344,7 @@ Every [=file node=], [=directory node=], [=link node=], [=special node=] and [=u
 <dfn>forks</dfn>, an [=ordered map=] from [=fork names=] to [=byte sequences=],
 which represents named data streams other than the content of a file,
 e.g. resource forks of macOS and alternate data streams of NTFS ([[#fork-streams]]).
-<a class=req id=S1 href=#S1 title="a fork name not empty">S1</a><a class=req id=S2 href=#S2 title="equal only as identical CBOR items">S2</a>A <dfn>fork name</dfn> is a CBOR data item matching `aqr-text` ([[#comments]]) that is not empty,
+<a class=req id=S1 href=#S1 title="a fork name not empty">S1</a><a class=req id=S2 href=#S2 title="equal only as identical CBOR items">S2</a>A <dfn>fork name</dfn> is a CBOR data item matching `aqr-name`, an `aqr-text` that is not empty ([[#comments]]),
 and two fork names are equal if and only if they are identical CBOR data items.
 A node without any fork has an empty map as its [=forks=],
 as does every node created by an algorithm in this specification unless its [=forks=] are given.
@@ -5174,7 +5174,7 @@ aqr-extension-member = (tstr => any)  ; Extension keys
 
 <a class=req id=A2 href=#A2 title="well-formed CBOR">A2</a><a class=req id=A3 href=#A3 title="no bytes after it">A3</a><a class=req id=A4 href=#A4 title="no duplicate keys">A4</a>It MUST be a single well-formed CBOR data item [[!RFC8949]] without any following bytes,
 and no map in it can have duplicate keys.
-<a class=req id=A5 href=#A5 title="archive-comment, archive-label, comment: an aqr-text">A5</a><a class=req id=A6 href=#A6 title="entry-extras: an array of extras or null">A6</a><a class=req id=A7 href=#A7 title="segment-status: true or a map of files and bytes">A7</a><a class=req id=A8 href=#A8 title="journal: a map of uint to aqr-text">A8</a><a class=req id=A9 href=#A9 title="crtime, ctime, mtime, atime, arctime: an aqr-time">A9</a><a class=req id=A10 href=#A10 title="link-group: an int">A10</a><a class=req id=A11 href=#A11 title="xattrs: a map of aqr-text to bstr">A11</a><a class=req id=A12 href=#A12 title="forks: a map of aqr-text to [offset, output, size]">A12</a><a class=req id=A13 href=#A13 title="win-link-type: 0, 1 or 2">A13</a><a class=req id=A14 href=#A14 title="win-attrs: a uint">A14</a><a class=req id=A15 href=#A15 title="unix-mode: a uint up to 4095">A15</a><a class=req id=A16 href=#A16 title="unix-uid, unix-gid: a uint">A16</a><a class=req id=A17 href=#A17 title="unix-uname, unix-gname: an aqr-text">A17</a><a class=req id=A18 href=#A18 title="mac-flags: a uint">A18</a><a class=req id=A19 href=#A19 title="zip-extras: keys of -65536..65535, values of 0..65531 bytes">A19</a>The value of every key defined by this specification MUST match its definition.
+<a class=req id=A5 href=#A5 title="archive-comment, archive-label, comment: an aqr-text">A5</a><a class=req id=A6 href=#A6 title="entry-extras: an array of extras or null">A6</a><a class=req id=A7 href=#A7 title="segment-status: true or a map of files and bytes">A7</a><a class=req id=A8 href=#A8 title="journal: a map of uint to aqr-text">A8</a><a class=req id=A9 href=#A9 title="crtime, ctime, mtime, atime, arctime: an aqr-time">A9</a><a class=req id=A10 href=#A10 title="link-group: an int">A10</a><a class=req id=A11 href=#A11 title="xattrs: a map of aqr-name to bstr">A11</a><a class=req id=A12 href=#A12 title="forks: a map of aqr-name to [offset, output, size]">A12</a><a class=req id=A13 href=#A13 title="win-link-type: 0, 1 or 2">A13</a><a class=req id=A14 href=#A14 title="win-attrs: a uint">A14</a><a class=req id=A15 href=#A15 title="unix-mode: a uint up to 4095">A15</a><a class=req id=A16 href=#A16 title="unix-uid, unix-gid: a uint">A16</a><a class=req id=A17 href=#A17 title="unix-uname, unix-gname: an aqr-text">A17</a><a class=req id=A18 href=#A18 title="mac-flags: a uint">A18</a><a class=req id=A19 href=#A19 title="zip-extras: keys of -65536..65535, values of 0..65531 bytes">A19</a>The value of every key defined by this specification MUST match its definition.
 <a class=req id=A20 href=#A20>A20</a>If [=meta/optional_metadata_size=] is 0, the optional metadata is an empty map `{}`.
 
 The members of `aqr-entry-extra` are grouped by their purposes, and each group is described in the following sections.
@@ -5472,6 +5472,8 @@ aqr-text =
   tstr /          ; Unicode
   #6.273(bstr) /  ; WTF-8, i.e. UTF-16 + surrogate compat
   bstr            ; In unknown encoding
+
+aqr-name = (tstr .ne "") / #6.273(bstr .ne '') / (bstr .ne '')  ; Not empty
 </pre>
 
 <a class=req id=A31 href=#A31 title="a tstr where it can be">A31</a>An `aqr-text` MUST be a `tstr` if it can be represented as one,
@@ -5480,6 +5482,8 @@ i.e. if it is a sequence of Unicode scalar values.
 i.e. it MUST contain at least one encoded lone surrogate.
 <a class=req id=A34 href=#A34>A34</a>A `bstr` is not subject to these requirements even if it happens to be a valid UTF-8 string,
 as its encoding is not known.
+An `aqr-name`, a name of a fork or an extended attribute, is an `aqr-text` that is not empty,
+subject to the same requirements.
 
 Comments from ZIP are discussed in [[#comments-from-zip]].
 
@@ -5635,7 +5639,7 @@ is not an [=invalid archive=] failure, but has no effect on extraction ([[#extra
 
 <pre class=cddl>
 aqr-entry-xattrs = (
-  ? &(xattrs: -10) => { * aqr-text => bstr }
+  ? &(xattrs: -10) => { * aqr-name => bstr }
 )
 </pre>
 
@@ -5671,7 +5675,7 @@ though it may not be written on macOS ([[#extraction]]).
 
 <pre class=cddl>
 aqr-entry-forks = (
-  ? &(forks: -50) => { * aqr-text => aqr-fork }
+  ? &(forks: -50) => { * aqr-name => aqr-fork }
 )
 
 aqr-fork = [
