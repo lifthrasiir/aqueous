@@ -1,7 +1,7 @@
 # A resource block no formula block references is allowed, as is a dictionary block no block uses.
 {
   "title": "Auxiliary blocks not used",
-  "spec": ["#S12", "#dictionary-block"],
+  "spec": ["#S12"],
   "level": 0,
   "archive": {
     "header_magic": "HEADER_MAGIC",

@@ -2061,11 +2061,11 @@ and an **uncompressed block** otherwise.
 The [=block/type=] of a data block is <code>001|kk|&thinsp;|c||ss|</code> in binary ([[#block-types]]) for a [=leaf block=],
 and <code>0100&thinsp;|kk||ss|</code> for a [=non-leaf block=], where:
 
-* |kk| determines [=compression_method=] and whether a dictionary is used (<dfn>has_dictionary</dfn>):
+* <a class=req id=D1 href=#D1>D1</a>|kk| determines [=compression_method=] and whether a dictionary is used (<dfn>has_dictionary</dfn>):
     0 for None without dictionary, 1 for [[#zstandard-compression-method|Zstandard]] without dictionary,
     and 2 for [[#zstandard-compression-method|Zstandard]] with dictionary.
     3 is reserved for future compression methods.
-* |c| determines [=checksum_method=]: None if 0, and [[#xxh64-checksum-method|XXH64]] if 1.
+* <a class=req id=D2 href=#D2 title="c: the checksum of a leaf block">D2</a><a class=req id=D3 href=#D3 title="a non-leaf block always checksummed">D3</a>|c| determines [=checksum_method=]: None if 0, and [[#xxh64-checksum-method|XXH64]] if 1.
     A non-leaf data block always uses [[#xxh64-checksum-method|XXH64]] ([[#checksums]]).
 
 Its data consists of the following:
@@ -2093,13 +2093,13 @@ Its data consists of the following:
   </tbody>
 </table>
 
-If a dictionary is in use, its <em>0-based</em> index is specified as [=dblock/dictionary_index=].
+<a class=req id=D4 href=#D4>D4</a>If a dictionary is in use, its <em>0-based</em> index is specified as [=dblock/dictionary_index=].
 For a leaf data block, the metadata block also gives the dictionary as [=meta/file_dictionary=],
 which is available before reading the block;
 for a non-leaf data block, [=dblock/dictionary_index=] is the only reference to the dictionary.
 [=dblock/compressed_data=] and [=dblock/uncompressed_data=] use the shared external structure ([[#shared-external-structure]])
 with [=compression_method=] and [=checksum_method=] determined as above.
-[=dblock/uncompressed_data=] represents a raw, uninterpreted byte sequence.
+<a class=req id=D5 href=#D5>D5</a>[=dblock/uncompressed_data=] represents a raw, uninterpreted byte sequence.
 
 A compressed block is a single unit of decompression:
 reading any part of its content requires decompressing it from the beginning.
@@ -2216,7 +2216,7 @@ except that block 50<sub>16</sub> is a [=shorthand block=] for a [=registered di
 
 <div dfn-for=dict>
 
-|t| determines whether the dictionary has entropy tables (<dfn>has_entropy_tables</dfn>): false if 0, and true if 1.
+<a class=req id=D6 href=#D6>D6</a>|t| determines whether the dictionary has entropy tables (<dfn>has_entropy_tables</dfn>): false if 0, and true if 1.
 
 The internal structure after decompression is as follows:
 
@@ -2246,16 +2246,16 @@ The internal structure after decompression is as follows:
 The decoded data of a dictionary block is a [=dictionary=] for blocks using it,
 and corresponds to a Zstandard dictionary ([[!RFC8878]], Section 5) without `Magic_Number` and `Dictionary_ID`:
 
-*   If [=dict/has_entropy_tables=] is true, [=dict/entropy_tables=] is the `Entropy_Tables` structure,
+*   <a class=req id=D7 href=#D7 title="Entropy_Tables">D7</a><a class=req id=D8 href=#D8 title="repeat offsets">D8</a>If [=dict/has_entropy_tables=] is true, [=dict/entropy_tables=] is the `Entropy_Tables` structure,
     whose length is determined by parsing it, and [=dict/repeat_offsets=] are the three `Repeat_Offsets` in order.
-    Each repeat offset MUST be in [1, length of [=dict/content=]].
-*   Otherwise, it is a raw content dictionary:
+    <a class=req id=D9 href=#D9>D9</a>Each repeat offset MUST be in [1, length of [=dict/content=]].
+*   <a class=req id=D10 href=#D10>D10</a>Otherwise, it is a raw content dictionary:
     the entropy tables start empty and the repeat offsets start at their initial values (1, 4, 8),
     even when [=dict/content=] begins with the dictionary `Magic_Number`.
 
-In both cases, [=dict/content=] is the `Content` of the dictionary,
+<a class=req id=D11 href=#D11>D11</a>In both cases, [=dict/content=] is the `Content` of the dictionary,
 which is the only part of the dictionary that sequences can reference as preceding data.
-[=dict/content=] MUST be at least 8 bytes long.
+<a class=req id=D12 href=#D12>D12</a>[=dict/content=] MUST be at least 8 bytes long.
 
 <div class=note>
   `Magic_Number` and `Dictionary_ID` are omitted because they are only meaningful for Zstandard frames
@@ -2287,25 +2287,25 @@ Block contents</h3>
 The <dfn>decoded data</dfn> of a block using the shared external structure ([[#shared-external-structure]]),
 given its [=compression_method=] and [=checksum_method=], is determined as follows:
 
-* If [=compression_method=] is None, it is [=udata/data=].
-* If [=compression_method=] is [[#zstandard-compression-method|Zstandard]],
+* <a class=req id=D13 href=#D13>D13</a>If [=compression_method=] is None, it is [=udata/data=].
+* <a class=req id=D14 href=#D14>D14</a>If [=compression_method=] is [[#zstandard-compression-method|Zstandard]],
     it is the result of decompressing [=cdata/data=] as described there, with [=cdata/compression_params=]
     and the [=dictionary=] given by the dictionary block in use ([[#dictionary-block]]), if any.
-    The result MUST have exactly [=cdata/original_size=] bytes.
-* If [=checksum_method=] is not None, the checksum MUST be equal to the checksum of the decoded data
+    <a class=req id=D15 href=#D15>D15</a>The result MUST have exactly [=cdata/original_size=] bytes.
+* <a class=req id=D16 href=#D16>D16</a>If [=checksum_method=] is not None, the checksum MUST be equal to the checksum of the decoded data
     computed by the [=checksum_method=].
 
-The <dfn>stored content</dfn> of a [[#data-block|data block]],
+<a class=req id=D17 href=#D17>D17</a>The <dfn>stored content</dfn> of a [[#data-block|data block]],
 whether a [=leaf block=] or not, is the [=decoded data=] of its [=dblock/compressed_data=] or [=dblock/uncompressed_data=].
-The stored content of a [=non-leaf item=] is the stored content of the non-leaf data block supplying it,
+<a class=req id=D18 href=#D18>D18</a>The stored content of a [=non-leaf item=] is the stored content of the non-leaf data block supplying it,
 the [=pointed content=] of the data pointer block supplying it, given by [=resolve a data pointer block|resolving=] it,
 or the [=imported content=] of the [=import/import=] supplying it ([[#import-resolution]]).
-A data block using a dictionary uses the dictionary block at [=dblock/dictionary_index=] within the [=segment=].
+<a class=req id=D19 href=#D19>D19</a>A data block using a dictionary uses the dictionary block at [=dblock/dictionary_index=] within the [=segment=].
 
 The <dfn>file content</dfn> of a [=leaf block=] for an output index |i| is:
 
-* Its [=stored content=], if it is a data block. |i| MUST be 0.
-* The output at the index |i| of [=evaluate a formula block|evaluating=] it, if it is a [[#formula-block|formula block]].
+* <a class=req id=D20 href=#D20 title="the stored content">D20</a><a class=req id=D21 href=#D21 title="output 0 alone">D21</a>Its [=stored content=], if it is a data block. |i| MUST be 0.
+* <a class=req id=D22 href=#D22 title="the output i">D22</a><a class=req id=D23 href=#D23 title="i below num_outputs">D23</a>The output at the index |i| of [=evaluate a formula block|evaluating=] it, if it is a [[#formula-block|formula block]].
     |i| MUST be less than its [=formula/num_outputs=].
 
 <h2 id=formulas>

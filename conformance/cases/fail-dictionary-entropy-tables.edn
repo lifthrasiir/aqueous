@@ -1,7 +1,7 @@
 # Entropy tables parse as Zstandard's: bytes that are no tables make the dictionary invalid.
 {
   "title": "Entropy tables that are no tables",
-  "spec": ["#dictionary-block"],
+  "spec": ["#D7"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

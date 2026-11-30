@@ -1,7 +1,7 @@
 # A fork's output index is less than the formula block's num_outputs: 1 of one output isn't.
 {
   "title": "A fork of an output a formula block doesn't have",
-  "spec": ["#block-contents", "#S72"],
+  "spec": ["#D23", "#S72"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

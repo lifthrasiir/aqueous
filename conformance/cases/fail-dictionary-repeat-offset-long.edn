@@ -1,7 +1,7 @@
 # A repeat offset reaches no further than the dictionary's content.
 {
   "title": "A repeat offset past the content",
-  "spec": ["#dictionary-block"],
+  "spec": ["#D9"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

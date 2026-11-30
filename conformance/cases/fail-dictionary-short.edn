@@ -1,7 +1,7 @@
 # A dictionary's content is 8 bytes at least.
 {
   "title": "A dictionary of 7 bytes",
-  "spec": ["#dictionary-block"],
+  "spec": ["#D12"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

@@ -2,7 +2,7 @@
 # and a block compressed with it, of its tables.
 {
   "title": "A dictionary with entropy tables",
-  "spec": ["#C19", "#C20", "#block-contents", "#dictionary-block"],
+  "spec": ["#C19", "#C20", "#D6", "#D7", "#D8", "#D14"],
   "level": 0,
   "archive": {
     "header_magic": "HEADER_MAGIC",

@@ -1,7 +1,7 @@
 # A dictionary block precedes any block using it.
 {
   "title": "A dictionary block after its user",
-  "spec": ["#S15", "#data-block"],
+  "spec": ["#S15", "#D19"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

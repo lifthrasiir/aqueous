@@ -1,7 +1,7 @@
 # A fork of a data block takes its output 0 alone.
 {
   "title": "A fork of another output of a data block",
-  "spec": ["#A40", "#block-contents"],
+  "spec": ["#A40", "#D21"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

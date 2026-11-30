@@ -1,7 +1,7 @@
 # Internal imports read byte ranges of a file of the preceding segments by its path.
 {
   "title": "Internal imports",
-  "spec": ["#import-block", "#import-resolution", "#F3"],
+  "spec": ["#import-block", "#import-resolution", "#F3", "#D18"],
   "level": 0,
   "archive": {
     "header_magic": "HEADER_MAGIC",

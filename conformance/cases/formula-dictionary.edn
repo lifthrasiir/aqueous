@@ -2,7 +2,7 @@
 # file_dictionary.
 {
   "title": "Dictionaries of leaf blocks",
-  "spec": ["#dictionary-block", "#F1", "#data-block", "#S60"],
+  "spec": ["#D19", "#D1", "#F1", "#S60"],
   "level": 0,
   "archive": {
     "header_magic": "HEADER_MAGIC",

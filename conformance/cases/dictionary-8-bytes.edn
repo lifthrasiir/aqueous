@@ -1,7 +1,7 @@
 # A dictionary content of exactly 8 bytes, the least there is, is valid.
 {
   "title": "A dictionary of 8 bytes",
-  "spec": ["#dictionary-block"],
+  "spec": ["#D12"],
   "level": 0,
   "archive": {
     "header_magic": "HEADER_MAGIC",

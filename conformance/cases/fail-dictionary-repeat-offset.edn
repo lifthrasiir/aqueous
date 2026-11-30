@@ -1,7 +1,7 @@
 # A dictionary's repeat offsets are each in [1, the length of its content]: 0 is not.
 {
   "title": "A repeat offset of 0",
-  "spec": ["#dictionary-block"],
+  "spec": ["#D9"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

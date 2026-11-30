@@ -1,7 +1,7 @@
 # A file's output index has to be less than the formula block's num_outputs.
 {
   "title": "A file of an output that doesn't exist",
-  "spec": ["#block-contents", "#S37"],
+  "spec": ["#D23", "#S37"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

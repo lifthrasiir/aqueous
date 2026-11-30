@@ -1,7 +1,7 @@
 # The decompressed data has exactly the original size.
 {
   "title": "Compressed data of another original size",
-  "spec": ["#C13", "#block-contents"],
+  "spec": ["#C13", "#D15"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [
