@@ -1,0 +1,18 @@
+# A tombstone takes a name like any entry: a file of the same name in the segment is a duplicate.
+{
+  "title": "A file and a tombstone of the same name",
+  "spec": ["#S68"],
+  "archive": {
+    "header_magic": "HEADER_MAGIC",
+    "blocks": [
+      80001(["@blk", {"type": 0x20, "data": {"uncompressed_data": {"data": 'x'}}}]),
+      80001(["@meta", {"type": 0x10, "data": {"uncompressed_data": {"data": {
+        "entry_parents": [0],
+        "file_params": [{"file_offset": ["@blk", "@meta"]}],
+        "entries": [{"entry_name": "a", "original_size": undefined}, {"entry_name": "a", "special_kind": 0}],
+      }}}}]),
+    ],
+    "footer_magic": "FOOTER_MAGIC",
+  },
+  "interpreted": "invalid",
+}

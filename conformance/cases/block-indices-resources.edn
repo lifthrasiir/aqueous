@@ -1,0 +1,56 @@
+# Resource blocks are indexed in order within their segment: the indices restart in the second.
+{
+  "title": "Resource indices restarting in a segment",
+  "spec": ["#S14"],
+  "level": 0,
+  "archive": {
+    "header_magic": "HEADER_MAGIC",
+    "blocks": [
+      {"type": 0x64, "data": {"compressed_data": {
+        "compression_params": {"window_descriptor": 0},
+        "data": [{"block_type": "Raw_Block", "content": 'AA'}],
+      }}},
+      80001(["@f1", {"type": 0x70, "data": {"formula_data": {
+        "compression_params": {"window_descriptor": 0},
+        "data": {"decoded": {
+          "block_ordinal_deltas": [],
+          "resource_indices": [0],
+          "instructions": [{"opcode": "ResourceBytes", "resource_bytes_resource": 0}],
+        }},
+      }}}]),
+      80001(["@m1", {"type": 0x10, "data": {"uncompressed_data": {"data": {
+        "entry_parents": [],
+        "file_params": [{"file_offset": ["@f1", "@m1"]}],
+        "entries": [{"entry_name": "a", "original_size": undefined}],
+      }}}}]),
+      {"type": 0x64, "data": {"compressed_data": {
+        "compression_params": {"window_descriptor": 0},
+        "data": [{"block_type": "Raw_Block", "content": 'BB'}],
+      }}},
+      {"type": 0x64, "data": {"compressed_data": {
+        "compression_params": {"window_descriptor": 0},
+        "data": [{"block_type": "Raw_Block", "content": 'CC'}],
+      }}},
+      80001(["@f2", {"type": 0x70, "data": {"formula_data": {
+        "compression_params": {"window_descriptor": 0},
+        "data": {"decoded": {
+          "block_ordinal_deltas": [],
+          "resource_indices": [1],
+          "instructions": [{"opcode": "ResourceBytes", "resource_bytes_resource": 0}],
+        }},
+      }}}]),
+      80001(["@m2", {"type": 0x10, "data": {"uncompressed_data": {"data": {
+        "previous_metadata_offset": 84,
+        "entry_parents": [],
+        "file_params": [{"file_offset": ["@f2", "@m2"]}],
+        "entries": [{"entry_name": "b", "original_size": undefined}],
+      }}}}]),
+    ],
+    "footer_magic": "FOOTER_MAGIC",
+  },
+  # the block's data as stored: the window descriptor, the raw block and the XXH64 of the content
+  "interpreted": {"root": {"children": {
+    "a": {"content": h'0003 00 110000 4141 367769039d474248'},
+    "b": {"content": h'0003 00 110000 4343 588ae37447ca7d22'},
+  }}},
+}

@@ -1,0 +1,27 @@
+# A directory over a link of an earlier segment is a new directory: the link and its extra
+# are gone.
+{
+  "title": "A directory replacing a link",
+  "spec": ["#S74"],
+  "level": 0,
+  "archive": {
+    "header_magic": "HEADER_MAGIC",
+    "blocks": [
+      80001(["@m1", {"type": 0x10, "data": {"uncompressed_data": {"data": {
+        "entry_parents": [],
+        "file_params": [],
+        "entries": [{"entry_name": "a", "special_kind": 1, "link_target": "x"}],
+        "optional_metadata": {-2: [null, {-6: "link"}]},
+      }}}}]),
+      80001(["@blk", {"type": 0x20, "data": {"uncompressed_data": {"data": 'x'}}}]),
+      80001(["@m2", {"type": 0x10, "data": {"uncompressed_data": {"data": {
+        "previous_metadata_offset": ["@m1", "@m2"],
+        "entry_parents": [1],
+        "file_params": [{"file_offset": ["@blk", "@m2"]}],
+        "entries": [{"entry_name": "a"}, {"entry_name": "f", "original_size": undefined}],
+      }}}}]),
+    ],
+    "footer_magic": "FOOTER_MAGIC",
+  },
+  "interpreted": {"root": {"children": {"a": {"children": {"f": {"content": 'x'}}}}}},
+}

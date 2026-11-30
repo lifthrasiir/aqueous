@@ -1,0 +1,28 @@
+# Fork names are equal only as identical CBOR items: a text and a byte string of the same
+# bytes are two forks.
+{
+  "title": "Forks named by a text and a byte string of the same bytes",
+  "spec": ["#S2"],
+  "level": 0,
+  "archive": {
+    "header_magic": "HEADER_MAGIC",
+    "blocks": [
+      80001(["@one", {"type": 0x20, "data": {"uncompressed_data": {"data": 'one'}}}]),
+      80001(["@two", {"type": 0x20, "data": {"uncompressed_data": {"data": 'two'}}}]),
+      80001(["@blk", {"type": 0x20, "data": {"uncompressed_data": {"data": 'data'}}}]),
+      80001(["@meta", {"type": 0x10, "data": {"uncompressed_data": {"data": {
+        "entry_parents": [],
+        "file_params": [{"file_offset": ["@blk", "@meta"]}],
+        "entries": [{"entry_name": "f", "original_size": undefined}],
+        "optional_metadata": {-2: [
+          null,
+          {-50: {"x": [80000(["@one", "@meta"]), 0, 3], 'x': [80000(["@two", "@meta"]), 0, 3]}},
+        ]},
+      }}}}]),
+    ],
+    "footer_magic": "FOOTER_MAGIC",
+  },
+  "interpreted": {"root": {"children": {
+    "f": {"content": 'data', "extra": {}, "forks": {"x": 'one', 'x': 'two'}},
+  }}},
+}

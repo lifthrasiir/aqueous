@@ -1,0 +1,18 @@
+# The least kind not defined, 5, is an unknown node with its data.
+{
+  "title": "An unknown node of the kind 5",
+  "spec": ["#S67"],
+  "level": 0,
+  "archive": {
+    "header_magic": "HEADER_MAGIC",
+    "blocks": [
+      {"type": 0x10, "data": {"uncompressed_data": {"data": {
+        "entry_parents": [],
+        "file_params": [],
+        "entries": [{"entry_name": "u", "special_kind": 5, "special_data": h'a5'}],
+      }}}},
+    ],
+    "footer_magic": "FOOTER_MAGIC",
+  },
+  "interpreted": {"root": {"children": {"u": {"kind": 5, "data": h'a5'}}}},
+}

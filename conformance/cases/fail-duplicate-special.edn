@@ -1,0 +1,17 @@
+# Two special entries of one name in a segment are a duplicate, of whatever kinds.
+{
+  "title": "A FIFO and an unknown node of the same name",
+  "spec": ["#S68"],
+  "archive": {
+    "header_magic": "HEADER_MAGIC",
+    "blocks": [
+      {"type": 0x10, "data": {"uncompressed_data": {"data": {
+        "entry_parents": [0],
+        "file_params": [],
+        "entries": [{"entry_name": "a", "special_kind": 2}, {"entry_name": "a", "special_kind": 9, "special_data": h'00'}],
+      }}}},
+    ],
+    "footer_magic": "FOOTER_MAGIC",
+  },
+  "interpreted": "invalid",
+}

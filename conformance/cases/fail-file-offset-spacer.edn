@@ -1,0 +1,18 @@
+# A file's offset names a leaf block: a spacer block isn't one.
+{
+  "title": "A file offset to a spacer block",
+  "spec": ["#S58"],
+  "archive": {
+    "header_magic": "HEADER_MAGIC",
+    "blocks": [
+      80001(["@spacer", {"type": 0, "size": 2, "data": {}}]),
+      80001(["@meta", {"type": 0x10, "data": {"uncompressed_data": {"data": {
+        "entry_parents": [],
+        "file_params": [{"file_dictionary": 0, "file_offset": ["@spacer", "@meta"]}],
+        "entries": [{"entry_name": "a", "original_size": 0}],
+      }}}}]),
+    ],
+    "footer_magic": "FOOTER_MAGIC",
+  },
+  "interpreted": "invalid",
+}

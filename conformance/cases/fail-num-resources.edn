@@ -1,0 +1,30 @@
+# num_resources counts the resource blocks of the segment: two offsets of one block aren't two.
+{
+  "title": "A resource counted twice",
+  "spec": ["#S32"],
+  "archive": {
+    "header_magic": "HEADER_MAGIC",
+    "blocks": [
+      80001(["@res", {"type": 0x64, "data": {"compressed_data": {
+        "compression_params": {"window_descriptor": 0},
+        "data": [{"block_type": "Raw_Block", "content": 'AA'}],
+      }}}]),
+      80001(["@f", {"type": 0x70, "data": {"formula_data": {
+        "compression_params": {"window_descriptor": 0},
+        "data": {"decoded": {
+          "block_ordinal_deltas": [],
+          "resource_indices": [0],
+          "instructions": [{"opcode": "ResourceBytes", "resource_bytes_resource": 0}],
+        }},
+      }}}]),
+      80001(["@meta", {"type": 0x10, "data": {"uncompressed_data": {"data": {
+        "resource_offsets": [["@res", "@meta"], ["@res", "@meta"]],
+        "entry_parents": [],
+        "file_params": [{"file_offset": ["@f", "@meta"]}],
+        "entries": [{"entry_name": "a", "original_size": undefined}],
+      }}}}]),
+    ],
+    "footer_magic": "FOOTER_MAGIC",
+  },
+  "interpreted": "invalid",
+}

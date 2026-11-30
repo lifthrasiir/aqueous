@@ -1,0 +1,32 @@
+# A raw content dictionary whose content begins with the Zstandard dictionary magic is still raw.
+{
+  "title": "A raw content dictionary beginning with the magic number",
+  "spec": ["#dictionary-block"],
+  "level": 0,
+  "archive": {
+    "header_magic": "HEADER_MAGIC",
+    "blocks": [
+      # without entropy tables: 0101 0 0 01; the content is 37A430EC (the magic) and text
+      {"type": 0x51, "data": {"compressed_data": {
+        "compression_params": {"window_descriptor": 0},
+        "data": {"decoded": {"content": h'37a430ec7261772064696374696f6e61727920636f6e74656e743a2068656c6c6f2c2068656c6c6f2c20776f726c642c20617175656f7573'}},
+      }}},
+      # leaf, Zstandard with a dictionary, XXH64: 001 10 1 00; by zstd's raw content dictionary
+      80001(["@blk", {"type": 0x34, "data": {
+        "dictionary_index": 0,
+        "compressed_data": {
+          "compression_params": {"window_descriptor": 0},
+          "data": [{"block_type": "Compressed_Block", "content": h'083b02008010aea980',
+                    "decoded": 'raw dictionary content: hello, hello, world; aqueous'}],
+        },
+      }}]),
+      80001(["@meta", {"type": 0x10, "data": {"uncompressed_data": {"data": {
+        "entry_parents": [],
+        "file_params": [{"file_offset": ["@blk", "@meta"]}],
+        "entries": [{"entry_name": "a", "original_size": undefined}],
+      }}}}]),
+    ],
+    "footer_magic": "FOOTER_MAGIC",
+  },
+  "interpreted": {"root": {"children": {"a": {"content": 'raw dictionary content: hello, hello, world; aqueous'}}}},
+}

@@ -1,0 +1,17 @@
+# A link takes a name like any entry: a directory of the same name in the segment is a duplicate.
+{
+  "title": "A directory and a link of the same name",
+  "spec": ["#S68"],
+  "archive": {
+    "header_magic": "HEADER_MAGIC",
+    "blocks": [
+      {"type": 0x10, "data": {"uncompressed_data": {"data": {
+        "entry_parents": [0],
+        "file_params": [],
+        "entries": [{"entry_name": "a"}, {"entry_name": "a", "special_kind": 1, "link_target": "x"}],
+      }}}},
+    ],
+    "footer_magic": "FOOTER_MAGIC",
+  },
+  "interpreted": "invalid",
+}

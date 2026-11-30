@@ -1,0 +1,33 @@
+# A non-leaf data block's dictionary_index is below the segment's dictionary count: 1 of one isn't.
+{
+  "title": "A non-leaf dictionary index of no dictionary",
+  "spec": ["#S14"],
+  "archive": {
+    "header_magic": "HEADER_MAGIC",
+    "blocks": [
+      {"type": 0x51, "data": {"compressed_data": {
+        "compression_params": {"window_descriptor": 0},
+        "data": {"decoded": {"content": 'the only dictionary'}},
+      }}},
+      80001(["@f", {"type": 0x70, "data": {"formula_data": {
+        "compression_params": {"window_descriptor": 0},
+        "data": {"decoded": {
+          "block_ordinal_deltas": [0],
+          "instructions": [{"opcode": "Slice", "slice_block": 0, "slice_start": 1, "slice_length": 3}],
+        }},
+      }}}]),
+      # non-leaf, Zstandard with dictionary: 0100 10 00
+      {"type": 0x48, "data": {
+        "dictionary_index": 1,
+        "compressed_data": {"compression_params": {"window_descriptor": 0}, "data": {"decoded": 'abcde'}},
+      }},
+      80001(["@meta", {"type": 0x10, "data": {"uncompressed_data": {"data": {
+        "entry_parents": [],
+        "file_params": [{"file_offset": ["@f", "@meta"]}],
+        "entries": [{"entry_name": "a", "original_size": 3}],
+      }}}}]),
+    ],
+    "footer_magic": "FOOTER_MAGIC",
+  },
+  "interpreted": "invalid",
+}

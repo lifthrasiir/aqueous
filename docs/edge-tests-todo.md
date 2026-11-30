@@ -91,13 +91,16 @@ skipped (overlay archives given a base). Where aqr differs from the spec:
   `unsupported-overlay-before-base` (and `fail-overlay-invalid-before-base` passes only because
   of that); the 8 overlay cases given a base are skipped, as `aqr` takes no base.
 - Timestamps (`aqr-time`) are not checked: `fail-extra-time-tag`, `-time-float`, `-time-offset`,
-  `fail-extra-date-offset`.
+  `fail-extra-date-offset`, and since 2026-11-30 the forms (`fail-extra-time-array-*`,
+  `-tag-text`, `-tag-float`, `-date-text`, `-offset-low`, `-offset-type`) and the extended time
+  (`fail-extra-time-etime-redundant*`, `-local-etime-hint`, `-local-etime-timescale`).
 - `segment-status`'s map takes keys other than 0 and 1: `fail-segment-status-key` (a positive
   key not known, an error as integer keys were meant to be; see below).
 - A table of 64-bit addresses passes the module profile: `fail-profile-table64`.
 - A passphrase from standard input is read as UTF-8: `encrypted-bytes-passphrase` (see below).
 - A shorthand block of a registered dictionary is a resource failure ("not supported yet"), not
-  unsupported where the hash is not known: `unsupported-shorthand-dictionary`.
+  unsupported where the hash is not known: `unsupported-shorthand-dictionary`, and
+  `unsupported-shorthand-module-hash-as-dictionary` (a module's hash in block 50).
 
 To decide, in the spec:
 - "Partial access": a failure in what a decompressor doesn't read is exempt, of any kind, and
