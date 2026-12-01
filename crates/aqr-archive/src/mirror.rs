@@ -397,8 +397,14 @@ fn bad(what: &str) -> io::Error {
 
 /// Appends a spacer block of `n` bytes (even, at least 2), zeroed.
 pub fn spacer(out: &mut Vec<u8>, n: u64) {
-    // (the type and the size field: 2, 3, 5 or 9 bytes, the block as long as `n` without
-    // padding, as `n` is even)
+    let at = out.len();
+    spacer_head(out, n);
+    out.resize(at + n as usize, 0);
+}
+
+/// Appends the type and the size field of a spacer block of `n` bytes (even, at least 2): 2, 3,
+/// 5 or 9 bytes, the block as long as `n` without padding, as `n` is even.
+fn spacer_head(out: &mut Vec<u8>, n: u64) {
     let (ty, head) = match n {
         0..=257 => (0u8, 2),
         258..=65_538 => (1, 3),
@@ -408,7 +414,6 @@ pub fn spacer(out: &mut Vec<u8>, n: u64) {
     let size = n - head;
     out.push(ty);
     out.extend_from_slice(&size.to_le_bytes()[..head as usize - 1]);
-    out.resize(out.len() + size as usize, 0);
 }
 
 /// The mirror block of block `b` (its bytes from its type on, padding or not) starting at
@@ -793,10 +798,151 @@ fn scan(a: &[u8], start: Option<usize>) -> Vec<Found> {
     found.into_iter().filter(|f| Some(f.archive_start) == start).collect()
 }
 
+/// The bytes of an archive repaired: in memory, or where a hole of many bytes is in them (spec,
+/// "Salvage": bytes lost before a block restored past the end) in pages of the system's own,
+/// mapped zeroed and taking memory only once touched, which the hole's never are but for its
+/// spacer block's type and size (R93). As long as the address space holds them.
+pub struct Bytes(Buf);
+
+enum Buf {
+    Vec(Vec<u8>),
+    /// Pages mapped (`cap` bytes from `ptr`), the first `len` of them the bytes, those from
+    /// `written` on never written (zeros, of no memory).
+    Mapped {
+        ptr: *mut u8,
+        cap: usize,
+        len: usize,
+        written: usize,
+    },
+}
+
+// SAFETY: the pages mapped are its own, as a vector's bytes are
+unsafe impl Send for Buf {}
+unsafe impl Sync for Buf {}
+
+/// Bytes of a hole from which the bytes repaired are mapped ([`Bytes`]).
+const HOLE_MAPPED: usize = 1 << 20;
+
+/// Bytes past a block restored that the footer made again may take, in the pages mapped.
+const ROOM: usize = 4096;
+
+impl Bytes {
+    fn len(&self) -> usize {
+        match &self.0 {
+            Buf::Vec(v) => v.len(),
+            Buf::Mapped { len, .. } => *len,
+        }
+    }
+
+    /// Made `n` bytes long, the bytes added zeros: where mapped, those never written are so
+    /// already (and are not touched). Fails where it has no room.
+    fn resize(&mut self, n: usize) -> Decoded<()> {
+        match &mut self.0 {
+            Buf::Vec(v) => {
+                if n > v.len() && v.try_reserve_exact(n - v.len()).is_err() {
+                    return resource(format!("no memory for {n} bytes of an archive repaired"));
+                }
+                v.resize(n, 0);
+            }
+            Buf::Mapped { ptr, cap, len, written } => {
+                if n > *cap {
+                    return resource(format!("no room for {n} bytes of an archive repaired"));
+                }
+                if n > *len && *written > *len {
+                    // SAFETY: within the pages mapped
+                    unsafe { std::ptr::write_bytes(ptr.add(*len), 0, n.min(*written) - *len) };
+                }
+                *len = n;
+            }
+        }
+        Ok(())
+    }
+
+    fn extend_from_slice(&mut self, d: &[u8]) -> Decoded<()> {
+        let at = self.len();
+        self.resize(at + d.len())?;
+        self[at..].copy_from_slice(d);
+        Ok(())
+    }
+
+    /// The bytes of `a` up to `e`, in pages mapped of room for `n` bytes and [`ROOM`] more
+    /// (none where the system has no such pages).
+    fn mapped(a: &[u8], n: usize) -> Decoded<Bytes> {
+        let cap =
+            n.checked_add(ROOM).ok_or_else(|| crate::Failure::Resource("a hole past the address space".into()))?;
+        let ptr = aqr_common::pages::map_own(cap)
+            .map_err(|e| crate::Failure::Resource(format!("no room for {cap} bytes of an archive repaired: {e}")))?;
+        // SAFETY: `a` within the pages mapped, apart from them
+        unsafe { std::ptr::copy_nonoverlapping(a.as_ptr(), ptr, a.len()) };
+        Ok(Bytes(Buf::Mapped { ptr, cap, len: a.len(), written: a.len() }))
+    }
+}
+
+impl Drop for Buf {
+    fn drop(&mut self) {
+        if let Buf::Mapped { ptr, cap, .. } = *self {
+            // SAFETY: as mapped, used no more
+            unsafe { aqr_common::pages::unmap_own(ptr, cap) };
+        }
+    }
+}
+
+impl std::ops::Deref for Bytes {
+    type Target = [u8];
+
+    fn deref(&self) -> &[u8] {
+        match &self.0 {
+            Buf::Vec(v) => v,
+            // SAFETY: the first `len` bytes of the pages mapped
+            Buf::Mapped { ptr, len, .. } => unsafe { std::slice::from_raw_parts(*ptr, *len) },
+        }
+    }
+}
+
+impl std::ops::DerefMut for Bytes {
+    fn deref_mut(&mut self) -> &mut [u8] {
+        match &mut self.0 {
+            Buf::Vec(v) => v,
+            Buf::Mapped { ptr, len, written, .. } => {
+                // (any of them may be written)
+                *written = (*written).max(*len);
+                // SAFETY: as `deref`
+                unsafe { std::slice::from_raw_parts_mut(*ptr, *len) }
+            }
+        }
+    }
+}
+
+impl From<Vec<u8>> for Bytes {
+    fn from(v: Vec<u8>) -> Bytes {
+        Bytes(Buf::Vec(v))
+    }
+}
+
+impl PartialEq for Bytes {
+    fn eq(&self, other: &Bytes) -> bool {
+        **self == **other
+    }
+}
+
+impl Eq for Bytes {}
+
+impl PartialEq<Vec<u8>> for Bytes {
+    fn eq(&self, other: &Vec<u8>) -> bool {
+        **self == other[..]
+    }
+}
+
+impl std::fmt::Debug for Bytes {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Bytes({} bytes)", self.len())
+    }
+}
+
 /// An archive repaired ([`repair`]).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq)]
 pub struct Repaired {
-    pub bytes: Vec<u8>,
+    pub bytes: Bytes,
     /// The blocks restored from mirror blocks.
     pub restored: usize,
     /// Whether the header magic was restored (damaged, the mirror blocks telling the archive
@@ -877,8 +1023,10 @@ fn failing_non_leaf(out: &mut Vec<u8>, n: usize) {
 ///   segment's metadata block): those blocks lost, cut off, and the footer made again after the
 ///   metadata block.
 ///
-/// A resource failure where the memory for the archive repaired is not had: a block restored
-/// past the end may be told anywhere (a mirror block's checksum is no authentication).
+/// A resource failure where the memory for the archive repaired is not had; a block restored
+/// past the end may be told anywhere (a mirror block's checksum is no authentication), the hole
+/// before it in pages mapped and never touched ([`Bytes`]), as long as the address space holds
+/// them.
 pub fn repair(a: &[u8], c: &Check, salvage: bool, erased: &[Range<usize>]) -> Decoded<Option<Repaired>> {
     // (read one after another up to a footer at the end, as all its blocks are as they are to be)
     if c.walked && erased.is_empty() && c.differing(a).next().is_none() {
@@ -886,7 +1034,7 @@ pub fn repair(a: &[u8], c: &Check, salvage: bool, erased: &[Range<usize>]) -> De
     }
     let mirrors: Vec<&Found> =
         c.mirrors.iter().filter(|m| !erased.iter().any(|e| overlap(e, &(m.at..m.end)))).collect();
-    let mut v: Option<Vec<u8>> = None;
+    let mut v: Option<Bytes> = None;
     let mut header = false;
     let mut headed = a.starts_with(&HEADER_MAGIC) || a.starts_with(&OVERLAY_HEADER_MAGIC);
     if !headed
@@ -895,7 +1043,7 @@ pub fn repair(a: &[u8], c: &Check, salvage: bool, erased: &[Range<usize>]) -> De
         && mirrors.iter().all(|m| m.archive_start == HEADER_MAGIC.len())
     {
         let overlay = mirrors[0].overlay;
-        let b = v.get_or_insert_with(|| a.to_vec());
+        let b = v.get_or_insert_with(|| a.to_vec().into());
         b[..6].copy_from_slice(if overlay { &OVERLAY_HEADER_MAGIC } else { &HEADER_MAGIC });
         (header, headed) = (true, true);
     }
@@ -920,13 +1068,8 @@ pub fn repair(a: &[u8], c: &Check, salvage: bool, erased: &[Range<usize>]) -> De
         if c.sealed && m.target_end() <= a.len() && !erased.iter().any(|e| overlap(e, &(m.target..m.target_end()))) {
             continue;
         }
-        let b = v.get_or_insert_with(|| a.to_vec());
-        // (the room for the block, and for a gap before it, reserved as it is: grown by doubling,
-        // a gap told anywhere would take twice as much)
+        let b = v.get_or_insert_with(|| a.to_vec().into());
         let end = m.target_end();
-        if b.len() < end && b.try_reserve_exact(end - b.len()).is_err() {
-            return resource(format!("no memory for {end} bytes of an archive repaired"));
-        }
         if m.target > b.len() {
             if !(salvage && headed) {
                 continue;
@@ -938,16 +1081,22 @@ pub fn repair(a: &[u8], c: &Check, salvage: bool, erased: &[Range<usize>]) -> De
                 continue;
             }
             // (cut to the last block whole, or its padding byte added where a block restored
-            // before ends it without one)
-            b.resize(e, 0);
+            // before ends it without one; a hole of many bytes mapped, never touched)
+            b.resize(e)?;
+            if m.target - e >= HOLE_MAPPED {
+                *b = Bytes::mapped(&b[..e], end)?;
+            }
             if m.target > e {
-                spacer(b, (m.target - e) as u64);
+                let mut head = Vec::new();
+                spacer_head(&mut head, (m.target - e) as u64);
+                b.extend_from_slice(&head)?;
+                b.resize(m.target)?;
                 // (nothing lost where only a padding byte was cut off)
                 lost.push(e..m.target);
             }
         }
         if b.len() < end {
-            b.resize(end, 0);
+            b.resize(end)?;
         }
         let h = m.target + m.head.len();
         b[m.target..h].copy_from_slice(&m.head);
@@ -963,7 +1112,7 @@ pub fn repair(a: &[u8], c: &Check, salvage: bool, erased: &[Range<usize>]) -> De
     let untrusted = subtract(erased, &trusted);
     let mut footer = false;
     if headed && salvage && !untrusted.is_empty() {
-        let b = v.get_or_insert_with(|| a.to_vec());
+        let b = v.get_or_insert_with(|| a.to_vec().into());
         let known: Vec<usize> = {
             let mut k: Vec<usize> = mirrors.iter().flat_map(|m| [m.at, m.target]).collect();
             // (the footer, where the end tells it is and it is to be trusted)
@@ -993,7 +1142,7 @@ pub fn repair(a: &[u8], c: &Check, salvage: bool, erased: &[Range<usize>]) -> De
             lost.push(r);
         }
         if let Some(f) = cut_at {
-            b.truncate(f);
+            b.resize(f)?;
         }
     }
     let mut cut_off = None;
@@ -1017,7 +1166,7 @@ pub fn repair(a: &[u8], c: &Check, salvage: bool, erased: &[Range<usize>]) -> De
             let last = if after_ok(i) { blocks.last().unwrap() } else { &blocks[i] };
             let e = last.2.end + (last.2.end - last.0) % 2;
             let first = blocks.first().filter(|f| f.1 == super::SIZE_HINT && f.2.len() == 10).map(|f| f.2.start);
-            let b = v.get_or_insert_with(|| a.to_vec());
+            let b = v.get_or_insert_with(|| a.to_vec().into());
             if b.len() > e && !after_ok(i) {
                 lost.push(e..b.len());
                 cut_off = Some(e..b.len());
@@ -1025,18 +1174,13 @@ pub fn repair(a: &[u8], c: &Check, salvage: bool, erased: &[Range<usize>]) -> De
             let mut f = Vec::new();
             varint::put(&mut f, (e - HEADER_MAGIC.len()) as u64);
             varint::put(&mut f, (e + 8 - meta) as u64);
-            // (the padding and the footer reserved as they are, as the blocks restored were)
-            let more = (e + FOOTER_MAGIC.len() + 4 + f.len()).saturating_sub(b.len());
-            if b.try_reserve_exact(more).is_err() {
-                return resource(format!("no memory for {} bytes of an archive repaired", b.len() + more));
-            }
             // (its padding, where cut off, restored as a zero byte)
-            b.resize(e, 0);
+            b.resize(e)?;
             let overlay = b.starts_with(&OVERLAY_HEADER_MAGIC);
-            b.extend_from_slice(if overlay { &OVERLAY_FOOTER_MAGIC } else { &FOOTER_MAGIC });
-            b.extend_from_slice(&(f.len() as u16).to_le_bytes());
-            b.extend_from_slice(&f);
-            b.extend_from_slice(&(f.len() as u16).to_le_bytes());
+            b.extend_from_slice(if overlay { &OVERLAY_FOOTER_MAGIC } else { &FOOTER_MAGIC })?;
+            b.extend_from_slice(&(f.len() as u16).to_le_bytes())?;
+            b.extend_from_slice(&f)?;
+            b.extend_from_slice(&(f.len() as u16).to_le_bytes())?;
             // (a size hint block of a padded LEB128, as an encrypted archive's payload begins)
             if let Some(at) = first {
                 let mut v = (e - HEADER_MAGIC.len()) as u64;
@@ -1308,7 +1452,7 @@ mod tests {
         // (read one after another, the spacer block's zeros resynchronising the blocks)
         assert!(cd.walked && cd.mirrors.len() == 5);
         let r = repair(&d, &cd, false, &[]).unwrap().unwrap();
-        assert_eq!((r.restored, &r.bytes), (1, &m));
+        assert!(r.restored == 1 && r.bytes == m);
         assert_eq!(files(&r.bytes), files(&m));
         // the header damaged too: found by their magic, the archive starting where they tell, its
         // header magic restored
@@ -1585,6 +1729,31 @@ mod tests {
         assert_eq!(&r.bytes[far..far + block.len()], block);
     }
 
+    /// A hole of 64 GiB before a block restored past the end (a metadata block's mirror block
+    /// telling it there) takes no memory: the archive salvaged is of its spacer block, the
+    /// block after it, and the footer made again, the hole of pages never touched (R93).
+    #[cfg(target_pointer_width = "64")]
+    #[test]
+    fn salvages_a_hole_in_no_memory() {
+        let m = mirrored(&segment(&[0, 3000, 3000], false, Some(1)), 4096, false);
+        let c = check(&m);
+        let meta = c.targets.last().unwrap().0;
+        let third = c.targets.iter().rev().nth(1).unwrap().0;
+        let mut d = m[..third + 1].to_vec();
+        d.resize(d.len().next_multiple_of(2), 0);
+        let at = d.len();
+        let (blocks, _) = blocks(&m);
+        let b = blocks.iter().find(|b| b.0 == meta).unwrap();
+        let far = 1usize << 36;
+        d.extend_from_slice(&mirror_of(&m[b.0..b.2.end], far as u64, at as u64, false));
+        let r = repair(&d, &check(&d), true, &[]).unwrap().unwrap();
+        assert!(r.footer && r.bytes.len() > far);
+        assert_eq!(&r.bytes[far..far + (b.2.end - b.0)], &m[b.0..b.2.end]);
+        assert!(r.lost.iter().any(|l| l.end == far && l.len() > far / 2));
+        // (read one after another to the footer: the hole's spacer block skipped, not read)
+        assert_eq!(super::blocks(&r.bytes).1, Ended::Footer);
+    }
+
     #[test]
     fn salvages_no_gap_past_memory() {
         let m = mirrored(&segment(&[0, 3000, 3000], false, Some(1)), 4096, false);
@@ -1624,7 +1793,7 @@ mod tests {
         let mut d = m.clone();
         d[at..at + planted.len()].copy_from_slice(&planted);
         let restored =
-            |r: Option<Repaired>, d: &[u8]| r.map_or(d.to_vec(), |r| r.bytes)[target.0..target.2.end].to_vec();
+            |r: Option<Repaired>, d: &[u8]| r.map_or(d.to_vec(), |r| r.bytes.to_vec())[target.0..target.2.end].to_vec();
         let e = target.0..target.2.end;
         let mut g = d.clone();
         g[e.start + 3] ^= 0x5a;
