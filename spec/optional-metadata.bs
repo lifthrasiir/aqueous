@@ -725,14 +725,15 @@ This document registers the following entries in the Aqueous Metadata Keys Regis
   </tbody>
 </table>
 
-<h2 id=zip-conversion>
-Converting from ZIP</h2>
+<h2 id=conversion>
+Converting from other formats</h2>
 
 <em>This section is non-normative.</em>
 
-This section describes how a compressor can convert entries of a ZIP archive [[APPNOTE]]
+This section describes how a compressor can convert the entries of an archive of another format
 into an [=archive value=] without losing information,
-where ZIP offers multiple sources or encodings for the same information.
+where the format offers multiple sources or encodings for the same information:
+mostly ZIP [[APPNOTE]], and tar [[POSIX-PAX]] for labels.
 
 <h3 id=entry-names-from-zip>Entry names from ZIP</h3>
 

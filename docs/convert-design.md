@@ -47,7 +47,7 @@ aqr-unpack이 내용을 풀리는 대로 밀어 주고(push) aqr-compress는 트
 
 ### 3.1 메타데이터와 빠진 항목
 
-- 트리는 `-d`가 만드는 것과 같다. ZIP의 대응은 spec "Converting from ZIP"이 정한다. 7z, RAR, ALZ/EGG,
+- 트리는 `-d`가 만드는 것과 같다. ZIP의 대응은 spec(`spec/optional-metadata.bs`) "Converting from other formats"가 정한다. 7z, RAR, ALZ/EGG,
   tar(pax, 확장 속성)는 spec에 같은 수준의 절이 없다. 변환이 대응을 아카이브에 영구히 남기므로 형식마다
   절을 쓴다 [남음].
 - 주석: ZIP의 것(항목의 `comment`, Info-ZIP의 유니코드 필드, 아카이브의 EOCD 주석)을 옮긴다. RAR의 주석과
