@@ -1,0 +1,31 @@
+# A metadata block of 2^20 entries, the most every decompressor supports: a directory `d` and
+# 1,048,575 directories under it (tools/many-entries.py made its Zstandard blocks). A segment
+# after it removes `d` by a tombstone, so that the archive value is small.
+{
+  "title": "A metadata block of 2^20 entries",
+  "spec": ["#G9"],
+  "archive": {
+    "header_magic": "HEADER_MAGIC",
+    "blocks": [
+      # metadata, compressed, u32: 0001 01 10
+      80001(["@m1", {"type": 0x16, "data": {"compressed_data": {
+        "original_size_delta": 10690236,
+        "compression_params": {"window_descriptor": 0x70},
+        "data": 80003("data/entries-2-20.bin"),
+        "checksum": h'6676c45c52bc3658',
+      }}}]),
+      80001(["@b", {"type": 0x20, "data": {"uncompressed_data": {"data": 'hello'}}}]),
+      80001(["@m2", {"type": 0x10, "data": {"uncompressed_data": {"data": {
+        "previous_metadata_offset": ["@m1", "@m2"],
+        "entry_parents": [0],
+        "file_params": [{"file_offset": ["@b", "@m2"]}],
+        "entries": [
+          {"entry_name": "a", "original_size": undefined},
+          {"entry_name": "d", "special_kind": 0},
+        ],
+      }}}}]),
+    ],
+    "footer_magic": "FOOTER_MAGIC",
+  },
+  "interpreted": {"root": {"children": {"a": {"content": 'hello'}}}},
+}

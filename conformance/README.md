@@ -11,7 +11,11 @@ archive written field by field in EDN, and the archive value or failure they int
 - `tools/wasmsplit.py` — the split form of a module: a splitter, and the join as the spec has it.
 - `tools/age.py` — what an encrypted archive takes of age v1. ChaCha20-Poly1305 is the
   package `cryptography`'s where it is installed (`.venv/Scripts/python tools/check.py`, the
-  root's venv), else Python's alone, which takes minutes for the cases of several MiB.
+  root's venv), else Python's alone, which takes minutes for the cases of several MiB. scrypt of
+  a work factor over 20 (4 GiB at 22) is pycryptodome's (`Cryptodome`) or OpenSSL's command's:
+  Python's takes less than 2 GiB.
+- `tools/many-entries.py` — makes `cases/data/entries-2-20.bin`, the metadata block of 2^20
+  entries of `limits-entries.edn` (Python 3.14, for `compression.zstd`).
 - `tools/assemble.py CASE.edn [-o OUT]` — makes the bytes of a case (Python 3, no packages).
   Encrypted and unencrypted archives of every block but recovery blocks (given as their bytes); module blocks of
   the stored form. What it infers of a formula block (num_outputs, sizes, checksums) it takes from

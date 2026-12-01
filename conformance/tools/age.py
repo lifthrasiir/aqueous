@@ -8,6 +8,7 @@ import base64
 import hashlib
 import hmac
 import struct
+import subprocess
 
 CHUNK = 64 * 1024
 
@@ -114,10 +115,26 @@ def b64(b):
     return base64.b64encode(b).decode().rstrip("=")
 
 
+def scrypt(passphrase, salt, lg):
+    """scrypt of N = 2^lg, r = 8, p = 1 to 32 bytes. Python's own takes less than 2 GiB of memory (lg
+    20 at most); past that, pycryptodome's (`Cryptodome`) where it is installed, else OpenSSL's
+    command (3.0 or later)."""
+    if lg <= 20:
+        return hashlib.scrypt(passphrase, salt=salt, n=1 << lg, r=8, p=1, dklen=32, maxmem=(1 << 31) - 1)
+    try:
+        from Cryptodome.Protocol.KDF import scrypt as of_cryptodome
+        return of_cryptodome(passphrase, salt, 32, N=1 << lg, r=8, p=1)
+    except ImportError:
+        pass
+    opts = [f"hexpass:{passphrase.hex()}", f"hexsalt:{salt.hex()}", f"n:{1 << lg}", "r:8", "p:1",
+            f"maxmem_bytes:{(129 << lg) * 8}"]
+    args = ["openssl", "kdf", "-keylen", "32", "-binary"] + [a for o in opts for a in ("-kdfopt", o)] + ["SCRYPT"]
+    return subprocess.run(args, capture_output=True, check=True).stdout
+
+
 def wrap_key(file_key, passphrase, salt, lg):
     """The body of the scrypt stanza: the file key wrapped by the passphrase."""
-    key = hashlib.scrypt(passphrase, salt=b"age-encryption.org/v1/scrypt" + salt, n=1 << lg, r=8, p=1,
-                         dklen=32, maxmem=(1 << 31) - 1)
+    key = scrypt(passphrase, b"age-encryption.org/v1/scrypt" + salt, lg)
     return seal(key, bytes(12), file_key)
 
 
