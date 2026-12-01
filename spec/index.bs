@@ -2889,10 +2889,13 @@ Its [=decoded data=] gives the module in the binary format [[!WASM-CORE-3]],
 
 <div dfn-for=module>
 
-<a class=req id=M5 href=#M5>M5</a>[=module/wasm_module=] MUST decode and validate as a module of the features allowed in [[#module-execution]],
+<a class=req id=M153 href=#M153>M153</a>The [=module/wasm_module=] of a module block referenced by an [[#insn-apply|Apply instruction]] of any formula block
+MUST decode and validate as a module of the features allowed in [[#module-execution]],
 and MUST conform to the profile and the interface given there;
 otherwise an [=invalid archive=] failure occurs.
-In short, the module defines no memory of its own and imports every memory and host function from the module name `aqr`,
+That of a module block no Apply instruction references, e.g. one referenced only by [[#insn-module-bytes|ModuleBytes instructions]],
+is never decoded as WebAssembly and need not be a module at all.
+In short, an applied module defines no memory of its own and imports every memory and host function from the module name `aqr`,
 has no start function, and exports a single [=entry point=] that the host invokes once per application.
 <a class=req id=M6 href=#M6>M6</a>Custom sections are allowed and don't affect the result.
 The [=stored form=] adds nothing around the module, so that the decoded data can be inspected and run by any WebAssembly tool.
@@ -3134,7 +3137,7 @@ Let |r| be the length of the [=split/recent locals=]:
   a section or a function whose size or local indices aren't in the shortest form, or with an opcode not in the table,
   is kept as it is, its bytes in <code>sections</code>.
   The walk takes any byte the table allows, whether WebAssembly does or not;
-  [=module/wasm_module=] has to validate all the same.
+  [=module/wasm_module=] has to validate all the same where the module is applied.
 
   The split form has no length of [=module/wasm_module=],
   but [=module/wasm_module=] is at most five times as long as [=split/payload=]:
@@ -3162,7 +3165,7 @@ Issue: This section is tentative.
 
 A module is a WebAssembly module [[!WASM-CORE-3]] stored as [=module/wasm_module=],
 instantiated and invoked through the embedding interface defined in the Appendix of [[!WASM-CORE-3]].
-It MUST conform to the following profile, or an [=invalid archive=] failure occurs:
+A module applied by an Apply instruction MUST conform to the following profile, or an [=invalid archive=] failure occurs ([[#module-block]]):
 
 * <a class=req id=M50 href=#M50>M50</a>WebAssembly 3.0 core, executed under the deterministic profile;
     every NaN result is a canonical NaN.
