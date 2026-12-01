@@ -4187,10 +4187,15 @@ Block types of 2 hexadecimal digits are as follows:
       <td>
       <td>Reserved ([[AQUEOUS-RECOVERY]])
     <tr>
-      <td>C4<sub>16</sub>&nbsp;—&nbsp;C7<sub>16</sub>
+      <td>C4<sub>16</sub>&nbsp;—&nbsp;C6<sub>16</sub>
       <td>No
       <td>None
       <td>[=Index block=] ([[AQUEOUS-RECOVERY]])
+    <tr>
+      <td>C7<sub>16</sub>
+      <td>No
+      <td>
+      <td>Reserved ([[AQUEOUS-RECOVERY]])
     <tr>
       <td>C8<sub>16</sub>&nbsp;—&nbsp;CF<sub>16</sub>
       <td>No

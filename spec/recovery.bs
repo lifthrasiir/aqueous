@@ -443,14 +443,15 @@ A recovery set consists of the following blocks, called <dfn>recovery blocks</df
       <td>C1<sub>16</sub>&nbsp;—&nbsp;C2<sub>16</sub>
       <td><dfn>Parity block</dfn>, holding a single [=parity shard=]
     <tr>
-      <td>C4<sub>16</sub>&nbsp;—&nbsp;C7<sub>16</sub>
+      <td>C4<sub>16</sub>&nbsp;—&nbsp;C6<sub>16</sub>
       <td><dfn>Index block</dfn>, holding the hashes of every [=data shard=]
   </tbody>
 </table>
 
-<a class=req id=R24 href=#R24>R24</a>Block types C0<sub>16</sub> and C3<sub>16</sub> are reserved, as a [=parity block=] is always longer than 255 bytes
+<a class=req id=R24 href=#R24>R24</a>Block types C0<sub>16</sub>, C3<sub>16</sub> and C7<sub>16</sub> are reserved, as a [=parity block=] is always longer than 255 bytes
 and shorter than 2<sup>32</sup> bytes:
-its [=recovery/shard=] takes a [=recovery/slice size=] of 4096 bytes to 128 MiB.
+its [=recovery/shard=] takes a [=recovery/slice size=] of 4096 bytes to 128 MiB;
+and an [=index block=], as every block of a size field of [=u64=], would be longer than its kind allows (<a href="../index.html#S80">S80</a>).
 
 A recovery set without any parity shard consists of index blocks only,
 which locate damage to the range without restoring it.
@@ -760,7 +761,7 @@ In an encrypted archive, the [=slice size=] SHOULD be 64 KiB or greater.
 
 <div class=note>
   To find recovery blocks by scanning, a decoder can look for [=const/RECOVERY_MAGIC=]
-  and try each of four possible widths of the [=block/size=] field preceding it, as for mirror blocks ([[#mirror-block]]).
+  and try each possible width of the [=block/size=] field preceding it, as for mirror blocks ([[#mirror-block]]).
   Every recovery block type is encoded in 2 bytes.
   An index block alone tells which slices are damaged without decompressing anything.
 </div>
@@ -1114,7 +1115,7 @@ This document registers the following entries in the Aqueous Block Types Registr
   </thead>
   <tbody>
     <tr>
-      <td>C0<sub>16</sub>, C3<sub>16</sub>
+      <td>C0<sub>16</sub>, C3<sub>16</sub>, C7<sub>16</sub>
       <td>None
       <td>Reserved ([[#recovery-sets]])
     <tr>
@@ -1122,7 +1123,7 @@ This document registers the following entries in the Aqueous Block Types Registr
       <td>None
       <td>[=Parity block=] ([[#recovery-sets]])
     <tr>
-      <td>C4<sub>16</sub>&nbsp;—&nbsp;C7<sub>16</sub>
+      <td>C4<sub>16</sub>&nbsp;—&nbsp;C6<sub>16</sub>
       <td>None
       <td>[=Index block=] ([[#recovery-sets]])
     <tr>

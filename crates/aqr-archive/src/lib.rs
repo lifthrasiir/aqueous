@@ -55,6 +55,7 @@ pub mod mirror;
 mod open;
 mod parse;
 mod program;
+pub mod recovery;
 pub mod released;
 mod rewrite;
 mod runner;

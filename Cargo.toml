@@ -104,6 +104,9 @@ objc2-foundation = { version = "0.3", default-features = false, features = [
 ] }
 pbkdf2 = "0.12"
 rayon = "1.12"
+# (recovery sets: the high-rate code the spec's is, run as a black box; pinned, as the
+# streaming encoding takes its engine's calls as found, docs/recovery-design.md 5.4)
+reed-solomon-simd = "=3.1.0"
 scrypt = { version = "0.11", default-features = false }
 serde_json = "1"
 sha1 = { version = "0.10", default-features = false }

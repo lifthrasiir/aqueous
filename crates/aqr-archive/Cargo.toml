@@ -15,6 +15,7 @@ getrandom.workspace = true
 hkdf.workspace = true
 hmac.workspace = true
 scrypt.workspace = true
+reed-solomon-simd.workspace = true
 sha2 = { workspace = true, default-features = true }
 xxhash-rust = { workspace = true, features = ["xxh3", "xxh64"] }
 zstd = { workspace = true, features = ["zstdmt", "experimental", "zdict_builder"] }
