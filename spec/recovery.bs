@@ -977,7 +977,7 @@ To <dfn>salvage an archive</dfn> |a|, a [=byte sequence=] as for [=repair an arc
         1. Read blocks from the offset 6 by the generic structure (<a href="../index.html#block">Block</a>) as far as they are whole,
             and let |e| be the offset after the [=block/padding=] of the last block read (6 if none).
         2. If |e| > |t| or |t| − |e| is odd, skip |t|.
-        3. Truncate |a| to |e| bytes, and append a <a href="../index.html#spacer-block">spacer block</a> of |t| − |e| bytes if |t| > |e|.
+        3. Truncate |a| to |e| bytes, and append a [=salvage/hole=] of |t| − |e| bytes if |t| > |e|.
             The bytes from |e| to |t| are <dfn for=salvage>lost</dfn>.
         4. Continue with the step 4.4.
 
@@ -1005,6 +1005,12 @@ To <dfn>salvage an archive</dfn> |a|, a [=byte sequence=] as for [=repair an arc
             and the other leaf blocks are evaluated as usual.
 </ol>
 
+A <dfn for=salvage>hole</dfn> of |n| bytes in |a| stands for |n| bytes whose values are not known:
+the generic structure (<a href="../index.html#block">Block</a>) reads it as a single <a href="../index.html#spacer-block">spacer block</a> of |n| bytes,
+and nothing else reads its bytes.
+<a class=req id=R93 href=#R93>R93</a>A decompressor MUST NOT need memory or storage for the bytes of a hole,
+which a mirror block of a damaged archive can make as long as it likes by its [=mirror/target_offset=].
+
 To <dfn>lose the untrusted blocks</dfn> of a [=byte sequence=] |a| starting with a header magic,
 given the positions |known| of the [=block/block_start=] of every mirror block of |found| in [=repair an archive=] and of its target block,
 of every recovery block of |rfound|,
@@ -1018,7 +1024,7 @@ and of the footer if one ends at the end of |a| and has no [=untrusted=] byte:
             If there is such a block, and the reading from |s| doesn't reach exactly a position in |known| greater than |s|
             before failing, reaching the end of |a|, or passing such a position:
             1. Let |k| be the smallest position in |known| greater than |s|, or the length of |a| if there is none.
-            2. The bytes from |s| to |k| are [=salvage/lost=]: replace them with a <a href="../index.html#spacer-block">spacer block</a> of their length.
+            2. The bytes from |s| to |k| are [=salvage/lost=]: replace them with a [=salvage/hole=] of their length.
             3. Set |o| to |k| and continue.
         3. <a class=req id=R89 href=#R89>R89</a>Every block read with an untrusted byte is [=salvage/lost=]:
             replace its bytes, [=block/padding=] included, with a <a href="../index.html#data-block">non-leaf data block</a> of the same length
@@ -1033,7 +1039,7 @@ and of the footer if one ends at the end of |a| and has no [=untrusted=] byte:
   so that the non-leaf blocks after it keep their ordinals in the formula blocks referring to them:
   a formula block slicing the lost block then fails and its files are lost,
   while the formula blocks after it slice the blocks they refer to.
-  The bytes from a block read astray to the next known position are lost as a single spacer block,
+  The bytes from a block read astray to the next known position are lost as a single [=salvage/hole=],
   as the blocks there can't be told apart;
   a formula block before them whose non-leaf blocks were among them then refers to the wrong non-leaf blocks,
   which its [=output checksums=] detect.
