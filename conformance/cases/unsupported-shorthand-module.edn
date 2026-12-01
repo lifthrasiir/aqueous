@@ -1,4 +1,4 @@
-# A shorthand module block of a hash not registered (nor known by anyone).
+# A shorthand module block of a hash known by no one.
 {
   "title": "A shorthand module block not known",
   "spec": ["#S48", "#S22", "#G6"],

@@ -1,15 +1,13 @@
 """Builds the modules (src/bin) through aqr-ld into wasm/, and src/known.rs from them.
 
-With the versions of aqr-decompress's modules, as well as the spec's table of the registry's
-initial contents (the crate of a module's document from the first line of its source). Nothing
-else is rebuilt from them: the bytes kept are the modules (a toolchain giving other bytes makes
+With the versions of aqr-decompress's modules. Nothing else is rebuilt from them (the spec's
+Modules Registry lists none of them): the bytes kept are the modules (a toolchain giving other bytes makes
 other modules, of other hashes). Any host runs it (`python crates/aqr-modules/build.py`; `cargo
 aqr` runs it where what the modules are made of changed); it needs nothing beyond Python's own.
 """
 
 import hashlib
 import os
-import re
 import shutil
 import subprocess
 import sys
@@ -19,7 +17,6 @@ ROOT = Path(__file__).resolve().parents[2]
 EXE = ".exe" if os.name == "nt" else ""
 MODULES = Path("crates/aqr-modules")
 KNOWN = MODULES / "src/known.rs"
-SPEC = Path("spec/index.bs")
 
 
 def fail(message):
@@ -64,7 +61,6 @@ def main():
     wasm_dir = MODULES / "wasm"
     wasm_dir.mkdir(exist_ok=True)
     known = ["// Made by build.py.", "", "use crate::{Known, hex};", "", "pub static KNOWN: &[Known] = &["]
-    rows = []
     for src in sorted((MODULES / "src/bin").glob("*.rs")):
         bin = src.stem
         if bin not in by_bin:
@@ -81,20 +77,6 @@ def main():
             f'        block: include_bytes!("../wasm/{bin}.block"),',
             "    },",
         ]
-        with open(src, encoding="utf-8") as f:
-            crate = re.match(r"//!.*\((aqr-[a-z0-9-]*)\)", f.readline())
-        if not crate:
-            fail(f"no crate in the first line of {src.as_posix()}")
-        crate = crate[1]
-        rows += [
-            "    <tr>",
-            f"      <td><code>{digest}</code>",
-            f"      <td>{name}@{version}",
-            f'      <td><a href="https://github.com/lifthrasiir/aqueous/raw/main/crates/aqr-modules/wasm/{bin}.wasm"'
-            f' title="crates/aqr-modules/wasm/{bin}.wasm">D</a>',
-            f'        <a href="https://github.com/lifthrasiir/aqueous/blob/main/codecs/{crate}/FORMAT.md"'
-            f' title="codecs/{crate}/FORMAT.md">R</a>',
-        ]
     known.append("];")
 
     # the data of their module blocks, compressed once
@@ -102,16 +84,6 @@ def main():
     cargo("run", "-q", "--release", "-p", "aqr-decompress", "--example", "aqr-decompress-modules", "--", *wasms,
           env=env)
     write(KNOWN, known)
-
-    # (the rows of the first table after the registry's heading replaced)
-    lines = SPEC.read_text(encoding="utf-8").split("\n")
-    head = next((i for i, l in enumerate(lines) if l.startswith("<h3 id=modules-registry>")), None)
-    start = next((i for i in range(head, len(lines)) if lines[i] == "  <tbody>"), None) if head is not None else None
-    end = next((i for i in range(start, len(lines)) if lines[i] == "  </tbody>"), None) if start is not None else None
-    if end is None:
-        fail("no table of the modules registry in the spec")
-    lines[start + 1:end] = rows
-    write(SPEC, lines[:-1] if lines[-1] == "" else lines)
 
     # (made before the crates compiled above, which it would not rebuild by its time)
     os.utime(KNOWN)

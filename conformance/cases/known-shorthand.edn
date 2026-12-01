@@ -1,8 +1,8 @@
-# A shorthand module block of a registered module (bcj-delta@1), known to the decompressor and
-# not applied: of level 0.
+# A shorthand module block of a module the decompressor knows (bcj-delta@1), not applied: of
+# level 0.
 {
-  "title": "A shorthand block of a registered module",
-  "spec": ["#S23", "#S77", "#modules-registry", "#G4", "#R2"],
+  "title": "A shorthand block of a known module",
+  "spec": ["#S23", "#S77", "#G4", "#R2"],
   "level": 0,
   "requires": [h'2d07cd639eadb1f671367f73a37ef64270dc4e1b324604832ea22cb5194bb9c2'],
   "archive": {

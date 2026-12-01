@@ -158,10 +158,7 @@ fn tell(before: &BTreeMap<String, String>, after: &BTreeMap<String, String>) {
     if changed.is_empty() {
         eprintln!("aqr-bincache: no module changed");
     } else {
-        eprintln!(
-            "aqr-bincache: modules changed (commit crates/aqr-modules/wasm, {KNOWN} and spec/index.bs): {}",
-            changed.join(" ")
-        );
+        eprintln!("aqr-bincache: modules changed (commit crates/aqr-modules/wasm and {KNOWN}): {}", changed.join(" "));
     }
 }
 

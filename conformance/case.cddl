@@ -41,7 +41,7 @@ aqr-case = {
   ? "spec": [+ tstr],                 ; what is tested: requirement numbers ("#F12"), section
                                       ; anchors ("#module-execution") where not numbered yet
   ? "level": 0..2,                    ; the conformance level needed to get `interpreted`
-  ? "requires": [* registered-hash],  ; registry entries a decompressor has to know
+  ? "requires": [* known-hash],       ; dictionaries and modules a decompressor has to know
   ? "leading": bytes,                 ; bytes before the archive in the file (locating an archive)
   "archive": unencrypted-archive / encrypted-archive / rawb,
   ? "trailing": bytes,                ; bytes after the archive
@@ -59,7 +59,7 @@ aqr-case = {
 ; need not detect a failure there (spec, "Partial access"), and either result conforms.
 failure = "invalid" / "unsupported" / "decryption" / "base" / "resource"
 
-registered-hash = bstr .size 32
+known-hash = bstr .size 32  ; SHA-512/256 (#registered-blocks)
 passphrase = tstr / bstr
 
 ; --- Values of the notation

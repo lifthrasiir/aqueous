@@ -1,7 +1,7 @@
-# The hash of a registered module (bcj-delta@1, known) in a dictionary block is no dictionary's.
+# The hash of a known module (bcj-delta@1) in a dictionary block is no dictionary's.
 {
   "title": "A shorthand dictionary block of a module's hash",
-  "spec": ["#S21", "#S24", "#S48", "#G6"],
+  "spec": ["#S78", "#S24", "#S48", "#G6"],
   "requires": [h'2d07cd639eadb1f671367f73a37ef64270dc4e1b324604832ea22cb5194bb9c2'],
   "archive": {
     "header_magic": "HEADER_MAGIC",

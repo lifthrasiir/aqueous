@@ -1,8 +1,8 @@
-# The registered module bcj-delta@1 (given in full) applied with a memory limit under its memories
+# The known module bcj-delta@1 (given in full) applied with a memory limit under its memories
 # (an input and an output of a page each): a resource failure even where the decompressor has an
 # implementation of its own.
 {
-  "title": "A registered module over its memory limit, from its bytes",
+  "title": "A known module over its memory limit, from its bytes",
   "spec": ["#M8"],
   "level": 1,
   "requires": [h'2d07cd639eadb1f671367f73a37ef64270dc4e1b324604832ea22cb5194bb9c2'],

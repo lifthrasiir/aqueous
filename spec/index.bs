@@ -90,7 +90,7 @@ so that an overlay archive works as an update or a delta of the base.
 
 The whole archive may be encrypted with a passphrase using age [[AGE]] ([[#encrypted-archive]]).
 Checksums cover every block except, optionally, leaf data blocks,
-and except shorthand blocks, which name registered dictionaries and modules by their hashes ([[#registered-blocks]]).
+and except shorthand blocks, which name dictionaries and modules by their hashes ([[#registered-blocks]]).
 Mirror blocks hold copies of the blocks whose damage would affect many files [[AQUEOUS-RECOVERY]].
 Metadata that is not necessary to read the files, such as timestamps, comments and permissions,
 is encoded in CBOR and may be ignored by a decompressor ([[#extensible-metadata]], [[#extraction]]).
@@ -299,9 +299,9 @@ which is one of the following:
     It is a property of the input and the base, and all conforming decompressors agree on it.
 * An <dfn>unsupported failure</dfn> occurs when the input contains a block of a [=critical=] type
     not defined by this specification ([[#reserved-blocks]]),
-    or a [=shorthand block=] whose [=registered hash=] the decompressor doesn't know ([[#registered-blocks]]).
-    It is a property of the input, the version of this specification and the registry entries known,
-    and all conforming decompressors implementing the same version and knowing the same entries agree on it.
+    or a [=shorthand block=] naming a dictionary or a module the decompressor doesn't know ([[#registered-blocks]]).
+    It is a property of the input, the version of this specification and the dictionaries and modules known,
+    and all conforming decompressors implementing the same version and knowing the same ones agree on it.
 
 <div class=note>
   An unsupported failure tells that a decompressor implementing a newer version may be able to interpret the input,
@@ -2870,11 +2870,11 @@ In short, the module defines no memory of its own and imports every memory and h
 has no start function, and exports a single [=entry point=] that the host invokes once per application.
 <a class=req id=M6 href=#M6>M6</a>Custom sections are allowed and don't affect the result.
 The [=stored form=] adds nothing around the module, so that the decoded data can be inspected and run by any WebAssembly tool.
-<a class=req id=M7 href=#M7>M7</a>A module block for a [=registered module=] has the same [=module/wasm_module=] as the entry, whatever its form,
+<a class=req id=M7 href=#M7>M7</a>A module block for a [=known module=] has the same [=module/wasm_module=] as the module known, whatever its form,
 and a [=shorthand block=] stands for one of the [=stored form=].
 
 The <dfn>module hash</dfn> of a module block is the SHA-512/256 hash [[!FIPS180-4]] of its [=module/wasm_module=],
-which is also the [=registered hash=] of a [=registered module=] ([[#registered-blocks]]).
+by which a decompressor knows a module ([[#registered-blocks]]).
 Since every application of a module depends only on [=module/wasm_module=] and its arguments ([[#module-execution]]),
 a decompressor MAY apply a module whose [=module hash=] it knows
 with an implementation of its own (e.g. native code) instead of instantiating [=module/wasm_module=],
@@ -2889,14 +2889,14 @@ A decompressor MAY refuse to apply a module as its [=conformance level=] allows 
 in which case a [=resource failure=] occurs.
 
 <div class=note>
-  A compressor can use a [=shorthand block=] for a [=registered module=] to save the size of the module,
-  at the cost of an [=unsupported failure=] in a decompressor that doesn't know the entry.
+  A compressor can use a [=shorthand block=] for a [=known module=] to save the size of the module,
+  at the cost of an [=unsupported failure=] in a decompressor that doesn't know it.
   A module given in full can be read by any decompressor with a WebAssembly engine.
 </div>
 
 <div class=note>
   A decompressor chooses how to apply each module, and none of the choices requires translating modules to native code.
-  For a module whose [=module hash=] it knows, such as a [=registered module=] at [=level 1=], it can either:
+  For a module whose [=module hash=] it knows, such as a [=known module=] at [=level 1=], it can either:
 
   * apply an implementation of its own, which is the fastest but has to be made for every module known.
       Translating the module by automated means (e.g. wasm2c) is preferred to writing it anew,
@@ -2910,7 +2910,7 @@ in which case a [=resource failure=] occurs.
   * refuse to apply it, failing with a [=resource failure=], unless it is at [=level 2=]; or
   * instantiate it with a WebAssembly engine in a sandbox, as untrusted code ([[#security-considerations]]).
 
-  For example, a decompressor at [=level 1=] needs neither an engine nor a sandbox if it implements every registered module natively,
+  For example, a decompressor at [=level 1=] needs neither an engine nor a sandbox if it implements every module it knows natively,
   and one at [=level 2=] needs both but no native implementation.
 </div>
 
@@ -3097,7 +3097,7 @@ Let |r| be the length of the [=split/recent locals=]:
     Then |next| becomes the greater of |next| and |i| + 1.
 
 <div class=note>
-  The streams are the inputs of the registered module `wasm-recons@1` in order ([[#modules-registry]]),
+  The streams are the inputs of the module `wasm-recons@1` of the reference implementation in order,
   which rebuilds a module the same way and checks its declared length too,
   so a compressor can make both from the same splitting.
   A compressor splits only the parts it can walk to their ends:
@@ -3670,7 +3670,7 @@ and an optional [=base=] |base|, which is an [=archive value=]:
         with [=block/data=] of every block taken as a [=byte sequence=] without parsing,
         and either the type of any of [=archive/blocks=] is [=critical=] and not defined by this specification,
         or any of [=archive/blocks=] is a [=shorthand block=] of 32 bytes of [=block/data=]
-        whose [=registered hash=] the decompressor doesn't know ([[#registered-blocks]]),
+        naming a dictionary or a module the decompressor doesn't know ([[#registered-blocks]]),
         return an [=unsupported failure=].
     3. <a class=req id=S49 href=#S49>S49</a>Parse |input| as the unencrypted archive structure ([[#unencrypted-archive]]) in its entirety.
         If it fails to parse, return an [=invalid archive=] failure.
@@ -4343,43 +4343,53 @@ Its data consists of the following:
 </div>
 
 <h3 id=registered-blocks>
-Registered dictionaries and modules</h3>
+Known dictionaries and modules</h3>
 
-A <dfn>registered dictionary</dfn> is an entry of the Aqueous Dictionaries Registry ([[#dictionaries-registry]]),
-and a <dfn>registered module</dfn> is an entry of the Aqueous Modules Registry ([[#modules-registry]]).
-Each entry is identified by its <dfn>registered hash</dfn>,
-the SHA-512/256 hash [[!FIPS180-4]] of its bytes:
-the [=decoded data=] of a dictionary block for a registered dictionary ([[#dictionary-block]]),
-and [=module/wasm_module=] for a registered module ([[#module-block]]).
+A decompressor may know dictionaries and modules by the SHA-512/256 hash [[!FIPS180-4]] of their bytes:
+the [=decoded data=] of a dictionary block, with its [=dict/has_entropy_tables=], for a <dfn>known dictionary</dfn> ([[#dictionary-block]]),
+and [=module/wasm_module=] for a <dfn>known module</dfn> ([[#module-block]]),
+whose bytes or an implementation of its own it has ([[#module-block]]).
+Which ones it knows is given by the decompressor and the program it is a part of,
+e.g. a self-extracting program carrying the modules of the archive it holds,
+and may include any of the following:
+
+* A <dfn>registered dictionary</dfn>, an entry of the Aqueous Dictionaries Registry ([[#dictionaries-registry]]).
+* A <dfn>registered module</dfn>, an entry of the Aqueous Modules Registry ([[#modules-registry]]).
+
+Each registry entry is identified by its <dfn>registered hash</dfn>, the SHA-512/256 hash of its bytes as above.
 
 Block 50<sub>16</sub> (a dictionary block) and block 60<sub>16</sub> (a module block) are <dfn>shorthand blocks</dfn>.
-The [=block/data=] of a shorthand block is a [=registered hash=] alone, 32 bytes long,
+The [=block/data=] of a shorthand block is a SHA-512/256 hash alone, 32 bytes long,
 instead of [=checksummed Zstandard data=],
-and the shorthand block stands for a block of the same kind whose decoded data is the bytes of that entry:
+and the shorthand block stands for a block of the same kind whose decoded data is the bytes the decompressor knows by that hash:
 
 * <a class=req id=S20 href=#S20>S20</a>[=block/size=] MUST be 32.
-* <a class=req id=S21 href=#S21>S21</a>The [=registered hash=] of block 50<sub>16</sub> MUST be that of a [=registered dictionary=],
+* <a class=req id=S78 href=#S78>S78</a>The hash of block 50<sub>16</sub> names a [=known dictionary=],
     which also gives [=dict/has_entropy_tables=],
-    and that of block 60<sub>16</sub> MUST be that of a [=registered module=].
-* <a class=req id=S22 href=#S22>S22</a>If the decompressor doesn't know the entry of the [=registered hash=] in the corresponding registry,
+    and that of block 60<sub>16</sub> a [=known module=].
+* <a class=req id=S22 href=#S22>S22</a>If the decompressor doesn't know a dictionary or a module of the hash, respectively,
     an [=unsupported failure=] occurs ([[#interpretation]]).
 * <a class=req id=S23 href=#S23>S23</a>A shorthand block is otherwise the same as the dictionary or module block it stands for,
     e.g. in indexing, [[#block-order|block order]] and [=mirror blocks=].
 
-<a class=req id=S24 href=#S24>S24</a>The two registries share the hash function but not the entries,
-and a shorthand block is resolved only against the registry of its own kind.
-Knowing an entry of one registry never makes a decompressor know an entry of the other:
-in particular, the hash of a registered module in block 50<sub>16</sub> doesn't denote a dictionary of the module's bytes,
-unless the same bytes are separately registered as a dictionary, in which case they are two unrelated entries.
+<a class=req id=S24 href=#S24>S24</a>Known dictionaries and modules are apart, though named by the same hash function,
+and a shorthand block names only one of its own kind.
+Knowing a module never makes a decompressor know a dictionary:
+in particular, the hash of a known module in block 50<sub>16</sub> doesn't name a dictionary of the module's bytes,
+unless the decompressor also knows the same bytes as a dictionary, in which case they are unrelated.
 
-A shorthand block has no checksum, and the [=registered hash=] is only looked up and never verified.
-Therefore damage to the hash can't be distinguished from a hash that was never registered,
+A shorthand block has no checksum, and its hash is only looked up and never verified.
+Therefore damage to the hash can't be distinguished from a hash not known,
 and both result in an [=unsupported failure=] rather than an [=invalid archive=] failure.
+
+An archive with a shorthand block can be read only by a decompressor knowing what it names.
+Conforming compressors SHOULD NOT write a shorthand block unless the decompressors meant to read the archive are known to know it,
+e.g. the self-extracting program it is written for.
 
 <div class=note>
   Registry entries are never modified or removed, so a [=registered hash=] keeps denoting the same bytes,
   and a decompressor may know only some of the entries.
-  Keeping the registries apart lets a decompressor carry a native implementation of a registered module
+  Keeping known dictionaries and modules apart lets a decompressor carry a native implementation of a module
   ([[#module-block]]) instead of its bytes, which it couldn't if the hash could also denote a dictionary.
   A damaged hash is found as unknown with an overwhelming probability,
   and a [=mirror block=] of the shorthand block can recover it.
@@ -4537,10 +4547,10 @@ and SHOULD make it a [=mirrored archive=].
   Other blocks always have checksums, so an archive conforming to the archival profile
   detects any damage to the content of a file by its decompression alone.
   Whether an archive conforms can be determined from block types and formula blocks, without decompressing data blocks.
-  An archive conforming to the archival profile depends on nothing outside itself, neither a [=base=] nor the registries,
-  so that it can be read by a decompressor at [=level 2=] ([[#conformance-levels]]) that knows no registry entry.
-  It may still use modules not registered,
-  which a decompressor at a lower level may refuse to apply.
+  An archive conforming to the archival profile depends on nothing outside itself,
+  neither a [=base=] nor the dictionaries and modules a decompressor knows ([[#registered-blocks]]),
+  so that it can be read by a decompressor at [=level 2=] ([[#conformance-levels]]) that knows none.
+  It may still use modules that a decompressor at a lower level refuses to apply.
 </div>
 
 <h2 id=extraction>
@@ -4662,11 +4672,11 @@ Conformance levels</h3>
 A conforming decompressor has a <dfn>conformance level</dfn>,
 one of the following according to the modules ([[#modules]]) it applies:
 
-: <a class=req id=G1 href=#G1 title="the modules of each level">G1</a><dfn>Level 0</dfn>
+: <a class=req id=G8 href=#G8 title="the modules of each level">G8</a><dfn>Level 0</dfn>
 :: Applies no module.
 : <dfn>Level 1</dfn>
-:: Applies every [=registered module=], i.e. every module whose [=module hash=] is the [=registered hash=]
-    of an entry of the Aqueous Modules Registry ([[#modules-registry]]), and no other module.
+:: Applies every [=known module=], i.e. every module whose [=module hash=] the decompressor knows ([[#registered-blocks]]),
+    including every [=registered module=], and no other module.
 : <dfn>Level 2</dfn>
 :: Applies every module.
 
@@ -4679,7 +4689,7 @@ e.g. a decompressor at [=level 0=] still reads formula blocks without [[#insn-ap
 
 <div class=note>
   A decompressor at [=level 0=] or [=level 1=] never runs untrusted code.
-  A module registered after a decompressor at [=level 1=] was made is not known to it,
+  A module registered after a decompressor at [=level 1=] was made is not known to it unless given otherwise,
   which results in an [=unsupported failure=] if the module is given by a [=shorthand block=]
   and in a [=resource failure=] otherwise, until the decompressor is updated.
   See [[#module-block]] for how each level can apply its modules.
@@ -5096,539 +5106,9 @@ since archives refer to it only by its hash.
 An entry is never shared with the Aqueous Dictionaries Registry ([[#dictionaries-registry]]),
 even when both have the same data.</p>
 
-<p>The initial contents of the registry are the modules built by the reference implementation of this document,
-as follows, linking the data (D) and the reference (R) of each entry:</p>
-
-<table class=data>
-  <thead>
-    <tr>
-      <th>Hash
-      <th>Name
-      <th>Links
-  </thead>
-  <tbody>
-    <tr>
-      <td><code>0340b07c9796f035362f3dcc6689a8a8958de3dd2bdbf9263a4ebd57bb74bbb9</code>
-      <td>ac3-recons@1
-      <td><a href="https://github.com/lifthrasiir/aqueous/raw/main/crates/aqr-modules/wasm/ac3-recons.wasm" title="crates/aqr-modules/wasm/ac3-recons.wasm">D</a>
-        <a href="https://github.com/lifthrasiir/aqueous/blob/main/codecs/aqr-ac3/FORMAT.md" title="codecs/aqr-ac3/FORMAT.md">R</a>
-    <tr>
-      <td><code>faaf107c60de970665b99e4c85f27aec26a6c1cad0202867aa978920039a0460</code>
-      <td>arsc-recons@1
-      <td><a href="https://github.com/lifthrasiir/aqueous/raw/main/crates/aqr-modules/wasm/arsc-recons.wasm" title="crates/aqr-modules/wasm/arsc-recons.wasm">D</a>
-        <a href="https://github.com/lifthrasiir/aqueous/blob/main/codecs/aqr-arsc/FORMAT.md" title="codecs/aqr-arsc/FORMAT.md">R</a>
-    <tr>
-      <td><code>e1488cd5207bc0779a307b34ba93630a465cc2ca903fb2c99f4e338321ec089d</code>
-      <td>asar-recons@1
-      <td><a href="https://github.com/lifthrasiir/aqueous/raw/main/crates/aqr-modules/wasm/asar-recons.wasm" title="crates/aqr-modules/wasm/asar-recons.wasm">D</a>
-        <a href="https://github.com/lifthrasiir/aqueous/blob/main/codecs/aqr-asar/FORMAT.md" title="codecs/aqr-asar/FORMAT.md">R</a>
-    <tr>
-      <td><code>1f9ce142e87dd95e1d93f5878f6fa83a1d51632c97dc6c6731a0f86e97f9e18a</code>
-      <td>astc-recons@1
-      <td><a href="https://github.com/lifthrasiir/aqueous/raw/main/crates/aqr-modules/wasm/astc-recons.wasm" title="crates/aqr-modules/wasm/astc-recons.wasm">D</a>
-        <a href="https://github.com/lifthrasiir/aqueous/blob/main/codecs/aqr-tex/FORMAT.md" title="codecs/aqr-tex/FORMAT.md">R</a>
-    <tr>
-      <td><code>0155e78151348970a5bf809be7685d4de8f6af6ffd847ae69d6cc6bf7bb9751e</code>
-      <td>azo-recons@1
-      <td><a href="https://github.com/lifthrasiir/aqueous/raw/main/crates/aqr-modules/wasm/azo-recons.wasm" title="crates/aqr-modules/wasm/azo-recons.wasm">D</a>
-        <a href="https://github.com/lifthrasiir/aqueous/blob/main/codecs/aqr-azo/FORMAT.md" title="codecs/aqr-azo/FORMAT.md">R</a>
-    <tr>
-      <td><code>e33ddb74d885e215d86f56a52d2845ddc4ef9ef12090ee8c920bc205423d4a09</code>
-      <td>b2t-recons-quopri@1
-      <td><a href="https://github.com/lifthrasiir/aqueous/raw/main/crates/aqr-modules/wasm/b2t-recons-quopri.wasm" title="crates/aqr-modules/wasm/b2t-recons-quopri.wasm">D</a>
-        <a href="https://github.com/lifthrasiir/aqueous/blob/main/codecs/aqr-b2t/FORMAT.md" title="codecs/aqr-b2t/FORMAT.md">R</a>
-    <tr>
-      <td><code>c586cd2eb9ea405891552c5b2ef82d6ec1c4263c3df041744f419220dc3f0599</code>
-      <td>b2t-recons@1
-      <td><a href="https://github.com/lifthrasiir/aqueous/raw/main/crates/aqr-modules/wasm/b2t-recons.wasm" title="crates/aqr-modules/wasm/b2t-recons.wasm">D</a>
-        <a href="https://github.com/lifthrasiir/aqueous/blob/main/codecs/aqr-b2t/FORMAT.md" title="codecs/aqr-b2t/FORMAT.md">R</a>
-    <tr>
-      <td><code>76503b37957e72a2bed3dc429f36688ed0e1a9a9241dd04f73e878b198a83426</code>
-      <td>bc6h-recons@1
-      <td><a href="https://github.com/lifthrasiir/aqueous/raw/main/crates/aqr-modules/wasm/bc6h-recons.wasm" title="crates/aqr-modules/wasm/bc6h-recons.wasm">D</a>
-        <a href="https://github.com/lifthrasiir/aqueous/blob/main/codecs/aqr-tex/FORMAT.md" title="codecs/aqr-tex/FORMAT.md">R</a>
-    <tr>
-      <td><code>ef240ad277f01b4b90e17ebe60524000c40f07143c0835138e746cf7e238b651</code>
-      <td>bc7-recons@1
-      <td><a href="https://github.com/lifthrasiir/aqueous/raw/main/crates/aqr-modules/wasm/bc7-recons.wasm" title="crates/aqr-modules/wasm/bc7-recons.wasm">D</a>
-        <a href="https://github.com/lifthrasiir/aqueous/blob/main/codecs/aqr-tex/FORMAT.md" title="codecs/aqr-tex/FORMAT.md">R</a>
-    <tr>
-      <td><code>8f3fd3dbf3966a8ecb590084559a4f93bdde14b6a9a50ad4f313e04bffc07dd9</code>
-      <td>bcj-arm@2
-      <td><a href="https://github.com/lifthrasiir/aqueous/raw/main/crates/aqr-modules/wasm/bcj-arm.wasm" title="crates/aqr-modules/wasm/bcj-arm.wasm">D</a>
-        <a href="https://github.com/lifthrasiir/aqueous/blob/main/codecs/aqr-bcj/FORMAT.md" title="codecs/aqr-bcj/FORMAT.md">R</a>
-    <tr>
-      <td><code>3e41f707a7655fa019757b913785a462b53e109e6257030e8c279a5156f9dc80</code>
-      <td>bcj-arm64@2
-      <td><a href="https://github.com/lifthrasiir/aqueous/raw/main/crates/aqr-modules/wasm/bcj-arm64.wasm" title="crates/aqr-modules/wasm/bcj-arm64.wasm">D</a>
-        <a href="https://github.com/lifthrasiir/aqueous/blob/main/codecs/aqr-bcj/FORMAT.md" title="codecs/aqr-bcj/FORMAT.md">R</a>
-    <tr>
-      <td><code>c073da28c681d39cb1acbe0c90ecafb8cf81baf86b2b916ab1fd251c1e787bde</code>
-      <td>bcj-armthumb@2
-      <td><a href="https://github.com/lifthrasiir/aqueous/raw/main/crates/aqr-modules/wasm/bcj-armthumb.wasm" title="crates/aqr-modules/wasm/bcj-armthumb.wasm">D</a>
-        <a href="https://github.com/lifthrasiir/aqueous/blob/main/codecs/aqr-bcj/FORMAT.md" title="codecs/aqr-bcj/FORMAT.md">R</a>
-    <tr>
-      <td><code>2d07cd639eadb1f671367f73a37ef64270dc4e1b324604832ea22cb5194bb9c2</code>
-      <td>bcj-delta@1
-      <td><a href="https://github.com/lifthrasiir/aqueous/raw/main/crates/aqr-modules/wasm/bcj-delta.wasm" title="crates/aqr-modules/wasm/bcj-delta.wasm">D</a>
-        <a href="https://github.com/lifthrasiir/aqueous/blob/main/codecs/aqr-bcj/FORMAT.md" title="codecs/aqr-bcj/FORMAT.md">R</a>
-    <tr>
-      <td><code>8c7843bcff41125e0bca042bd2ca518cfbf6641114c287318a688b71d7370f04</code>
-      <td>bcj-ia64@2
-      <td><a href="https://github.com/lifthrasiir/aqueous/raw/main/crates/aqr-modules/wasm/bcj-ia64.wasm" title="crates/aqr-modules/wasm/bcj-ia64.wasm">D</a>
-        <a href="https://github.com/lifthrasiir/aqueous/blob/main/codecs/aqr-bcj/FORMAT.md" title="codecs/aqr-bcj/FORMAT.md">R</a>
-    <tr>
-      <td><code>0c153b210a4aecf9edff3d3f828beb61726857d58d231025bd78a838983db0b8</code>
-      <td>bcj-powerpc@2
-      <td><a href="https://github.com/lifthrasiir/aqueous/raw/main/crates/aqr-modules/wasm/bcj-powerpc.wasm" title="crates/aqr-modules/wasm/bcj-powerpc.wasm">D</a>
-        <a href="https://github.com/lifthrasiir/aqueous/blob/main/codecs/aqr-bcj/FORMAT.md" title="codecs/aqr-bcj/FORMAT.md">R</a>
-    <tr>
-      <td><code>6f99ba289eb005969ed4292d66da6e630b8ea3de3906ac634a68e8ba9e7f71b1</code>
-      <td>bcj-riscv@2
-      <td><a href="https://github.com/lifthrasiir/aqueous/raw/main/crates/aqr-modules/wasm/bcj-riscv.wasm" title="crates/aqr-modules/wasm/bcj-riscv.wasm">D</a>
-        <a href="https://github.com/lifthrasiir/aqueous/blob/main/codecs/aqr-bcj/FORMAT.md" title="codecs/aqr-bcj/FORMAT.md">R</a>
-    <tr>
-      <td><code>908cb8d3f0802b9d6aeb1cc9770414945be8534118f4d60095c4450d4521630f</code>
-      <td>bcj-sparc@2
-      <td><a href="https://github.com/lifthrasiir/aqueous/raw/main/crates/aqr-modules/wasm/bcj-sparc.wasm" title="crates/aqr-modules/wasm/bcj-sparc.wasm">D</a>
-        <a href="https://github.com/lifthrasiir/aqueous/blob/main/codecs/aqr-bcj/FORMAT.md" title="codecs/aqr-bcj/FORMAT.md">R</a>
-    <tr>
-      <td><code>e844d7465f87c75072153637f3af2923608688c6b281ceea6a46684a251bc19c</code>
-      <td>bcj-swap2@1
-      <td><a href="https://github.com/lifthrasiir/aqueous/raw/main/crates/aqr-modules/wasm/bcj-swap2.wasm" title="crates/aqr-modules/wasm/bcj-swap2.wasm">D</a>
-        <a href="https://github.com/lifthrasiir/aqueous/blob/main/codecs/aqr-bcj/FORMAT.md" title="codecs/aqr-bcj/FORMAT.md">R</a>
-    <tr>
-      <td><code>333a88f38b91e85050069df2537d7d127cfc531ed2e56c90d24a88b028915df3</code>
-      <td>bcj-swap4@1
-      <td><a href="https://github.com/lifthrasiir/aqueous/raw/main/crates/aqr-modules/wasm/bcj-swap4.wasm" title="crates/aqr-modules/wasm/bcj-swap4.wasm">D</a>
-        <a href="https://github.com/lifthrasiir/aqueous/blob/main/codecs/aqr-bcj/FORMAT.md" title="codecs/aqr-bcj/FORMAT.md">R</a>
-    <tr>
-      <td><code>bc5de18653206afc1c83a8179acbb9b04463cf4e62b23269b5d6fcd56f4557a7</code>
-      <td>bcj-x86@2
-      <td><a href="https://github.com/lifthrasiir/aqueous/raw/main/crates/aqr-modules/wasm/bcj-x86.wasm" title="crates/aqr-modules/wasm/bcj-x86.wasm">D</a>
-        <a href="https://github.com/lifthrasiir/aqueous/blob/main/codecs/aqr-bcj/FORMAT.md" title="codecs/aqr-bcj/FORMAT.md">R</a>
-    <tr>
-      <td><code>4c223c70286d04e9b4c63344706de56a40dd85d3f21bec10cca3ebf49f8f998a</code>
-      <td>bcj2@2
-      <td><a href="https://github.com/lifthrasiir/aqueous/raw/main/crates/aqr-modules/wasm/bcj2.wasm" title="crates/aqr-modules/wasm/bcj2.wasm">D</a>
-        <a href="https://github.com/lifthrasiir/aqueous/blob/main/codecs/aqr-bcj/FORMAT.md" title="codecs/aqr-bcj/FORMAT.md">R</a>
-    <tr>
-      <td><code>b98f80b8eba16ce41d9cfc577cbbd297a691bb845484266d2b16575fa07b9e83</code>
-      <td>bcn-recons@1
-      <td><a href="https://github.com/lifthrasiir/aqueous/raw/main/crates/aqr-modules/wasm/bcn-recons.wasm" title="crates/aqr-modules/wasm/bcn-recons.wasm">D</a>
-        <a href="https://github.com/lifthrasiir/aqueous/blob/main/codecs/aqr-tex/FORMAT.md" title="codecs/aqr-tex/FORMAT.md">R</a>
-    <tr>
-      <td><code>bc7e3751cff6f7912ff2d3d8f026b04be2b7210087384e7e2ae40b4fbcd6d29e</code>
-      <td>bundle-recons@2
-      <td><a href="https://github.com/lifthrasiir/aqueous/raw/main/crates/aqr-modules/wasm/bundle-recons.wasm" title="crates/aqr-modules/wasm/bundle-recons.wasm">D</a>
-        <a href="https://github.com/lifthrasiir/aqueous/blob/main/codecs/aqr-bundle/FORMAT.md" title="codecs/aqr-bundle/FORMAT.md">R</a>
-    <tr>
-      <td><code>76b6880cf027967acad5ad7434de59a100adfd6b17269b2bb2648d6ff2bb1b45</code>
-      <td>bvx-recons@2
-      <td><a href="https://github.com/lifthrasiir/aqueous/raw/main/crates/aqr-modules/wasm/bvx-recons.wasm" title="crates/aqr-modules/wasm/bvx-recons.wasm">D</a>
-        <a href="https://github.com/lifthrasiir/aqueous/blob/main/codecs/aqr-bvx/FORMAT.md" title="codecs/aqr-bvx/FORMAT.md">R</a>
-    <tr>
-      <td><code>4fb20ee608bbe840fe3d943fc73279f3283994f591a1f1911b730c89dfa3e554</code>
-      <td>bz2-alz-recons@2
-      <td><a href="https://github.com/lifthrasiir/aqueous/raw/main/crates/aqr-modules/wasm/bz2-alz-recons.wasm" title="crates/aqr-modules/wasm/bz2-alz-recons.wasm">D</a>
-        <a href="https://github.com/lifthrasiir/aqueous/blob/main/codecs/aqr-bz2/FORMAT.md" title="codecs/aqr-bz2/FORMAT.md">R</a>
-    <tr>
-      <td><code>05b7063a2d3c99f212239d6d323124540eecb39f8f152a3d61848ed548e409f5</code>
-      <td>bz2-recons@2
-      <td><a href="https://github.com/lifthrasiir/aqueous/raw/main/crates/aqr-modules/wasm/bz2-recons.wasm" title="crates/aqr-modules/wasm/bz2-recons.wasm">D</a>
-        <a href="https://github.com/lifthrasiir/aqueous/blob/main/codecs/aqr-bz2/FORMAT.md" title="codecs/aqr-bz2/FORMAT.md">R</a>
-    <tr>
-      <td><code>10801864cb68ddba6ecce2f7063834a25f054b6fc43b92f83e03535877f47b18</code>
-      <td>clip-recons@3
-      <td><a href="https://github.com/lifthrasiir/aqueous/raw/main/crates/aqr-modules/wasm/clip-recons.wasm" title="crates/aqr-modules/wasm/clip-recons.wasm">D</a>
-        <a href="https://github.com/lifthrasiir/aqueous/blob/main/codecs/aqr-clip/FORMAT.md" title="codecs/aqr-clip/FORMAT.md">R</a>
-    <tr>
-      <td><code>f3248cfefcac3fac837ad9dc2e2ba475bc48c164601e48ef9fb80ba335f74f36</code>
-      <td>dex-recons@2
-      <td><a href="https://github.com/lifthrasiir/aqueous/raw/main/crates/aqr-modules/wasm/dex-recons.wasm" title="crates/aqr-modules/wasm/dex-recons.wasm">D</a>
-        <a href="https://github.com/lifthrasiir/aqueous/blob/main/codecs/aqr-dex/FORMAT.md" title="codecs/aqr-dex/FORMAT.md">R</a>
-    <tr>
-      <td><code>da161fe1d25bf427e996c4a4a8e242c98e88a46f25f0934cfb7b20f463bcf8ec</code>
-      <td>dh-lods@1
-      <td><a href="https://github.com/lifthrasiir/aqueous/raw/main/crates/aqr-modules/wasm/dh-lods.wasm" title="crates/aqr-modules/wasm/dh-lods.wasm">D</a>
-        <a href="https://github.com/lifthrasiir/aqueous/blob/main/codecs/aqr-minecraft/FORMAT.md" title="codecs/aqr-minecraft/FORMAT.md">R</a>
-    <tr>
-      <td><code>e12a7755150abd4d519f61f5acd47851721269e4b135324e982ba5a4d3aff7a2</code>
-      <td>div3-recons@3
-      <td><a href="https://github.com/lifthrasiir/aqueous/raw/main/crates/aqr-modules/wasm/div3-recons.wasm" title="crates/aqr-modules/wasm/div3-recons.wasm">D</a>
-        <a href="https://github.com/lifthrasiir/aqueous/blob/main/codecs/aqr-div3/FORMAT.md" title="codecs/aqr-div3/FORMAT.md">R</a>
-    <tr>
-      <td><code>ab66f2ea4aac7cda80980ff50e21496bd34915c9553c597d1c43af4a98fb1262</code>
-      <td>dwarf-apple@1
-      <td><a href="https://github.com/lifthrasiir/aqueous/raw/main/crates/aqr-modules/wasm/dwarf-apple.wasm" title="crates/aqr-modules/wasm/dwarf-apple.wasm">D</a>
-        <a href="https://github.com/lifthrasiir/aqueous/blob/main/codecs/aqr-dwarf/FORMAT.md" title="codecs/aqr-dwarf/FORMAT.md">R</a>
-    <tr>
-      <td><code>787e97944ad016fd870b514be3f2789e0bbeb9e9ed9f8b7fd44abff6d37d4574</code>
-      <td>dwarf-info@2
-      <td><a href="https://github.com/lifthrasiir/aqueous/raw/main/crates/aqr-modules/wasm/dwarf-info.wasm" title="crates/aqr-modules/wasm/dwarf-info.wasm">D</a>
-        <a href="https://github.com/lifthrasiir/aqueous/blob/main/codecs/aqr-dwarf/FORMAT.md" title="codecs/aqr-dwarf/FORMAT.md">R</a>
-    <tr>
-      <td><code>0f4045ace055a05a01ba83d91f3affa7474af29fa974c693a4874f35490d0ae7</code>
-      <td>etc-recons@1
-      <td><a href="https://github.com/lifthrasiir/aqueous/raw/main/crates/aqr-modules/wasm/etc-recons.wasm" title="crates/aqr-modules/wasm/etc-recons.wasm">D</a>
-        <a href="https://github.com/lifthrasiir/aqueous/blob/main/codecs/aqr-tex/FORMAT.md" title="codecs/aqr-tex/FORMAT.md">R</a>
-    <tr>
-      <td><code>dbd3de347ffd906cc61c0b1a1fb685e7f1b47c71d2833e00e0c41e16599be597</code>
-      <td>exe-recons/arm64-delta@1
-      <td><a href="https://github.com/lifthrasiir/aqueous/raw/main/crates/aqr-modules/wasm/exe-recons-arm64-delta.wasm" title="crates/aqr-modules/wasm/exe-recons-arm64-delta.wasm">D</a>
-        <a href="https://github.com/lifthrasiir/aqueous/blob/main/codecs/aqr-exe/FORMAT.md" title="codecs/aqr-exe/FORMAT.md">R</a>
-    <tr>
-      <td><code>465a349b04736a5d34715cd5217ce5e8665feac7905b245eaeb736dad856d291</code>
-      <td>exe-recons/arm64-remap@1
-      <td><a href="https://github.com/lifthrasiir/aqueous/raw/main/crates/aqr-modules/wasm/exe-recons-arm64-remap.wasm" title="crates/aqr-modules/wasm/exe-recons-arm64-remap.wasm">D</a>
-        <a href="https://github.com/lifthrasiir/aqueous/blob/main/codecs/aqr-exe/FORMAT.md" title="codecs/aqr-exe/FORMAT.md">R</a>
-    <tr>
-      <td><code>78cf95749c7f980cd31edf253aa36afb8bc753cf530eb226fd1a3c5c86e80ae3</code>
-      <td>exe-recons/arm64@2
-      <td><a href="https://github.com/lifthrasiir/aqueous/raw/main/crates/aqr-modules/wasm/exe-recons-arm64.wasm" title="crates/aqr-modules/wasm/exe-recons-arm64.wasm">D</a>
-        <a href="https://github.com/lifthrasiir/aqueous/blob/main/codecs/aqr-exe/FORMAT.md" title="codecs/aqr-exe/FORMAT.md">R</a>
-    <tr>
-      <td><code>be9df7c3bc994a855d72983b81d5d48d567a82a1f3f4336438dd72962c8f9afd</code>
-      <td>exe-recons/cil@1
-      <td><a href="https://github.com/lifthrasiir/aqueous/raw/main/crates/aqr-modules/wasm/exe-recons-cil.wasm" title="crates/aqr-modules/wasm/exe-recons-cil.wasm">D</a>
-        <a href="https://github.com/lifthrasiir/aqueous/blob/main/codecs/aqr-exe/FORMAT.md" title="codecs/aqr-exe/FORMAT.md">R</a>
-    <tr>
-      <td><code>85de1c244f9ca7ae68395320117abebe8825a750c063d0e6cf91555a885f3899</code>
-      <td>exe-recons/macho-codesign@2
-      <td><a href="https://github.com/lifthrasiir/aqueous/raw/main/crates/aqr-modules/wasm/exe-recons-macho-codesign.wasm" title="crates/aqr-modules/wasm/exe-recons-macho-codesign.wasm">D</a>
-        <a href="https://github.com/lifthrasiir/aqueous/blob/main/codecs/aqr-exe/FORMAT.md" title="codecs/aqr-exe/FORMAT.md">R</a>
-    <tr>
-      <td><code>d256bcb992b46b1de858ace1e256889192beb6627ee1514b16f23390c70df4cf</code>
-      <td>exe-recons/macho-symtab@1
-      <td><a href="https://github.com/lifthrasiir/aqueous/raw/main/crates/aqr-modules/wasm/exe-recons-macho-symtab.wasm" title="crates/aqr-modules/wasm/exe-recons-macho-symtab.wasm">D</a>
-        <a href="https://github.com/lifthrasiir/aqueous/blob/main/codecs/aqr-exe/FORMAT.md" title="codecs/aqr-exe/FORMAT.md">R</a>
-    <tr>
-      <td><code>e23813c0ba138b3925b0e5144aed3c42b27560af2d1d28931ddbf0bdff8b6795</code>
-      <td>exe-recons/pe-reloc@3
-      <td><a href="https://github.com/lifthrasiir/aqueous/raw/main/crates/aqr-modules/wasm/exe-recons-pe-reloc.wasm" title="crates/aqr-modules/wasm/exe-recons-pe-reloc.wasm">D</a>
-        <a href="https://github.com/lifthrasiir/aqueous/blob/main/codecs/aqr-exe/FORMAT.md" title="codecs/aqr-exe/FORMAT.md">R</a>
-    <tr>
-      <td><code>a8d092a4eee443f92f6a14537ef0e1637300105516106fa860bdecbf51868aad</code>
-      <td>exe-recons/x86-remap@2
-      <td><a href="https://github.com/lifthrasiir/aqueous/raw/main/crates/aqr-modules/wasm/exe-recons-x86-remap.wasm" title="crates/aqr-modules/wasm/exe-recons-x86-remap.wasm">D</a>
-        <a href="https://github.com/lifthrasiir/aqueous/blob/main/codecs/aqr-exe/FORMAT.md" title="codecs/aqr-exe/FORMAT.md">R</a>
-    <tr>
-      <td><code>1ecc85b704093e11c8daa5024468bafb4d4496fc52e3ecf016cfd10af0c51581</code>
-      <td>exe-recons/x86@6
-      <td><a href="https://github.com/lifthrasiir/aqueous/raw/main/crates/aqr-modules/wasm/exe-recons-x86.wasm" title="crates/aqr-modules/wasm/exe-recons-x86.wasm">D</a>
-        <a href="https://github.com/lifthrasiir/aqueous/blob/main/codecs/aqr-exe/FORMAT.md" title="codecs/aqr-exe/FORMAT.md">R</a>
-    <tr>
-      <td><code>3e24ee2f6af1d4a1aeab02a6ff46ed13f2ca7d94c8ce806e6de8bbd93d21b657</code>
-      <td>fasta-recons@3
-      <td><a href="https://github.com/lifthrasiir/aqueous/raw/main/crates/aqr-modules/wasm/fasta-recons.wasm" title="crates/aqr-modules/wasm/fasta-recons.wasm">D</a>
-        <a href="https://github.com/lifthrasiir/aqueous/blob/main/codecs/aqr-fasta/FORMAT.md" title="codecs/aqr-fasta/FORMAT.md">R</a>
-    <tr>
-      <td><code>20a656984d70844d4658cb62af20d2437d100e2e174e8ac4bb58a6301f4a5a27</code>
-      <td>fits-recons-image@1
-      <td><a href="https://github.com/lifthrasiir/aqueous/raw/main/crates/aqr-modules/wasm/fits-recons-image.wasm" title="crates/aqr-modules/wasm/fits-recons-image.wasm">D</a>
-        <a href="https://github.com/lifthrasiir/aqueous/blob/main/codecs/aqr-fits/FORMAT.md" title="codecs/aqr-fits/FORMAT.md">R</a>
-    <tr>
-      <td><code>5ccaa3f93e4296657a8a325e839804777fe8976d7f301859b079109d3bb6e622</code>
-      <td>fits-recons-rice@1
-      <td><a href="https://github.com/lifthrasiir/aqueous/raw/main/crates/aqr-modules/wasm/fits-recons-rice.wasm" title="crates/aqr-modules/wasm/fits-recons-rice.wasm">D</a>
-        <a href="https://github.com/lifthrasiir/aqueous/blob/main/codecs/aqr-fits/FORMAT.md" title="codecs/aqr-fits/FORMAT.md">R</a>
-    <tr>
-      <td><code>aa24b0e80a0856cdc07a600f5023252f7578c66e94c0ac355efd434f85ecd49e</code>
-      <td>fits-recons-table@1
-      <td><a href="https://github.com/lifthrasiir/aqueous/raw/main/crates/aqr-modules/wasm/fits-recons-table.wasm" title="crates/aqr-modules/wasm/fits-recons-table.wasm">D</a>
-        <a href="https://github.com/lifthrasiir/aqueous/blob/main/codecs/aqr-fits/FORMAT.md" title="codecs/aqr-fits/FORMAT.md">R</a>
-    <tr>
-      <td><code>aa97573c837535f13116bac13bf4c0351fede25ffef24be8e8f83c1aecb9362f</code>
-      <td>flac-recons@5
-      <td><a href="https://github.com/lifthrasiir/aqueous/raw/main/crates/aqr-modules/wasm/flac-recons.wasm" title="crates/aqr-modules/wasm/flac-recons.wasm">D</a>
-        <a href="https://github.com/lifthrasiir/aqueous/blob/main/codecs/aqr-flac/FORMAT.md" title="codecs/aqr-flac/FORMAT.md">R</a>
-    <tr>
-      <td><code>8f636ea534d9114fac5504a9922d4dcc999e8a660dc9ecc2885f5459fd10e813</code>
-      <td>flate-inflate@1
-      <td><a href="https://github.com/lifthrasiir/aqueous/raw/main/crates/aqr-modules/wasm/flate-inflate.wasm" title="crates/aqr-modules/wasm/flate-inflate.wasm">D</a>
-        <a href="https://github.com/lifthrasiir/aqueous/blob/main/codecs/aqr-flate/FORMAT.md" title="codecs/aqr-flate/FORMAT.md">R</a>
-    <tr>
-      <td><code>0d9c3915d888717ee2b56a1050939411a5869c300db589001cd07963be8b5299</code>
-      <td>flate-set@5
-      <td><a href="https://github.com/lifthrasiir/aqueous/raw/main/crates/aqr-modules/wasm/flate-set.wasm" title="crates/aqr-modules/wasm/flate-set.wasm">D</a>
-        <a href="https://github.com/lifthrasiir/aqueous/blob/main/codecs/aqr-flate/FORMAT.md" title="codecs/aqr-flate/FORMAT.md">R</a>
-    <tr>
-      <td><code>8f53a39d83da2c850989320f0f64709ceaec9d8d4046c03258cf776a9b496288</code>
-      <td>gif-recons@2
-      <td><a href="https://github.com/lifthrasiir/aqueous/raw/main/crates/aqr-modules/wasm/gif-recons.wasm" title="crates/aqr-modules/wasm/gif-recons.wasm">D</a>
-        <a href="https://github.com/lifthrasiir/aqueous/blob/main/codecs/aqr-gif/FORMAT.md" title="codecs/aqr-gif/FORMAT.md">R</a>
-    <tr>
-      <td><code>d7cd04da761d4b79f181894a2c67f24f857762afc415beb907cfc7c234533ab2</code>
-      <td>git-pack-index-recons@2
-      <td><a href="https://github.com/lifthrasiir/aqueous/raw/main/crates/aqr-modules/wasm/git-pack-index-recons.wasm" title="crates/aqr-modules/wasm/git-pack-index-recons.wasm">D</a>
-        <a href="https://github.com/lifthrasiir/aqueous/blob/main/codecs/aqr-git/FORMAT.md" title="codecs/aqr-git/FORMAT.md">R</a>
-    <tr>
-      <td><code>b7ae16ba012c44fd9881c4d01bf3059aecec77c9b72d9690e87babf9c503a563</code>
-      <td>git-pack-recons@2
-      <td><a href="https://github.com/lifthrasiir/aqueous/raw/main/crates/aqr-modules/wasm/git-pack-recons.wasm" title="crates/aqr-modules/wasm/git-pack-recons.wasm">D</a>
-        <a href="https://github.com/lifthrasiir/aqueous/blob/main/codecs/aqr-git/FORMAT.md" title="codecs/aqr-git/FORMAT.md">R</a>
-    <tr>
-      <td><code>b27ae068eec29a0ba689743f2765599f8a06845772aafd83effea86cb54b7951</code>
-      <td>gnu-gettext-recons@1
-      <td><a href="https://github.com/lifthrasiir/aqueous/raw/main/crates/aqr-modules/wasm/gnu-gettext-recons.wasm" title="crates/aqr-modules/wasm/gnu-gettext-recons.wasm">D</a>
-        <a href="https://github.com/lifthrasiir/aqueous/blob/main/codecs/aqr-gnu-gettext/FORMAT.md" title="codecs/aqr-gnu-gettext/FORMAT.md">R</a>
-    <tr>
-      <td><code>9234acad545b70a11c46bdc56e27be21a4c0314d20ecb23566d82be07a7cca04</code>
-      <td>hdf5-recons-float@1
-      <td><a href="https://github.com/lifthrasiir/aqueous/raw/main/crates/aqr-modules/wasm/hdf5-recons-float.wasm" title="crates/aqr-modules/wasm/hdf5-recons-float.wasm">D</a>
-        <a href="https://github.com/lifthrasiir/aqueous/blob/main/codecs/aqr-hdf5/FORMAT.md" title="codecs/aqr-hdf5/FORMAT.md">R</a>
-    <tr>
-      <td><code>e40a16c1e0f55ee94abfb9472a98112b29507d59ad89172d9cd6795ca9d6ea51</code>
-      <td>ima-recons@2
-      <td><a href="https://github.com/lifthrasiir/aqueous/raw/main/crates/aqr-modules/wasm/ima-recons.wasm" title="crates/aqr-modules/wasm/ima-recons.wasm">D</a>
-        <a href="https://github.com/lifthrasiir/aqueous/blob/main/codecs/aqr-ima/FORMAT.md" title="codecs/aqr-ima/FORMAT.md">R</a>
-    <tr>
-      <td><code>557f820cce081587adcfa218a3a9de9e0b20bd7cf0aa37735fc4e92fbe43c175</code>
-      <td>jpeg-lossless-recons@1
-      <td><a href="https://github.com/lifthrasiir/aqueous/raw/main/crates/aqr-modules/wasm/jpeg-lossless-recons.wasm" title="crates/aqr-modules/wasm/jpeg-lossless-recons.wasm">D</a>
-        <a href="https://github.com/lifthrasiir/aqueous/blob/main/codecs/aqr-jpeg/FORMAT.md" title="codecs/aqr-jpeg/FORMAT.md">R</a>
-    <tr>
-      <td><code>bc399e90ff8a4789a500aeb395991029b742fb6d419426a6393988067f188838</code>
-      <td>jpeg-recons@3
-      <td><a href="https://github.com/lifthrasiir/aqueous/raw/main/crates/aqr-modules/wasm/jpeg-recons.wasm" title="crates/aqr-modules/wasm/jpeg-recons.wasm">D</a>
-        <a href="https://github.com/lifthrasiir/aqueous/blob/main/codecs/aqr-jpeg/FORMAT.md" title="codecs/aqr-jpeg/FORMAT.md">R</a>
-    <tr>
-      <td><code>d1379510a62a8e5b41b4e394aa1ff0a7699a48fe7f0470d56e6a7a7bd631f7d8</code>
-      <td>jsonl-recons@2
-      <td><a href="https://github.com/lifthrasiir/aqueous/raw/main/crates/aqr-modules/wasm/jsonl-recons.wasm" title="crates/aqr-modules/wasm/jsonl-recons.wasm">D</a>
-        <a href="https://github.com/lifthrasiir/aqueous/blob/main/codecs/aqr-jsonl/FORMAT.md" title="codecs/aqr-jsonl/FORMAT.md">R</a>
-    <tr>
-      <td><code>e745c2292175052983f2ece3d4a529c4970436bc44341b500fc94a00a6ea5931</code>
-      <td>leveldb-recons@1
-      <td><a href="https://github.com/lifthrasiir/aqueous/raw/main/crates/aqr-modules/wasm/leveldb-recons.wasm" title="crates/aqr-modules/wasm/leveldb-recons.wasm">D</a>
-        <a href="https://github.com/lifthrasiir/aqueous/blob/main/codecs/aqr-snappy/FORMAT.md" title="codecs/aqr-snappy/FORMAT.md">R</a>
-    <tr>
-      <td><code>28f2d22eaae6c7175e6e7d56e357b42be53b000679258542d29ea19c2052ab25</code>
-      <td>lha-recons@2
-      <td><a href="https://github.com/lifthrasiir/aqueous/raw/main/crates/aqr-modules/wasm/lha-recons.wasm" title="crates/aqr-modules/wasm/lha-recons.wasm">D</a>
-        <a href="https://github.com/lifthrasiir/aqueous/blob/main/codecs/aqr-lha/FORMAT.md" title="codecs/aqr-lha/FORMAT.md">R</a>
-    <tr>
-      <td><code>5b602c335bfb01c9b5aa231c241922efcef2e8a00f30cd8ec87731c8ce0c6739</code>
-      <td>log-recons@1
-      <td><a href="https://github.com/lifthrasiir/aqueous/raw/main/crates/aqr-modules/wasm/log-recons.wasm" title="crates/aqr-modules/wasm/log-recons.wasm">D</a>
-        <a href="https://github.com/lifthrasiir/aqueous/blob/main/codecs/aqr-log/FORMAT.md" title="codecs/aqr-log/FORMAT.md">R</a>
-    <tr>
-      <td><code>b792dad11a5b170c135b782d4feb87954bf573b895dd0c8574e1ad229dab0757</code>
-      <td>lz4-recons@2
-      <td><a href="https://github.com/lifthrasiir/aqueous/raw/main/crates/aqr-modules/wasm/lz4-recons.wasm" title="crates/aqr-modules/wasm/lz4-recons.wasm">D</a>
-        <a href="https://github.com/lifthrasiir/aqueous/blob/main/codecs/aqr-lz4/FORMAT.md" title="codecs/aqr-lz4/FORMAT.md">R</a>
-    <tr>
-      <td><code>0a4aae3de201085372643b1d52ffc77cdfb377a7d5613d08223ff0989f5e86b4</code>
-      <td>lzma-decode@1
-      <td><a href="https://github.com/lifthrasiir/aqueous/raw/main/crates/aqr-modules/wasm/lzma-decode.wasm" title="crates/aqr-modules/wasm/lzma-decode.wasm">D</a>
-        <a href="https://github.com/lifthrasiir/aqueous/blob/main/codecs/aqr-lzma/FORMAT.md" title="codecs/aqr-lzma/FORMAT.md">R</a>
-    <tr>
-      <td><code>3e8fc43baf255f73b9cb90c512eb5795634d2d31560c07ae03e0cebec61ba8f0</code>
-      <td>lzma-recons@4
-      <td><a href="https://github.com/lifthrasiir/aqueous/raw/main/crates/aqr-modules/wasm/lzma-recons.wasm" title="crates/aqr-modules/wasm/lzma-recons.wasm">D</a>
-        <a href="https://github.com/lifthrasiir/aqueous/blob/main/codecs/aqr-lzma/FORMAT.md" title="codecs/aqr-lzma/FORMAT.md">R</a>
-    <tr>
-      <td><code>c579dbf1ad2c0f7a691421ba2bbd6f6212d3ede3636de21f9c3d33650115c891</code>
-      <td>lzma2-recons@3
-      <td><a href="https://github.com/lifthrasiir/aqueous/raw/main/crates/aqr-modules/wasm/lzma2-recons.wasm" title="crates/aqr-modules/wasm/lzma2-recons.wasm">D</a>
-        <a href="https://github.com/lifthrasiir/aqueous/blob/main/codecs/aqr-lzma/FORMAT.md" title="codecs/aqr-lzma/FORMAT.md">R</a>
-    <tr>
-      <td><code>29e34bd0632366da8f8a19f2c4ff07b0c9bc4101296ce2b083632a17c264e8b3</code>
-      <td>lznt1-recons@1
-      <td><a href="https://github.com/lifthrasiir/aqueous/raw/main/crates/aqr-modules/wasm/lznt1-recons.wasm" title="crates/aqr-modules/wasm/lznt1-recons.wasm">D</a>
-        <a href="https://github.com/lifthrasiir/aqueous/blob/main/codecs/aqr-lznt1/FORMAT.md" title="codecs/aqr-lznt1/FORMAT.md">R</a>
-    <tr>
-      <td><code>a9a9c84319d717df983dd3b56586d7b9ddfbbd16d0c3a856c7d96a759586c1a1</code>
-      <td>lzo-recons@1
-      <td><a href="https://github.com/lifthrasiir/aqueous/raw/main/crates/aqr-modules/wasm/lzo-recons.wasm" title="crates/aqr-modules/wasm/lzo-recons.wasm">D</a>
-        <a href="https://github.com/lifthrasiir/aqueous/blob/main/codecs/aqr-lzo/FORMAT.md" title="codecs/aqr-lzo/FORMAT.md">R</a>
-    <tr>
-      <td><code>2a357d92e82fa7dd6dc787f54fe6a49a8ff12c52a96dbda95ec296f0c5e245b3</code>
-      <td>lzx-recons@3
-      <td><a href="https://github.com/lifthrasiir/aqueous/raw/main/crates/aqr-modules/wasm/lzx-recons.wasm" title="crates/aqr-modules/wasm/lzx-recons.wasm">D</a>
-        <a href="https://github.com/lifthrasiir/aqueous/blob/main/codecs/aqr-lzx/FORMAT.md" title="codecs/aqr-lzx/FORMAT.md">R</a>
-    <tr>
-      <td><code>d8f797e2fa2342f2e577a6262115fbe9f068e3a55c9e98548af8e93b5d2bd0b1</code>
-      <td>mca-recons@2
-      <td><a href="https://github.com/lifthrasiir/aqueous/raw/main/crates/aqr-modules/wasm/mca-recons.wasm" title="crates/aqr-modules/wasm/mca-recons.wasm">D</a>
-        <a href="https://github.com/lifthrasiir/aqueous/blob/main/codecs/aqr-minecraft/FORMAT.md" title="codecs/aqr-minecraft/FORMAT.md">R</a>
-    <tr>
-      <td><code>28a35fb096a31414a7c1c794722a195e2c78d438adf4c7f1ea1cb353aeae7f8a</code>
-      <td>mp3-recons@6
-      <td><a href="https://github.com/lifthrasiir/aqueous/raw/main/crates/aqr-modules/wasm/mp3-recons.wasm" title="crates/aqr-modules/wasm/mp3-recons.wasm">D</a>
-        <a href="https://github.com/lifthrasiir/aqueous/blob/main/codecs/aqr-mp3/FORMAT.md" title="codecs/aqr-mp3/FORMAT.md">R</a>
-    <tr>
-      <td><code>051cf3d6ca3e5e506294fbd4211c231094969a9a82f8364a2e5756cf92a456ec</code>
-      <td>msadpcm-recons@1
-      <td><a href="https://github.com/lifthrasiir/aqueous/raw/main/crates/aqr-modules/wasm/msadpcm-recons.wasm" title="crates/aqr-modules/wasm/msadpcm-recons.wasm">D</a>
-        <a href="https://github.com/lifthrasiir/aqueous/blob/main/codecs/aqr-msadpcm/FORMAT.md" title="codecs/aqr-msadpcm/FORMAT.md">R</a>
-    <tr>
-      <td><code>57fdb061a4e2bbc30c471c088608d528582ef0d4343b84b340e08e5f396d7352</code>
-      <td>mszip-recons@2
-      <td><a href="https://github.com/lifthrasiir/aqueous/raw/main/crates/aqr-modules/wasm/mszip-recons.wasm" title="crates/aqr-modules/wasm/mszip-recons.wasm">D</a>
-        <a href="https://github.com/lifthrasiir/aqueous/blob/main/codecs/aqr-mszip/FORMAT.md" title="codecs/aqr-mszip/FORMAT.md">R</a>
-    <tr>
-      <td><code>5af417ac62b361b73251aa5b7a045ea05e2d70d475e18f308ab092264345d436</code>
-      <td>obj-recons@1
-      <td><a href="https://github.com/lifthrasiir/aqueous/raw/main/crates/aqr-modules/wasm/obj-recons.wasm" title="crates/aqr-modules/wasm/obj-recons.wasm">D</a>
-        <a href="https://github.com/lifthrasiir/aqueous/blob/main/codecs/aqr-obj/FORMAT.md" title="codecs/aqr-obj/FORMAT.md">R</a>
-    <tr>
-      <td><code>12a32570be86414592cc5b9881effc77083923437f3fe56359713efa82a7d430</code>
-      <td>ogg-recons@1
-      <td><a href="https://github.com/lifthrasiir/aqueous/raw/main/crates/aqr-modules/wasm/ogg-recons.wasm" title="crates/aqr-modules/wasm/ogg-recons.wasm">D</a>
-        <a href="https://github.com/lifthrasiir/aqueous/blob/main/codecs/aqr-ogg/FORMAT.md" title="codecs/aqr-ogg/FORMAT.md">R</a>
-    <tr>
-      <td><code>f6639cae18cdc3f4852f7e85174cd685c2eb5e087eb6d49bfa4cbf7de1a51971</code>
-      <td>pcm-recons@2
-      <td><a href="https://github.com/lifthrasiir/aqueous/raw/main/crates/aqr-modules/wasm/pcm-recons.wasm" title="crates/aqr-modules/wasm/pcm-recons.wasm">D</a>
-        <a href="https://github.com/lifthrasiir/aqueous/blob/main/codecs/aqr-raw/FORMAT.md" title="codecs/aqr-raw/FORMAT.md">R</a>
-    <tr>
-      <td><code>a3008d37eae4a8bf1474f79975da0e834212a7e79cb98f5992553a8c6ce0130e</code>
-      <td>pdb-msf@1
-      <td><a href="https://github.com/lifthrasiir/aqueous/raw/main/crates/aqr-modules/wasm/pdb-msf.wasm" title="crates/aqr-modules/wasm/pdb-msf.wasm">D</a>
-        <a href="https://github.com/lifthrasiir/aqueous/blob/main/codecs/aqr-pdb/FORMAT.md" title="codecs/aqr-pdb/FORMAT.md">R</a>
-    <tr>
-      <td><code>52ce0b70658a83169d5329170d782a2e75ddab60ef2a2ca767cb6b84db20d981</code>
-      <td>pdb-symbols@2
-      <td><a href="https://github.com/lifthrasiir/aqueous/raw/main/crates/aqr-modules/wasm/pdb-symbols.wasm" title="crates/aqr-modules/wasm/pdb-symbols.wasm">D</a>
-        <a href="https://github.com/lifthrasiir/aqueous/blob/main/codecs/aqr-pdb/FORMAT.md" title="codecs/aqr-pdb/FORMAT.md">R</a>
-    <tr>
-      <td><code>33bfc52d05afcbe85d7bf7b7b8c56a17cec6a5442240964ddf905cbeae3ff499</code>
-      <td>pdb-types@1
-      <td><a href="https://github.com/lifthrasiir/aqueous/raw/main/crates/aqr-modules/wasm/pdb-types.wasm" title="crates/aqr-modules/wasm/pdb-types.wasm">D</a>
-        <a href="https://github.com/lifthrasiir/aqueous/blob/main/codecs/aqr-pdb/FORMAT.md" title="codecs/aqr-pdb/FORMAT.md">R</a>
-    <tr>
-      <td><code>fac37428ac2315cb88d97fe30191cf33aa3338abcbf56faf4245f1f8925db312</code>
-      <td>pdf-recons@3
-      <td><a href="https://github.com/lifthrasiir/aqueous/raw/main/crates/aqr-modules/wasm/pdf-recons.wasm" title="crates/aqr-modules/wasm/pdf-recons.wasm">D</a>
-        <a href="https://github.com/lifthrasiir/aqueous/blob/main/codecs/aqr-pdf/FORMAT.md" title="codecs/aqr-pdf/FORMAT.md">R</a>
-    <tr>
-      <td><code>dbfd85f28b73603d8c58b72d67066c56cde661def7e63102aba976906e2fcb93</code>
-      <td>png-against@2
-      <td><a href="https://github.com/lifthrasiir/aqueous/raw/main/crates/aqr-modules/wasm/png-against.wasm" title="crates/aqr-modules/wasm/png-against.wasm">D</a>
-        <a href="https://github.com/lifthrasiir/aqueous/blob/main/codecs/aqr-png/FORMAT.md" title="codecs/aqr-png/FORMAT.md">R</a>
-    <tr>
-      <td><code>5680af51169fb124b42513f39bddbe55b037a18fac3c4b83b18ac0da29e25c9e</code>
-      <td>png-recons@5
-      <td><a href="https://github.com/lifthrasiir/aqueous/raw/main/crates/aqr-modules/wasm/png-recons.wasm" title="crates/aqr-modules/wasm/png-recons.wasm">D</a>
-        <a href="https://github.com/lifthrasiir/aqueous/blob/main/codecs/aqr-png/FORMAT.md" title="codecs/aqr-png/FORMAT.md">R</a>
-    <tr>
-      <td><code>f4e9b4f65167e3e7160117cf654f5545d228b2bac9c8cdc2d2a2991ad25c2e95</code>
-      <td>png-set@3
-      <td><a href="https://github.com/lifthrasiir/aqueous/raw/main/crates/aqr-modules/wasm/png-set.wasm" title="crates/aqr-modules/wasm/png-set.wasm">D</a>
-        <a href="https://github.com/lifthrasiir/aqueous/blob/main/codecs/aqr-png/FORMAT.md" title="codecs/aqr-png/FORMAT.md">R</a>
-    <tr>
-      <td><code>1f14c4d1f1436b106ccbf51e2e5aeaf89d5b0a321ed450fbf340118cd0cf6937</code>
-      <td>prores-recons@3
-      <td><a href="https://github.com/lifthrasiir/aqueous/raw/main/crates/aqr-modules/wasm/prores-recons.wasm" title="crates/aqr-modules/wasm/prores-recons.wasm">D</a>
-        <a href="https://github.com/lifthrasiir/aqueous/blob/main/codecs/aqr-prores/FORMAT.md" title="codecs/aqr-prores/FORMAT.md">R</a>
-    <tr>
-      <td><code>90ba4b0f0e46c460fcdd2767c48037f69b62aefe875033622638ed0d818d0af0</code>
-      <td>psd-recons@1
-      <td><a href="https://github.com/lifthrasiir/aqueous/raw/main/crates/aqr-modules/wasm/psd-recons.wasm" title="crates/aqr-modules/wasm/psd-recons.wasm">D</a>
-        <a href="https://github.com/lifthrasiir/aqueous/blob/main/codecs/aqr-psd/FORMAT.md" title="codecs/aqr-psd/FORMAT.md">R</a>
-    <tr>
-      <td><code>807dbadca54a13b8b30833561033ee2f92e6bafe348d40a3cf4f439af6167476</code>
-      <td>pvrtc-recons@1
-      <td><a href="https://github.com/lifthrasiir/aqueous/raw/main/crates/aqr-modules/wasm/pvrtc-recons.wasm" title="crates/aqr-modules/wasm/pvrtc-recons.wasm">D</a>
-        <a href="https://github.com/lifthrasiir/aqueous/blob/main/codecs/aqr-tex/FORMAT.md" title="codecs/aqr-tex/FORMAT.md">R</a>
-    <tr>
-      <td><code>620eeaf38f771f6faef7a750bb59bbf8a057c06449120b5d53ca3cd0cc173146</code>
-      <td>rar3-recons@2
-      <td><a href="https://github.com/lifthrasiir/aqueous/raw/main/crates/aqr-modules/wasm/rar3-recons.wasm" title="crates/aqr-modules/wasm/rar3-recons.wasm">D</a>
-        <a href="https://github.com/lifthrasiir/aqueous/blob/main/codecs/aqr-rar/FORMAT.md" title="codecs/aqr-rar/FORMAT.md">R</a>
-    <tr>
-      <td><code>22da5fff3e8fe69a616eeee356c87220f82a81fb215ba234a69c6120e95cd119</code>
-      <td>rar5-recons@2
-      <td><a href="https://github.com/lifthrasiir/aqueous/raw/main/crates/aqr-modules/wasm/rar5-recons.wasm" title="crates/aqr-modules/wasm/rar5-recons.wasm">D</a>
-        <a href="https://github.com/lifthrasiir/aqueous/blob/main/codecs/aqr-rar/FORMAT.md" title="codecs/aqr-rar/FORMAT.md">R</a>
-    <tr>
-      <td><code>2e4858b242829592dbdcc037e32ad37c16a96cae44db0aa8dd38dca680370a4c</code>
-      <td>raster-recons-16@1
-      <td><a href="https://github.com/lifthrasiir/aqueous/raw/main/crates/aqr-modules/wasm/raster-recons-16.wasm" title="crates/aqr-modules/wasm/raster-recons-16.wasm">D</a>
-        <a href="https://github.com/lifthrasiir/aqueous/blob/main/codecs/aqr-raw/FORMAT.md" title="codecs/aqr-raw/FORMAT.md">R</a>
-    <tr>
-      <td><code>63773d1d5a107c856845be86dc2de897bfd61f9b1f4316a1cf0851082a610ca3</code>
-      <td>raster-recons@1
-      <td><a href="https://github.com/lifthrasiir/aqueous/raw/main/crates/aqr-modules/wasm/raster-recons.wasm" title="crates/aqr-modules/wasm/raster-recons.wasm">D</a>
-        <a href="https://github.com/lifthrasiir/aqueous/blob/main/codecs/aqr-raw/FORMAT.md" title="codecs/aqr-raw/FORMAT.md">R</a>
-    <tr>
-      <td><code>28b6963b212164a89006f2c0bc6f53d4cd945d9f8a5f956d57d1219be010fc4f</code>
-      <td>recs-entries@1
-      <td><a href="https://github.com/lifthrasiir/aqueous/raw/main/crates/aqr-modules/wasm/recs-entries.wasm" title="crates/aqr-modules/wasm/recs-entries.wasm">D</a>
-        <a href="https://github.com/lifthrasiir/aqueous/blob/main/codecs/aqr-infer-recs/FORMAT.md" title="codecs/aqr-infer-recs/FORMAT.md">R</a>
-    <tr>
-      <td><code>4279aab3b66a45067ace10cad8f979f46b27ed73ae31624a5728c783e4aefa65</code>
-      <td>recs-fields@1
-      <td><a href="https://github.com/lifthrasiir/aqueous/raw/main/crates/aqr-modules/wasm/recs-fields.wasm" title="crates/aqr-modules/wasm/recs-fields.wasm">D</a>
-        <a href="https://github.com/lifthrasiir/aqueous/blob/main/codecs/aqr-infer-recs/FORMAT.md" title="codecs/aqr-infer-recs/FORMAT.md">R</a>
-    <tr>
-      <td><code>dac6184b0cdfd1f3e46cf83c420549cf7af5e90c99770ab6865646766f3dc767</code>
-      <td>recs-floats@1
-      <td><a href="https://github.com/lifthrasiir/aqueous/raw/main/crates/aqr-modules/wasm/recs-floats.wasm" title="crates/aqr-modules/wasm/recs-floats.wasm">D</a>
-        <a href="https://github.com/lifthrasiir/aqueous/blob/main/codecs/aqr-infer-recs/FORMAT.md" title="codecs/aqr-infer-recs/FORMAT.md">R</a>
-    <tr>
-      <td><code>59fbb34cc7d041590435682f30fe4edbb704769acb0213e0339417535b2f409f</code>
-      <td>snappy-recons@3
-      <td><a href="https://github.com/lifthrasiir/aqueous/raw/main/crates/aqr-modules/wasm/snappy-recons.wasm" title="crates/aqr-modules/wasm/snappy-recons.wasm">D</a>
-        <a href="https://github.com/lifthrasiir/aqueous/blob/main/codecs/aqr-snappy/FORMAT.md" title="codecs/aqr-snappy/FORMAT.md">R</a>
-    <tr>
-      <td><code>15a52d9007119161297531bbdc3f85c90b8c6639a351cc82e71b69c0c813bbf3</code>
-      <td>sqlite-recons@2
-      <td><a href="https://github.com/lifthrasiir/aqueous/raw/main/crates/aqr-modules/wasm/sqlite-recons.wasm" title="crates/aqr-modules/wasm/sqlite-recons.wasm">D</a>
-        <a href="https://github.com/lifthrasiir/aqueous/blob/main/codecs/aqr-sqlite/FORMAT.md" title="codecs/aqr-sqlite/FORMAT.md">R</a>
-    <tr>
-      <td><code>8706d42fffd8c21d785954650f430449abe81db6d01f44e1be720b482def0dc1</code>
-      <td>tensors-recons@3
-      <td><a href="https://github.com/lifthrasiir/aqueous/raw/main/crates/aqr-modules/wasm/tensors-recons.wasm" title="crates/aqr-modules/wasm/tensors-recons.wasm">D</a>
-        <a href="https://github.com/lifthrasiir/aqueous/blob/main/codecs/aqr-tensors/FORMAT.md" title="codecs/aqr-tensors/FORMAT.md">R</a>
-    <tr>
-      <td><code>24d85c63a9bb175e5ab281e055832afc1037446abbdf529b77c818a3b4d41eba</code>
-      <td>vorbis-recons@3
-      <td><a href="https://github.com/lifthrasiir/aqueous/raw/main/crates/aqr-modules/wasm/vorbis-recons.wasm" title="crates/aqr-modules/wasm/vorbis-recons.wasm">D</a>
-        <a href="https://github.com/lifthrasiir/aqueous/blob/main/codecs/aqr-vorbis/FORMAT.md" title="codecs/aqr-vorbis/FORMAT.md">R</a>
-    <tr>
-      <td><code>7ca6b6cdddb3bce10ad90a975a7c92aef3fef7025976f24abb5686edf0805da9</code>
-      <td>wasm-recons@1
-      <td><a href="https://github.com/lifthrasiir/aqueous/raw/main/crates/aqr-modules/wasm/wasm-recons.wasm" title="crates/aqr-modules/wasm/wasm-recons.wasm">D</a>
-        <a href="https://github.com/lifthrasiir/aqueous/blob/main/codecs/aqr-wasm/FORMAT.md" title="codecs/aqr-wasm/FORMAT.md">R</a>
-    <tr>
-      <td><code>9d5c184ff4736bf54e10966f57542fc74977c9fe2684f1668c05c4d303a59bae</code>
-      <td>wrt-recons-hangul@2
-      <td><a href="https://github.com/lifthrasiir/aqueous/raw/main/crates/aqr-modules/wasm/wrt-recons-hangul.wasm" title="crates/aqr-modules/wasm/wrt-recons-hangul.wasm">D</a>
-        <a href="https://github.com/lifthrasiir/aqueous/blob/main/codecs/aqr-wrt/FORMAT.md" title="codecs/aqr-wrt/FORMAT.md">R</a>
-    <tr>
-      <td><code>d0c9c7c168a5961eb03ab1de640dcc5b14e8031006eec5eb360025bf203df1fd</code>
-      <td>wrt-recons@4
-      <td><a href="https://github.com/lifthrasiir/aqueous/raw/main/crates/aqr-modules/wasm/wrt-recons.wasm" title="crates/aqr-modules/wasm/wrt-recons.wasm">D</a>
-        <a href="https://github.com/lifthrasiir/aqueous/blob/main/codecs/aqr-wrt/FORMAT.md" title="codecs/aqr-wrt/FORMAT.md">R</a>
-    <tr>
-      <td><code>68dcdd9a0ab5b58a79b9e10f180e0b9a7aed12076a8e8c81241303fb84a26bca</code>
-      <td>xml-recons@1
-      <td><a href="https://github.com/lifthrasiir/aqueous/raw/main/crates/aqr-modules/wasm/xml-recons.wasm" title="crates/aqr-modules/wasm/xml-recons.wasm">D</a>
-        <a href="https://github.com/lifthrasiir/aqueous/blob/main/codecs/aqr-xml/FORMAT.md" title="codecs/aqr-xml/FORMAT.md">R</a>
-    <tr>
-      <td><code>6a05fd8f201436c10905534a5332a000e6290ca7dff066202fa186a66cea98d8</code>
-      <td>xpress-recons@1
-      <td><a href="https://github.com/lifthrasiir/aqueous/raw/main/crates/aqr-modules/wasm/xpress-recons.wasm" title="crates/aqr-modules/wasm/xpress-recons.wasm">D</a>
-        <a href="https://github.com/lifthrasiir/aqueous/blob/main/codecs/aqr-xpress/FORMAT.md" title="codecs/aqr-xpress/FORMAT.md">R</a>
-    <tr>
-      <td><code>e24ecbe10de42e77f1f74d524333728f70b7473dace96014c142e1cdad8f2074</code>
-      <td>xsv-recons@2
-      <td><a href="https://github.com/lifthrasiir/aqueous/raw/main/crates/aqr-modules/wasm/xsv-recons.wasm" title="crates/aqr-modules/wasm/xsv-recons.wasm">D</a>
-        <a href="https://github.com/lifthrasiir/aqueous/blob/main/codecs/aqr-xsv/FORMAT.md" title="codecs/aqr-xsv/FORMAT.md">R</a>
-    <tr>
-      <td><code>60b2944db28669697e24767170b5914cf04a7111bf84c7f044c76781b38238a1</code>
-      <td>zip-recons@6
-      <td><a href="https://github.com/lifthrasiir/aqueous/raw/main/crates/aqr-modules/wasm/zip-recons.wasm" title="crates/aqr-modules/wasm/zip-recons.wasm">D</a>
-        <a href="https://github.com/lifthrasiir/aqueous/blob/main/codecs/aqr-zip/FORMAT.md" title="codecs/aqr-zip/FORMAT.md">R</a>
-    <tr>
-      <td><code>6711795d02b6e8005206db2b21b787f09a131de80a6f0c61f318cbadfea41fe1</code>
-      <td>zstd-frames@1
-      <td><a href="https://github.com/lifthrasiir/aqueous/raw/main/crates/aqr-modules/wasm/zstd-frames.wasm" title="crates/aqr-modules/wasm/zstd-frames.wasm">D</a>
-        <a href="https://github.com/lifthrasiir/aqueous/blob/main/codecs/aqr-zstd/FORMAT.md" title="codecs/aqr-zstd/FORMAT.md">R</a>
-  </tbody>
-</table>
+<p>The registry is initially empty.
+A decompressor may still know the modules of an implementation without their being registered ([[#registered-blocks]]),
+e.g. those its program carries.</p>
 
 Issue: The initial entries are not yet fixed.
 Their modules and the documents describing them may still change before the first version of this document,

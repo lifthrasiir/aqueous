@@ -1,14 +1,17 @@
-# A registered module (bcj-delta@1) applied, given by its shorthand block: the input less itself
-# one byte before (the parameter 0, a distance of 1).
+# The known module bcj-delta@1 given in full (its module hash the one known), applied as
+# known-apply.edn.
 {
-  "title": "A registered module applied by its shorthand block",
-  "spec": ["#S23", "#M1", "#F34", "#G1"],
+  "title": "A known module applied from its bytes",
+  "spec": ["#M7", "#F34", "#G8"],
   "level": 1,
   "requires": [h'2d07cd639eadb1f671367f73a37ef64270dc4e1b324604832ea22cb5194bb9c2'],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [
-      {"type": 0x60, "data": h'2d07cd639eadb1f671367f73a37ef64270dc4e1b324604832ea22cb5194bb9c2'},
+      {"type": 0x62, "data": {"compressed_data": {
+        "compression_params": {"window_descriptor": 0x10},
+        "data": {"decoded": 80003("../../crates/aqr-modules/wasm/bcj-delta.wasm")},
+      }}},
       80001(["@f", {"type": 0x70, "data": {"formula_data": {
         "compression_params": {"window_descriptor": 0},
         "data": {"decoded": {

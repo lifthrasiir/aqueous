@@ -12,7 +12,7 @@ file is what a change to a module's code must keep in mind. CLAUDE.md has the sh
   code without aqr-formula. Natively they stay plain libraries.
 - aqr-modules: one `[[bin]]` per module (never one module doing several things). `build.py` builds
   them through aqr-ld and writes `wasm/*.wasm`, `*.block` (the module blocks' data),
-  `src/known.rs` (name, version, SHA-512/256) and the registry's table in `spec/index.bs`. Every
+  `src/known.rs` (name, version, SHA-512/256); the spec's Modules Registry lists none of them. Every
   host builds the same bytes: aqr-ld, as rustc's wrapper there, makes the crates' `-C metadata`
   (of their paths, with the host's separators, by Cargo) of no path (`src/metadata.rs`).
 - After changing any code a module links, commit the modules rebuilt: `cargo aqr` runs build.py
