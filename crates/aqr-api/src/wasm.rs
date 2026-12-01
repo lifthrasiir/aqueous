@@ -56,12 +56,22 @@ pub fn log(msg: &[u8]) {
     unsafe { log_(msg.as_ptr(), msg.len()) }
 }
 
+/// `aqr_spawn` of one region record (source, length, destination); the argument the
+/// function's record.
 #[cfg(feature = "alloc")]
 #[inline]
-pub(crate) fn spawn(class: u32, frame: &crate::task::Frame, n: usize) -> u32 {
+pub(crate) fn spawn(class: u32, region: &[u32; 3], rec: &crate::task::Record, n: usize) -> u32 {
+    spawn_regions(class, core::slice::from_ref(region), rec, n)
+}
+
+/// `aqr_spawn` of the region records `regions`.
+#[cfg(feature = "alloc")]
+#[inline]
+pub(crate) fn spawn_regions(class: u32, regions: &[[u32; 3]], rec: &crate::task::Record, n: usize) -> u32 {
     let n = u32::try_from(n).unwrap_or_else(|_| trap());
-    // one region record, all of the working memory; the argument the function's record
-    unsafe { spawn_(class, 1, frame.region.as_ptr(), &frame.rec as *const crate::task::Record as *const u8, n) }
+    let count = u32::try_from(regions.len()).unwrap_or_else(|_| trap());
+    let rec = rec as *const crate::task::Record as *const u8;
+    unsafe { spawn_(class, count, regions.as_ptr() as *const u32, rec, n) }
 }
 
 #[cfg(feature = "alloc")]

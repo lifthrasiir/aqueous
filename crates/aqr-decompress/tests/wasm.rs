@@ -26,6 +26,14 @@ fn decode_wasm(c: &[u8]) -> aqr_archive::Decoded<Vec<u8>> {
     w
 }
 
+/// The tasks' memories poisoned past their regions (`-Z wasm:poison`): a module whose tasks read
+/// what aqr-api's `Region` left out goes wrong, as it would not natively. Before anything runs,
+/// so that the workers get it too.
+fn poison() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| drop(aqr_common::zopt::apply(&["wasm:poison"]).unwrap()));
+}
+
 fn fixture(path: &str) -> Vec<u8> {
     std::fs::read(format!("{}/../../{path}", env!("CARGO_MANIFEST_DIR"))).unwrap()
 }
@@ -34,6 +42,7 @@ fn fixture(path: &str) -> Vec<u8> {
 /// (`scripts/released-modules.sh`) are not the current ones (regenerated at a release).
 #[test]
 fn released_modules_not_current() {
+    poison();
     for h in aqr_archive::released::RELEASED {
         let current = aqr_modules::KNOWN
             .iter()
@@ -46,6 +55,7 @@ fn released_modules_not_current() {
 /// bytes.
 #[test]
 fn built_modules_known() {
+    poison();
     for m in MODULES {
         assert!(aqr_decompress::built(m).is_some(), "{m}: not built");
     }
@@ -94,6 +104,7 @@ fn wav() -> Vec<u8> {
 /// never waits for ever.
 #[test]
 fn pipelines_fail_alike() {
+    poison();
     let mut formulas = Vec::new();
     for t in ["s16_junk.flac", "s32.flac"] {
         let d = fixture(&format!("codecs/aqr-flac/tests/data/{t}"));
@@ -132,6 +143,7 @@ mod clip;
 /// WebAssembly.
 #[test]
 fn clip_as_wasm() {
+    poison();
     let archive = Encoder::new(Level::Zstd(3)).with_modules(wasm_of);
     for (k, file) in [clip::sample(0), clip::sample(150)].iter().enumerate() {
         let f = aqr_clip::formula::encode(file, 1).expect("a formula");
@@ -147,6 +159,7 @@ fn clip_as_wasm() {
 /// among them.
 #[test]
 fn clip_plans_hold() {
+    poison();
     use aqr_clip::tile::Layout;
     let one = clip::clip_file(&[clip::external(1, &clip::block_data(&[clip::made(Layout::Color, 1)]))], None);
     let none = clip::clip_file(&[clip::external(1, &clip::block_data(&[clip::Block::Empty]))], Some(&[5u8; 100]));
@@ -173,6 +186,7 @@ fn clip_plans_hold() {
 /// (whose decoding of a group once called `Instant::now`, which WebAssembly has not).
 #[test]
 fn psd_as_wasm() {
+    poison();
     use aqr_psd::packbits::{self, Encoder as Rle};
     use psd::{layers, psd};
     let enc = Rle::Photoshop { phase: 77, period: 368 };
@@ -199,6 +213,7 @@ fn psd_as_wasm() {
 /// layers with masks, alpha and groups (several nested), and of a model of several chunks.
 #[test]
 fn psd_plans_hold() {
+    poison();
     use aqr_psd::packbits::{self, Encoder as Rle};
     use psd::{Layer, image, layers, psd};
     let enc = Rle::Photoshop { phase: 77, period: 368 };
@@ -263,6 +278,7 @@ fn psd_plans_hold() {
 /// Formulas of the modules built, archived with them: the same natively and as WebAssembly.
 #[test]
 fn same_as_wasm() {
+    poison();
     let mut formulas: Vec<(String, Formula, Vec<u8>)> = Vec::new();
     for t in ["table-mul", "mixed-mul", "odd-crc"] {
         let d = fixture(&format!("codecs/aqr-snappy/tests/data/{t}.ldb"));
@@ -337,6 +353,7 @@ fn same_as_wasm() {
 /// alike (or giving the same).
 #[test]
 fn lzma_same_as_wasm() {
+    poison();
     let enc = Encoder::new(Level::Zstd(3)).with_modules(wasm_of);
     for t in ["text-p6", "binary-p9e", "runs-dict4k", "empty-p6"] {
         let d = fixture(&format!("codecs/aqr-lzma/tests/data/{t}.lzma"));
@@ -369,6 +386,7 @@ fn lzma_same_as_wasm() {
 /// outputs), and their records damaged in turn failing alike (or giving the same).
 #[test]
 fn xz_same_as_wasm() {
+    poison();
     let enc = Encoder::new(Level::Zstd(3)).with_modules(wasm_of);
     for t in ["crc64", "blocks", "streams"] {
         let d = fixture(&format!("codecs/aqr-lzma/tests/data/{t}.xz"));
@@ -400,6 +418,7 @@ fn xz_same_as_wasm() {
 /// natively and as WebAssembly alike.
 #[test]
 fn filters_same_as_wasm() {
+    poison();
     let enc = Encoder::new(Level::Zstd(3)).with_modules(wasm_of);
     let mut formulas = Vec::new();
     for t in ["x86", "powerpc", "ia64", "arm", "armthumb", "sparc", "arm64", "riscv", "delta", "chain"] {
@@ -421,6 +440,7 @@ fn filters_same_as_wasm() {
 /// natively and as WebAssembly alike, streamed as an archive is written out.
 #[test]
 fn delta_streamed() {
+    poison();
     let d: Vec<u8> = (0..1_000_003u32).map(|i| (i.wrapping_mul(i) / 7) as u8).collect();
     let mut want = d.clone();
     aqr_bcj::delta::encode(&mut want, 4);
@@ -450,6 +470,7 @@ fn delta_streamed() {
 /// without a start address.
 #[test]
 fn bra_plans_hold() {
+    poison();
     use aqr_bcj::bra::{self, Arch};
     // (calls and jumps of near targets, and bytes of every kind, in a repeating text so that it
     // archives fast)
@@ -514,6 +535,7 @@ fn bra_plans_hold() {
 /// candidates have their targets taken out (the streams that `aqr_bcj::bcj2::encode` gives).
 #[test]
 fn bcj2_plans_hold() {
+    poison();
     for n in [70usize << 20, 1_000_003, 300] {
         let mut rng = aqr_common::rng::Rng::new(3);
         let mut d: Vec<u8> = (0..n)
@@ -609,6 +631,7 @@ fn plan_holds_shared(what: &str, mut f: Formula, want: &[u8]) {
 /// fixed) among them, raw blocks and bytes kept; and a few blocks.
 #[test]
 fn mszip_plans_hold() {
+    poison();
     use aqr_mszip::module::{self, Block};
     use aqr_mszip::mszip::{self, BitW};
     // a MSZIP block: signature, and a stored final DEFLATE block of `data` or a Huffman stream
@@ -709,6 +732,7 @@ fn mszip_plans_hold() {
 /// not a buffer of the largest piece kept.
 #[test]
 fn zip_plans_hold() {
+    poison();
     let mut rng = aqr_common::rng::Rng::new(13);
     let (gap, body) = (rng.bytes(1 << 20), rng.bytes(3 << 20));
     let (le16, le32) = (
@@ -767,6 +791,7 @@ fn zip_plans_hold() {
 /// turn failing alike (or giving the same).
 #[test]
 fn inflate_same_as_wasm() {
+    poison();
     let enc = Encoder::new(Level::Zstd(3)).with_modules(wasm_of);
     let text: Vec<u8> = (0..40_000).flat_map(|i| format!("line {} of {}\n", i % 211, i % 17).into_bytes()).collect();
     for (level, strategy) in [(1, aqr_flate::zlib::Strategy::Default), (9, aqr_flate::zlib::Strategy::Fixed)] {
@@ -811,6 +836,7 @@ fn lzma_file(data: &[u8], lc: u32, lp: u32, pb: u32) -> Vec<u8> {
 /// in turn failing alike (or giving the same).
 #[test]
 fn lzma_decode_plans_hold() {
+    poison();
     let mut data: Vec<u8> = (0..200_000)
         .flat_map(|i| {
             format!(
@@ -870,6 +896,7 @@ fn crc_of(d: &[u8]) -> u32 {
 /// small and large (2 MiB of data or more), with what each params value derives of them.
 #[test]
 fn flate_set_same_as_wasm() {
+    poison();
     use aqr_flate::formula::Derived;
     let enc = Encoder::new(Level::Zstd(3)).with_modules(wasm_of);
     let text: Vec<u8> = (0..300_000).flat_map(|i| format!("line {} of {}\n", i % 211, i % 17).into_bytes()).collect();
@@ -916,6 +943,7 @@ fn flate_set_same_as_wasm() {
 /// with what each params value derives.
 #[test]
 fn flate_plans_hold() {
+    poison();
     use aqr_flate::formula::Derived;
     let text: Vec<u8> =
         (0..400_000).flat_map(|i| format!("line {} of {}\n", i % 211, i * 7 % 1013).into_bytes()).collect();
@@ -1033,6 +1061,7 @@ fn recut(raw: &[u8], data: &[u8], counts: &[usize]) -> Vec<u8> {
 /// stored runs of noise, and a stream of one fixed block.
 #[test]
 fn inflate_plans_hold() {
+    poison();
     use aqr_flate::deflate::{self, Body};
     let text: Vec<u8> =
         (0..250_000).flat_map(|i| format!("line {} of {}\n", i % 211, i * 7 % 1013).into_bytes()).collect();
@@ -1223,6 +1252,7 @@ fn adler32(d: &[u8]) -> u32 {
 /// one (its data in windows), IDAT chunks of several sizes, and APNGs (each frame a task).
 #[test]
 fn png_plans_hold() {
+    poison();
     let files = [
         ("rgb", png_file(300, 200, 8, 2, false, 1 << 20, 0)),
         ("rgba interlaced", png_file(257, 131, 8, 6, true, 8192, 0)),
@@ -1253,6 +1283,7 @@ fn png_plans_hold() {
 /// coded against its picture.
 #[test]
 fn png_against_plans_hold() {
+    poison();
     let pairs = [
         ("rgb", png_file_of(300, 200, 8, 2, false, 1 << 20, 0, 0), png_file_of(300, 200, 8, 2, false, 1 << 20, 0, 1)),
         ("apng", png_file_of(160, 120, 8, 6, false, 5000, 9, 0), png_file_of(160, 120, 8, 6, false, 5000, 9, 1)),
@@ -1273,6 +1304,7 @@ fn png_against_plans_hold() {
 /// chain of 70 files and a depth of more files than the slots.
 #[test]
 fn png_set_plans_hold() {
+    poison();
     let rgb = |v| png_file_of(300, 200, 8, 2, false, 1 << 20, 0, v);
     let apng = |v| png_file_of(160, 120, 8, 6, false, 5000, 4, v);
     type Set = (&'static str, Vec<Vec<u8>>, Vec<Option<usize>>);
@@ -1301,6 +1333,7 @@ fn png_set_plans_hold() {
 /// (or giving the same).
 #[test]
 fn lzo_same_as_wasm() {
+    poison();
     let enc = Encoder::new(Level::Zstd(3)).with_modules(wasm_of);
     for t in ["big.1", "big.9", "mixed.9"] {
         let d = fixture(&format!("codecs/aqr-lzo/tests/data/{t}.lzo"));
@@ -1332,6 +1365,7 @@ fn lzo_same_as_wasm() {
 /// alike, and their records damaged in turn failing alike (or giving the same).
 #[test]
 fn rar_same_as_wasm() {
+    poison();
     let enc = Encoder::new(Level::Zstd(3)).with_modules(wasm_of);
     for t in ["r5_solid", "r4_solid", "r4_ppmd", "r4_audio"] {
         let d = fixture(&format!("codecs/aqr-rar/tests/data/{t}.rar"));
@@ -1363,6 +1397,7 @@ fn rar_same_as_wasm() {
 /// and their records damaged in turn failing alike (or giving the same).
 #[test]
 fn lha_same_as_wasm() {
+    poison();
     let enc = Encoder::new(Level::Zstd(3)).with_modules(wasm_of);
     let mut streams = Vec::new();
     for name in ["dos255e_lh5", "unix_h1_lh6"] {
@@ -1408,6 +1443,7 @@ fn lha_same_as_wasm() {
 /// turn failing alike (or giving the same).
 #[test]
 fn azo_same_as_wasm() {
+    poison();
     let enc = Encoder::new(Level::Zstd(3)).with_modules(wasm_of);
     let d = fixture("codecs/aqr-egg/tests/data/azonumbers.egg");
     // (the archive's one AZO stream: its block's data after the block header and its end marker)
@@ -1445,6 +1481,7 @@ fn azo_same_as_wasm() {
 /// in turn failing alike (or giving the same).
 #[test]
 fn bvx_same_as_wasm() {
+    poison();
     let enc = Encoder::new(Level::Zstd(3)).with_modules(wasm_of);
     for t in ["text", "words", "icon", "small"] {
         let d = fixture(&format!("codecs/aqr-bvx/tests/data/{t}.lzfse"));
@@ -1476,6 +1513,7 @@ fn bvx_same_as_wasm() {
 /// chunks damaged in turn failing alike (or giving the same).
 #[test]
 fn prores_same_as_wasm() {
+    poison();
     let enc = Encoder::new(Level::Zstd(3)).with_modules(wasm_of);
     for t in ["ks-422", "ks-4444-alpha", "ks-interlaced", "aw-422hq x80"] {
         let d = match t.split_once(" x") {
@@ -1527,6 +1565,7 @@ fn prores_big(frames: usize) -> Vec<u8> {
 /// stripes as tasks), the chunk's pieces going past the windows and the reads.
 #[test]
 fn prores_big_frames_same_as_wasm() {
+    poison();
     let enc = Encoder::new(Level::Zstd(3)).with_modules(wasm_of);
     let d = prores_big(12);
     for k in [Some(1), Some(3), Some(16), None] {
@@ -1543,6 +1582,7 @@ fn prores_big_frames_same_as_wasm() {
 /// (or giving the same).
 #[test]
 fn gif_same_as_wasm() {
+    poison();
     let enc = Encoder::new(Level::Zstd(3)).with_modules(wasm_of);
     for t in ["im-photo", "im-il-art", "im-anim", "ff-anim", "cut-photo", "dup-box2"] {
         let d = fixture(&format!("codecs/aqr-gif/tests/data/{t}.gif"));
@@ -1574,6 +1614,7 @@ fn gif_same_as_wasm() {
 /// one stream and in two, and their records damaged in turn failing alike (or giving the same).
 #[test]
 fn lzx_same_as_wasm() {
+    poison();
     let enc = Encoder::new(Level::Zstd(3)).with_modules(wasm_of);
     let d = fixture("codecs/aqr-lzx/tests/data/greedy.chunks");
     let (mut chunks, mut at) = (Vec::new(), 0);
@@ -1676,6 +1717,7 @@ fn xpress_formula(streams: &[Vec<(Vec<u8>, usize)>]) -> (Formula, Vec<u8>) {
 /// damaged in turn failing alike (or giving the same).
 #[test]
 fn xpress_same_as_wasm() {
+    poison();
     let enc = Encoder::new(Level::Zstd(3)).with_modules(wasm_of);
     let chunks = xpress_chunks("codecs/aqr-xpress/tests/data/wof4k.chunks");
     let gen_buffer = xpress_chunks("codecs/aqr-xpress/tests/data/gen.chunks");
@@ -1761,6 +1803,7 @@ fn lznt1_streams() -> Vec<Vec<Units>> {
 /// in turn failing alike (or giving the same).
 #[test]
 fn lznt1_same_as_wasm() {
+    poison();
     let enc = Encoder::new(Level::Zstd(3)).with_modules(wasm_of);
     for streams in lznt1_streams() {
         let (f, want) = lznt1_formula(&streams);
@@ -1791,6 +1834,7 @@ fn lznt1_same_as_wasm() {
 /// alike, and its record damaged in turn failing alike (or giving the same).
 #[test]
 fn lzx_cab_same_as_wasm() {
+    poison();
     let enc = Encoder::new(Level::Zstd(3)).with_modules(wasm_of);
     let s = fixture("codecs/aqr-lzx/tests/data/greedy.cab-lzx");
     let v = aqr_lzx::lzx::Variant::cab(s[0]).unwrap();
@@ -1833,6 +1877,7 @@ fn lzx_cab_same_as_wasm() {
 /// alike, and their bytes kept damaged in turn failing alike (or giving the same).
 #[test]
 fn mszip_same_as_wasm() {
+    poison();
     let enc = Encoder::new(Level::Zstd(3)).with_modules(wasm_of);
     for name in ["mixed", "fixed"] {
         let d = fixture(&format!("codecs/aqr-mszip/tests/data/{name}.cab"));
@@ -1924,6 +1969,7 @@ fn invalid<T>(r: aqr_archive::Decoded<T>, what: &str) {
 /// copied between directly; traps and logs.
 #[test]
 fn whole() {
+    poison();
     let cat = format!(
         r#"(module {MEMORIES}
             (import "aqr" "aqr_log" (func $log (param i32 i32)))
@@ -1960,6 +2006,7 @@ fn whole() {
 /// memory.grow within the limit, and past it a resource failure.
 #[test]
 fn grow() {
+    poison();
     let grow = r#"(module (import "aqr" "aqr_memory" (memory 1))
         (func (export "aqr_apply_whole") (param i64 i64) (param $n i64)
             (drop (memory.grow (i32.wrap_i64 (local.get $n))))))"#;
@@ -1971,6 +2018,7 @@ fn grow() {
 /// `aqr_request`, `aqr_release` and `aqr_commit`; their violations.
 #[test]
 fn part() {
+    poison();
     let copy = format!(
         r#"(module {MEMORIES}
             (import "aqr" "aqr_request" (func $request (param i32 i64)))
@@ -2060,6 +2108,7 @@ fn part() {
 /// and small ones about them; failing, and sizes declared beyond the memory limit.
 #[test]
 fn large() {
+    poison();
     let cat = format!(
         r#"(module {MEMORIES}
             (func (export "aqr_apply_whole") (param $p i64) (param $i i64) (param $o i64)
@@ -2084,6 +2133,7 @@ fn large() {
 /// Modules not of the profile.
 #[test]
 fn profile() {
+    poison();
     let entry = r#"(func (export "aqr_apply_whole") (param i64 i64 i64))"#;
     let of = |rest: &str| load(&format!("(module {rest} {entry})"));
     invalid(of(r#"(memory 1)"#), "a memory defined");
@@ -2127,6 +2177,7 @@ fn profile() {
 /// An archive of a module not known runs as WebAssembly, with [`Native`] too.
 #[test]
 fn unknown_module_runs() {
+    poison();
     let rev = module(&format!(
         r#"(module {MEMORIES}
             (func (export "aqr_apply_whole") (param i64) (param $n i64) (param i64)
@@ -2198,6 +2249,7 @@ fn incr(entry_tail: &str) -> String {
 /// failures, violations and memory.
 #[test]
 fn tasks() {
+    poison();
     let ok = incr("");
     assert_eq!(apply_earlier(&ok, &[b"abc"], &[6], u64::MAX).unwrap(), [b"bcdabc"]);
     assert_eq!(apply_earlier(&ok, &[b""], &[0], u64::MAX).unwrap(), [b""]);
@@ -2240,6 +2292,7 @@ fn tasks() {
 /// what was written.
 #[test]
 fn tasks_over_data() {
+    poison();
     let m = format!(
         r#"(module {MEMORIES} {TASKS}
             (data (memory 0) (i32.const 0x2000) "xyz")
@@ -2323,6 +2376,7 @@ fn piped(before: &str, after: &str) -> String {
 /// small a buffer; the ends of a channel; a deadlock.
 #[test]
 fn channels() {
+    poison();
     let ok = piped("", "");
     assert_eq!(apply_earlier(&ok, &[b"abc"], &[3], u64::MAX).unwrap(), [b"cde"]);
     assert_eq!(apply_earlier(&ok, &[b""], &[0], u64::MAX).unwrap(), [b""]);
@@ -2412,6 +2466,7 @@ fn slotted(waiting: Option<usize>) -> String {
 /// an eighth do; with 2 slots, 2 tasks waiting for a third do not.
 #[test]
 fn task_slots() {
+    // (not poisoned: the task reads the spec's zeros past its regions)
     let input: Vec<u8> = (0..16).map(|b| b + 0x41).collect();
     let all = slotted(None);
     // 4 pages for the module's memories, 1 a task running and the messages queued (16 tasks at
@@ -2474,6 +2529,7 @@ fn regions(nested: Option<u32>) -> String {
 /// (and not in the instance's), spawning only classes above their own.
 #[test]
 fn tasks_of_regions() {
+    // (not poisoned: the task reads the spec's zeros past its regions)
     let m = regions(None);
     assert_eq!(apply_v2(&m, &[b"abc"], &[3], u64::MAX, &[u64::MAX, u64::MAX]).unwrap(), [b"bcd"]);
     // a task is 4 pages, the instance 4 (its working memory, and the parameters, input and output a
@@ -2525,6 +2581,7 @@ fn flood(spawns: &[usize], chans: usize) -> String {
 /// archive; the limits themselves are allowed (and the module's trap after is the invalid one).
 #[test]
 fn spawn_and_chan_limits() {
+    poison();
     let (tasks, chans) = (aqr_api::MAX_TASKS, aqr_api::MAX_CHANNELS);
     let run = |spawns: &[usize], chans: usize| apply_v2(&flood(spawns, chans), &[b""], &[0], u64::MAX, &[u64::MAX]);
     invalid(run(&[tasks], 0), TRAP);
@@ -2565,6 +2622,7 @@ fn incr_spawn() -> String {
 /// and a module with classes is applied with a task limit for each.
 #[test]
 fn spawn_of_one_region() {
+    poison();
     let m = incr_spawn();
     let pages = |n: u64| n << 16;
     // (the instance 4 pages; a task 1: its working memory)
@@ -2601,6 +2659,7 @@ fn gang_piped(before: &str, after: &str) -> String {
 /// limit.
 #[test]
 fn gangs() {
+    poison();
     let pages = |n: u64| n << 16;
     let ok = gang_piped("", "");
     // (the instance 4 pages; the gang two tasks of a page each, and the messages 4 bytes at most)
@@ -2681,6 +2740,7 @@ fn gangs() {
 /// would not (`task_slots`: a deadlock).
 #[test]
 fn gang_starts_together() {
+    poison();
     let input: Vec<u8> = (0..9).map(|b| b + 0x41).collect();
     let gang = current(&slotted(Some(8))).replace(r#""aqr_task_slots" "\08""#, r#""aqr_task_slots" "\81""#);
     // (nine tasks of a page each, and the messages of 128 channels: one byte each)
@@ -2692,6 +2752,7 @@ fn gang_starts_together() {
 /// tasks, none where it does not.
 #[test]
 fn task_slots_declared() {
+    poison();
     let ok = slotted(None);
     let with = |data: &str| ok.replace(r#""aqr_task_slots" "\08""#, &format!(r#""aqr_task_slots" "{data}""#));
     invalid(load_earlier(&ok.replace(r#"(@custom "aqr_task_slots" "\08")"#, "")), "aqr_task_slots");
@@ -2914,6 +2975,7 @@ fn wav_of(n: u32, channels: u16, bytes: u16) -> Vec<u8> {
 /// that fails as a resource failure before anything starts.
 #[test]
 fn bounded_to_one_unit() {
+    poison();
     use aqr_flate::formula::Derived;
     // flate-set: segments of 100_000 bytes, 15 of them to the 8 slots
     let text: Vec<u8> =
@@ -2963,6 +3025,7 @@ fn bounded_to_one_unit() {
 /// copies of its inputs and its output would not hold under the application bound).
 #[test]
 fn pcm_plans_hold() {
+    poison();
     let queued = |u: &aqr_formula::Usage| {
         aqr_raw::module::pcm::plan(u.params, u.resources, u.inputs, u.outputs[0], u.initial()).unwrap().1
     };
@@ -2991,6 +3054,7 @@ fn pcm_plans_hold() {
 /// 6 channels, a cut file, mono 8-bit, silence), and of a file of 8 MiB of metadata and many frames.
 #[test]
 fn flac_plans_hold() {
+    poison();
     let queued = |u: &aqr_formula::Usage| {
         aqr_flac::module::plan(u.params, u.resources, u.inputs, u.outputs[0], u.initial()).unwrap().1
     };
@@ -3027,6 +3091,7 @@ fn flac_plans_hold() {
 /// last frames cut.
 #[test]
 fn mp3_plans_hold() {
+    poison();
     use aqr_mp3::frame::Header;
     let dir = format!("{}/../../codecs/aqr-mp3/tests/data", env!("CARGO_MANIFEST_DIR"));
     let mut seen = 0;
@@ -3110,6 +3175,7 @@ fn applications(n: &Node, name: &str, out: &mut Vec<Node>) {
 /// 64 and of the setup's tables.
 #[test]
 fn vorbis_plans_hold() {
+    poison();
     let mut seen = 0;
     for name in ["venc-mono.ogg", "ffmpeg-stereo.ogg", "chained.ogg", "grouped.ogg"] {
         let d = fixture(&format!("codecs/aqr-ogg/tests/data/{name}"));
@@ -3161,6 +3227,7 @@ fn vorbis_plans_hold() {
 /// pages (the same file chained 70 times).
 #[test]
 fn ogg_plans_hold() {
+    poison();
     let dir = format!("{}/../../codecs/aqr-ogg/tests/data", env!("CARGO_MANIFEST_DIR"));
     let mut seen = 0;
     let mut mono = Vec::new();
@@ -3196,6 +3263,7 @@ fn ogg_plans_hold() {
 /// of the plan to the page.
 #[test]
 fn snappy_plan_holds() {
+    poison();
     let dir = format!("{}/../../codecs/aqr-snappy/tests/data", env!("CARGO_MANIFEST_DIR"));
     let mut seen = 0;
     for e in std::fs::read_dir(dir).unwrap() {
@@ -3227,6 +3295,7 @@ fn snappy_plan_holds() {
 /// same frames as XviD's, kept.
 #[test]
 fn div3_plan_holds() {
+    poison();
     fn chunk(id: &[u8; 4], d: &[u8]) -> Vec<u8> {
         let mut v = id.to_vec();
         v.extend_from_slice(&(d.len() as u32).to_le_bytes());
@@ -3306,6 +3375,7 @@ fn div3_plan_holds() {
 /// limit of its plan alone, the working memory that of the plan to the page.
 #[test]
 fn ac3_plan_holds() {
+    poison();
     let mut f = Formula::default();
     // (a run of other bytes only: the stream of no frame at all, a run longer than a piece)
     let data: Vec<u8> = (0..10_000u32).map(|i| ((i * 31) >> 2) as u8).collect();
@@ -3321,6 +3391,7 @@ fn ac3_plan_holds() {
 #[test]
 #[ignore = "needs AQR_DIV3_AVI, a DivX 3 AVI of AC-3 sound"]
 fn ac3_frames_plan_holds() {
+    poison();
     let src = std::fs::read(std::env::var("AQR_DIV3_AVI").expect("AQR_DIV3_AVI")).unwrap();
     let v = aqr_div3::formula::video(&src).unwrap();
     let audio: Vec<u8> = v.audio.iter().take(120).flat_map(|r| src[r.clone()].iter().copied()).collect();
@@ -3335,6 +3406,7 @@ fn ac3_frames_plan_holds() {
 /// IMA ADPCM blocks of noise (any header) of one channel and of six.
 #[test]
 fn more_plans_hold() {
+    poison();
     for m in ["flate-set", "lz4-recons", "bcj-x86", "png-set"] {
         let d = fixture(&format!("crates/aqr-modules/wasm/{m}.wasm"));
         plan_holds(m, aqr_wasm::formula::encode(&d, 1).unwrap(), &d);
@@ -3403,6 +3475,7 @@ fn mo_file(pairs: &[(Vec<u8>, Vec<u8>)], hash: usize) -> Vec<u8> {
 /// in order and shuffled, of 512 and 4096 bytes, more streams than the stack's holes.
 #[test]
 fn msf_plan_holds() {
+    poison();
     let streams: Vec<Option<Vec<u8>>> = (0..300)
         .map(|k| match k % 7 {
             3 => None,
@@ -3423,6 +3496,7 @@ fn msf_plan_holds() {
 /// and of three, padded or not, of one chunk of rows and of more.
 #[test]
 fn raster16_plan_holds() {
+    poison();
     use aqr_raw::image::raster16::Format;
     for (width, height, channels, pad) in [(300, 90, 1, 0), (800, 1000, 3, 6), (2000, 1200, 1, 0)] {
         let fmt = Format { width, height, channels, stride: 2 * width * channels + pad, big_endian: true };
@@ -3443,6 +3517,7 @@ fn raster16_plan_holds() {
 /// page (8 and 16 bits, padded, bands of equal rows and the last the shorter).
 #[test]
 fn raster_bands_plans_hold() {
+    poison();
     let (width, height, channels, pad) = (700, 400, 3, 4);
     let fmt = aqr_raw::image::raster::Format { width, height, channels, stride: width * channels + pad };
     let mut d = Vec::with_capacity(fmt.len().unwrap());
@@ -3478,6 +3553,7 @@ fn raster_bands_plans_hold() {
 /// and of a stream of LZFSE blocks (more than the stack's holes), LZVN and stored blocks in turn.
 #[test]
 fn bvx_plans_hold() {
+    poison();
     use aqr_bvx::plan::{self, Match, Part, Plan, Side};
     // data made of its parse: literals, then a match back
     let mut rng = aqr_common::rng::Rng::new(5);
@@ -3638,6 +3714,7 @@ mod lha_gen {
 /// rings of the chains), headers written otherwise than predicted, bytes after the padding.
 #[test]
 fn lha_plans_hold() {
+    poison();
     type Case = (String, Vec<(Vec<u8>, usize, aqr_lha::lzh::Method)>);
     let mut cases: Vec<Case> = Vec::new();
     let mut fixtures = Vec::new();
@@ -3883,6 +3960,7 @@ fn module_applications_hold(what: &str, f: &Formula, name: &str, run: &RunApply)
 /// the match finder.
 #[test]
 fn rar5_plans_hold() {
+    poison();
     for t in ["r5_m3", "r5_solid"] {
         let d = fixture(&format!("codecs/aqr-rar/tests/data/{t}.rar"));
         let f = aqr_rar::formula::encode(&d, 1).unwrap_or_else(|| panic!("{t}"));
@@ -4154,6 +4232,7 @@ mod rar3_gen {
 /// many files, PPMd blocks of models of several sizes among LZ blocks, tails other than RAR's.
 #[test]
 fn rar3_plans_hold() {
+    poison();
     for t in ["r4_m3", "r4_solid", "r4_ppmd", "r4_audio"] {
         let d = fixture(&format!("codecs/aqr-rar/tests/data/{t}.rar"));
         let f = aqr_rar::formula::encode(&d, 1).unwrap_or_else(|| panic!("{t}"));
@@ -4219,6 +4298,7 @@ fn rar3_plans_hold() {
 /// (a window of 64 KiB, e8).
 #[test]
 fn lzx_plans_hold() {
+    poison();
     let d = fixture("codecs/aqr-lzx/tests/data/greedy.chunks");
     let (mut chunks, mut at) = (Vec::new(), 0);
     while at < d.len() {
@@ -4310,6 +4390,7 @@ fn lzx_plans_hold() {
 /// blocks.
 #[test]
 fn xpress_plans_hold() {
+    poison();
     let chunks = xpress_chunks("codecs/aqr-xpress/tests/data/wof4k.chunks");
     let gen_buffer = xpress_chunks("codecs/aqr-xpress/tests/data/gen.chunks");
     for (what, streams) in [
@@ -4329,6 +4410,7 @@ fn xpress_plans_hold() {
 /// unit among them, and of a buffer.
 #[test]
 fn lznt1_plans_hold() {
+    poison();
     for (what, streams) in ["units", "two", "holes and stored", "buffers", "a buffer"].into_iter().zip(lznt1_streams())
     {
         let (f, want) = lznt1_formula(&streams);
@@ -4440,6 +4522,7 @@ mod pdf_gen {
 /// of 24, empty and stored streams), and of a small one.
 #[test]
 fn pdf_plans_hold() {
+    poison();
     let run = |a: &aqr_formula::Apply, i: &[&[u8]]| aqr_pdf::formula::apply(a, i, 1).unwrap();
     // (the last two allow the token coder only, none through aqr-flate's records)
     let cases = [("small", 8, 2, true), ("pages", 90, 0, true), ("images", 5, 12, true), ("many", 140, 20, true)];
@@ -4467,6 +4550,7 @@ fn pdf_plans_hold() {
 /// IVs in the table), from aqr-pdf's fixtures.
 #[test]
 fn pdf_encrypted_plans_hold() {
+    poison();
     let run = |a: &aqr_formula::Apply, i: &[&[u8]]| aqr_pdf::formula::apply(a, i, 1).unwrap();
     let files: [(&str, &[u8]); 3] = [
         ("rc4", include_bytes!("../../../codecs/aqr-pdf/tests/data/enc-rc4-128.pdf")),
@@ -4560,6 +4644,7 @@ fn lzma_stream_reach(
 /// parts (more than 64), with the end marker or without.
 #[test]
 fn lzma_plans_hold() {
+    poison();
     use aqr_lzma::lzma::Props;
     let props = |lc, lp, pb| Props { lc, lp, pb };
     type Case = (String, Vec<(Vec<u8>, aqr_lzma::recons::Split)>);
@@ -4694,6 +4779,7 @@ fn lzma2_chunks(
 /// dictionary (4 KiB, and past the data), data of megabytes, and `.xz` files of blocks.
 #[test]
 fn lzma2_plans_hold() {
+    poison();
     use aqr_lzma::lzma::Props;
     use aqr_lzma::lzma2::{self, Chunk};
     let props = |lc, lp, pb| Props { lc, lp, pb };
@@ -4817,6 +4903,7 @@ fn lzma2_plans_hold() {
 /// segments of 32 MiB (an application each, sharing the dictionary).
 #[test]
 fn wrt_plans_hold() {
+    poison();
     let mut rng = aqr_common::rng::Rng::new(3);
     let words =
         ["The", "quick", "brown", "fox", "jumps", "over", "the", "lazy", "dog;", "<b>THE</b>", "&amp;", "dog.\n"];
@@ -4884,6 +4971,7 @@ fn wrt_plans_hold() {
 /// last block.
 #[test]
 fn azo_plans_hold() {
+    poison();
     let stream = |name: &str| {
         let d = fixture(&format!("codecs/aqr-egg/tests/data/{name}.egg"));
         let at = d.windows(4).position(|w| w == 0x02B5_0C13u32.to_le_bytes()).unwrap() + 4;
@@ -4927,6 +5015,7 @@ fn azo_plans_hold() {
 /// a record.
 #[test]
 fn fasta_plans_hold() {
+    poison();
     let mut big = b">chr\n".to_vec();
     for i in 0..30_000 {
         let line: Vec<u8> =
@@ -4980,6 +5069,7 @@ fn fasta_plans_hold() {
 /// precisions (runs of grids, cut within tiles).
 #[test]
 fn tensors_plans_hold() {
+    poison();
     use aqr_tensors::synth;
     for (name, seed, scale) in
         [("gguf", 1, 1), ("gguf", 3, 8), ("pth", 1, 3), ("safetensors", 2, 3), ("converted", 4, 0)]
@@ -5000,6 +5090,7 @@ fn tensors_plans_hold() {
 /// padding, a gap at the end).
 #[test]
 fn bundle_plans_hold() {
+    poison();
     let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../codecs/aqr-bundle/tests/data");
     let mut names: Vec<_> = std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().file_name()).collect();
     names.sort();
@@ -5035,6 +5126,7 @@ fn bundle_plans_hold() {
 /// calls and jump tables among it; the plan the same for any length.
 #[test]
 fn exe_x86_plans_hold() {
+    poison();
     use aqr_exe::arch::x86;
     let m = aqr_decompress::X86;
     let exe = std::fs::read(std::env::current_exe().unwrap()).unwrap();
@@ -5097,6 +5189,7 @@ fn exe_x86_plans_hold() {
 /// (a fat file's), bytes after, and the plan the same for a file of 3 GB with those signatures.
 #[test]
 fn exe_macho_codesign_plans_hold() {
+    poison();
     use sha2::Digest;
     let m = aqr_decompress::MACHO_CODESIGN;
     let code_directory = |code: &[u8], cut: bool| {
@@ -5182,6 +5275,7 @@ fn exe_macho_codesign_plans_hold() {
 /// lengths: code of BL, ADRP and local branches from a few bytes to 3 MB, tails of 0 to 3 bytes.
 #[test]
 fn exe_arm64_plans_hold() {
+    poison();
     use aqr_exe::arch::arm64;
     let m = aqr_decompress::ARM64;
     let plan_of = |n: u64| {
@@ -5226,6 +5320,7 @@ fn exe_arm64_plans_hold() {
 /// lengths, past a fragment: 3 MB and 9 MB, and a few bytes, of both hashes, to the page.
 #[test]
 fn snappy_plans_hold_past_the_fragments() {
+    poison();
     use aqr_snappy::snappy::{self, Hash};
     let mut rng = aqr_common::rng::Rng::new(6);
     let words: Vec<&[u8]> = vec![b"snappy ", b"fragment ", b"literal ", b"copy ", b"table "];
@@ -5269,6 +5364,7 @@ fn snappy_plans_hold_past_the_fragments() {
 /// stored blocks among them; the plan is the same for 6 MB and 9 MB of a block, 9 MB and 30 MB of a frame.
 #[test]
 fn lz4_plans_hold() {
+    poison();
     let words: Vec<&[u8]> = vec![b"lz4 ", b"block ", b"sequence ", b"literals ", b"match ", b"offset "];
     let mut rng = aqr_common::rng::Rng::new(4);
     let text = |n: usize, rng: &mut aqr_common::rng::Rng| {
@@ -5326,6 +5422,7 @@ fn lz4_plans_hold() {
 /// of data at level 9, runs and ranks among the blocks, the plan not growing with the data.
 #[test]
 fn bz2_plans_hold_past_the_blocks() {
+    poison();
     let mut rng = aqr_common::rng::Rng::new(5);
     let data = |n: usize, rng: &mut aqr_common::rng::Rng| -> Vec<u8> {
         let mut d = Vec::with_capacity(n);
@@ -5377,6 +5474,7 @@ fn bz2_plans_hold_past_the_blocks() {
 /// several blocks (the last the smaller), and of ALZip's.
 #[test]
 fn bz2_plans_hold() {
+    poison();
     let mut rng = aqr_common::rng::Rng::new(9);
     let words: Vec<&[u8]> = vec![b"bzip2 ", b"block ", b"sort ", b"aaaaaaaaaa", b"the ", b"rotation "];
     let mut text = Vec::new();
@@ -5419,6 +5517,7 @@ fn bz2_plans_hold() {
 /// kept as they are; each segment of a file its own application.
 #[test]
 fn jsonl_plans_hold() {
+    poison();
     let mut lists = String::new();
     for i in 0..3000 {
         let k = (i * 7919) % 1224;
@@ -5466,6 +5565,7 @@ fn jsonl_plans_hold() {
 /// application (its names open at its start in its params).
 #[test]
 fn xml_plans_hold() {
+    poison();
     use aqr_xml::formula::{CONTAINERS, DEPTH, Limits, encode_with};
     let mut records = String::from("<?xml version=\"1.0\"?>\n<root>\n");
     for i in 0..400 {
@@ -5512,6 +5612,7 @@ fn xml_plans_hold() {
 /// and text between them longer than a piece; and a file of nothing but a block.
 #[test]
 fn b2t_plans_hold() {
+    poison();
     fn b64(d: &[u8], table: &[u8; 64], pad: bool) -> Vec<u8> {
         let mut out = Vec::new();
         for g in d.chunks(3) {
@@ -5588,6 +5689,7 @@ fn b2t_plans_hold() {
 /// several pieces' length, and text between them longer than a piece.
 #[test]
 fn b2t_quopri_plans_hold() {
+    poison();
     fn encode(data: &[u8], crlf: bool, lower: bool, soft_end: bool) -> Vec<u8> {
         let eol: &[u8] = if crlf { b"\r\n" } else { b"\n" };
         let digits = if lower { b"0123456789abcdef" } else { b"0123456789ABCDEF" };
@@ -5677,6 +5779,7 @@ fn b2t_quopri_plans_hold() {
 /// segments (each its own application, its own params).
 #[test]
 fn log_plans_hold() {
+    poison();
     let mut rng = aqr_common::rng::Rng::new(11);
     let mut syslog = String::new();
     for i in 0..4000u64 {
@@ -5803,6 +5906,7 @@ fn log_plans_hold() {
 /// stored whole), of unit normals and equal lines, and of faces of indexes past the vertices.
 #[test]
 fn obj_plans_hold() {
+    poison();
     use aqr_obj::codec::Options;
     let mut r = 5u64;
     let mut rnd = || {
@@ -5854,6 +5958,7 @@ fn obj_plans_hold() {
 /// blocks, and surfaces in stripes (16 of the largest, more than the slots).
 #[test]
 fn bcn_plans_hold() {
+    poison();
     use aqr_tex::layout::{Format, Layout};
     let mut rng = aqr_common::rng::Rng::new(11);
     for (format, width, height, mips, layers) in [
@@ -5879,6 +5984,7 @@ fn bcn_plans_hold() {
 /// cache).
 #[test]
 fn bc7_plans_hold() {
+    poison();
     use aqr_tex::layout::{Format, Layout};
     let mut rng = aqr_common::rng::Rng::new(12);
     for (width, height, mips, layers) in [(1024, 1024, 3, 1), (1030, 514, 4, 2), (64, 64, 7, 1), (2048, 64, 1, 1)] {
@@ -5902,6 +6008,7 @@ fn bc7_plans_hold() {
 /// textures).
 #[test]
 fn bc6h_plans_hold() {
+    poison();
     use aqr_tex::layout::{Format, Layout};
     let mut rng = aqr_common::rng::Rng::new(13);
     for (signed, width, height, mips, layers) in
@@ -5927,6 +6034,7 @@ fn bc6h_plans_hold() {
 /// part and of two), of random blocks (any 64 bits are a block), a third of them repeated.
 #[test]
 fn etc_plans_hold() {
+    poison();
     use aqr_tex::layout::{Format, Layout};
     let mut rng = aqr_common::rng::Rng::new(14);
     for (format, width, height, mips, layers) in [
@@ -5958,6 +6066,7 @@ fn etc_plans_hold() {
 /// least surfaces, layers.
 #[test]
 fn pvrtc_plans_hold() {
+    poison();
     use aqr_tex::layout::{Format, Layout};
     let mut rng = aqr_common::rng::Rng::new(15);
     for (two, width, height, mips, layers) in
@@ -5983,6 +6092,7 @@ fn pvrtc_plans_hold() {
 /// of random blocks (error and void-extent ones mostly, normal ones besides), a third repeated.
 #[test]
 fn astc_plans_hold() {
+    poison();
     use aqr_tex::layout::{Format, Layout};
     let mut rng = aqr_common::rng::Rng::new(16);
     for (w, h, width, height, mips, layers) in
@@ -6010,6 +6120,7 @@ fn astc_plans_hold() {
 /// on its own.
 #[test]
 fn prores_plans_hold() {
+    poison();
     for t in ["ks-422", "ks-4444-alpha", "ks-interlaced", "aw-422hq x80", "aw-422hq x600"] {
         let d = match t.split_once(" x") {
             Some((t, n)) => fixture(&format!("codecs/aqr-prores/tests/data/{t}.mov")).repeat(n.parse().unwrap()),
@@ -6045,6 +6156,7 @@ fn prores_plans_hold() {
 /// the file once: the plan follows the frames' limits (the params), not the chunk.
 #[test]
 fn prores_plan_is_independent_of_length() {
+    poison();
     let one = fixture("codecs/aqr-prores/tests/data/aw-422hq.mov");
     let plan_of = |d: &[u8]| {
         // (four stripes whatever the size)
@@ -6080,6 +6192,7 @@ fn prores_plan_is_independent_of_length() {
 /// many columns, records over pages (overflow), repeated texts, and a database of no index.
 #[test]
 fn sqlite_plans_hold() {
+    poison();
     let dir = std::env::temp_dir().join(format!("aqr-sqlite-plans-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let mut sql = String::from("PRAGMA page_size=1024;");
@@ -6119,6 +6232,7 @@ fn sqlite_plans_hold() {
 /// stripes; cut short), and of scans coded whole (a progressive file, a sequential one).
 #[test]
 fn jpeg_plans_hold() {
+    poison();
     let mut files: Vec<(String, Vec<u8>)> = vec![
         ("gradient".into(), fixture("codecs/aqr-jpeg/tests/data/gradient.jpg")),
         ("progressive".into(), fixture("codecs/aqr-jpeg/tests/data/prog_script_recode.jpg")),
@@ -6143,6 +6257,7 @@ fn jpeg_plans_hold() {
 /// their order).
 #[test]
 fn git_plans_hold() {
+    poison();
     struct Git;
     impl aqr_archive::Modules for Git {
         fn apply(&self, a: &aqr_formula::Apply, inputs: &[&[u8]]) -> aqr_formula::Result<Vec<u8>> {
@@ -6269,6 +6384,7 @@ fn mca_file(n: usize, data: impl Fn(usize) -> Vec<u8>) -> Vec<u8> {
 /// the model of the chunks' NBT and its walks, the same natively and as WebAssembly.
 #[test]
 fn mca_plans_hold() {
+    poison();
     let files = [
         ("one", mca_file(1, |i| mca_words(i, 100))),
         ("many", mca_file(300, |i| mca_words(i, 200 + 397 * i))),
@@ -6290,6 +6406,7 @@ fn mca_plans_hold() {
 /// shallow and deep, their lines inlinee lines of few inlinees and of many.
 #[test]
 fn pdb_symbols_plan_holds() {
+    poison();
     for (mods, n, depth, entries, ids) in [(3, 3000, 5, 20_000, 5000), (1, 400, 200, 0, 1), (40, 50, 3, 300, 300)] {
         let what = format!("symbols {mods} {n} {depth} {entries}");
         let whole: Vec<(Vec<u8>, usize, usize)> = (0..mods).map(|k| pdb_module(k, n, depth, entries, ids)).collect();
@@ -6312,6 +6429,7 @@ fn pdb_symbols_plan_holds() {
 /// derived (and not), of a few records and of many, and an IPI stream after it.
 #[test]
 fn pdb_types_plan_holds() {
+    poison();
     fn rec(kind: u16, body: &[u8]) -> Vec<u8> {
         let mut r = kind.to_le_bytes().to_vec();
         r.extend_from_slice(body);
@@ -6602,6 +6720,7 @@ fn jpeg_synthetic(w: usize, h: usize, ri: u16) -> Vec<u8> {
 /// is the process's, set back after.
 #[test]
 fn lzma_finder_fits_the_bound() {
+    poison();
     use aqr_lzma::lzma::Props;
     use aqr_lzma::plan::{Own, application, finder_for, set_bound};
     let props = Props { lc: 3, lp: 0, pb: 2 };
@@ -6653,6 +6772,7 @@ fn lossless_stream(w: u16, h: u16, comps: u8, seed: u32) -> Vec<u8> {
 /// tiles that share a model, then one cut in bands, then a mixture.
 #[test]
 fn lossless_jpeg_plan_holds() {
+    poison();
     let mut tiles = b"II*\0 tiles ".to_vec();
     for k in 0..9 {
         tiles.extend_from_slice(&lossless_stream(60 + k, 40, 2, k as u32));
@@ -6680,6 +6800,7 @@ fn lossless_jpeg_plan_holds() {
 /// The same over many shapes: numbers of streams and of components, in groups and in bands.
 #[test]
 fn lossless_jpeg_plan_holds_widely() {
+    poison();
     for comps in 1..=4u8 {
         for (tiles, w, h) in [(1, 33, 17), (5, 100, 64), (40, 70, 30), (2, 1500, 800)] {
             let mut file = b"II*\0 shapes ".to_vec();
@@ -6744,6 +6865,7 @@ fn zstd_frames_file(n: usize, big: usize, seed: u64) -> (Vec<u8>, Vec<Vec<std::o
 /// pool of the frames open and how many are: of one frame, of many, and of a large one.
 #[test]
 fn zstd_frames_plans_hold() {
+    poison();
     for (what, n, big) in [("one", 1, 3000), ("many", 300, 20_000), ("large", 20, 250_000)] {
         let (d, frames) = zstd_frames_file(n, big, 5 + n as u64);
         let f = aqr_zstd::formula::frames_in(&d, &frames, 3, aqr_formula::Kind::Table, 2).expect(what);
@@ -6762,6 +6884,7 @@ mod dh_db;
 /// WebAssembly; of a database of four children and one parent, and of 16 and 21.
 #[test]
 fn dh_lods_plans_hold() {
+    poison();
     for n in [2, 4] {
         let db = dh_db::database(n);
         let blobs = aqr_sqlite::blobs::blobs(&db, 8, &|h| h.starts_with(&aqr_zstd::MAGIC)).unwrap();
@@ -6803,6 +6926,7 @@ fn plans_hold_in_parts(what: &str, f: &Formula, d: &[u8]) {
 /// and more (the rest in the last), one of a thousand and short rows, and segments.
 #[test]
 fn xsv_plans_hold() {
+    poison();
     let mut rng = aqr_common::rng::Rng::new(31);
     let mut rows = |columns: usize, n: usize, sep: &str| {
         let mut t = (0..columns).map(|c| format!("col{c}")).collect::<Vec<_>>().join(sep) + "\n";
@@ -6848,6 +6972,7 @@ fn xsv_plans_hold() {
 /// stripes' tasks all find the same.
 #[test]
 fn tex_uniform_plans_hold() {
+    poison();
     use aqr_tex::layout::{Format, Layout};
     // (ASTC's void extent: a flat colour; a legal block)
     let void = [0xfc, 0xfd, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x10, 0x20, 0x30, 0x40, 0x50, 0x60, 0x70, 0x80];
@@ -6883,6 +7008,7 @@ mod dex_gen;
 /// large): taken and rebuilt within the plan, or not taken.
 #[test]
 fn dex_plans_hold() {
+    poison();
     use dex_gen::{Shape, write};
     fn le(d: &[u8], at: usize) -> usize {
         u32::from_le_bytes(d[at..at + 4].try_into().unwrap()) as usize
@@ -6958,6 +7084,7 @@ fn dex_plans_hold() {
 /// panic (overflow checks are on).
 #[test]
 fn huge_declared_outputs_have_no_plan() {
+    poison();
     let zeros = [0u8; 64];
     // (and at the most planned, which is answered)
     let most = aqr_formula::MOST_PLANNED;
@@ -6996,6 +7123,7 @@ fn huge_declared_outputs_have_no_plan() {
 /// answer or none, never a panic (overflow checks are on) or a loop.
 #[test]
 fn declared_sizes_plans_are_answered() {
+    poison();
     use aqr_common::varint;
     const LENS: [u64; 7] = [0, 1, 1 << 20, u32::MAX as u64, 1 << 40, u64::MAX - 15, u64::MAX];
     // dex: real sections, files of every length declared
@@ -7100,6 +7228,7 @@ mod cil_gen;
 /// exception clauses, no bodies, the uncompressed `#-`.
 #[test]
 fn exe_cil_plans_hold() {
+    poison();
     use aqr_exe::arch::cil;
     use cil_gen::{ORIGIN, section};
     let mut taken = 0;
@@ -7185,6 +7314,7 @@ fn safetensors_of(tensors: &[(&str, usize)]) -> Vec<u8> {
 /// byte or an element on either side, each in several applications.
 #[test]
 fn tensors_plans_hold_across_segments() {
+    poison();
     const MIB: usize = 1 << 20;
     // (a segment is about 16 MiB: the least applications of each)
     type Case<'a> = (&'a str, Vec<(&'a str, usize)>, usize);
@@ -7207,6 +7337,7 @@ fn tensors_plans_hold_across_segments() {
 /// 4096x4096, flat and of a test pattern. It needs ffmpeg on the PATH.
 #[test]
 fn div3_real_frames_plan_holds() {
+    poison();
     use std::process::{Command, Stdio};
     let dir = std::env::temp_dir().join(format!("aqr-div3-plan-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();

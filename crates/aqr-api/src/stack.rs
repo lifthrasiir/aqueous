@@ -44,8 +44,8 @@ pub const fn pages(n: u64) -> u64 {
 
 /// A module's memory as its plan follows it, taken block by block in the order the module takes
 /// it: the top of the stack, the most it reached (the memory never shrinks), and the most the
-/// tasks of each class took (a copy of the memory as it was spawned, and what the task took over
-/// it).
+/// tasks of each class took (a copy of the memory taken as it was spawned, and what the task
+/// took over it).
 #[cfg(feature = "alloc")]
 #[derive(Debug, Clone, Default)]
 pub struct Sim {
@@ -73,9 +73,16 @@ impl Sim {
         self.high = self.high.max(self.top + n);
     }
 
-    /// The memory of a task taking `own` bytes over a copy of the memory as it is now.
+    /// The memory of a task taking `own` bytes over a copy of the memory taken as it is now (up
+    /// to the top: [`crate::task::spawn`]).
     pub fn task(&self, own: u64) -> u64 {
-        pages(self.high).max(pages(self.top + own))
+        pages(self.top + own)
+    }
+
+    /// The memory of a task taking `own` bytes past regions ending at `end`
+    /// ([`crate::task::spawn_with`]).
+    pub fn task_at(end: u64, own: u64) -> u64 {
+        pages(block(end) + own)
     }
 
     /// A spawn of tasks of class `class` and memories `tasks` ([`Sim::task`]).
@@ -110,6 +117,8 @@ impl Sim {
 
 #[cfg(target_family = "wasm")]
 pub use imp::Stack;
+#[cfg(target_family = "wasm")]
+pub(crate) use imp::{restart, top};
 #[cfg(not(target_family = "wasm"))]
 pub use native::Stack;
 
@@ -173,16 +182,44 @@ mod imp {
     }
 
     /// The allocator of a module laying its memory out as a stack (see [the module](super)):
-    /// `#[global_allocator] static STACK: Stack = Stack::new();` in its binary.
-    pub struct Stack(UnsafeCell<State>);
-
-    // SAFETY: an instance runs on one thread (its tasks are instances of their own)
-    unsafe impl Sync for Stack {}
+    /// `#[global_allocator] static STACK: Stack = Stack::new();` in its binary. Its state is the
+    /// crate's own ([`top`], [`restart`]), one a module.
+    pub struct Stack(());
 
     impl Stack {
         pub const fn new() -> Stack {
-            Stack(UnsafeCell::new(State { top: 0, end: 0, holes: [(0, 0); HOLES], n: 0 }))
+            Stack(())
         }
+    }
+
+    struct Cell(UnsafeCell<State>);
+
+    // SAFETY: an instance runs on one thread (its tasks are instances of their own)
+    unsafe impl Sync for Cell {}
+
+    static STATE: Cell = Cell(UnsafeCell::new(State { top: 0, end: 0, holes: [(0, 0); HOLES], n: 0 }));
+
+    /// The state, of the one thread of the instance.
+    #[allow(clippy::mut_from_ref)]
+    fn state() -> &'static mut State {
+        // SAFETY: one thread, and no call of it within another
+        unsafe { &mut *STATE.0.get() }
+    }
+
+    /// The top of the stack: every block taken is below it.
+    pub(crate) fn top() -> usize {
+        let s = state();
+        s.reach(0);
+        s.top
+    }
+
+    /// The stack started again at `at` (a task's, past the regions it starts from), with no
+    /// holes, over a memory of the size it is.
+    pub(crate) fn restart(at: usize) {
+        let s = state();
+        s.end = memory_size(0) * PAGE;
+        s.top = at.next_multiple_of(GRAIN as usize);
+        s.n = 0;
     }
 
     impl Default for Stack {
@@ -259,18 +296,15 @@ mod imp {
 
     unsafe impl GlobalAlloc for Stack {
         unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-            // SAFETY: one thread, and no call of it within another
-            unsafe { (*self.0.get()).alloc(layout) }
+            state().alloc(layout)
         }
 
         unsafe fn dealloc(&self, p: *mut u8, layout: Layout) {
-            // SAFETY: as `alloc`
-            unsafe { (*self.0.get()).dealloc(p, layout) }
+            state().dealloc(p, layout)
         }
 
         unsafe fn realloc(&self, p: *mut u8, layout: Layout, new: usize) -> *mut u8 {
-            // SAFETY: as `alloc`
-            let s = unsafe { &mut *self.0.get() };
+            let s = state();
             let (Some(old), Some(size)) = (round(layout.size()), round(new)) else { return core::ptr::null_mut() };
             // (the block on top where it is)
             if p as usize + old == s.top {

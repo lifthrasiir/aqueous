@@ -116,6 +116,9 @@ struct Compiled {
     /// Where the working memory is of zeros from once instantiated: the end of the data
     /// segments written into it (`u64::MAX` where not known).
     clean: u64,
+    /// The ranges the data segments write into the working memory (none where any is not
+    /// known): what a task's memory is poisoned around (`-Z wasm:poison`).
+    segments: Option<Vec<std::ops::Range<u64>>>,
     /// A module defining a memory of the working memory's type (exported as `m`), the working
     /// memories made as it defines them where they are to be made so (of `cow::Creator`).
     working_module: Option<Module>,
@@ -201,6 +204,7 @@ fn compile(wasm: &[u8], released: bool, hash: [u8; 32]) -> Decoded<Compiled> {
     let mut windows: Vec<(Mem, u64)> = Vec::new();
     let mut grows_other = false;
     let mut clean = 0u64;
+    let mut segments = Some(Vec::new());
     let mut slots = Vec::new();
     for payload in wp::Parser::new(0).parse_all(wasm) {
         match payload.map_err(bad)? {
@@ -285,9 +289,16 @@ fn compile(wasm: &[u8], released: bool, hash: [u8; 32]) -> Decoded<Compiled> {
                     let mut ops = offset_expr.get_operators_reader();
                     let end = match (ops.read(), ops.read()) {
                         (Ok(wp::Operator::I32Const { value }), Ok(wp::Operator::End)) => {
-                            value as u32 as u64 + d.data.len() as u64
+                            let at = value as u32 as u64;
+                            if let Some(s) = &mut segments {
+                                s.push(at..at + d.data.len() as u64);
+                            }
+                            at + d.data.len() as u64
                         }
-                        _ => u64::MAX,
+                        _ => {
+                            segments = None;
+                            u64::MAX
+                        }
                     };
                     clean = clean.max(end);
                 }
@@ -352,6 +363,7 @@ fn compile(wasm: &[u8], released: bool, hash: [u8; 32]) -> Decoded<Compiled> {
         imports,
         working,
         clean,
+        segments,
         working_module,
         part,
         windows,
@@ -794,6 +806,20 @@ fn spawn(c: &mut Caller<'_, State>, class: usize, start: Start, arg: u32, n: u32
     Ok((s.spawned.len() - 1) as i32)
 }
 
+/// Fills the bytes of `m` that none of `told` covers with 0xCC (`-Z wasm:poison`).
+fn poison(m: &mut [u8], told: impl Iterator<Item = std::ops::Range<u64>>) {
+    let mut told: Vec<std::ops::Range<u64>> = told.collect();
+    told.sort_unstable_by_key(|r| r.start);
+    let mut at = 0u64;
+    for r in told.into_iter().chain(std::iter::once(m.len() as u64..m.len() as u64)) {
+        let start = r.start.min(m.len() as u64);
+        if start > at {
+            m[at as usize..start as usize].fill(0xcc);
+        }
+        at = at.max(r.end.min(m.len() as u64));
+    }
+}
+
 /// What a task runs: `aqr_task(arg, i)` in an instance of `c`, of class `class`, whose working
 /// memory starts as `start` gives.
 struct Job {
@@ -808,11 +834,13 @@ struct Job {
     i: u32,
 }
 
-/// What a task's working memory starts as: a copy of the spawning instance's (all of it as one
-/// region, or the earlier `aqr_spawn`), or regions of it, each written at its offset.
+/// What a task's working memory starts as: a copy of the spawning instance's from 0 (one region
+/// from 0 to past the data segments, the snapshot of its pages, of which the bytes up to the
+/// second are the region's; or all of it, the earlier `aqr_spawn`), or regions of it, each
+/// written at its offset.
 #[derive(Clone)]
 enum Start {
-    Copy(Arc<Snapshot>),
+    Copy(Arc<Snapshot>, usize),
     Regions(Arc<Vec<(u64, Vec<u8>)>>),
 }
 
@@ -1443,7 +1471,7 @@ impl Job {
         let mut store = Store::new(&ENGINE, State::new(self.c.clone(), self.app.clone(), Some(task)));
         store.limiter(|s| s);
         let pages = match &self.start {
-            Start::Copy(s) => s.as_slice().len() / 65536,
+            Start::Copy(s, _) => (s.as_slice().len() / 65536).max(c.working.0 as usize),
             // (the minimum, and the regions within it)
             Start::Regions(r) => {
                 let end = r.iter().map(|(d, b)| d + b.len() as u64).max().unwrap_or(0);
@@ -1459,14 +1487,28 @@ impl Job {
         // the working memory a copy of the snapshot (on write where the system can), over
         // what the data segments wrote
         let w = store.data().working.expect("a working memory");
-        match self.start {
-            Start::Copy(s) => s.copy_to(w.data_mut(&mut store), usize::try_from(c.clean).unwrap_or(usize::MAX)),
+        let m = w.data_mut(&mut store);
+        let mut told: Vec<std::ops::Range<u64>> = Vec::new();
+        match &self.start {
+            Start::Copy(s, upto) => {
+                let n = s.as_slice().len();
+                s.copy_to(&mut m[..n], usize::try_from(c.clean).unwrap_or(usize::MAX));
+                // (the bytes of its last page past the region as instantiated: zeros, past the
+                // data segments)
+                m[*upto..n].fill(0);
+                told.push(0..*upto as u64);
+            }
             Start::Regions(r) => {
-                let m = w.data_mut(&mut store);
                 for (d, b) in r.iter() {
                     m[*d as usize..][..b.len()].copy_from_slice(b);
+                    told.push(*d..*d + b.len() as u64);
                 }
             }
+        }
+        if crate::wasm::POISON.get()
+            && let Some(segments) = &c.segments
+        {
+            poison(m, told.into_iter().chain(segments.iter().cloned()));
         }
         let task = instance.get_typed_func::<(i32, i32), ()>(&mut store, TASK).expect("aqr_task");
         if let Err(e) = task.call_async(&mut store, (self.arg as i32, self.i as i32)).await {
@@ -1646,7 +1688,8 @@ fn host(store: &mut Store<State>, f: HostFn) -> Func {
             Func::wrap(&mut *store, |mut c: Caller<'_, State>, arg: i32, n: i32| -> wasmtime::Result<i32> {
                 // (aqr_spawn of class 0 and all of the working memory at offset 0)
                 let w = c.data().working.expect("a working memory");
-                let start = Start::Copy(Arc::new(Snapshot::new(w.data(&c))));
+                let m = w.data(&c);
+                let start = Start::Copy(Arc::new(Snapshot::new(m)), m.len());
                 spawn(&mut c, 0, start, arg as u32, n as u32)
             })
         }
@@ -1665,11 +1708,13 @@ fn host(store: &mut Store<State>, f: HostFn) -> Func {
                 let Some(recs) = count.checked_mul(12).and_then(|l| m.get(records..records.checked_add(l)?)) else {
                     return violation(format!("aqr_spawn's {count} records at {records} out of bounds"));
                 };
-                // (all of the working memory at offset 0, as aqr-api's tasks start: a snapshot,
-                // copied on write where the system can)
+                // (the working memory from 0 past the data segments, as aqr-api's tasks start:
+                // a snapshot of its pages, copied on write where the system can)
                 let word = |k: usize| u32::from_le_bytes(recs.get(k..k + 4).unwrap_or(&[1; 4]).try_into().unwrap());
-                if count == 1 && word(0) == 0 && word(4) as usize == m.len() && word(8) == 0 {
-                    let start = Start::Copy(Arc::new(Snapshot::new(m)));
+                let len = word(4) as usize;
+                if count == 1 && word(0) == 0 && word(8) == 0 && len <= m.len() && len as u64 >= c.data().c.0.clean {
+                    let pages = len.div_ceil(65536) * 65536;
+                    let start = Start::Copy(Arc::new(Snapshot::new(&m[..pages])), len);
                     return spawn(&mut c, class as u32 as usize, start, arg as u32, n as u32);
                 }
                 let mut regions = Vec::with_capacity(count);

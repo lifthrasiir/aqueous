@@ -140,6 +140,14 @@ pub(crate) fn application_bound_set() -> u64 {
 aqr_common::zopt_namespace!("wasm", "modules run as WebAssembly (aqr-wasmrt)");
 
 aqr_common::zopt! {
+    /// Whether the bytes of a task's working memory that neither its regions nor the data
+    /// segments write are 0xCC rather than zeros: a module reading what it did not give its
+    /// tasks (aqr-api's `Region` leaving a byte out) then goes wrong. Not the spec's: for tests.
+    pub(crate) static POISON: Opt<bool> =
+        Opt::flag("wasm:poison", false, "fill a task's memory past its regions with 0xCC, for tests");
+}
+
+aqr_common::zopt! {
     /// The concurrency of every class of tasks, forced (lowered to its slots, at least 1), where set
     /// (a class's own fits the bound of `-M` by [`choose_concurrency`] otherwise).
     static CONCURRENCY: Opt<Option<usize>> =

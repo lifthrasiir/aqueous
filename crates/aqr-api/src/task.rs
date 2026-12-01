@@ -12,22 +12,40 @@
 //! On WebAssembly a task is a new instance of the module, which `aqr-ld`'s `aqr_task` starts on
 //! the stack below the spawning frame, so that what `f` borrows from it is there. Natively
 //! ([`emu`](crate::emu)) each task runs on a thread of its own from its spawn.
+//!
+//! [`spawn`] gives the tasks all of the memory the instance has taken (up to the top of its
+//! stack of blocks, [`crate::stack`]); [`spawn_with`] only what a value given to them takes and
+//! points to ([`crate::region`]), and the zero-initialized statics, the rest of a task's memory
+//! as instantiation made it. Either way a task takes blocks past what it starts from.
 
 use alloc::vec::Vec;
 use core::marker::PhantomData;
 
-/// The function of the tasks, as [`spawn`] gives it to them.
+pub use crate::region::{Region, Regions};
+
+/// The function of the tasks, as [`spawn`] gives it to them: `run(data, f, i, out)`, and where
+/// the task's stack of blocks starts (0: where the spawning instance's was).
 #[doc(hidden)]
 #[repr(C)]
 #[derive(Clone)]
 pub struct Record {
-    run: unsafe fn(*const (), usize, &mut Vec<u8>),
+    run: unsafe fn(*const (), *const (), usize, &mut Vec<u8>),
     data: *const (),
+    f: *const (),
+    pub(crate) top: usize,
 }
 
-unsafe fn run<F: Fn(usize, &mut Vec<u8>)>(data: *const (), i: usize, out: &mut Vec<u8>) {
+unsafe fn run<F: Fn(usize, &mut Vec<u8>)>(data: *const (), _: *const (), i: usize, out: &mut Vec<u8>) {
     // SAFETY: `data` is the `&F` of `spawn`, alive as long as the tasks
     unsafe { (*(data as *const F))(i, out) }
+}
+
+unsafe fn run_with<D>(data: *const (), f: *const (), i: usize, out: &mut Vec<u8>) {
+    // SAFETY: `data` is the `&D` of `spawn_with`, alive as long as the tasks, `f` its function
+    unsafe {
+        let f: fn(&D, usize, &mut Vec<u8>) = core::mem::transmute(f);
+        f(&*(data as *const D), i, out)
+    }
 }
 
 impl Record {
@@ -36,7 +54,7 @@ impl Record {
     pub(crate) fn call(&self, i: usize) -> Vec<u8> {
         let mut out = Vec::new();
         // SAFETY: a record lives no longer than what it was made of (`spawn`)
-        unsafe { (self.run)(self.data, i, &mut out) };
+        unsafe { (self.run)(self.data, self.f, i, &mut out) };
         out
     }
 }
@@ -48,9 +66,14 @@ impl Record {
 #[cfg(target_family = "wasm")]
 #[doc(hidden)]
 pub unsafe fn body(rec: *const Record, i: usize) {
+    // SAFETY: as the caller makes sure
+    let rec = unsafe { &*rec };
+    if rec.top != 0 {
+        crate::stack::restart(rec.top);
+    }
     let mut out = Vec::new();
     // SAFETY: as the caller makes sure
-    unsafe { ((*rec).run)((*rec).data, i, &mut out) };
+    unsafe { (rec.run)(rec.data, rec.f, i, &mut out) };
     crate::sys::result(&out);
 }
 
@@ -111,6 +134,68 @@ pub unsafe fn spawn_gang<'a, F: Fn(usize, &mut Vec<u8>) + Sync + 'a>(class: u32,
     unsafe { spawn_of(class, true, n, f) }
 }
 
+/// [`spawn`] of `n` tasks running `f(data, i, out)`, which start from the bytes `data` takes
+/// and points to ([`Region`]) and nothing else of the instance's memory but its zero-initialized
+/// statics: a task reads nothing else (`f` borrows nothing, being a function). The memory an
+/// application takes counts the regions as told, not all of the instance's memory.
+///
+/// # Safety
+/// As [`spawn`].
+pub unsafe fn spawn_with<'a, D: Region + Sync>(n: usize, data: &'a D, f: fn(&D, usize, &mut Vec<u8>)) -> Tasks<'a> {
+    // SAFETY: as the caller makes sure
+    unsafe { spawn_with_of(0, false, n, data, f) }
+}
+
+/// [`spawn_with`] of class `class` ([`spawn_class`]).
+///
+/// # Safety
+/// As [`spawn`].
+pub unsafe fn spawn_class_with<'a, D: Region + Sync>(
+    class: u32,
+    n: usize,
+    data: &'a D,
+    f: fn(&D, usize, &mut Vec<u8>),
+) -> Tasks<'a> {
+    // SAFETY: as the caller makes sure
+    unsafe { spawn_with_of(class, false, n, data, f) }
+}
+
+/// [`spawn_with`] of a gang ([`spawn_gang`]).
+///
+/// # Safety
+/// As [`spawn`].
+pub unsafe fn spawn_gang_with<'a, D: Region + Sync>(
+    class: u32,
+    n: usize,
+    data: &'a D,
+    f: fn(&D, usize, &mut Vec<u8>),
+) -> Tasks<'a> {
+    // SAFETY: as the caller makes sure
+    unsafe { spawn_with_of(class, true, n, data, f) }
+}
+
+unsafe fn spawn_with_of<'a, D: Region + Sync>(
+    class: u32,
+    gang: bool,
+    n: usize,
+    data: &'a D,
+    f: fn(&D, usize, &mut Vec<u8>),
+) -> Tasks<'a> {
+    let rec = Record { run: run_with::<D>, data: data as *const D as *const (), f: f as *const (), top: 0 };
+    #[cfg(not(target_family = "wasm"))]
+    let _ = class;
+    #[cfg(target_family = "wasm")]
+    let _ = gang;
+    #[cfg(target_family = "wasm")]
+    let t =
+        Tasks { handle: spawn_regions(class, rec, &|r| r.of(data), n), taken: alloc::vec![false; n], _f: PhantomData };
+    // SAFETY: `data` outlives the threads, joined as the tasks are dropped (as the caller makes sure)
+    #[cfg(not(target_family = "wasm"))]
+    let t =
+        Tasks { threads: unsafe { crate::sys::spawn(&rec, n, gang) }, taken: alloc::vec![false; n], _f: PhantomData };
+    t
+}
+
 unsafe fn spawn_of<'a, F: Fn(usize, &mut Vec<u8>) + Sync + 'a>(
     class: u32,
     gang: bool,
@@ -128,7 +213,7 @@ unsafe fn spawn_of<'a, F: Fn(usize, &mut Vec<u8>) + Sync + 'a>(
         _f: PhantomData,
     };
     #[cfg(not(target_family = "wasm"))]
-    let rec = Record { run: run::<F>, data: f as *const F as *const () };
+    let rec = Record { run: run::<F>, data: f as *const F as *const (), f: core::ptr::null(), top: 0 };
     // SAFETY: `f` outlives the threads, joined as the tasks are dropped (as the caller makes sure)
     #[cfg(not(target_family = "wasm"))]
     let t =
@@ -136,27 +221,50 @@ unsafe fn spawn_of<'a, F: Fn(usize, &mut Vec<u8>) + Sync + 'a>(
     t
 }
 
-/// What `aqr_spawn` is given: the record of the function, which the tasks get as their
-/// argument, and the region record that makes the tasks start from all of the working memory
-/// (source and destination 0, its length).
-#[cfg(target_family = "wasm")]
-#[repr(C)]
-pub(crate) struct Frame {
-    /// First: the tasks' stack starts below it.
-    pub(crate) rec: Record,
-    pub(crate) region: [u32; 3],
-}
-
-/// `aqr_spawn` of the record of `run` and `data`, which this frame holds: never inlined, so
-/// that the frame is below those of its callers, whose data the tasks (whose stack starts
-/// below the record) find as they were. (The record within a caller's frame could be above
-/// some of its data, which the tasks' frames would then overwrite.)
+/// `aqr_spawn` of the record of `run` and `data`, which this frame holds, of all of the memory
+/// taken (the region from 0 to the top of the stack of blocks, which the tasks' stacks of
+/// blocks start from): never inlined, so that the frame is below those of its callers, whose
+/// data the tasks (whose stack starts below the record) find as they were. (The record within
+/// a caller's frame could be above some of its data, which the tasks' frames would then
+/// overwrite.)
 #[cfg(target_family = "wasm")]
 #[inline(never)]
-fn spawn_record(class: u32, run: unsafe fn(*const (), usize, &mut Vec<u8>), data: *const (), n: usize) -> u32 {
-    let len = (core::arch::wasm32::memory_size::<0>() as u32) << 16;
-    let frame = Frame { rec: Record { run, data }, region: [0, len, 0] };
-    crate::sys::spawn(class, core::hint::black_box(&frame), n)
+fn spawn_record(
+    class: u32,
+    run: unsafe fn(*const (), *const (), usize, &mut Vec<u8>),
+    data: *const (),
+    n: usize,
+) -> u32 {
+    let top = crate::stack::top();
+    let mut rec = Record { run, data, f: core::ptr::null(), top };
+    rec.top = top;
+    let region = [0u32, top as u32, 0];
+    let rec = core::hint::black_box(&rec);
+    crate::sys::spawn(class, &region, rec, n)
+}
+
+/// `aqr_spawn` of `rec`, which this frame holds, of the regions that `tell` tells and the frame
+/// and the zero-initialized statics (`.bss`, from `__data_end` to `__heap_base`), each where it
+/// is: the tasks' stacks of blocks start past them all. Never inlined, as [`spawn_record`].
+#[cfg(target_family = "wasm")]
+#[inline(never)]
+fn spawn_regions(class: u32, rec: Record, tell: &dyn Fn(&mut Regions), n: usize) -> u32 {
+    unsafe extern "C" {
+        static __data_end: u8;
+        static __heap_base: u8;
+    }
+    let mut rec = rec;
+    let mut r = Regions::default();
+    r.add(&rec as *const Record as *const u8, core::mem::size_of::<Record>());
+    // (symbols of the linker, whose addresses alone are taken)
+    let (bss, heap) = (&raw const __data_end as usize, &raw const __heap_base as usize);
+    r.add(bss as *const u8, heap.saturating_sub(bss));
+    tell(&mut r);
+    let spans = r.merged();
+    rec.top = spans.iter().map(|s| s.1).max().unwrap_or(0);
+    let records: Vec<[u32; 3]> = spans.iter().map(|&(a, b)| [a as u32, (b - a) as u32, a as u32]).collect();
+    let rec = core::hint::black_box(&rec);
+    crate::sys::spawn_regions(class, &records, rec, n)
 }
 
 impl Tasks<'_> {

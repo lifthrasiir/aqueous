@@ -61,6 +61,13 @@ file is what a change to a module's code must keep in mind. CLAUDE.md has the sh
   its tasks are taken, not only while it runs (spec, "Tasks"): take the tasks of a class in the
   order they were spawned (`Tasks::join` in order, as `par_map_apart` does), or a join may wait
   for a unit that can't start, which the decoder fails at once.
+- What a task starts from: `task::spawn` gives it the memory taken up to the top of the stack of
+  blocks (one region from 0), `task::spawn_with(n, &data, f)` only what `data` takes and points
+  to (`aqr_api::region::Region`: `flat!` for types of no pointers; `f` a function, borrowing
+  nothing) and the zero-initialized statics. The rest of a task's memory is as instantiation
+  made it, so a byte left out reads wrong: aqr-decompress's Wasm tests poison it with 0xCC
+  (`-Z wasm:poison`) to tell. A task's blocks start past what it starts from (`Sim::task`,
+  `Sim::task_at`).
 - Port a pipeline only when its speedup is worth the module's growth; report both (png, psd and
   mp3 were measured and not ported).
 

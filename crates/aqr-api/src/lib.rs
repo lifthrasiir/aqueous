@@ -32,6 +32,8 @@ pub mod dll;
 pub mod emu;
 mod io;
 mod packed;
+#[cfg(feature = "alloc")]
+pub mod region;
 pub mod stack;
 #[cfg(feature = "alloc")]
 pub mod stream;
