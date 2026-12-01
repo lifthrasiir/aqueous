@@ -139,7 +139,7 @@ each paragraph points to the chapter defining the part it describes.
 
 An archive is a header, a sequence of blocks and a footer ([[#container]]).
 Every block starts with its type and its size, so a decompressor can skip any block without understanding it,
-and the type tells whether the block can be ignored when it is not understood ([[#block-types]]).
+and the type tells whether the block can be ignored when it is not understood ([[#reserved-blocks]]).
 The footer points back to the last metadata block, so that a decompressor can start reading from the end of the archive.
 
 Blocks are grouped into <em>segments</em>, each ending with a metadata block ([[#segments]]).
@@ -481,223 +481,15 @@ Conforming compressors MUST set [=block/padding=] to zero,
   so a single encoding for each type leaves no ambiguity in finding block boundaries, e.g. by scanning.
 </div>
 
-Later sections describe the contents of [=block/data=] field according to each defined [=block/type=].
+Each [=critical=] [=block/type=] stands for a kind of block of the archive model ([[#block-kinds]]),
+and Block types ([[#block-types]]) describes how the [=block/data=] field of each type defined by this specification gives that block.
 Since [=block/type=] also determines the byte length of [=block/size=],
-there are generally multiple [=block/type=] values assigned for each logical block type.
+there are generally multiple [=block/type=] values assigned for each kind of block.
 
 </div>
 
-<h4 id=block-types>
-Block types</h4>
-
-The following table lists every range of block types.
-A range of block types for a single logical block type is also described in binary,
-e.g. <code>0001&thinsp;0|m||ss|</code>,
-where letters denote bits that determine the parameters of the block.
-|ss| always denotes the two least significant bits, which determine the width of [=block/size=] as above:
-0 for [=u8=], 1 for [=u16le=], 2 for [=u32le=] and 3 for [=u64le=].
-Whether a reserved block type is [=critical=] is determined by its [=leading digit=] ([[#reserved-blocks]]).
-
-Block types of 2 hexadecimal digits are as follows:
-
-<table class=data id=block-index>
-  <thead>
-    <tr>
-      <th>Block Types
-      <th>[=Critical=]
-      <th>Definition
-  </thead>
-  <tbody>
-    <tr>
-      <td>00<sub>16</sub>&nbsp;—&nbsp;03<sub>16</sub>
-      <td>Yes
-      <td>[[#spacer-block]]
-    <tr>
-      <td>04<sub>16</sub>
-      <td>Yes
-      <td>[[#size-hint-block]]
-    <tr>
-      <td>05<sub>16</sub>&nbsp;—&nbsp;0F<sub>16</sub>
-      <td>Yes
-      <td>Reserved
-    <tr>
-      <td>10<sub>16</sub>&nbsp;—&nbsp;17<sub>16</sub>
-      <td>Yes
-      <td>[[#metadata-block]]
-    <tr>
-      <td>18<sub>16</sub>&nbsp;—&nbsp;1F<sub>16</sub>
-      <td>Yes
-      <td>Reserved
-    <tr>
-      <td>20<sub>16</sub>&nbsp;—&nbsp;37<sub>16</sub>
-      <td>Yes
-      <td>[[#data-block]]
-    <tr>
-      <td>38<sub>16</sub>&nbsp;—&nbsp;3F<sub>16</sub>
-      <td>Yes
-      <td>Reserved
-    <tr>
-      <td>40<sub>16</sub>&nbsp;—&nbsp;4B<sub>16</sub>
-      <td>Yes
-      <td>[[#data-block]]
-    <tr>
-      <td>4C<sub>16</sub>&nbsp;—&nbsp;4F<sub>16</sub>
-      <td>Yes
-      <td>Reserved
-    <tr>
-      <td>50<sub>16</sub>
-      <td>Yes
-      <td>[[#dictionary-block]], as a [=shorthand block=] ([[#registered-blocks]])
-    <tr>
-      <td>51<sub>16</sub>&nbsp;—&nbsp;57<sub>16</sub>
-      <td>Yes
-      <td>[[#dictionary-block]]
-    <tr>
-      <td>58<sub>16</sub>&nbsp;—&nbsp;5F<sub>16</sub>
-      <td>Yes
-      <td>[[#import-block]]
-    <tr>
-      <td>60<sub>16</sub>
-      <td>Yes
-      <td>[[#module-block]], as a [=shorthand block=] ([[#registered-blocks]])
-    <tr>
-      <td>61<sub>16</sub>&nbsp;—&nbsp;63<sub>16</sub>
-      <td>Yes
-      <td>[[#module-block]]
-    <tr>
-      <td>64<sub>16</sub>&nbsp;—&nbsp;67<sub>16</sub>
-      <td>Yes
-      <td>[[#resource-block]]
-    <tr>
-      <td>68<sub>16</sub>
-      <td>Yes
-      <td>[[#data-pointer-block]]
-    <tr>
-      <td>69<sub>16</sub>
-      <td>Yes
-      <td>Reserved for [=const/OVERLAY_HEADER_TYPE=] ([[#reserved-blocks]])
-    <tr>
-      <td>6A<sub>16</sub>&nbsp;—&nbsp;6F<sub>16</sub>
-      <td>Yes
-      <td>Reserved
-    <tr>
-      <td>70<sub>16</sub>&nbsp;—&nbsp;77<sub>16</sub>
-      <td>Yes
-      <td>[[#formula-block]]
-    <tr>
-      <td>78<sub>16</sub>&nbsp;—&nbsp;9F<sub>16</sub>
-      <td>Yes
-      <td>Reserved
-    <tr>
-      <td>A0<sub>16</sub>&nbsp;—&nbsp;BF<sub>16</sub>
-      <td>No
-      <td>Reserved
-    <tr>
-      <td>C0<sub>16</sub>
-      <td>No
-      <td>Reserved ([[#recovery-sets]])
-    <tr>
-      <td>C1<sub>16</sub>&nbsp;—&nbsp;C3<sub>16</sub>
-      <td>No
-      <td>[=Parity block=] ([[#recovery-sets]])
-    <tr>
-      <td>C4<sub>16</sub>&nbsp;—&nbsp;C7<sub>16</sub>
-      <td>No
-      <td>[=Index block=] ([[#recovery-sets]])
-    <tr>
-      <td>C8<sub>16</sub>&nbsp;—&nbsp;CF<sub>16</sub>
-      <td>No
-      <td>Reserved
-    <tr>
-      <td>D0<sub>16</sub>&nbsp;—&nbsp;DF<sub>16</sub>
-      <td>No
-      <td>[=Reserved for development environments=]
-    <tr>
-      <td>E0<sub>16</sub>&nbsp;—&nbsp;EF<sub>16</sub>
-      <td>No
-      <td>[=Reserved for experiments=]
-    <tr>
-      <td>F0<sub>16</sub>&nbsp;—&nbsp;FF<sub>16</sub>
-      <td>No
-      <td>Reserved
-  </tbody>
-</table>
-
-Block types of 3 or more hexadecimal digits are as follows:
-
-<table class=data>
-  <thead>
-    <tr>
-      <th>Block Types
-      <th>[=Critical=]
-      <th>Definition
-  </thead>
-  <tbody>
-    <tr>
-      <td>100<sub>16</sub>&nbsp;—&nbsp;9FF<sub>16</sub>, 1000<sub>16</sub>&nbsp;—&nbsp;9FFF<sub>16</sub>, …
-      <td>Yes
-      <td>Reserved, including block-like structures ([[#reserved-blocks]])
-    <tr>
-      <td>A00<sub>16</sub>&nbsp;—&nbsp;BFF<sub>16</sub>, A000<sub>16</sub>&nbsp;—&nbsp;BFFF<sub>16</sub>, …
-      <td>No
-      <td>Reserved
-    <tr>
-      <td>C00<sub>16</sub>&nbsp;—&nbsp;C0F<sub>16</sub>
-      <td>No
-      <td>Reserved
-    <tr>
-      <td>C10<sub>16</sub>&nbsp;—&nbsp;C17<sub>16</sub>
-      <td>No
-      <td>[[#mirror-block]] for [[#metadata-block]]
-    <tr>
-      <td>C18<sub>16</sub>&nbsp;—&nbsp;C4F<sub>16</sub>
-      <td>No
-      <td>Reserved
-    <tr>
-      <td>C50<sub>16</sub>&nbsp;—&nbsp;C57<sub>16</sub>
-      <td>No
-      <td>[[#mirror-block]] for [[#dictionary-block]]
-    <tr>
-      <td>C58<sub>16</sub>&nbsp;—&nbsp;C5F<sub>16</sub>
-      <td>No
-      <td>[[#mirror-block]] for [[#import-block]]
-    <tr>
-      <td>C60<sub>16</sub>&nbsp;—&nbsp;C63<sub>16</sub>
-      <td>No
-      <td>[[#mirror-block]] for [[#module-block]]
-    <tr>
-      <td>C64<sub>16</sub>&nbsp;—&nbsp;C67<sub>16</sub>
-      <td>No
-      <td>[[#mirror-block]] for [[#resource-block]]
-    <tr>
-      <td>C68<sub>16</sub>&nbsp;—&nbsp;C6F<sub>16</sub>
-      <td>No
-      <td>Reserved
-    <tr>
-      <td>C70<sub>16</sub>&nbsp;—&nbsp;C77<sub>16</sub>
-      <td>No
-      <td>[[#mirror-block]] for [[#formula-block]]
-    <tr>
-      <td>C78<sub>16</sub>&nbsp;—&nbsp;CFF<sub>16</sub>, C000<sub>16</sub>&nbsp;—&nbsp;CFFF<sub>16</sub>, …
-      <td>No
-      <td>Reserved
-    <tr>
-      <td>D00<sub>16</sub>&nbsp;—&nbsp;DFF<sub>16</sub>, D000<sub>16</sub>&nbsp;—&nbsp;DFFF<sub>16</sub>, …
-      <td>No
-      <td>[=Reserved for development environments=]
-    <tr>
-      <td>E00<sub>16</sub>&nbsp;—&nbsp;EFF<sub>16</sub>, E000<sub>16</sub>&nbsp;—&nbsp;EFFF<sub>16</sub>, …
-      <td>No
-      <td>[=Reserved for experiments=]
-    <tr>
-      <td>F00<sub>16</sub>&nbsp;—&nbsp;FFF<sub>16</sub>, F000<sub>16</sub>&nbsp;—&nbsp;FFFF<sub>16</sub>, …
-      <td>No
-      <td>Reserved
-  </tbody>
-</table>
-
-<h5 id=reserved-blocks>
-Reserved block types</h5>
+<h4 id=reserved-blocks>
+Critical and reserved block types</h4>
 
 The <dfn>leading digit</dfn> of a block type is the first digit of its hexadecimal representation,
 padded with zeros to at least 2 digits.
@@ -705,7 +497,12 @@ For example, the leading digits of 4<sub>16</sub>, 4B<sub>16</sub> and C10<sub>1
 
 A block type is <dfn>critical</dfn> if its [=leading digit=] is 0 through 9,
 and <dfn>non-critical</dfn> if it is A through F.
-A block whose type is not defined by this specification:
+<a class=req id=C47 href=#C47>C47</a>Every critical type, once defined, stands for one of the kinds of blocks of the archive model,
+and a block of the type is read as a block of that kind ([[#block-kinds]]).
+A non-critical type stands for no kind, so a block of it never affects the result of [=interpret an archive|interpreting an archive=].
+Types are defined by this specification ([[#block-types]]) and by other documents registering them ([[#block-types-registry]]).
+A conforming decompressor implements every critical type this specification defines,
+and a block whose type it doesn't implement:
 
 * <a class=req id=C5 href=#C5>C5</a>Results in an [=unsupported failure=] ([[#interpretation]]) if its type is [=critical=];
 * <a class=req id=C6 href=#C6>C6</a>Is an <dfn>ignored block</dfn> otherwise.
@@ -716,7 +513,7 @@ A block whose type is not defined by this specification:
   Every block type defined by this specification is [=critical=] except for [[#mirror-block|mirror blocks]]
   and [[#recovery-sets|recovery blocks]], which a decompressor not using them can skip.
   The non-critical types with the [=leading digit=] C are kept for blocks used for recovery.
-  Future versions of this specification will use a critical type for a block
+  Future versions of this specification and documents registering types will use a critical type for a block
   without which an archive can't be correctly interpreted,
   e.g. a [[#data-block|data block]] with a new compression method in 38<sub>16</sub> through 3F<sub>16</sub>,
   and a non-critical type for a block that can be safely skipped.
@@ -913,6 +710,20 @@ XXH64 checksum method</h4>
 This specification only defines a single checksum method, XXH64 [[!XXHASH]].
 <a class=req id=C24 href=#C24>C24</a>Its seed MUST be zero and the result MUST be stored as [=u64le=].
 The resulting [=checksum_size=] is 8.
+
+<h4 id=block-contents>
+Decoded data</h4>
+
+The <dfn>decoded data</dfn> of a block using the shared external structure ([[#shared-external-structure]]),
+given its [=compression_method=] and [=checksum_method=], is determined as follows:
+
+* <a class=req id=D13 href=#D13>D13</a>If [=compression_method=] is None, it is [=udata/data=].
+* <a class=req id=D14 href=#D14>D14</a>If [=compression_method=] is [[#zstandard-compression-method|Zstandard]],
+    it is the result of decompressing [=cdata/data=] as described there, with [=cdata/compression_params=]
+    and the [=dictionary=] given by the dictionary block in use ([[#dictionary-block]]), if any.
+    <a class=req id=D15 href=#D15>D15</a>The result MUST have exactly [=cdata/original_size=] bytes.
+* <a class=req id=D16 href=#D16>D16</a>If [=checksum_method=] is not None, the checksum MUST be equal to the checksum of the decoded data
+    computed by the [=checksum_method=].
 
 <h3 id=spacer-block>
 Spacer block</h3>
@@ -1650,6 +1461,76 @@ A <dfn>link group</dfn> is an opaque value that is only compared for equality,
 and is either a pair of a segment and a [=segment-local=] integer or an [=archive-wide=] integer ([[#link-groups]]).
 Two [=archive values=] are equal if and only if they become identical by some one-to-one renaming of the [=/link groups=] of one of them.
 
+<h3 id=block-kinds>
+Block kinds</h3>
+
+Every block of an archive other than an [=ignored block=] is of one of the following kinds,
+which this chapter describes by what the rest of this specification reads of a block of the kind, called its properties.
+How a block gives them depends on its [=block/type=] ([[#reserved-blocks]]):
+Block types ([[#block-types]]) describes the types defined by this specification,
+and a document registering a type describes it likewise ([[#block-types-registry]]).
+
+<table class=data>
+  <thead>
+    <tr>
+      <th>Kind
+      <th>Properties
+      <th>Types defined by this specification
+  </thead>
+  <tbody>
+    <tr>
+      <td>[[#spacer-block|Spacer block]]
+      <td>None
+      <td>00<sub>16</sub>&nbsp;—&nbsp;03<sub>16</sub> ([[#spacer-block]])
+    <tr>
+      <td>[[#size-hint-block|Size hint block]]
+      <td>Its fields
+      <td>04<sub>16</sub> ([[#size-hint-block]])
+    <tr>
+      <td>[[#metadata-block|Metadata block]]
+      <td>[=Decoded data=]
+      <td>10<sub>16</sub>&nbsp;—&nbsp;17<sub>16</sub> ([[#metadata-block-types]])
+    <tr>
+      <td>[[#data-block|Data block]]
+      <td>Whether it is a [=leaf block=], [=checksum_method=], the dictionary it uses if any, [=stored content=]
+      <td>20<sub>16</sub>&nbsp;—&nbsp;37<sub>16</sub> and 40<sub>16</sub>&nbsp;—&nbsp;4B<sub>16</sub> ([[#data-block-types]]), 68<sub>16</sub> ([[#data-pointer-block]])
+    <tr>
+      <td>[[#dictionary-block|Dictionary block]]
+      <td>[=dict/has_entropy_tables=], [=decoded data=]
+      <td>50<sub>16</sub>&nbsp;—&nbsp;57<sub>16</sub> ([[#dictionary-block-types]], [[#registered-blocks]])
+    <tr>
+      <td>[[#import-block|Import block]]
+      <td>[=import/external=], [=decoded data=]
+      <td>58<sub>16</sub>&nbsp;—&nbsp;5F<sub>16</sub> ([[#import-block-types]])
+    <tr>
+      <td>[[#module-block|Module block]]
+      <td>[=Decoded data=]
+      <td>60<sub>16</sub>&nbsp;—&nbsp;63<sub>16</sub> ([[#module-block-types]], [[#registered-blocks]])
+    <tr>
+      <td>[[#resource-block|Resource block]]
+      <td>[=Decoded data=]
+      <td>64<sub>16</sub>&nbsp;—&nbsp;67<sub>16</sub> ([[#resource-block-types]])
+    <tr>
+      <td>[[#formula-block|Formula block]]
+      <td>The dictionary it uses if any, [=formula/num_outputs=], the [=decoded data=] of [=formula/formula_data=]
+      <td>70<sub>16</sub>&nbsp;—&nbsp;77<sub>16</sub> ([[#formula-block-types]])
+  </tbody>
+</table>
+
+<a class=req id=S77 href=#S77>S77</a>A block is a block of its kind in every respect that this specification gives to the kind,
+e.g. in indexing, [[#block-order|block order]], references from other blocks, [=segments=] and [[#mirror-block|mirror blocks]],
+and the result of [=interpret an archive|interpreting an archive=] depends on it only through its properties.
+A type may give the properties of its kind by other means than its own bytes,
+e.g. by referring to another block ([[#data-pointer-block]]) or to bytes known by their hash ([[#registered-blocks]]).
+
+<div class=note>
+  A new way of storing a kind of block, e.g. with another compression method, thus needs only a new type of that kind,
+  which changes nothing else of this specification.
+  A decompressor not implementing the type fails with an [=unsupported failure=] as for any [=critical=] type it doesn't implement
+  ([[#reserved-blocks]]), rather than misreading the archive.
+  A new kind of block, unlike a new type, changes the archive model and is left to future versions of this specification.
+</div>
+
 <h3 id=content-blocks>
 Content blocks</h3>
 
@@ -1671,10 +1552,10 @@ Content blocks are classified as follows:
     Leaf [[#data-block|data blocks]] and [[#formula-block|formula blocks]] are leaf blocks.
 * A <dfn>non-leaf block</dfn> doesn't represent any file by itself,
     and only supplies data referenced by one or more formula blocks.
-    Non-leaf [[#data-block|data blocks]], [[#data-pointer-block|data pointer blocks]]
+    Non-leaf [[#data-block|data blocks]], including [[#data-pointer-block|data pointer blocks]],
     and [[#import-block|import blocks]] are non-leaf blocks.
     Each non-leaf block supplies one or more <dfn>non-leaf items</dfn> to formula blocks:
-    a non-leaf data block and a data pointer block supply a single item each,
+    a non-leaf data block supplies a single item,
     and an import block supplies one item for each of its [=import/import|imports=].
 * An <dfn>auxiliary block</dfn> supplies data used to decode other blocks.
     [[#dictionary-block|Dictionary blocks]], [[#module-block|module blocks]] and [[#resource-block|resource blocks]]
@@ -1731,59 +1612,11 @@ and a streaming decompressor never has to retain a formula block beyond its parc
   </figcaption>
 </figure>
 
-<h4 id=registered-blocks>
-Registered dictionaries and modules</h4>
-
-A <dfn>registered dictionary</dfn> is an entry of the Aqueous Dictionaries Registry ([[#dictionaries-registry]]),
-and a <dfn>registered module</dfn> is an entry of the Aqueous Modules Registry ([[#modules-registry]]).
-Each entry is identified by its <dfn>registered hash</dfn>,
-the SHA-512/256 hash [[!FIPS180-4]] of its bytes:
-the [=decoded data=] of a dictionary block for a registered dictionary ([[#dictionary-block]]),
-and [=module/wasm_module=] for a registered module ([[#module-block]]).
-
-Block 50<sub>16</sub> (a dictionary block) and block 60<sub>16</sub> (a module block) are <dfn>shorthand blocks</dfn>.
-The [=block/data=] of a shorthand block is a [=registered hash=] alone, 32 bytes long,
-instead of [=checksummed Zstandard data=],
-and the shorthand block stands for a block of the same kind whose decoded data is the bytes of that entry:
-
-* <a class=req id=S20 href=#S20>S20</a>[=block/size=] MUST be 32.
-* <a class=req id=S21 href=#S21>S21</a>The [=registered hash=] of block 50<sub>16</sub> MUST be that of a [=registered dictionary=],
-    which also gives [=dict/has_entropy_tables=],
-    and that of block 60<sub>16</sub> MUST be that of a [=registered module=].
-* <a class=req id=S22 href=#S22>S22</a>If the decompressor doesn't know the entry of the [=registered hash=] in the corresponding registry,
-    an [=unsupported failure=] occurs ([[#interpretation]]).
-* <a class=req id=S23 href=#S23>S23</a>A shorthand block is otherwise the same as the dictionary or module block it stands for,
-    e.g. in indexing, [[#block-order|block order]] and [[#mirror-block|mirror blocks]].
-
-<a class=req id=S24 href=#S24>S24</a>The two registries share the hash function but not the entries,
-and a shorthand block is resolved only against the registry of its own kind.
-Knowing an entry of one registry never makes a decompressor know an entry of the other:
-in particular, the hash of a registered module in block 50<sub>16</sub> doesn't denote a dictionary of the module's bytes,
-unless the same bytes are separately registered as a dictionary, in which case they are two unrelated entries.
-
-A shorthand block has no checksum, and the [=registered hash=] is only looked up and never verified.
-Therefore damage to the hash can't be distinguished from a hash that was never registered,
-and both result in an [=unsupported failure=] rather than an [=invalid archive=] failure.
-
-<div class=note>
-  Registry entries are never modified or removed, so a [=registered hash=] keeps denoting the same bytes,
-  and a decompressor may know only some of the entries.
-  Keeping the registries apart lets a decompressor carry a native implementation of a registered module
-  ([[#module-block]]) instead of its bytes, which it couldn't if the hash could also denote a dictionary.
-  A damaged hash is found as unknown with an overwhelming probability,
-  and a [[#mirror-block|mirror block]] of the shorthand block can recover it.
-</div>
-
 <h3 id=metadata-block>
 Metadata block</h3>
 
-Blocks 10<sub>16</sub> through 17<sub>16</sub> are **metadata blocks**,
-whose [=block/type=] is <code>0001&thinsp;0|m||ss|</code> in binary ([[#block-types]]).
-Their data uses the shared external structure ([[#shared-external-structure]]),
-with [[#xxh64-checksum-method|XXH64]] as [=checksum_method=]
-<a class=req id=S25 href=#S25>S25</a>and [=compression_method=] given by |m|: None if |m| is 0, and [[#zstandard-compression-method|Zstandard]] if |m| is 1.
-
-The internal structure after decompression is as follows:
+A **metadata block** describes the [=content blocks=] of its [=segment=] and ends it ([[#content-blocks]]).
+Its [=decoded data=] has the following internal structure:
 
 <div dfn-for=meta>
 
@@ -2056,173 +1889,29 @@ Stored data</h3>
 <h4 id=data-block>
 Data block</h4>
 
-Blocks 20<sub>16</sub> through 37<sub>16</sub> and 40<sub>16</sub> through 4B<sub>16</sub> are **data blocks**.
-A data block is a **compressed block** if its [=compression_method=] is not None,
-and an **uncompressed block** otherwise.
+A **data block** stores a byte sequence, its <dfn>stored content</dfn>, given by its type,
+either as a [=leaf block=] representing the content of files or as a [=non-leaf block=] supplying a single [=non-leaf item=].
+Its [=checksum_method=] is None or [[#xxh64-checksum-method|XXH64]] for a leaf block,
+<a class=req id=D3 href=#D3>D3</a>and always [[#xxh64-checksum-method|XXH64]] for a non-leaf block ([[#checksums]]).
 
 <div dfn-for=dblock>
-
-The [=block/type=] of a data block is <code>001|kk|&thinsp;|c||ss|</code> in binary ([[#block-types]]) for a [=leaf block=],
-and <code>0100&thinsp;|kk||ss|</code> for a [=non-leaf block=], where:
-
-* <a class=req id=D1 href=#D1>D1</a>|kk| determines [=compression_method=] and whether a dictionary is used (<dfn>has_dictionary</dfn>):
-    0 for None without dictionary, 1 for [[#zstandard-compression-method|Zstandard]] without dictionary,
-    and 2 for [[#zstandard-compression-method|Zstandard]] with dictionary.
-    3 is reserved for future compression methods.
-* <a class=req id=D2 href=#D2 title="c: the checksum of a leaf block">D2</a><a class=req id=D3 href=#D3 title="a non-leaf block always checksummed">D3</a>|c| determines [=checksum_method=]: None if 0, and [[#xxh64-checksum-method|XXH64]] if 1.
-    A non-leaf data block always uses [[#xxh64-checksum-method|XXH64]] ([[#checksums]]).
-
-Its data consists of the following:
-
-<table class=data>
-  <thead>
-    <tr>
-      <th>Name
-      <th>Type
-      <th>Conditions
-  </thead>
-  <tbody>
-    <tr>
-      <td><dfn>dictionary_index</dfn>
-      <td>[=leb128=]
-      <td>[=If=] [=dblock/has_dictionary=]
-    <tr>
-      <td><dfn>compressed_data</dfn>
-      <td>[=block/compressed_data=]
-      <td>[=If=] [=compression_method=] is not None
-    <tr>
-      <td><dfn>uncompressed_data</dfn>
-      <td>[=block/uncompressed_data=]
-      <td>[=If=] [=compression_method=] is None
-  </tbody>
-</table>
 
 <a class=req id=D4 href=#D4>D4</a>If a dictionary is in use, its <em>0-based</em> index is specified as [=dblock/dictionary_index=].
 For a leaf data block, the metadata block also gives the dictionary as [=meta/file_dictionary=],
 which is available before reading the block;
 for a non-leaf data block, [=dblock/dictionary_index=] is the only reference to the dictionary.
-[=dblock/compressed_data=] and [=dblock/uncompressed_data=] use the shared external structure ([[#shared-external-structure]])
-with [=compression_method=] and [=checksum_method=] determined as above.
-<a class=req id=D5 href=#D5>D5</a>[=dblock/uncompressed_data=] represents a raw, uninterpreted byte sequence.
-
-A compressed block is a single unit of decompression:
-reading any part of its content requires decompressing it from the beginning.
-Content larger than a desired unit of random access is split into multiple blocks:
-
-* In general, a file is represented by a [[#formula-block|formula block]] concatenating multiple non-leaf blocks,
-    which typically form a single [=parcel=] together.
-    The formula block then acts as an index for random access within the parcel.
-* In an archive without a metadata block ([[#unencrypted-archive]]),
-    the file is simply represented by multiple leaf blocks.
-
-</div>
-
-<h4 id=data-pointer-block>
-Data pointer block</h4>
-
-Block 68<sub>16</sub> is a **data pointer block**,
-a [=non-leaf block=] supplying the [=stored content=] of a non-leaf data block in a preceding [=segment=].
-Its [=block/type=] is <code>0110&thinsp;1000</code> in binary ([[#block-types]]),
-so its [=block/size=] is always a [=u8=].
-
-<div dfn-for=pointer>
-
-<a class=req id=D24 href=#D24>D24</a>Its data consists of the following, and nothing else:
-
-<table class=data>
-  <thead>
-    <tr>
-      <th>Name
-      <th>Type
-  </thead>
-  <tbody>
-    <tr>
-      <td><dfn>pointer_segment</dfn>
-      <td>[=leb128=]
-    <tr>
-      <td><dfn>pointer_ordinal</dfn>
-      <td>[=leb128=]
-    <tr>
-      <td><dfn>pointer_checksum</dfn>
-      <td>[=u64le=]
-  </tbody>
-</table>
-
-<a class=req id=D25 href=#D25>D25</a>[=pointer/pointer_segment=] counts the segments back from the segment containing the data pointer block:
-0 is the segment immediately preceding it, 1 the one before that, and so on.
-Every segment counts, including one without [=content blocks=].
-<a class=req id=D26 href=#D26>D26</a>[=pointer/pointer_ordinal=] is the <em>0-based</em> ordinal of a [=non-leaf item=] within that segment,
-among all non-leaf items supplied by its non-leaf blocks in the order of appearance,
-i.e. the ordinals by which formula blocks of that segment refer to non-leaf items ([[#formula-data]]).
-
-To <dfn>resolve a data pointer block</dfn> |pointer| in a [=segment=] |segment|:
-
-<ol class=algorithm>
-    1. <a class=req id=D27 href=#D27>D27</a>There MUST be more than |pointer|.[=pointer/pointer_segment=] segments before |segment|.
-        Let |target| be the segment |pointer|.[=pointer/pointer_segment=] + 1 segments before |segment|.
-    2. <a class=req id=D28 href=#D28>D28</a>|target| MUST have a non-leaf item with the ordinal |pointer|.[=pointer/pointer_ordinal=].
-    3. <a class=req id=D29 href=#D29 title="not a data pointer block">D29</a><a class=req id=D30 href=#D30 title="not an import">D30</a>That item MUST be supplied by a non-leaf [[#data-block|data block]] |block|,
-        not by another data pointer block or an [[#import-block|import block]].
-    4. <a class=req id=D31 href=#D31>D31</a>Let |content| be the [=stored content=] of |block|,
-        decoded with the dictionary block at its [=dblock/dictionary_index=] within |target| if it uses one.
-    5. <a class=req id=D32 href=#D32>D32</a>The [[#xxh64-checksum-method|XXH64]] checksum of |content| MUST be equal to |pointer|.[=pointer/pointer_checksum=].
-    6. Return |content| as the <dfn>pointed content</dfn> of |pointer|.
-</ol>
-
-<a class=req id=D33 href=#D33>D33</a>A violation of any MUST in this algorithm is an [=invalid archive=] failure,
-in an [=overlay archive=] as well, since it doesn't depend on the [=base=].
-<a class=req id=D34 href=#D34>D34</a>An archive without a metadata block has a single segment, so a data pointer block in it is always an invalid archive failure.
-
-<a class=req id=D35 href=#D35>D35</a>A data pointer block can always be replaced by a non-leaf data block whose stored content is its [=pointed content=],
-without changing the ordinals of non-leaf items or the result of interpreting the archive.
-The data block it points to remains subject to the rules of its own segment,
-<a class=req id=D36 href=#D36>D36</a>and in particular MUST be referenced by a formula block of that segment ([[#block-order]]).
-
-<div class=note>
-  A data pointer block lets a later version of a file refer to the streams of an earlier version,
-  e.g. as the source of a [[#insn-patch|Patch instruction]],
-  where a formula decomposes the earlier version into the same kind of streams as the later one.
-  A patch between such streams is often far smaller than one between the bytes of the files,
-  and reading its source takes the decompression of a single block, without evaluating any formula.
-  A pointer never points to another pointer, so this cost never grows:
-  the blocks pointed to are those of a version stored in full (a key frame, as in a video),
-  and a compressor stores a version in full again once the patches against them grow too large.
-  The earlier file may be replaced or removed in the meantime, as the block remains in its segment.
-</div>
-
-<div class=note>
-  A segment never points to its own blocks, which it can already refer to directly.
-  Unlike an [=internal import=], which only reads the result of preceding segments,
-  a data pointer block reads a block of the archive itself.
-  A decompressor reading an archive once from beginning to end can't tell which non-leaf data blocks later segments point to,
-  so it either reads them again from a seekable input or retains them, e.g. by spooling the archive.
-  [=pointer/pointer_checksum=] repeats the checksum of the block pointed to,
-  so that a damaged pointer leading to another valid block is still detected.
-</div>
-
-<div class=note>
-  A compressor writing an archive again, e.g. leaving out the segment of the blocks pointed to,
-  has to replace each data pointer block whose target is no longer there,
-  e.g. by a non-leaf data block of its pointed content, or by storing the version it belongs to in full.
-  The patches against the blocks replaced have to be made again where they are to remain patches,
-  since a pointer can't point to the stream a patch makes.
-</div>
 
 </div>
 
 <h4 id=dictionary-block>
 Dictionary block</h4>
 
-Blocks 50<sub>16</sub> through 57<sub>16</sub> are **dictionary blocks**,
-whose [=block/type=] is <code>0101&thinsp;0|t||ss|</code> in binary ([[#block-types]]).
-Their data is [=checksummed Zstandard data=] ([[#shared-external-structure]]),
-except that block 50<sub>16</sub> is a [=shorthand block=] for a [=registered dictionary=] ([[#registered-blocks]]).
+A **dictionary block** gives a [=dictionary=] to the blocks using it ([[#zstandard-compression-method]]).
 
 <div dfn-for=dict>
 
-<a class=req id=D6 href=#D6>D6</a>|t| determines whether the dictionary has entropy tables (<dfn>has_entropy_tables</dfn>): false if 0, and true if 1.
-
-The internal structure after decompression is as follows:
+It has <dfn>has_entropy_tables</dfn>, telling whether the dictionary has entropy tables,
+and its [=decoded data=] has the following internal structure:
 
 <table class=data>
   <thead>
@@ -2285,22 +1974,9 @@ which is the only part of the dictionary that sequences can reference as precedi
 
 </div>
 
-<h4 id=block-contents>
-Block contents</h4>
+<h4 id=stored-contents>
+Stored and file contents</h4>
 
-The <dfn>decoded data</dfn> of a block using the shared external structure ([[#shared-external-structure]]),
-given its [=compression_method=] and [=checksum_method=], is determined as follows:
-
-* <a class=req id=D13 href=#D13>D13</a>If [=compression_method=] is None, it is [=udata/data=].
-* <a class=req id=D14 href=#D14>D14</a>If [=compression_method=] is [[#zstandard-compression-method|Zstandard]],
-    it is the result of decompressing [=cdata/data=] as described there, with [=cdata/compression_params=]
-    and the [=dictionary=] given by the dictionary block in use ([[#dictionary-block]]), if any.
-    <a class=req id=D15 href=#D15>D15</a>The result MUST have exactly [=cdata/original_size=] bytes.
-* <a class=req id=D16 href=#D16>D16</a>If [=checksum_method=] is not None, the checksum MUST be equal to the checksum of the decoded data
-    computed by the [=checksum_method=].
-
-<a class=req id=D17 href=#D17>D17</a>The <dfn>stored content</dfn> of a [[#data-block|data block]],
-whether a [=leaf block=] or not, is the [=decoded data=] of its [=dblock/compressed_data=] or [=dblock/uncompressed_data=].
 <a class=req id=D18 href=#D18>D18</a>The stored content of a [=non-leaf item=] is the stored content of the non-leaf data block supplying it,
 the [=pointed content=] of the data pointer block supplying it, given by [=resolve a data pointer block|resolving=] it,
 or the [=imported content=] of the [=import/import=] supplying it ([[#import-resolution]]).
@@ -2318,37 +1994,10 @@ Formulas</h3>
 <h4 id=formula-block>
 Formula block</h4>
 
-Blocks 70<sub>16</sub> through 77<sub>16</sub> are **formula blocks**,
-whose [=block/type=] is <code>0111&thinsp;0|d||ss|</code> in binary ([[#block-types]]).
+A **formula block** is a [=leaf block=] describing the content of one or more files
+as an expression over [=non-leaf items=] following it, evaluated with modules and resources preceding it.
 
 <div dfn-for=formula>
-
-|d| determines whether a dictionary is used (<dfn>has_dictionary</dfn>): false if 0, and true if 1.
-
-Its data consists of the following:
-
-<table class=data>
-  <thead>
-    <tr>
-      <th>Name
-      <th>Type
-      <th>Conditions
-  </thead>
-  <tbody>
-    <tr>
-      <td><dfn>dictionary_index</dfn>
-      <td>[=leb128=]
-      <td>[=If=] [=formula/has_dictionary=]
-    <tr>
-      <td><dfn>num_outputs</dfn>
-      <td>[=leb128=]
-      <td>
-    <tr>
-      <td><dfn>formula_data</dfn>
-      <td>[=block/compressed_data=]
-      <td>
-  </tbody>
-</table>
 
 <a class=req id=F1 href=#F1>F1</a>If a dictionary is in use, its <em>0-based</em> index is specified as [=formula/dictionary_index=], as in data blocks.
 
@@ -2360,16 +2009,8 @@ Its data consists of the following:
   [=formula/num_outputs=] tells it before [=formula/formula_data=] is decompressed,
   e.g. to a decompressor checking [=meta/file_output=] or streaming the outputs to the files using them.
 </div>
-[=formula/formula_data=] is [=checksummed Zstandard data=] ([[#shared-external-structure]]).
 
-<div class=note>
-  Formula blocks always use Zstandard, which can still store data verbatim with raw Zstandard blocks.
-  Many small formula blocks are expected to share a dictionary to compensate for the lack of shared compression context.
-</div>
-
-A formula block describes the content of a file as an expression over [=non-leaf items=] following it,
-evaluated with modules and resources preceding it.
-The internal structure of [=formula/formula_data=] is described in Formula data ([[#formula-data]]).
+The internal structure of the [=decoded data=] of [=formula/formula_data=] is described in Formula data ([[#formula-data]]).
 
 </div>
 
@@ -3021,12 +2662,8 @@ Modules</h3>
 <h4 id=module-block>
 Module block</h4>
 
-Blocks 60<sub>16</sub> through 63<sub>16</sub> are **module blocks**,
-whose [=block/type=] is <code>0110&thinsp;00|ss|</code> in binary ([[#block-types]]).
-Their data is [=checksummed Zstandard data=] ([[#shared-external-structure]]),
-<a class=req id=M1 href=#M1>M1</a>except that block 60<sub>16</sub> is a [=shorthand block=] for a [=registered module=] ([[#registered-blocks]]).
-
-The internal structure after decompression gives a WebAssembly module in the binary format [[!WASM-CORE-3]],
+A **module block** gives a WebAssembly module that formula blocks apply ([[#module-execution]]).
+Its [=decoded data=] gives the module in the binary format [[!WASM-CORE-3]],
 <dfn for=module>wasm_module</dfn>, in one of two forms told by its first byte:
 
 * <a class=req id=M2 href=#M2>M2</a>If the first byte is 00<sub>16</sub>, the decoded data is the <dfn>stored form</dfn>:
@@ -3298,12 +2935,8 @@ Let |r| be the length of the [=split/recent locals=]:
 <h4 id=resource-block>
 Resource block</h4>
 
-Blocks 64<sub>16</sub> through 67<sub>16</sub> are **resource blocks**,
-whose [=block/type=] is <code>0110&thinsp;01|ss|</code> in binary ([[#block-types]]).
-Their data is [=checksummed Zstandard data=] ([[#shared-external-structure]]).
-
-The internal structure after decompression is an uninterpreted byte sequence,
-which is supplied to modules by formula blocks referencing it ([[#formula-data]], [[#module-execution]]).
+A **resource block** supplies its [=decoded data=], an uninterpreted byte sequence,
+to modules by formula blocks referencing it ([[#formula-data]], [[#module-execution]]).
 
 <h4 id=module-execution>
 Module execution</h4>
@@ -3639,14 +3272,11 @@ Overlay archives and imports</h3>
 <h4 id=import-block>
 Import block</h4>
 
-Blocks 58<sub>16</sub> through 5F<sub>16</sub> are **import blocks**,
-which are [=non-leaf blocks=] supplying byte ranges of files outside the [=segment=].
-Their [=block/type=] is <code>0101&thinsp;1|e||ss|</code> in binary ([[#block-types]]),
-and their data is [=checksummed Zstandard data=] ([[#shared-external-structure]]).
+An **import block** is a [=non-leaf block=] supplying byte ranges of files outside the [=segment=].
 
 <div dfn-for=import>
 
-<a class=req id=O1 href=#O1>O1</a>|e| determines the source (<dfn>external</dfn>): preceding segments if 0, and the [=base=] if 1.
+It has <dfn>external</dfn>, telling its source: preceding segments if false, and the [=base=] if true.
 
 An import block is an <dfn>internal import block</dfn> if [=import/external=] is false,
 and an <dfn>external import block</dfn> otherwise.
@@ -4023,6 +3653,548 @@ which can instead be replaced with an empty map `{}`.
   and a single tombstone removes a whole subtree.
   So replacing the entire base of an [=overlay archive=] needs a tombstone for each name only in the base
   at the topmost level where the base and the new tree differ.
+</div>
+
+<h2 id=block-types>
+Block types</h2>
+
+The following table lists every range of block types.
+A range of block types of a single kind is also described in binary,
+e.g. <code>0001&thinsp;0|m||ss|</code>,
+where letters denote bits that determine the parameters of the block.
+|ss| always denotes the two least significant bits, which determine the width of [=block/size=] ([[#block]]):
+0 for [=u8=], 1 for [=u16le=], 2 for [=u32le=] and 3 for [=u64le=].
+Whether a reserved block type is [=critical=] is determined by its [=leading digit=] ([[#reserved-blocks]]).
+Each critical type stands for the kind of block given in the Kind column ([[#block-kinds]]),
+and the Definition column points to how its [=block/data=] gives the properties of that kind.
+These tables are also the initial contents of the Aqueous Block Types Registry ([[#block-types-registry]]).
+
+Block types of 2 hexadecimal digits are as follows:
+
+<table class=data id=block-index>
+  <thead>
+    <tr>
+      <th>Block Types
+      <th>[=Critical=]
+      <th>Kind
+      <th>Definition
+  </thead>
+  <tbody>
+    <tr>
+      <td>00<sub>16</sub>&nbsp;—&nbsp;03<sub>16</sub>
+      <td>Yes
+      <td>[[#spacer-block|Spacer block]]
+      <td>[[#spacer-block]]
+    <tr>
+      <td>04<sub>16</sub>
+      <td>Yes
+      <td>[[#size-hint-block|Size hint block]]
+      <td>[[#size-hint-block]]
+    <tr>
+      <td>05<sub>16</sub>&nbsp;—&nbsp;0F<sub>16</sub>
+      <td>Yes
+      <td>
+      <td>Reserved
+    <tr>
+      <td>10<sub>16</sub>&nbsp;—&nbsp;17<sub>16</sub>
+      <td>Yes
+      <td>[[#metadata-block|Metadata block]]
+      <td>[[#metadata-block-types]]
+    <tr>
+      <td>18<sub>16</sub>&nbsp;—&nbsp;1F<sub>16</sub>
+      <td>Yes
+      <td>
+      <td>Reserved
+    <tr>
+      <td>20<sub>16</sub>&nbsp;—&nbsp;37<sub>16</sub>
+      <td>Yes
+      <td>[[#data-block|Data block]]
+      <td>[[#data-block-types]]
+    <tr>
+      <td>38<sub>16</sub>&nbsp;—&nbsp;3F<sub>16</sub>
+      <td>Yes
+      <td>
+      <td>Reserved
+    <tr>
+      <td>40<sub>16</sub>&nbsp;—&nbsp;4B<sub>16</sub>
+      <td>Yes
+      <td>[[#data-block|Data block]]
+      <td>[[#data-block-types]]
+    <tr>
+      <td>4C<sub>16</sub>&nbsp;—&nbsp;4F<sub>16</sub>
+      <td>Yes
+      <td>
+      <td>Reserved
+    <tr>
+      <td>50<sub>16</sub>
+      <td>Yes
+      <td>[[#dictionary-block|Dictionary block]]
+      <td>[=Shorthand block=] ([[#registered-blocks]])
+    <tr>
+      <td>51<sub>16</sub>&nbsp;—&nbsp;57<sub>16</sub>
+      <td>Yes
+      <td>[[#dictionary-block|Dictionary block]]
+      <td>[[#dictionary-block-types]]
+    <tr>
+      <td>58<sub>16</sub>&nbsp;—&nbsp;5F<sub>16</sub>
+      <td>Yes
+      <td>[[#import-block|Import block]]
+      <td>[[#import-block-types]]
+    <tr>
+      <td>60<sub>16</sub>
+      <td>Yes
+      <td>[[#module-block|Module block]]
+      <td>[=Shorthand block=] ([[#registered-blocks]])
+    <tr>
+      <td>61<sub>16</sub>&nbsp;—&nbsp;63<sub>16</sub>
+      <td>Yes
+      <td>[[#module-block|Module block]]
+      <td>[[#module-block-types]]
+    <tr>
+      <td>64<sub>16</sub>&nbsp;—&nbsp;67<sub>16</sub>
+      <td>Yes
+      <td>[[#resource-block|Resource block]]
+      <td>[[#resource-block-types]]
+    <tr>
+      <td>68<sub>16</sub>
+      <td>Yes
+      <td>[[#data-block|Data block]]
+      <td>[[#data-pointer-block]]
+    <tr>
+      <td>69<sub>16</sub>
+      <td>Yes
+      <td>
+      <td>Reserved for [=const/OVERLAY_HEADER_TYPE=] ([[#reserved-blocks]])
+    <tr>
+      <td>6A<sub>16</sub>&nbsp;—&nbsp;6F<sub>16</sub>
+      <td>Yes
+      <td>
+      <td>Reserved
+    <tr>
+      <td>70<sub>16</sub>&nbsp;—&nbsp;77<sub>16</sub>
+      <td>Yes
+      <td>[[#formula-block|Formula block]]
+      <td>[[#formula-block-types]]
+    <tr>
+      <td>78<sub>16</sub>&nbsp;—&nbsp;9F<sub>16</sub>
+      <td>Yes
+      <td>
+      <td>Reserved
+    <tr>
+      <td>A0<sub>16</sub>&nbsp;—&nbsp;BF<sub>16</sub>
+      <td>No
+      <td>
+      <td>Reserved
+    <tr>
+      <td>C0<sub>16</sub>
+      <td>No
+      <td>
+      <td>Reserved ([[#recovery-sets]])
+    <tr>
+      <td>C1<sub>16</sub>&nbsp;—&nbsp;C3<sub>16</sub>
+      <td>No
+      <td>None
+      <td>[=Parity block=] ([[#recovery-sets]])
+    <tr>
+      <td>C4<sub>16</sub>&nbsp;—&nbsp;C7<sub>16</sub>
+      <td>No
+      <td>None
+      <td>[=Index block=] ([[#recovery-sets]])
+    <tr>
+      <td>C8<sub>16</sub>&nbsp;—&nbsp;CF<sub>16</sub>
+      <td>No
+      <td>
+      <td>Reserved
+    <tr>
+      <td>D0<sub>16</sub>&nbsp;—&nbsp;DF<sub>16</sub>
+      <td>No
+      <td>
+      <td>[=Reserved for development environments=]
+    <tr>
+      <td>E0<sub>16</sub>&nbsp;—&nbsp;EF<sub>16</sub>
+      <td>No
+      <td>
+      <td>[=Reserved for experiments=]
+    <tr>
+      <td>F0<sub>16</sub>&nbsp;—&nbsp;FF<sub>16</sub>
+      <td>No
+      <td>
+      <td>Reserved
+  </tbody>
+</table>
+
+Block types of 3 or more hexadecimal digits are as follows:
+
+<table class=data>
+  <thead>
+    <tr>
+      <th>Block Types
+      <th>[=Critical=]
+      <th>Kind
+      <th>Definition
+  </thead>
+  <tbody>
+    <tr>
+      <td>100<sub>16</sub>&nbsp;—&nbsp;9FF<sub>16</sub>, 1000<sub>16</sub>&nbsp;—&nbsp;9FFF<sub>16</sub>, …
+      <td>Yes
+      <td>
+      <td>Reserved, including block-like structures ([[#reserved-blocks]])
+    <tr>
+      <td>A00<sub>16</sub>&nbsp;—&nbsp;BFF<sub>16</sub>, A000<sub>16</sub>&nbsp;—&nbsp;BFFF<sub>16</sub>, …
+      <td>No
+      <td>
+      <td>Reserved
+    <tr>
+      <td>C00<sub>16</sub>&nbsp;—&nbsp;C0F<sub>16</sub>
+      <td>No
+      <td>
+      <td>Reserved
+    <tr>
+      <td>C10<sub>16</sub>&nbsp;—&nbsp;C17<sub>16</sub>
+      <td>No
+      <td>None
+      <td>[[#mirror-block]] for [[#metadata-block]]
+    <tr>
+      <td>C18<sub>16</sub>&nbsp;—&nbsp;C4F<sub>16</sub>
+      <td>No
+      <td>
+      <td>Reserved
+    <tr>
+      <td>C50<sub>16</sub>&nbsp;—&nbsp;C57<sub>16</sub>
+      <td>No
+      <td>None
+      <td>[[#mirror-block]] for [[#dictionary-block]]
+    <tr>
+      <td>C58<sub>16</sub>&nbsp;—&nbsp;C5F<sub>16</sub>
+      <td>No
+      <td>None
+      <td>[[#mirror-block]] for [[#import-block]]
+    <tr>
+      <td>C60<sub>16</sub>&nbsp;—&nbsp;C63<sub>16</sub>
+      <td>No
+      <td>None
+      <td>[[#mirror-block]] for [[#module-block]]
+    <tr>
+      <td>C64<sub>16</sub>&nbsp;—&nbsp;C67<sub>16</sub>
+      <td>No
+      <td>None
+      <td>[[#mirror-block]] for [[#resource-block]]
+    <tr>
+      <td>C68<sub>16</sub>&nbsp;—&nbsp;C6F<sub>16</sub>
+      <td>No
+      <td>
+      <td>Reserved
+    <tr>
+      <td>C70<sub>16</sub>&nbsp;—&nbsp;C77<sub>16</sub>
+      <td>No
+      <td>None
+      <td>[[#mirror-block]] for [[#formula-block]]
+    <tr>
+      <td>C78<sub>16</sub>&nbsp;—&nbsp;CFF<sub>16</sub>, C000<sub>16</sub>&nbsp;—&nbsp;CFFF<sub>16</sub>, …
+      <td>No
+      <td>
+      <td>Reserved
+    <tr>
+      <td>D00<sub>16</sub>&nbsp;—&nbsp;DFF<sub>16</sub>, D000<sub>16</sub>&nbsp;—&nbsp;DFFF<sub>16</sub>, …
+      <td>No
+      <td>
+      <td>[=Reserved for development environments=]
+    <tr>
+      <td>E00<sub>16</sub>&nbsp;—&nbsp;EFF<sub>16</sub>, E000<sub>16</sub>&nbsp;—&nbsp;EFFF<sub>16</sub>, …
+      <td>No
+      <td>
+      <td>[=Reserved for experiments=]
+    <tr>
+      <td>F00<sub>16</sub>&nbsp;—&nbsp;FFF<sub>16</sub>, F000<sub>16</sub>&nbsp;—&nbsp;FFFF<sub>16</sub>, …
+      <td>No
+      <td>
+      <td>Reserved
+  </tbody>
+</table>
+
+<h3 id=metadata-block-types>
+Metadata block types</h3>
+
+Blocks 10<sub>16</sub> through 17<sub>16</sub> are [[#metadata-block|metadata blocks]],
+whose [=block/type=] is <code>0001&thinsp;0|m||ss|</code> in binary.
+Their data uses the shared external structure ([[#shared-external-structure]]),
+with [[#xxh64-checksum-method|XXH64]] as [=checksum_method=]
+<a class=req id=S25 href=#S25>S25</a>and [=compression_method=] given by |m|: None if |m| is 0, and [[#zstandard-compression-method|Zstandard]] if |m| is 1.
+
+<h3 id=data-block-types>
+Data block types</h3>
+
+Blocks 20<sub>16</sub> through 37<sub>16</sub> and 40<sub>16</sub> through 4B<sub>16</sub> are [[#data-block|data blocks]]
+storing their content in their own data.
+A data block of these types is a **compressed block** if its [=compression_method=] is not None,
+and an **uncompressed block** otherwise.
+
+<div dfn-for=dblock>
+
+The [=block/type=] of a data block is <code>001|kk|&thinsp;|c||ss|</code> in binary for a [=leaf block=],
+and <code>0100&thinsp;|kk||ss|</code> for a [=non-leaf block=], where:
+
+* <a class=req id=D1 href=#D1>D1</a>|kk| determines [=compression_method=] and whether a dictionary is used (<dfn>has_dictionary</dfn>):
+    0 for None without dictionary, 1 for [[#zstandard-compression-method|Zstandard]] without dictionary,
+    and 2 for [[#zstandard-compression-method|Zstandard]] with dictionary.
+    3 is reserved for future compression methods.
+* <a class=req id=D2 href=#D2>D2</a>|c| determines [=checksum_method=] of a leaf block: None if 0, and [[#xxh64-checksum-method|XXH64]] if 1.
+
+Its data consists of the following:
+
+<table class=data>
+  <thead>
+    <tr>
+      <th>Name
+      <th>Type
+      <th>Conditions
+  </thead>
+  <tbody>
+    <tr>
+      <td><dfn>dictionary_index</dfn>
+      <td>[=leb128=]
+      <td>[=If=] [=dblock/has_dictionary=]
+    <tr>
+      <td><dfn>compressed_data</dfn>
+      <td>[=block/compressed_data=]
+      <td>[=If=] [=compression_method=] is not None
+    <tr>
+      <td><dfn>uncompressed_data</dfn>
+      <td>[=block/uncompressed_data=]
+      <td>[=If=] [=compression_method=] is None
+  </tbody>
+</table>
+
+[=dblock/compressed_data=] and [=dblock/uncompressed_data=] use the shared external structure ([[#shared-external-structure]])
+with [=compression_method=] and [=checksum_method=] determined as above.
+<a class=req id=D5 href=#D5>D5</a>[=dblock/uncompressed_data=] represents a raw, uninterpreted byte sequence.
+<a class=req id=D17 href=#D17>D17</a>The [=stored content=] of a data block of these types, whether a [=leaf block=] or not,
+is the [=decoded data=] of its [=dblock/compressed_data=] or [=dblock/uncompressed_data=].
+
+A compressed block is a single unit of decompression:
+reading any part of its content requires decompressing it from the beginning.
+Content larger than a desired unit of random access is split into multiple blocks:
+
+* In general, a file is represented by a [[#formula-block|formula block]] concatenating multiple non-leaf blocks,
+    which typically form a single [=parcel=] together.
+    The formula block then acts as an index for random access within the parcel.
+* In an archive without a metadata block ([[#unencrypted-archive]]),
+    the file is simply represented by multiple leaf blocks.
+
+</div>
+
+<h3 id=data-pointer-block>
+Data pointer block</h3>
+
+Block 68<sub>16</sub> is a **data pointer block**,
+a non-leaf [[#data-block|data block]] whose [=stored content=] is that of a non-leaf data block in a preceding [=segment=].
+Its [=block/type=] is <code>0110&thinsp;1000</code> in binary,
+so its [=block/size=] is always a [=u8=].
+Its [=checksum_method=] is [[#xxh64-checksum-method|XXH64]], checked against [=pointer/pointer_checksum=] below,
+and it uses no dictionary of its own.
+
+<div dfn-for=pointer>
+
+<a class=req id=D24 href=#D24>D24</a>Its data consists of the following, and nothing else:
+
+<table class=data>
+  <thead>
+    <tr>
+      <th>Name
+      <th>Type
+  </thead>
+  <tbody>
+    <tr>
+      <td><dfn>pointer_segment</dfn>
+      <td>[=leb128=]
+    <tr>
+      <td><dfn>pointer_ordinal</dfn>
+      <td>[=leb128=]
+    <tr>
+      <td><dfn>pointer_checksum</dfn>
+      <td>[=u64le=]
+  </tbody>
+</table>
+
+<a class=req id=D25 href=#D25>D25</a>[=pointer/pointer_segment=] counts the segments back from the segment containing the data pointer block:
+0 is the segment immediately preceding it, 1 the one before that, and so on.
+Every segment counts, including one without [=content blocks=].
+<a class=req id=D26 href=#D26>D26</a>[=pointer/pointer_ordinal=] is the <em>0-based</em> ordinal of a [=non-leaf item=] within that segment,
+among all non-leaf items supplied by its non-leaf blocks in the order of appearance,
+i.e. the ordinals by which formula blocks of that segment refer to non-leaf items ([[#formula-data]]).
+
+To <dfn>resolve a data pointer block</dfn> |pointer| in a [=segment=] |segment|:
+
+<ol class=algorithm>
+    1. <a class=req id=D27 href=#D27>D27</a>There MUST be more than |pointer|.[=pointer/pointer_segment=] segments before |segment|.
+        Let |target| be the segment |pointer|.[=pointer/pointer_segment=] + 1 segments before |segment|.
+    2. <a class=req id=D28 href=#D28>D28</a>|target| MUST have a non-leaf item with the ordinal |pointer|.[=pointer/pointer_ordinal=].
+    3. <a class=req id=D29 href=#D29 title="not a data pointer block">D29</a><a class=req id=D30 href=#D30 title="not an import">D30</a>That item MUST be supplied by a non-leaf [[#data-block|data block]] |block|,
+        not by another data pointer block or an [[#import-block|import block]].
+    4. <a class=req id=D31 href=#D31>D31</a>Let |content| be the [=stored content=] of |block|,
+        decoded with the dictionary block at its [=dblock/dictionary_index=] within |target| if it uses one.
+    5. <a class=req id=D32 href=#D32>D32</a>The [[#xxh64-checksum-method|XXH64]] checksum of |content| MUST be equal to |pointer|.[=pointer/pointer_checksum=].
+    6. Return |content| as the <dfn>pointed content</dfn> of |pointer|.
+</ol>
+
+<a class=req id=D33 href=#D33>D33</a>A violation of any MUST in this algorithm is an [=invalid archive=] failure,
+in an [=overlay archive=] as well, since it doesn't depend on the [=base=].
+<a class=req id=D34 href=#D34>D34</a>An archive without a metadata block has a single segment, so a data pointer block in it is always an invalid archive failure.
+
+<a class=req id=D35 href=#D35>D35</a>A data pointer block can always be replaced by a non-leaf data block whose stored content is its [=pointed content=],
+without changing the ordinals of non-leaf items or the result of interpreting the archive.
+The data block it points to remains subject to the rules of its own segment,
+<a class=req id=D36 href=#D36>D36</a>and in particular MUST be referenced by a formula block of that segment ([[#block-order]]).
+
+<div class=note>
+  A data pointer block lets a later version of a file refer to the streams of an earlier version,
+  e.g. as the source of a [[#insn-patch|Patch instruction]],
+  where a formula decomposes the earlier version into the same kind of streams as the later one.
+  A patch between such streams is often far smaller than one between the bytes of the files,
+  and reading its source takes the decompression of a single block, without evaluating any formula.
+  A pointer never points to another pointer, so this cost never grows:
+  the blocks pointed to are those of a version stored in full (a key frame, as in a video),
+  and a compressor stores a version in full again once the patches against them grow too large.
+  The earlier file may be replaced or removed in the meantime, as the block remains in its segment.
+</div>
+
+<div class=note>
+  A segment never points to its own blocks, which it can already refer to directly.
+  Unlike an [=internal import=], which only reads the result of preceding segments,
+  a data pointer block reads a block of the archive itself.
+  A decompressor reading an archive once from beginning to end can't tell which non-leaf data blocks later segments point to,
+  so it either reads them again from a seekable input or retains them, e.g. by spooling the archive.
+  [=pointer/pointer_checksum=] repeats the checksum of the block pointed to,
+  so that a damaged pointer leading to another valid block is still detected.
+</div>
+
+<div class=note>
+  A compressor writing an archive again, e.g. leaving out the segment of the blocks pointed to,
+  has to replace each data pointer block whose target is no longer there,
+  e.g. by a non-leaf data block of its pointed content, or by storing the version it belongs to in full.
+  The patches against the blocks replaced have to be made again where they are to remain patches,
+  since a pointer can't point to the stream a patch makes.
+</div>
+
+</div>
+
+<h3 id=dictionary-block-types>
+Dictionary block types</h3>
+
+Blocks 50<sub>16</sub> through 57<sub>16</sub> are [[#dictionary-block|dictionary blocks]],
+whose [=block/type=] is <code>0101&thinsp;0|t||ss|</code> in binary.
+Their data is [=checksummed Zstandard data=] ([[#shared-external-structure]]),
+except that block 50<sub>16</sub> is a [=shorthand block=] for a [=registered dictionary=] ([[#registered-blocks]]).
+<a class=req id=D6 href=#D6>D6</a>|t| determines [=dict/has_entropy_tables=]: false if 0, and true if 1.
+
+<h3 id=import-block-types>
+Import block types</h3>
+
+Blocks 58<sub>16</sub> through 5F<sub>16</sub> are [[#import-block|import blocks]],
+whose [=block/type=] is <code>0101&thinsp;1|e||ss|</code> in binary,
+and whose data is [=checksummed Zstandard data=] ([[#shared-external-structure]]).
+<a class=req id=O1 href=#O1>O1</a>|e| determines [=import/external=]: false if 0, and true if 1.
+
+<h3 id=module-block-types>
+Module block types</h3>
+
+Blocks 60<sub>16</sub> through 63<sub>16</sub> are [[#module-block|module blocks]],
+whose [=block/type=] is <code>0110&thinsp;00|ss|</code> in binary.
+Their data is [=checksummed Zstandard data=] ([[#shared-external-structure]]),
+<a class=req id=M1 href=#M1>M1</a>except that block 60<sub>16</sub> is a [=shorthand block=] for a [=registered module=] ([[#registered-blocks]]).
+
+<h3 id=resource-block-types>
+Resource block types</h3>
+
+Blocks 64<sub>16</sub> through 67<sub>16</sub> are [[#resource-block|resource blocks]],
+whose [=block/type=] is <code>0110&thinsp;01|ss|</code> in binary.
+Their data is [=checksummed Zstandard data=] ([[#shared-external-structure]]).
+
+<h3 id=formula-block-types>
+Formula block types</h3>
+
+Blocks 70<sub>16</sub> through 77<sub>16</sub> are [[#formula-block|formula blocks]],
+whose [=block/type=] is <code>0111&thinsp;0|d||ss|</code> in binary.
+
+<div dfn-for=formula>
+
+|d| determines whether a dictionary is used (<dfn>has_dictionary</dfn>): false if 0, and true if 1.
+
+Its data consists of the following:
+
+<table class=data>
+  <thead>
+    <tr>
+      <th>Name
+      <th>Type
+      <th>Conditions
+  </thead>
+  <tbody>
+    <tr>
+      <td><dfn>dictionary_index</dfn>
+      <td>[=leb128=]
+      <td>[=If=] [=formula/has_dictionary=]
+    <tr>
+      <td><dfn>num_outputs</dfn>
+      <td>[=leb128=]
+      <td>
+    <tr>
+      <td><dfn>formula_data</dfn>
+      <td>[=block/compressed_data=]
+      <td>
+  </tbody>
+</table>
+
+[=formula/formula_data=] is [=checksummed Zstandard data=] ([[#shared-external-structure]]).
+
+<div class=note>
+  Formula blocks always use Zstandard, which can still store data verbatim with raw Zstandard blocks.
+  Many small formula blocks are expected to share a dictionary to compensate for the lack of shared compression context.
+</div>
+
+</div>
+
+<h3 id=registered-blocks>
+Registered dictionaries and modules</h3>
+
+A <dfn>registered dictionary</dfn> is an entry of the Aqueous Dictionaries Registry ([[#dictionaries-registry]]),
+and a <dfn>registered module</dfn> is an entry of the Aqueous Modules Registry ([[#modules-registry]]).
+Each entry is identified by its <dfn>registered hash</dfn>,
+the SHA-512/256 hash [[!FIPS180-4]] of its bytes:
+the [=decoded data=] of a dictionary block for a registered dictionary ([[#dictionary-block]]),
+and [=module/wasm_module=] for a registered module ([[#module-block]]).
+
+Block 50<sub>16</sub> (a dictionary block) and block 60<sub>16</sub> (a module block) are <dfn>shorthand blocks</dfn>.
+The [=block/data=] of a shorthand block is a [=registered hash=] alone, 32 bytes long,
+instead of [=checksummed Zstandard data=],
+and the shorthand block stands for a block of the same kind whose decoded data is the bytes of that entry:
+
+* <a class=req id=S20 href=#S20>S20</a>[=block/size=] MUST be 32.
+* <a class=req id=S21 href=#S21>S21</a>The [=registered hash=] of block 50<sub>16</sub> MUST be that of a [=registered dictionary=],
+    which also gives [=dict/has_entropy_tables=],
+    and that of block 60<sub>16</sub> MUST be that of a [=registered module=].
+* <a class=req id=S22 href=#S22>S22</a>If the decompressor doesn't know the entry of the [=registered hash=] in the corresponding registry,
+    an [=unsupported failure=] occurs ([[#interpretation]]).
+* <a class=req id=S23 href=#S23>S23</a>A shorthand block is otherwise the same as the dictionary or module block it stands for,
+    e.g. in indexing, [[#block-order|block order]] and [[#mirror-block|mirror blocks]].
+
+<a class=req id=S24 href=#S24>S24</a>The two registries share the hash function but not the entries,
+and a shorthand block is resolved only against the registry of its own kind.
+Knowing an entry of one registry never makes a decompressor know an entry of the other:
+in particular, the hash of a registered module in block 50<sub>16</sub> doesn't denote a dictionary of the module's bytes,
+unless the same bytes are separately registered as a dictionary, in which case they are two unrelated entries.
+
+A shorthand block has no checksum, and the [=registered hash=] is only looked up and never verified.
+Therefore damage to the hash can't be distinguished from a hash that was never registered,
+and both result in an [=unsupported failure=] rather than an [=invalid archive=] failure.
+
+<div class=note>
+  Registry entries are never modified or removed, so a [=registered hash=] keeps denoting the same bytes,
+  and a decompressor may know only some of the entries.
+  Keeping the registries apart lets a decompressor carry a native implementation of a registered module
+  ([[#module-block]]) instead of its bytes, which it couldn't if the hash could also denote a dictionary.
+  A damaged hash is found as unknown with an overwhelming probability,
+  and a [[#mirror-block|mirror block]] of the shorthand block can recover it.
 </div>
 
 <h2 id=integrity>
@@ -6317,6 +6489,36 @@ Quantization Interval</h3>
 quantization-interval = ~time / ~duration / [ 2*2 ~time/~duration ]
 $$ETIME-ELECTIVE //= (-14: quantization-interval)
 </pre>
+
+<h3 id=block-types-registry>
+Aqueous Block Types Registry</h3>
+
+<p>This document requests IANA to create a new registry titled "Aqueous Block Types",
+listing the [=block/type=] values of blocks ([[#block]]) defined for archives of this format.
+New entries are assigned with the Specification Required policy ([[RFC8126]], section 4.6).
+Each entry has the following fields:</p>
+
+<dl>
+<dt>Block types</dt>
+<dd>A range of [=block/type=] values, written in hexadecimal.</dd>
+<dt>Kind</dt>
+<dd>For a [=critical=] type, the kind of block it stands for, one of those listed in [[#block-kinds]];
+none for a [=non-critical=] type.</dd>
+<dt>Reference</dt>
+<dd>The document describing how the [=block/data=] of a block of the type gives the properties of its kind,
+or what a block of a non-critical type holds.</dd>
+</dl>
+
+<p>The designated expert verifies that the range overlaps no other entry and no type reserved below,
+and that the reference to a critical type gives every property of its kind ([[#block-kinds]])
+without changing any other part of this specification.
+The expert is advised to assign a type of a kind in or next to the ranges of the same kind,
+so that a tool not implementing the type can still tell its kind by the range.
+Types whose [=leading digit=] is D or E ([[#reserved-blocks]]) and the types of block-like structures are never assigned.
+An entry, once registered, MUST NOT be modified or removed,
+since archives refer to it only by its type.</p>
+
+<p>The initial contents of the registry are the types defined by this document, as listed in [[#block-types]].</p>
 
 <h3 id=dictionaries-registry>
 Aqueous Dictionaries Registry</h3>
