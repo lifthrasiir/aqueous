@@ -17,6 +17,8 @@ pub enum Token {
     },
 }
 
+aqr_api::flat!(Token);
+
 impl aqr_common::wire::Wire for Token {
     fn put(&self, out: &mut Vec<u8>) {
         match *self {

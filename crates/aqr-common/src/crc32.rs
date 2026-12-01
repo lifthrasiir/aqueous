@@ -11,6 +11,16 @@ pub const WASM_TABLES: u64 = 16 * 256 * 4;
 #[cfg(target_family = "wasm")]
 pub use sliced::{Hasher, hash};
 
+/// Tells to `r` the tables, which a module made on its first CRC holds (in WebAssembly; none
+/// natively), for the tasks that compute CRCs from the regions they are given
+/// ([`aqr_api::region`]): the tables are held on the heap, which a static points to.
+pub fn tell_tables(r: &mut aqr_api::region::Regions) {
+    #[cfg(target_family = "wasm")]
+    r.of(sliced::tables());
+    #[cfg(not(target_family = "wasm"))]
+    let _ = r;
+}
+
 #[cfg(any(target_family = "wasm", test))]
 mod sliced {
     use std::sync::OnceLock;
@@ -18,7 +28,7 @@ mod sliced {
     type Tables = [[u32; 256]; 16];
 
     /// `t[k][b]`: the CRC of byte `b` followed by `k` zero bytes.
-    fn tables() -> &'static Tables {
+    pub(super) fn tables() -> &'static Tables {
         static TABLES: OnceLock<Box<Tables>> = OnceLock::new();
         TABLES.get_or_init(|| {
             let mut t = Box::new([[0; 256]; 16]);

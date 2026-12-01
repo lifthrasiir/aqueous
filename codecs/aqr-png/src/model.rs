@@ -153,6 +153,14 @@ pub struct Reference {
     tokens: Vec<Token>,
 }
 
+// SAFETY: its vectors, whose tokens point to nothing
+unsafe impl aqr_api::region::Region for Reference {
+    fn indirect(&self, r: &mut aqr_api::region::Regions) {
+        r.of(&self.pos);
+        r.of(&self.tokens);
+    }
+}
+
 impl aqr_common::wire::Wire for Reference {
     fn put(&self, out: &mut Vec<u8>) {
         self.pos.put(out);

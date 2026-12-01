@@ -599,11 +599,8 @@ impl<'a> Skeleton<'a> {
             let skip = if classes[range.start] == FDAT { 4 } else { 0 };
             cs[range.clone()].iter().map(|c| c.len - skip).sum::<usize>()
         };
-        let payload_of_image = |i: usize, threads: usize| {
-            let ih = &imgs[i].1;
-            let r = if recs[i].head.first() == Some(&2) { reference_of(ih, refs.and_then(|r| r.get(i))) } else { None };
-            image_payload(recs[i], img_len(&imgs[i].0), ih, threads, r, keep)
-        };
+        let lens: Vec<usize> = imgs.iter().map(|i| img_len(&i.0)).collect();
+        let q = Payloads { recs, lens: &lens, imgs, refs, keep, inner: 1 };
         // each image's payload, and its own reference
         let mut payloads: Vec<Vec<u8>> = Vec::with_capacity(imgs.len());
         let mut own: Option<References> = keep.then(|| Vec::with_capacity(imgs.len()));
@@ -611,22 +608,15 @@ impl<'a> Skeleton<'a> {
             let workers = threads.min(imgs.len());
             let inner = (threads / workers).max(1);
             // (as tasks on WebAssembly: each the payload, its reference's positions and tokens
-            // (in the payload's room), and a 0; or a 1)
-            let task = |i: usize| match payload_of_image(i, inner) {
-                Ok((mut p, r)) => {
-                    if let Some(r) = r {
-                        r.put_fixed(&mut p);
-                    }
-                    p.push(0);
-                    p
-                }
-                Err(_) => vec![1],
-            };
-            aqr_common::pool::par_each_apart(
+            // (in the payload's room), and a 0; or a 1; of what the images' records, lengths and
+            // references hold alone)
+            let q = Payloads { inner, ..q };
+            aqr_common::pool::par_each_apart_with(
                 imgs.len(),
                 workers,
                 2,
-                task,
+                &q,
+                Payloads::task,
                 || {},
                 |i, mut b| {
                     let n = img_len(&imgs[i].0);
@@ -644,7 +634,7 @@ impl<'a> Skeleton<'a> {
             )?;
         } else {
             for (i, img) in imgs.iter().enumerate() {
-                let (p, r) = payload_of_image(i, threads)?;
+                let (p, r) = q.payload(i, threads)?;
                 if let Some(own) = &mut own {
                     own.push((img.1, r));
                 }
@@ -682,6 +672,63 @@ impl<'a> Skeleton<'a> {
         }
         out.extend_from_slice(self.trailer);
         Ok((out, own))
+    }
+}
+
+/// What the task of an image reads ([`Skeleton::rebuild_with`]): the images' records, payload
+/// lengths and headers, the reference file's images, and how to run.
+#[derive(Clone, Copy)]
+struct Payloads<'a> {
+    recs: &'a [Rec<'a>],
+    lens: &'a [usize],
+    imgs: &'a [(std::ops::Range<usize>, Option<Ihdr>)],
+    refs: Option<&'a References>,
+    keep: bool,
+    /// The threads of each image's own work.
+    inner: usize,
+}
+
+impl Payloads<'_> {
+    /// The payload of image `i`, and its own reference if kept.
+    fn payload(&self, i: usize, threads: usize) -> Result<(Vec<u8>, Option<model::Reference>)> {
+        let ih = &self.imgs[i].1;
+        let rec = self.recs[i];
+        let r = if rec.head.first() == Some(&2) { reference_of(ih, self.refs.and_then(|r| r.get(i))) } else { None };
+        image_payload(rec, self.lens[i], ih, threads, r, self.keep)
+    }
+
+    /// Image `i`'s payload as a task gives it: its reference's positions and tokens in its
+    /// room, and a 0; or a 1.
+    fn task(&self, i: usize) -> Vec<u8> {
+        match self.payload(i, self.inner) {
+            Ok((mut p, r)) => {
+                if let Some(r) = r {
+                    r.put_fixed(&mut p);
+                }
+                p.push(0);
+                p
+            }
+            Err(_) => vec![1],
+        }
+    }
+}
+
+// SAFETY: the records' slices, and the vectors of the references
+unsafe impl aqr_api::region::Region for Payloads<'_> {
+    fn indirect(&self, r: &mut aqr_api::region::Regions) {
+        r.of(self.recs);
+        r.of(self.lens);
+        r.of(self.imgs);
+        self.refs.indirect(r);
+    }
+}
+
+// SAFETY: its slices
+unsafe impl aqr_api::region::Region for Rec<'_> {
+    fn indirect(&self, r: &mut aqr_api::region::Regions) {
+        r.of(self.head);
+        r.of(self.st);
+        r.of(self.raw);
     }
 }
 

@@ -480,19 +480,19 @@ pub static KNOWN: &[Known] = &[
     Known {
         name: "png-against",
         version: 2,
-        sha512_256: hex("e10c41e9a0da22101f0b1f74bedec1d821abdc1d3275dd49d40789e0a01de8ef"),
+        sha512_256: hex("96c079734d276a537cc1aaf801ffeed7d2c8b2b64df06560b6a3edb94ac63069"),
         block: include_bytes!("../wasm/png-against.block"),
     },
     Known {
         name: "png-recons",
         version: 5,
-        sha512_256: hex("628345b0aab108b055fa63828d86f53aa93281cbed7ebe3589a6841e9766d86d"),
+        sha512_256: hex("ad7dff99357f489080a3ea7b048063a8f499a3ee667444adf777e4cb1ef88657"),
         block: include_bytes!("../wasm/png-recons.block"),
     },
     Known {
         name: "png-set",
         version: 3,
-        sha512_256: hex("679859ea023eb70cc061ce7225215cb5a408372d1bcdff81d7feeda113dc8c81"),
+        sha512_256: hex("7e44729fe1f023a2ac30814a6813f1126492637f7d657bebee072614054d7e5e"),
         block: include_bytes!("../wasm/png-set.block"),
     },
     Known {

@@ -16,7 +16,7 @@ use aqr_common::rans32::{Feed, StreamBits, StreamDecoder};
 
 use crate::codec::{self, Drain, FDAT, Layout, PLAIN, Payload, Skeleton, get_varint};
 use crate::model::{self, Geometry, Io, Span};
-use crate::png;
+use crate::png::{self, Ihdr};
 use crate::rans::Tables;
 use crate::{Result, corrupt};
 
@@ -435,25 +435,61 @@ enum Item {
     Coded { head: Vec<u8>, st: Vec<u8>, raw: Vec<u8> },
 }
 
-/// The images `first` on of `skel` that `batch` holds, put out in order: those coded decoded
-/// as tasks (their payloads given back, the first error stopping the rest).
-fn run_batch(skel: &Skeleton, lens: &[usize], asm: &mut Asm, first: usize, batch: &[Item]) -> Result<()> {
-    let mut coded: Vec<usize> = Vec::with_capacity(batch.len());
-    coded.extend((0..batch.len()).filter(|&j| matches!(batch[j], Item::Coded { .. })));
-    let task = |c: usize| -> Vec<u8> {
-        let j = coded[c];
-        let Item::Coded { head, st, raw } = &batch[j] else { unreachable!() };
-        let len = lens[first + j];
+/// What the tasks of a batch read ([`run_batch`]): the batch's items, which of them are coded,
+/// the payload lengths and the images' headers.
+struct Coded<'a> {
+    batch: &'a [Item],
+    coded: &'a [usize],
+    lens: &'a [usize],
+    first: usize,
+    images: &'a [(std::ops::Range<usize>, Option<Ihdr>)],
+}
+
+impl Coded<'_> {
+    /// The payload of the `c`th coded image and a byte, 0; or a 1 alone for a failure.
+    fn task(&self, c: usize) -> Vec<u8> {
+        let j = self.coded[c];
+        let Item::Coded { head, st, raw } = &self.batch[j] else { unreachable!() };
+        let len = self.lens[self.first + j];
         // (and a byte after it: 0, else a 1 alone for a failure)
         let mut out = Vec::with_capacity(len + 1);
-        match coded_image(head, len, &skel.images[first + j].1, ToVec(&mut out), &mut Slice(st), &mut Slice(raw)) {
+        match coded_image(head, len, &self.images[self.first + j].1, ToVec(&mut out), &mut Slice(st), &mut Slice(raw)) {
             Ok(()) => {
                 out.push(0);
                 out
             }
             Err(_) => vec![1],
         }
-    };
+    }
+}
+
+// SAFETY: the coded items' vectors (the kept are not read), the slices
+unsafe impl aqr_api::region::Region for Coded<'_> {
+    fn indirect(&self, r: &mut aqr_api::region::Regions) {
+        r.of(self.batch);
+        r.of(self.coded);
+        r.of(self.lens);
+        r.of(self.images);
+    }
+}
+
+// SAFETY: its vectors of the coded, whose heads and streams are read
+unsafe impl aqr_api::region::Region for Item {
+    fn indirect(&self, r: &mut aqr_api::region::Regions) {
+        if let Item::Coded { head, st, raw } = self {
+            r.of(head);
+            r.of(st);
+            r.of(raw);
+        }
+    }
+}
+
+/// The images `first` on of `skel` that `batch` holds, put out in order: those coded decoded
+/// as tasks (their payloads given back, the first error stopping the rest).
+fn run_batch(skel: &Skeleton, lens: &[usize], asm: &mut Asm, first: usize, batch: &[Item]) -> Result<()> {
+    let mut coded: Vec<usize> = Vec::with_capacity(batch.len());
+    coded.extend((0..batch.len()).filter(|&j| matches!(batch[j], Item::Coded { .. })));
+    let q = Coded { batch, coded: &coded, lens, first, images: &skel.images };
     let put = |asm: &mut Asm, j: usize, payload: &[u8]| -> Result<()> {
         let end = skel.images[first + j].0.end;
         asm.plain(skel.images[first + j].0.start)?;
@@ -470,11 +506,12 @@ fn run_batch(skel: &Skeleton, lens: &[usize], asm: &mut Asm, first: usize, batch
         }
         Ok(())
     };
-    aqr_common::pool::par_each_apart(
+    aqr_common::pool::par_each_apart_with(
         coded.len(),
         THREADS,
         2,
-        task,
+        &q,
+        Coded::task,
         || {},
         |c, bytes| {
             let j = coded[c];

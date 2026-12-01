@@ -104,39 +104,33 @@ pub fn decode_set(params: &[u8], inputs: &[&[u8]], len: u64, threads: usize) -> 
         let workers = threads.min(level.len()).max(1);
         // (in WebAssembly the images of a file of a task on that task alone: no task spawns tasks)
         let inner = if workers > 1 && wasm { 1 } else { (threads / workers).max(1) };
-        let file = |k: usize, all: &[u8], kept: &[Option<References>]| {
-            let i = level[k];
-            let made;
-            let refs = match parents[i] {
-                Some(p) if !wasm => kept[p].as_ref(),
-                Some(p) => {
-                    made = codec::references(&all[starts[p]..][..sizes[p] as usize]);
-                    Some(&made)
-                }
-                None => None,
-            };
-            let keep = !wasm && is_parent[i];
-            rebuild(
-                sks[i],
-                |s| whole_recs(s, indexes[i], records[i]),
-                refs,
-                sizes[i],
-                inner,
-                (keep, wasm && workers > 1),
-            )
+        let base = Files {
+            level: &level,
+            parents: &parents,
+            starts: &starts,
+            sizes: &sizes,
+            all: &[],
+            sks: &sks,
+            indexes: &indexes,
+            records: &records,
+            is_parent: &is_parent,
+            inner,
+            workers,
         };
+        let file = |k: usize, all: &[u8], kept: &[Option<References>]| Files { all, ..base }.file(k, kept);
         if wasm && workers > 1 {
-            // (as tasks, each the file and a 0, or a 1)
-            let task = |k: usize| match file(k, &all, &kept) {
-                Ok((mut f, _)) => (f.push(0), f).1,
-                Err(_) => vec![1],
-            };
+            // (as tasks, each the file and a 0, or a 1; of the skeletons, indexes and records
+            // and the parents' files in the output alone)
             let mut made = Vec::with_capacity(level.len());
-            aqr_common::pool::par_each_apart(
+            aqr_common::pool::par_each_apart_with(
                 level.len(),
                 workers,
                 2,
-                task,
+                &Files { all: &all, ..base },
+                |q, k| match q.file(k, &[]) {
+                    Ok((mut f, _)) => (f.push(0), f).1,
+                    Err(_) => vec![1],
+                },
                 || {},
                 |k, b| {
                     let size = sizes[level[k]] as usize;
@@ -178,6 +172,71 @@ pub fn decode_set(params: &[u8], inputs: &[&[u8]], len: u64, threads: usize) -> 
         }
     }
     Ok(all)
+}
+
+/// What the task of a file of a set reads ([`decode_set`]): the files of a depth (`level`) and
+/// their skeletons, indexes and records, where each is in the output (`all`, its parents' files
+/// of it), and its size.
+struct Files<'a> {
+    level: &'a [usize],
+    parents: &'a [Option<usize>],
+    starts: &'a [usize],
+    sizes: &'a [u64],
+    all: &'a [u8],
+    sks: &'a [&'a [u8]],
+    indexes: &'a [&'a [u8]],
+    records: &'a [&'a [u8]],
+    is_parent: &'a [bool],
+    inner: usize,
+    workers: usize,
+}
+
+impl Files<'_> {
+    /// File `k` of the level rebuilt, against its parent's (made of the parent's file in `all` in
+    /// WebAssembly, `kept` natively).
+    fn file(&self, k: usize, kept: &[Option<References>]) -> Result<(Vec<u8>, Option<References>)> {
+        let wasm = cfg!(target_family = "wasm");
+        let i = self.level[k];
+        let made;
+        let refs = match self.parents[i] {
+            Some(p) if !wasm => kept[p].as_ref(),
+            Some(p) => {
+                made = codec::references(&self.all[self.starts[p]..][..self.sizes[p] as usize]);
+                Some(&made)
+            }
+            None => None,
+        };
+        let keep = !wasm && self.is_parent[i];
+        rebuild(
+            self.sks[i],
+            |s| whole_recs(s, self.indexes[i], self.records[i]),
+            refs,
+            self.sizes[i],
+            self.inner,
+            (keep, wasm && self.workers > 1),
+        )
+    }
+}
+
+// SAFETY: its slices, and of the output the parents' files of the level alone
+unsafe impl aqr_api::region::Region for Files<'_> {
+    fn indirect(&self, r: &mut aqr_api::region::Regions) {
+        r.of(self.level);
+        r.of(self.parents);
+        r.of(self.starts);
+        r.of(self.sizes);
+        r.of(self.sks);
+        r.of(self.indexes);
+        r.of(self.records);
+        r.of(self.is_parent);
+        // (the tables of the chunks' CRC-32, which the rebuilt files' chunks are given)
+        aqr_common::crc32::tell_tables(r);
+        for &i in self.level {
+            if let Some(p) = self.parents[i] {
+                r.of(&self.all[self.starts[p]..][..self.sizes[p] as usize]);
+            }
+        }
+    }
 }
 
 /// The tables of the chunks' CRC-32 made first: in WebAssembly they take memory as they are

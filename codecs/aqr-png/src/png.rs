@@ -11,6 +11,8 @@ pub struct Ihdr {
     pub interlace: u8,
 }
 
+aqr_api::flat!(Ihdr);
+
 pub const SIGNATURE: [u8; 8] = *b"\x89PNG\r\n\x1a\n";
 
 #[derive(Debug, Clone, Copy)]
