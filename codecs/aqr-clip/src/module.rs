@@ -292,6 +292,32 @@ pub struct Batch {
     pub n: usize,
 }
 
+aqr_api::flat!(Batch, Layout);
+
+/// What the task of a batch reads ([`decode_batch`]), of what [`parse`] made and of the inputs:
+/// the batches, the distinct tiles they hold, each tile's place and length, and the tiles'
+/// streams with where each batch's starts and its length.
+pub struct Batches<'a> {
+    pub batches: &'a [Batch],
+    pub order: &'a [usize],
+    pub places: &'a [(usize, usize)],
+    pub tiles: &'a [u8],
+    pub starts: &'a [usize],
+    pub lens: &'a [usize],
+}
+
+// SAFETY: its slices, of no pointers each
+unsafe impl aqr_api::region::Region for Batches<'_> {
+    fn indirect(&self, r: &mut aqr_api::region::Regions) {
+        r.of(self.batches);
+        r.of(self.order);
+        r.of(self.places);
+        r.of(self.tiles);
+        r.of(self.starts);
+        r.of(self.lens);
+    }
+}
+
 /// The batches of the modelled tiles (of layouts `tiles`, in file order): the tiles of each
 /// layout in file order, `per` at a time, the layouts in the order colour, one plane, two planes.
 /// Each batch is its layout and the places in `tiles` of its tiles, which the other vector holds
@@ -503,11 +529,15 @@ pub fn decode(params: &[u8], inputs: &[&[u8]], len: u64, threads: usize) -> Resu
     let per = per_batch(params)?;
     let p = parse(per, skeleton, index, database.len(), tiles.len(), len)?;
     let out = std::cell::RefCell::new(Vec::new());
-    pool::par_each_apart(
+    // (what a batch's task reads: of the inputs, the tiles' streams alone)
+    let q =
+        Batches { batches: &p.batches, order: &p.order, places: &p.places, tiles, starts: &p.starts, lens: &p.lens };
+    pool::par_each_apart_with(
         p.batches.len(),
         threads,
         2,
-        |b| decode_batch(&p, b, &tiles[p.starts[b]..p.starts[b] + p.lens[b]]).unwrap_or_default(),
+        &q,
+        |q, b| decode_batch(q, b).unwrap_or_default(),
         // the file but its tiles (after the tasks are spawned: they do not copy it)
         || {
             let mut o = vec![0u8; len as usize];
@@ -565,10 +595,11 @@ pub fn decode(params: &[u8], inputs: &[&[u8]], len: u64, threads: usize) -> Resu
     Ok(out)
 }
 
-/// The zlib streams of batch `b`, one after the other, from its stream of arithmetic code
-/// `stream`; `None` if it is corrupt or a stream is not the length its tile has in the file. The
-/// bytes are reserved with the room the writer asks past them.
-pub fn decode_batch(p: &Parsed, b: usize, stream: &[u8]) -> Option<Vec<u8>> {
+/// The zlib streams of batch `b` of `p`, one after the other, from its stream of arithmetic code;
+/// `None` if it is corrupt or a stream is not the length its tile has in the file. The bytes are
+/// reserved with the room the writer asks past them.
+pub fn decode_batch(p: &Batches, b: usize) -> Option<Vec<u8>> {
+    let stream = &p.tiles[p.starts[b]..p.starts[b] + p.lens[b]];
     let Batch { layout: l, from, n } = p.batches[b];
     let places = &p.order[from..from + n];
     let mut m = Model::new(Escape::Med, true);

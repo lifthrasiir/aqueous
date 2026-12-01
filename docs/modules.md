@@ -66,7 +66,7 @@ file is what a change to a module's code must keep in mind. CLAUDE.md has the sh
 - What a task starts from: `task::spawn` gives it the memory taken up to the top of the stack of
   blocks (one region from 0), `task::spawn_with(n, &data, f)` only what `data` takes and points
   to (`aqr_api::region::Region`: `flat!` for types of no pointers; `f` a function, borrowing
-  nothing) and the zero-initialized statics. The rest of a task's memory is as instantiation
+  nothing) and the statics, as the instance has them. The rest of a task's memory is as instantiation
   made it, so a byte left out reads wrong: aqr-decompress's Wasm tests poison it with 0xCC
   (`-Z wasm:poison`) to tell. A task's blocks start past what it starts from (`Sim::task`,
   `Sim::task_at`).

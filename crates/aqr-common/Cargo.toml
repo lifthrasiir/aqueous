@@ -19,9 +19,8 @@ rayon = ["dep:rayon"]
 [dependencies]
 zstd = { workspace = true, optional = true }
 rayon = { workspace = true, optional = true }
-
-# Tasks for `pool::par_map_apart` (in the modules of aqr-modules).
-[target.'cfg(target_family = "wasm")'.dependencies]
+# Tasks for `pool::par_map_apart` (in the modules of aqr-modules), and the regions of their data
+# (`par_map_apart_with`) on every target.
 aqr-api = { workspace = true, features = ["alloc"] }
 
 [target.'cfg(not(target_family = "wasm"))'.dependencies]

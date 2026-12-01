@@ -162,7 +162,7 @@ pub static KNOWN: &[Known] = &[
     Known {
         name: "clip-recons",
         version: 3,
-        sha512_256: hex("a507b6aebc9820ed08a04c5dbff29b297cab04d32454263f6c585296f47b39ea"),
+        sha512_256: hex("caa65daaba36daf47fc0cef50558b4ec44f197d2b719db0bb0adb612c3915401"),
         block: include_bytes!("../wasm/clip-recons.block"),
     },
     Known {

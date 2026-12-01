@@ -15,8 +15,8 @@
 //!
 //! [`spawn`] gives the tasks all of the memory the instance has taken (up to the top of its
 //! stack of blocks, [`crate::stack`]); [`spawn_with`] only what a value given to them takes and
-//! points to ([`crate::region`]), and the zero-initialized statics, the rest of a task's memory
-//! as instantiation made it. Either way a task takes blocks past what it starts from.
+//! points to ([`crate::region`]) and the statics (as the instance has them), the rest of a
+//! task's memory as instantiation made it. Either way a task takes blocks past what it starts from.
 
 use alloc::vec::Vec;
 use core::marker::PhantomData;
@@ -135,9 +135,9 @@ pub unsafe fn spawn_gang<'a, F: Fn(usize, &mut Vec<u8>) + Sync + 'a>(class: u32,
 }
 
 /// [`spawn`] of `n` tasks running `f(data, i, out)`, which start from the bytes `data` takes
-/// and points to ([`Region`]) and nothing else of the instance's memory but its zero-initialized
-/// statics: a task reads nothing else (`f` borrows nothing, being a function). The memory an
-/// application takes counts the regions as told, not all of the instance's memory.
+/// and points to ([`Region`]) and nothing else of the instance's memory but its statics, as it
+/// has them (what it set, a memory allowance say, the tasks see): `f` borrows nothing, being a
+/// function. The decoder copies and keeps the regions alone, not all the memory taken.
 ///
 /// # Safety
 /// As [`spawn`].
@@ -244,20 +244,20 @@ fn spawn_record(
 }
 
 /// `aqr_spawn` of `rec`, which this frame holds, of the regions that `tell` tells and the frame
-/// and the zero-initialized statics (`.bss`, from `__data_end` to `__heap_base`), each where it
+/// and the statics (from `__global_base` to `__heap_base`, as the instance has them), each where it
 /// is: the tasks' stacks of blocks start past them all. Never inlined, as [`spawn_record`].
 #[cfg(target_family = "wasm")]
 #[inline(never)]
 fn spawn_regions(class: u32, rec: Record, tell: &dyn Fn(&mut Regions), n: usize) -> u32 {
     unsafe extern "C" {
-        static __data_end: u8;
+        static __global_base: u8;
         static __heap_base: u8;
     }
     let mut rec = rec;
     let mut r = Regions::default();
     r.add(&rec as *const Record as *const u8, core::mem::size_of::<Record>());
     // (symbols of the linker, whose addresses alone are taken)
-    let (bss, heap) = (&raw const __data_end as usize, &raw const __heap_base as usize);
+    let (bss, heap) = (&raw const __global_base as usize, &raw const __heap_base as usize);
     r.add(bss as *const u8, heap.saturating_sub(bss));
     tell(&mut r);
     let spans = r.merged();

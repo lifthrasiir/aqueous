@@ -704,6 +704,79 @@ pub fn par_each_apart<E>(
     (0..n).try_for_each(|i| each(i, f(i)))
 }
 
+/// [`par_map_apart`] of `f(data, i)`, which on WebAssembly start from what `data` takes and points to
+/// alone ([`aqr_api::task::spawn_with`]): `f` borrows nothing, being a function.
+pub fn par_map_apart_with<D: aqr_api::region::Region + Sync, R: Send + crate::wire::Wire>(
+    n: usize,
+    threads: usize,
+    data: &D,
+    f: fn(&D, usize) -> R,
+) -> Vec<R> {
+    #[cfg(target_family = "wasm")]
+    if threads > 1 && n > 1 {
+        let w = With { data, f };
+        let g = |w: &With<'_, D, R>, i: usize, out: &mut Vec<u8>| {
+            let r = (w.f)(w.data, i);
+            out.reserve_exact(r.size());
+            r.put(out)
+        };
+        // SAFETY: joined below, before `w` goes
+        let mut t = unsafe { aqr_api::task::spawn_with(n, &w, g) };
+        return (0..n)
+            .map(|i| {
+                let b = t.join(i);
+                let mut s = &b[..];
+                R::get(&mut s).filter(|_| s.is_empty()).expect("the result of a task")
+            })
+            .collect();
+    }
+    par_map_apart(n, threads, |i| f(data, i))
+}
+
+/// [`par_each_apart`] of `f(data, i)`, which on WebAssembly start from what `data` takes and points
+/// to alone ([`aqr_api::task::spawn_with`]): `f` borrows nothing, being a function.
+#[cfg_attr(not(target_family = "wasm"), allow(unused_mut))]
+pub fn par_each_apart_with<D: aqr_api::region::Region + Sync, E>(
+    n: usize,
+    threads: usize,
+    alone: usize,
+    data: &D,
+    f: fn(&D, usize) -> Vec<u8>,
+    start: impl FnOnce(),
+    mut each: impl FnMut(usize, Vec<u8>) -> Result<(), E>,
+) -> Result<(), E> {
+    #[cfg(target_family = "wasm")]
+    if threads > 1 && n >= alone.max(1) {
+        let w = With { data, f };
+        let g = |w: &With<'_, D, Vec<u8>>, i: usize, out: &mut Vec<u8>| *out = (w.f)(w.data, i);
+        // SAFETY: joined below (or as they are dropped), before `w` goes
+        let mut t = unsafe { aqr_api::task::spawn_with(n, &w, g) };
+        start();
+        return (0..n).try_for_each(|i| each(i, t.join(i)));
+    }
+    par_each_apart(n, threads, alone, |i| f(data, i), start, each)
+}
+
+/// What the tasks of [`par_map_apart_with`] and [`par_each_apart_with`] are given: the data and
+/// the function of it.
+#[cfg(target_family = "wasm")]
+struct With<'a, D, R> {
+    data: &'a D,
+    f: fn(&D, usize) -> R,
+}
+
+// SAFETY: its data, which it points to (the function is no pointer into the memory)
+#[cfg(target_family = "wasm")]
+unsafe impl<D: aqr_api::region::Region, R> aqr_api::region::Region for With<'_, D, R> {
+    fn indirect(&self, r: &mut aqr_api::region::Regions) {
+        r.of(self.data)
+    }
+}
+
+// SAFETY: as `D`, which it only reads
+#[cfg(target_family = "wasm")]
+unsafe impl<D: Sync, R> Sync for With<'_, D, R> {}
+
 /// `f(i, admit(i))` for each `i` of `0..n`, each on a worker of its own, up to `threads` at
 /// once: the calling thread lets them in, in order, as `admit` does (which may wait, as for
 /// memory), each on a worker as one is free, and the worker is given back as `f` returns. So
