@@ -174,6 +174,13 @@ Therefore a mirror block is either:
 which MUST be a block type listed above for the mirror block's [=block/type=].
 Whether a mirror block is widened is signalled by [=mirror/archive_offset=].
 
+Block types C00<sub>16</sub> through C9F<sub>16</sub> are those of mirror blocks,
+whose target types are 00<sub>16</sub> through 9F<sub>16</sub>, i.e. the [=critical=] types of two hexadecimal digits.
+Those not listed above are reserved for the mirror blocks of block types that may be defined later,
+which take the place given by the rules above;
+until then a decompressor ignores them as any other [=non-critical=] type it doesn't implement
+(<a href="../index.html#reserved-blocks">Critical and reserved block types</a>).
+
 <div class=note>
   For example, a mirror block of type C13<sub>16</sub> mirrors a metadata block of type 13<sub>16</sub>,
   which is uncompressed and has a [=u64le=] [=block/size=] field, if unwidened,
@@ -1084,8 +1091,8 @@ This document registers the following entries in the Aqueous Block Types Registr
       <td>None
       <td>[=Index block=] ([[#recovery-sets]])
     <tr>
-      <td>C10<sub>16</sub>&nbsp;—&nbsp;C17<sub>16</sub>, C50<sub>16</sub>&nbsp;—&nbsp;C67<sub>16</sub>, C70<sub>16</sub>&nbsp;—&nbsp;C77<sub>16</sub>
+      <td>C00<sub>16</sub>&nbsp;—&nbsp;C9F<sub>16</sub>
       <td>None
-      <td>[=Mirror block=] ([[#mirror-block]])
+      <td>[=Mirror block=] ([[#mirror-block]]), reserved where no target type is listed there
   </tbody>
 </table>

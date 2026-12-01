@@ -4066,7 +4066,7 @@ Block types of 3 or more hexadecimal digits are as follows:
       <td>C00<sub>16</sub>&nbsp;—&nbsp;C0F<sub>16</sub>
       <td>No
       <td>
-      <td>Reserved
+      <td>Reserved for [=mirror blocks=] ([[AQUEOUS-RECOVERY]])
     <tr>
       <td>C10<sub>16</sub>&nbsp;—&nbsp;C17<sub>16</sub>
       <td>No
@@ -4076,7 +4076,7 @@ Block types of 3 or more hexadecimal digits are as follows:
       <td>C18<sub>16</sub>&nbsp;—&nbsp;C4F<sub>16</sub>
       <td>No
       <td>
-      <td>Reserved
+      <td>Reserved for [=mirror blocks=] ([[AQUEOUS-RECOVERY]])
     <tr>
       <td>C50<sub>16</sub>&nbsp;—&nbsp;C57<sub>16</sub>
       <td>No
@@ -4101,14 +4101,19 @@ Block types of 3 or more hexadecimal digits are as follows:
       <td>C68<sub>16</sub>&nbsp;—&nbsp;C6F<sub>16</sub>
       <td>No
       <td>
-      <td>Reserved
+      <td>Reserved for [=mirror blocks=] ([[AQUEOUS-RECOVERY]])
     <tr>
       <td>C70<sub>16</sub>&nbsp;—&nbsp;C77<sub>16</sub>
       <td>No
       <td>None
       <td>[=Mirror block=] for [[#formula-block]] ([[AQUEOUS-RECOVERY]])
     <tr>
-      <td>C78<sub>16</sub>&nbsp;—&nbsp;CFF<sub>16</sub>, C000<sub>16</sub>&nbsp;—&nbsp;CFFF<sub>16</sub>, …
+      <td>C78<sub>16</sub>&nbsp;—&nbsp;C9F<sub>16</sub>
+      <td>No
+      <td>
+      <td>Reserved for [=mirror blocks=] ([[AQUEOUS-RECOVERY]])
+    <tr>
+      <td>CA0<sub>16</sub>&nbsp;—&nbsp;CFF<sub>16</sub>, C000<sub>16</sub>&nbsp;—&nbsp;CFFF<sub>16</sub>, …
       <td>No
       <td>
       <td>Reserved
