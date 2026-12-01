@@ -1,5 +1,5 @@
 //! An archive read for all it records ([`inspect`]), as `aqr -I` shows it: its header and
-//! footer, every block, and each segment by itself (spec, "Segments and entries"): its module,
+//! footer, every block, and each segment by itself (spec, "Archive model"): its module,
 //! resource, dictionary and leaf blocks, its metadata block, and each entry with every member
 //! of its entry extra, unknown ones too ([`Member`]); the formula making a content in full
 //! ([`Inspection::formulas`]).

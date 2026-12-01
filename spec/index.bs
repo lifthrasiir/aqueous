@@ -1287,11 +1287,211 @@ e.g. when |file| has both leading and trailing bytes.
   Archives concatenated together are not a single archive, and only the first one is located.
 </div>
 
+<h2 id=encrypted-archive>
+Encrypted archives</h2>
+
+An archive might have been **encrypted**,
+in which case it consists of a block-like header of type [=const/ENCRYPTED_HEADER_TYPE=] followed by encrypted chunks.
+<a class=req id=E1 href=#E1>E1</a>An encrypted archive is <dfn for=envelope>mirrored</dfn> if it starts with [=const/ENCRYPTED_MIRRORED_HEADER_MAGIC=],
+in which case copies of its header are placed between encrypted chunks.
+
+<div dfn-for=envelope>
+
+<table class=data>
+  <thead>
+    <tr>
+      <th>Name
+      <th>Type
+      <th>Conditions
+  </thead>
+  <tbody>
+    <tr>
+      <td><dfn>checksum_start</dfn>
+      <td>[=offset=]
+      <td>
+    <tr>
+      <td><dfn>encrypted_header_magic</dfn>
+      <td>[=u8=][8] ∈ {[=const/ENCRYPTED_HEADER_MAGIC=], [=const/ENCRYPTED_MIRRORED_HEADER_MAGIC=]}
+      <td>
+    <tr>
+      <td><dfn>lg_work_factor</dfn>
+      <td><a class=req id=E2 href=#E2 title="lg_work_factor in [0C, 3F)">E2</a>[=u8=] ∈ [0C<sub>16</sub>, 3F<sub>16</sub>)
+      <td>
+    <tr>
+      <td><dfn>scrypt_ephemeral_secret</dfn>
+      <td>[=u8=][16]
+      <td>
+    <tr>
+      <td><dfn>encrypted_file_key</dfn>
+      <td>[=u8=][32]
+      <td>
+    <tr>
+      <td><dfn>age_header_mac</dfn>
+      <td>[=u8=][32]
+      <td>
+    <tr>
+      <td><dfn>payload_nonce</dfn>
+      <td>[=u8=][16]
+      <td>
+    <tr>
+      <td><dfn>checksum_end</dfn>
+      <td>[=offset=]
+      <td>
+    <tr>
+      <td><dfn>header_checksum</dfn>
+      <td>[=u64le=]
+      <td>[=cond/If=] [=envelope/mirrored=]
+    <tr>
+      <td><dfn>chunks</dfn>
+      <td>[=u8=][*]
+      <td>
+  </tbody>
+</table>
+
+The 97 bytes from [=envelope/lg_work_factor=] to [=envelope/payload_nonce=] are called the <dfn>header fields</dfn>.
+
+<a class=req id=E3 href=#E3>E3</a>[=envelope/header_checksum=] is the XXH64 [[!XXHASH]] hash with the seed zero
+of all bytes from [=envelope/checksum_start=] to [=envelope/checksum_end=].
+
+<div class=note>
+  [=envelope/header_checksum=] tells a damaged header from a wrong passphrase before running scrypt.
+  Without it, damage to [=envelope/lg_work_factor=], [=envelope/scrypt_ephemeral_secret=] or [=envelope/encrypted_file_key=]
+  results in a [=decryption failure=] for any passphrase,
+  and damage to [=envelope/lg_work_factor=] may make scrypt run for an arbitrarily long time.
+</div>
+
+<a class=req id=E4 href=#E4>E4</a>All fields from [=envelope/lg_work_factor=] to [=envelope/age_header_mac=] are used to reconstruct an age v1 textual file header [[!AGE]] as follows:
+
+<pre>
+age-encryption.org/v1
+-> scrypt <var>scrypt_ephemeral_secret_base64</var> <var>lg_work_factor_decimal</var>
+<var>encrypted_file_key_base64</var>
+--- <var>age_header_mac_base64</var>
+</pre>
+
+Where,
+
+* |scrypt_ephemeral_secret_base64| is the base64 encoding of [=envelope/scrypt_ephemeral_secret=] without padding ([[!RFC4648]], Section 4);
+* |lg_work_factor_decimal| is the decimal representation of [=envelope/lg_work_factor=] without leading zeros;
+* |encrypted_file_key_base64| is the base64 encoding of [=envelope/encrypted_file_key=] without padding;
+* |age_header_mac_base64| is the base64 encoding of [=envelope/age_header_mac=] without padding.
+
+<a class=req id=E5 href=#E5>E5</a>The <dfn>age payload</dfn> consists of [=envelope/payload_nonce=] followed by the encrypted chunks in [=envelope/chunks=]
+and is interpreted in accordance with the age v1 format.
+<a class=req id=E6 href=#E6>E6</a>Every encrypted chunk except the last one is 65,552 bytes long,
+i.e. 64 KiB of plaintext followed by a 16-byte authentication tag.
+
+<a class=req id=E7 href=#E7 title="chunks alone where not mirrored">E7</a><a class=req id=E8 href=#E8 title="mirrored headers before the chunks m, m + 1 a power of two to 32 or a multiple of 64">E8</a>If the archive is not [=envelope/mirrored=], [=envelope/chunks=] consists of the encrypted chunks alone.
+Otherwise [=envelope/chunks=] also contains **mirrored headers**:
+for each encrypted chunk <var>C<sub>m</sub></var> numbered from 0,
+a mirrored header immediately precedes <var>C<sub>m</sub></var>
+if and only if <var>m</var> + 1 is either a power of two from 2 to 32 or a positive multiple of 64.
+The <var>k</var>-th mirrored header numbered from 1 therefore precedes <var>C<sub>m</sub></var>
+where <var>m</var> = 2<sup><var>k</var></sup> − 1 for <var>k</var> ≤ 6 and <var>m</var> = 64(<var>k</var> − 5) − 1 for <var>k</var> ≥ 6,
+and no mirrored header follows the last encrypted chunk.
+A mirrored header consists of the following:
+
+<div dfn-for=emirror>
+
+<table class=data>
+  <thead>
+    <tr>
+      <th>Name
+      <th>Type
+  </thead>
+  <tbody>
+    <tr>
+      <td><dfn>checksum_start</dfn>
+      <td>[=offset=]
+    <tr>
+      <td><dfn noexport>encrypted_mirror_magic</dfn>
+      <td>[=u8=][8] = [=const/ENCRYPTED_MIRROR_MAGIC=]
+    <tr>
+      <td><dfn noexport>mirror_index</dfn>
+      <td>[=u32le=] = <var>k</var>
+    <tr>
+      <td><dfn>mirrored_fields</dfn>
+      <td>[=u8=][97] = [=header fields=]
+    <tr>
+      <td><dfn>checksum_end</dfn>
+      <td>[=offset=]
+    <tr>
+      <td><dfn>mirror_checksum</dfn>
+      <td>[=u64le=]
+  </tbody>
+</table>
+
+[=emirror/mirror_checksum=] is the XXH64 [[!XXHASH]] hash with the seed zero
+of all bytes from [=emirror/checksum_start=] to [=emirror/checksum_end=].
+
+As with [[#mirror-block|mirror blocks]], the constraints on the fields of a mirrored header are requirements on conforming compressors.
+<a class=req id=E9 href=#E9>E9</a>A mirrored header always occupies 117 bytes at its position,
+and its content doesn't affect the result of [=interpret an archive|interpreting an archive=].
+A mirrored header is <dfn>intact</dfn> if its [=emirror/mirror_checksum=] verifies
+and its fields other than [=emirror/mirrored_fields=] satisfy the constraints above.
+<a class=req id=E10 href=#E10>E10</a>A decompressor MUST NOT use the [=emirror/mirrored_fields=] of a mirrored header that is not [=emirror/intact=].
+
+</div>
+
+<div class=note>
+  Mirrored headers allow the archive to be decrypted when its header is damaged.
+  Since every encrypted chunk except the last one has the same length,
+  the <var>k</var>-th mirrored header is always 113 + 65,552<var>m</var> + 117(<var>k</var> − 1) bytes
+  after the start of [=envelope/encrypted_header_magic=], with <var>m</var> as above.
+  A single mirrored header found by scanning for [=const/ENCRYPTED_MIRROR_MAGIC=]
+  and verified by [=emirror/mirror_checksum=] thus gives the start of the archive, the position of every encrypted chunk
+  and every field needed to decrypt them.
+  Unlike [[#mirror-block|mirror blocks]], mirrored headers need no offset to tell archives apart:
+  [=envelope/scrypt_ephemeral_secret=] and [=envelope/payload_nonce=] are random,
+  so mirrored headers with the same [=emirror/mirrored_fields=] belong to the same archive.
+</div>
+
+<div class=note>
+  The interval between mirrored headers doubles from 1 to 64 encrypted chunks and stays at 64 chunks afterwards,
+  which equals the distance of 4 MiB recommended in [[#mirror-block]] measured in plaintext,
+  so that small archives have mirrored headers soon after the header
+  and the overhead stays at 117 bytes per 64 chunks, about 0.003%, for large archives.
+</div>
+
+Issue: The interval of 64 encrypted chunks follows the tentative distance of 4 MiB in [[#mirror-block]] and changes with it.
+
+<a class=req id=E11 href=#E11>E11</a>The [=age payload=] MUST decrypt into a valid unencrypted archive ([[#unencrypted-archive]]),
+either a [=standalone archive=] or an [=overlay archive=],
+with the following additional constraints:
+
+* <a class=req id=E12 href=#E12>E12</a>[=archive/size_hint_block=] is no longer optional;
+* <a class=req id=E13 href=#E13>E13</a>No trailing bytes are allowed after the archive.
+
+Conforming compressors MUST NOT encrypt two different plaintexts of an encrypted chunk
+with the same file key, [=envelope/payload_nonce=] and chunk number,
+because the age payload derives the nonce of each chunk from them and the flag of the last chunk alone,
+so that doing so reveals the difference of the two plaintexts and allows the chunk to be forged.
+In particular, an encrypted archive is not modified in place, e.g. appended to ([[#appending]]);
+an archive changed after its chunks are encrypted is encrypted again as a whole with a new [=envelope/payload_nonce=].
+
+<div class=note>
+  A compressor can satisfy the requirement without comparing the plaintexts
+  by encrypting each chunk at most once for a given [=envelope/payload_nonce=].
+  A chunk whose plaintext isn't final yet, such as the first chunk until the size hint is known
+  or the chunks of a room left for blocks written later,
+  is held unencrypted and encrypted once when all of it is known, which the chunks being of a fixed length allows in any order;
+  a chunk already encrypted that has to change, e.g. when the room left turns out to be too short,
+  leads to a new [=envelope/payload_nonce=] and every chunk encrypted again.
+</div>
+
+<div class=note>
+  Spacer blocks ([[#spacer-block]]) are allowed in the payload as in any other archive.
+  A compressor uses them to fill a room left for blocks written later,
+  and to keep a block and its mirror block an encrypted chunk apart ([[#mirror-block]]).
+</div>
+
+</div>
+
 <h2 id=segments>
-Segments and entries</h2>
+Archive model</h2>
 
 <h3 id=archive-model>
-Archive model</h3>
+Archive values</h3>
 
 An <dfn>archive value</dfn> is a [=struct=] with the following [=struct/items=]:
 
@@ -1850,207 +2050,11 @@ and [=meta/entry_offsets=][|k| - 2] is the offset to the beginning of the entry 
 
 </div>
 
-<h3 id=interpretation>
-Interpreting an archive</h3>
+<h3 id=stored-data>
+Stored data</h3>
 
-To <dfn export>interpret an archive</dfn> given a [=byte sequence=] |input|, an optional passphrase |passphrase|
-and an optional [=base=] |base|, which is an [=archive value=]:
-
-<ol class=algorithm>
-    1. If |input| starts with [=const/ENCRYPTED_HEADER_MAGIC=] or [=const/ENCRYPTED_MIRRORED_HEADER_MAGIC=]:
-        1. <a class=req id=S41 href=#S41>S41</a>Parse |input| as the encrypted archive structure ([[#encrypted-archive]]) in its entirety.
-            If it fails to parse, return an [=invalid archive=] failure.
-        2. <a class=req id=S42 href=#S42>S42</a>If [=envelope/header_checksum=] is present and doesn't match, return an [=invalid archive=] failure.
-        3. <a class=req id=S43 href=#S43>S43</a>If [=envelope/lg_work_factor=] exceeds an implementation-defined limit, return a [=resource failure=].
-        4. <a class=req id=S44 href=#S44>S44</a>If |passphrase| is not given, or the file key can't be unwrapped from [=envelope/encrypted_file_key=]
-            with |passphrase| as described in [[!AGE]], return a [=decryption failure=].
-        5. <a class=req id=S45 href=#S45>S45</a>Using the unwrapped file key, verify [=envelope/age_header_mac=] against the reconstructed age header
-            and decrypt the [=age payload=] as described in [[!AGE]].
-            If either fails, return an [=invalid archive=] failure.
-        6. <a class=req id=S46 href=#S46>S46</a>Set |input| to the decrypted payload.
-            It MUST satisfy the additional constraints in [[#encrypted-archive]],
-            or an [=invalid archive=] failure is returned.
-    2. <a class=req id=S47 href=#S47 title="a critical type not defined">S47</a><a class=req id=S48 href=#S48 title="a shorthand block not known">S48</a>If |input| parses as the unencrypted archive structure ([[#unencrypted-archive]]) in its entirety,
-        with [=block/data=] of every block taken as a [=byte sequence=] without parsing,
-        and either the type of any of [=archive/blocks=] is [=critical=] and not defined by this specification,
-        or any of [=archive/blocks=] is a [=shorthand block=] of 32 bytes of [=block/data=]
-        whose [=registered hash=] the decompressor doesn't know ([[#registered-blocks]]),
-        return an [=unsupported failure=].
-    3. <a class=req id=S49 href=#S49>S49</a>Parse |input| as the unencrypted archive structure ([[#unencrypted-archive]]) in its entirety.
-        If it fails to parse, return an [=invalid archive=] failure.
-    4. <a class=req id=S50 href=#S50>S50</a>If |input| is an [=overlay archive=] and |base| is not given, return a [=base failure=].
-    5. <a class=req id=S51 href=#S51>S51</a>If |input| is a [=standalone archive=], set |base| to an [=archive value=]
-        whose [=archive value/root=] is a [=directory node=] with an empty map as [=directory node/children=]
-        and null as [=directory node/extra=], and whose [=archive value/extra=] is an empty map.
-    6. <a class=req id=S52 href=#S52>S52</a>If [=archive/blocks=] contain no [[#metadata-block|metadata block]]:
-        1. Let |content| be the concatenation of the [=file contents=] of all [=leaf blocks=] in [=archive/blocks=],
-            in the order of appearance, each for every output index from 0 in order
-            (all outputs of a formula block, and the only one of a data block).
-        2. Return an [=archive value=] whose [=archive value/root=] is a [=file node=]
-            with |content| as [=file node/content=], null as [=file node/link group=] and null as [=file node/extra=],
-            and whose [=archive value/extra=] is an empty map.
-    7. <a class=req id=S53 href=#S53>S53</a>If the [=archive value/root=] of |base| is a [=directory node=], let |root| be a copy of it.
-        Otherwise let |root| be a [=directory node=] with an empty map as [=directory node/children=] and null as [=directory node/extra=].
-    8. Let |extra| be a copy of the [=archive value/extra=] of |base|.
-    9. <a class=req id=S54 href=#S54>S54</a>For each [=segment=] |segment| in [=archive/blocks=], in the order of appearance:
-        1. Let |segment root| be the result of [=interpret a segment|interpreting=] |segment|.
-        2. [=Merge directory nodes|Merge=] |segment root| into |root|.
-        3. <a class=req id=S55 href=#S55>S55</a>For each key |k| and value |v| in the top-level map of the segment's [[#optional-metadata|optional metadata]]
-            other than `entry-extras`, `segment-status` ([[#segment-status]]) and `journal` ([[#journal]]), set |extra|[|k|] to |v|.
-    10. Return an [=archive value=] with |root| as [=archive value/root=] and |extra| as [=archive value/extra=].
-</ol>
-
-<a class=req id=S56 href=#S56>S56</a>The <dfn>archive base</dfn> is |base| after the step 5,
-and the <dfn>preceding result</dfn> of a [=segment=] is |root| just before the segment is interpreted in the step 9,
-or the [=archive value/root=] of the archive base for an archive without a metadata block.
-They are what [=external imports=] and [=internal imports=] respectively refer to ([[#import-resolution]]).
-A given |base| doesn't affect the interpretation of a [=standalone archive=].
-
-<div class=note>
-  The preceding result of the first segment of an [=overlay archive=] is its base,
-  so an internal import can also read a file of the base, as long as no preceding segment has replaced or removed it.
-  An external import reads the base as given, even after a preceding segment has replaced the file.
-  An overlay archive without a metadata block replaces its base with a single file,
-  e.g. to patch a single file given as the base.
-</div>
-
-The input to this algorithm is exactly the archive, from the first byte of [=archive/header_magic=]
-to the last byte of [=archive/footer_size_copy=].
-
-A file may contain an archive with leading or trailing bytes,
-which a decompressor removes by [=locate an archive|locating the archive=] ([[#locating-an-archive]]).
-
-Since every [=content block=] has to be described by a subsequent metadata block ([[#content-blocks]]),
-an archive with a metadata block can't have any content block after the last metadata block.
-<a class=req id=S57 href=#S57>S57</a>[=meta/previous_metadata_offset=] and [=archive/metadata_backward_offset=] MUST point to
-the metadata blocks found by parsing [=archive/blocks=] as described in [[#metadata-block]] and [[#unencrypted-archive]],
-so that a decompressor can find each [=segment=] either by scanning blocks forward or by following offsets backward.
-
-<h4 id=segment-interpretation>
-Interpreting a segment</h4>
-
-To <dfn>interpret a segment</dfn> |segment| whose metadata block is |metadata block|:
-
-<ol class=algorithm>
-    1. Let |meta| be the [=decoded data=] of |metadata block|, parsed as its internal structure ([[#metadata-block]]).
-    2. Let |d| be [=meta/num_directories=], |f| be [=meta/num_directories=] + [=meta/num_files=]
-        and |n| be [=meta/num_directories=] + [=meta/num_files=] + [=meta/num_specials=] of |meta|.
-    3. Let |nodes| be a [=list=] containing a single [=directory node=] with an empty map as [=directory node/children=],
-        and [=set the extra and forks=] of it from the [=entry extra=] for the entry 0.
-    4. For each |k| in [1, |n|]:
-        1. Let |entry| be |meta|.[=meta/entries=][|k| - 1].
-        2. Let |name| be the result of [=decode an entry name|decoding=] |entry|.[=meta/entry_name=].
-        3. Let |parent| be 0 if |k| = 1, or |meta|.[=meta/entry_parents=][|k| - 2] otherwise.
-        4. If |k| ≤ |d|, let |node| be a [=directory node=] with an empty map as [=directory node/children=].
-        5. Otherwise, if |k| ≤ |f|:
-            1. Let |param| be |meta|.[=meta/file_params=][|k| - |d| - 1].
-            2. Let |block| be the block at the relative offset |param|.[=meta/file_offset=] - |param|.[=meta/file_offset=] % 2
-                from |metadata block|. <a class=req id=S58 href=#S58>S58</a>It MUST be a [=leaf block=] in |segment|.
-            3. <a class=req id=S59 href=#S59 title="zero: no dictionary">S59</a><a class=req id=S60 href=#S60 title="k: the dictionary at dictionary_offsets[k - 1]">S60</a>If |param|.[=meta/file_dictionary=] is zero, |block| MUST NOT use a dictionary.
-                Otherwise, |block| MUST use the dictionary block at |meta|.[=meta/dictionary_offsets=][|param|.[=meta/file_dictionary=] - 1].
-            4. Let |content| be the [=file content=] of |block| for the [=file output index=] of |param|.
-                <a class=req id=S61 href=#S61>S61</a>Its length MUST be |entry|.[=meta/original_size=].
-            5. Let |node| be a [=file node=] with |content| as [=file node/content=] and null as [=file node/link group=].
-            6. <a class=req id=S62 href=#S62>S62</a>If the [=entry extra=] for the entry |k| has `link-group` with a value |g|,
-                set |node|.[=file node/link group=] to a pair of |segment| and |g| if |g| ≥ 0, or to |g| otherwise.
-        6. Otherwise, if |entry|.[=meta/special_kind=] is 0, let |node| be a [=tombstone=].
-            <a class=req id=S63 href=#S63>S63</a>The [=entry extra=] for the entry |k| MUST be null.
-        7. <a class=req id=S64 href=#S64>S64</a>Otherwise, if |entry|.[=meta/special_kind=] is 1:
-            1. Let |target| be the result of [=decode a link target|decoding=] |entry|.[=meta/link_target=].
-            2. Let |node| be a [=link node=] with |target| as [=link node/target=].
-        8. <a class=req id=S65 href=#S65>S65</a>Otherwise, if |entry|.[=meta/special_kind=] is 2, let |node| be a [=special node=]
-            with "`fifo`" as [=special node/kind=] and null as [=special node/device=].
-        9. <a class=req id=S66 href=#S66>S66</a>Otherwise, if |entry|.[=meta/special_kind=] is 3 or 4, let |node| be a [=special node=]
-            with "`char-device`" or "`block-device`" respectively as [=special node/kind=]
-            and (|entry|.[=meta/device_major=], |entry|.[=meta/device_minor=]) as [=special node/device=].
-        10. <a class=req id=S67 href=#S67>S67</a>Otherwise, let |node| be an [=unknown node=]
-            with |entry|.[=meta/special_kind=] as [=unknown node/kind=] and |entry|.[=meta/special_data=] as [=unknown node/data=].
-        11. If |node| is not a [=tombstone=], [=set the extra and forks=] of |node| from the [=entry extra=] for the entry |k|.
-        12. Let |children| be the [=directory node/children=] of |nodes|[|parent|].
-            <a class=req id=S68 href=#S68>S68</a>|children|[|name|] MUST NOT [=map/exist=].
-        13. Set |children|[|name|] to |node|.
-        14. [=list/Append=] |node| to |nodes|.
-    5. Return |nodes|[0].
-</ol>
-
-Since every |parent| is less than |k| and at most |d| by [[#metadata-block]], |nodes|[|parent|] is always a [=directory node=] already in |nodes|.
-
-The <dfn>entry extra</dfn> for the entry |k| is the element at the <em>0-based</em> index |k| of `entry-extras`
-in the segment's optional metadata, where the index 0 corresponds to the root directory,
-or null if `entry-extras` or such element doesn't exist.
-<a class=req id=S69 href=#S69>S69</a>`entry-extras` MUST NOT have more elements than the entries including the root directory,
-i.e. [=meta/num_directories=] + [=meta/num_files=] + [=meta/num_specials=] + 1.
-
-To <dfn>set the extra and forks</dfn> of a node |node| from an [=entry extra=] |e|:
-
-<ol class=algorithm>
-    1. If |e| is null, set the extra of |node| to null and its [=forks=] to an empty map, and return.
-    2. <a class=req id=S70 href=#S70>S70</a>Set the extra of |node| to |e| without its `forks` member, if any.
-    3. Set the [=forks=] of |node| to an empty map.
-    4. For each |name| → [|offset|, |output|, |size|] of `forks` in |e|, if any:
-        1. Let |block| be the block at the relative offset |offset| from the metadata block of the segment.
-            <a class=req id=S71 href=#S71>S71</a>It MUST be a [=leaf block=] in the segment.
-        2. Let |content| be the [=file content=] of |block| for the output index |output|.
-            <a class=req id=S72 href=#S72>S72</a>Its length MUST be |size|.
-        3. Set |node|.[=forks=][|name|] to |content|.
-</ol>
-
-<div class=note>
-  `forks` refers to blocks by relative offsets, which have no meaning outside the segment,
-  so it is resolved here and never remains in the extra of a node.
-  Unlike [=meta/file_params=], `forks` has no dictionary field:
-  a leaf data block names its dictionary by [=dblock/dictionary_index=] anyway,
-  and [=meta/file_dictionary=] only lets a decompressor fetch the dictionary before reading the block.
-</div>
-
-<h4 id=segment-merging>
-Merging segments</h4>
-
-To <dfn>merge directory nodes</dfn> |later| into |earlier|:
-
-<ol class=algorithm>
-    1. For each |name| → |node| of |later|.[=directory node/children=]:
-        1. Let |existing| be |earlier|.[=directory node/children=][|name|], or null if it doesn't [=map/exist=].
-        2. <a class=req id=S73 href=#S73>S73</a>If |node| is a [=tombstone=], [=map/remove=] |earlier|.[=directory node/children=][|name|] if it [=map/exists=].
-        3. <a class=req id=S74 href=#S74>S74</a>Otherwise, if |node| is a [=directory node=]:
-            1. If |existing| is not a [=directory node=], set |existing| to a [=directory node=]
-                with an empty map as [=directory node/children=] and null as [=directory node/extra=],
-                and set |earlier|.[=directory node/children=][|name|] to |existing|.
-            2. [=Merge directory nodes|Merge=] |node| into |existing|.
-        4. <a class=req id=S75 href=#S75>S75</a>Otherwise, set |earlier|.[=directory node/children=][|name|] to |node|.
-    2. <a class=req id=S76 href=#S76>S76</a>If |later|.[=directory node/extra=] is not null,
-        set |earlier|.[=directory node/extra=] to it and |earlier|.[=forks=] to |later|.[=forks=].
-</ol>
-
-As a result, a directory appearing in multiple segments has the union of their children,
-while any other node, or a directory replaced by a node of the different kind, is replaced as a whole with its descendants.
-In particular, a directory replaced by a [=link node=] loses all its descendants,
-so no node is a descendant of a [=link node=] in the result.
-A [=tombstone=] removes the node at its path along with its descendants, and does nothing if there is no such node.
-A tombstone is never kept in the result, even under a directory that didn't exist before.
-A directory with a null [=directory node/extra=] in a later segment keeps the existing [=directory node/extra=] and [=forks=],
-which can instead be replaced with an empty map `{}`.
-
-<div class=note>
-  Directories necessarily reappear in later segments to hold new files under them,
-  which is why a directory is merged with an existing one rather than replacing it.
-  For the same reason, a reappearing directory doesn't have to repeat its [=entry extra=].
-</div>
-
-<div class=note>
-  A directory whose children change entirely, e.g. from |A| to |B|, keeps its node and gets tombstones for the names in |A| but not in |B|,
-  while the names in |B| replace or add nodes as usual.
-  A tombstone on a directory states that the directory itself is absent from the result,
-  and a single tombstone removes a whole subtree.
-  So replacing the entire base of an [=overlay archive=] needs a tombstone for each name only in the base
-  at the topmost level where the base and the new tree differ.
-</div>
-
-<h2 id=stored-data>
-Stored data</h2>
-
-<h3 id=data-block>
-Data block</h3>
+<h4 id=data-block>
+Data block</h4>
 
 Blocks 20<sub>16</sub> through 37<sub>16</sub> and 40<sub>16</sub> through 4B<sub>16</sub> are **data blocks**.
 A data block is a **compressed block** if its [=compression_method=] is not None,
@@ -2113,8 +2117,8 @@ Content larger than a desired unit of random access is split into multiple block
 
 </div>
 
-<h3 id=data-pointer-block>
-Data pointer block</h3>
+<h4 id=data-pointer-block>
+Data pointer block</h4>
 
 Block 68<sub>16</sub> is a **data pointer block**,
 a [=non-leaf block=] supplying the [=stored content=] of a non-leaf data block in a preceding [=segment=].
@@ -2206,8 +2210,8 @@ The data block it points to remains subject to the rules of its own segment,
 
 </div>
 
-<h3 id=dictionary-block>
-Dictionary block</h3>
+<h4 id=dictionary-block>
+Dictionary block</h4>
 
 Blocks 50<sub>16</sub> through 57<sub>16</sub> are **dictionary blocks**,
 whose [=block/type=] is <code>0101&thinsp;0|t||ss|</code> in binary ([[#block-types]]).
@@ -2281,8 +2285,8 @@ which is the only part of the dictionary that sequences can reference as precedi
 
 </div>
 
-<h3 id=block-contents>
-Block contents</h3>
+<h4 id=block-contents>
+Block contents</h4>
 
 The <dfn>decoded data</dfn> of a block using the shared external structure ([[#shared-external-structure]]),
 given its [=compression_method=] and [=checksum_method=], is determined as follows:
@@ -2308,11 +2312,11 @@ The <dfn>file content</dfn> of a [=leaf block=] for an output index |i| is:
 * <a class=req id=D22 href=#D22 title="the output i">D22</a><a class=req id=D23 href=#D23 title="i below num_outputs">D23</a>The output at the index |i| of [=evaluate a formula block|evaluating=] it, if it is a [[#formula-block|formula block]].
     |i| MUST be less than its [=formula/num_outputs=].
 
-<h2 id=formulas>
-Formulas</h2>
+<h3 id=formulas>
+Formulas</h3>
 
-<h3 id=formula-block>
-Formula block</h3>
+<h4 id=formula-block>
+Formula block</h4>
 
 Blocks 70<sub>16</sub> through 77<sub>16</sub> are **formula blocks**,
 whose [=block/type=] is <code>0111&thinsp;0|d||ss|</code> in binary ([[#block-types]]).
@@ -2369,8 +2373,8 @@ The internal structure of [=formula/formula_data=] is described in Formula data 
 
 </div>
 
-<h3 id=formula-data>
-Formula data</h3>
+<h4 id=formula-data>
+Formula data</h4>
 
 This section describes the internal structure of [=formula/formula_data=] in formula blocks ([[#formula-block]]),
 after it has been decompressed.
@@ -2560,13 +2564,13 @@ perform the steps described for its [=formula/opcode=] in the following sections
 <a class=req id=F15 href=#F15>F15</a>To pop |n| items, the stack MUST have at least |n| items,
 and the last |n| items are removed from the stack and used in their order in the stack.
 
-<h4 id=insn-nop>
-Nop instruction</h4>
+<h5 id=insn-nop>
+Nop instruction</h5>
 
 <a class=req id=F16 href=#F16>F16</a>Opcode 00<sub>16</sub> denotes a **Nop instruction**, which has no operands and does nothing.
 
-<h4 id=insn-literal>
-Literal instruction</h4>
+<h5 id=insn-literal>
+Literal instruction</h5>
 
 Opcode 01<sub>16</sub> denotes a **Literal instruction**. Its operands consist of the following:
 
@@ -2588,8 +2592,8 @@ Opcode 01<sub>16</sub> denotes a **Literal instruction**. Its operands consist o
 
 <a class=req id=F17 href=#F17>F17</a>It pushes [=formula/literal_data=].
 
-<h4 id=insn-module-bytes>
-ModuleBytes instruction</h4>
+<h5 id=insn-module-bytes>
+ModuleBytes instruction</h5>
 
 Opcode 02<sub>16</sub> denotes a **ModuleBytes instruction**. Its operands consist of the following:
 
@@ -2617,8 +2621,8 @@ Opcode 02<sub>16</sub> denotes a **ModuleBytes instruction**. Its operands consi
     4. <a class=req id=F21 href=#F21>F21</a>Push [=block/data=] of |b|.
 </ol>
 
-<h4 id=insn-resource-bytes>
-ResourceBytes instruction</h4>
+<h5 id=insn-resource-bytes>
+ResourceBytes instruction</h5>
 
 Opcode 03<sub>16</sub> denotes a **ResourceBytes instruction**. Its operands consist of the following:
 
@@ -2665,8 +2669,8 @@ Opcode 03<sub>16</sub> denotes a **ResourceBytes instruction**. Its operands con
   so that the length of every byte sequence on the stack is known from the formula alone.
 </div>
 
-<h4 id=insn-swap>
-Swap instruction</h4>
+<h5 id=insn-swap>
+Swap instruction</h5>
 
 Opcode 0F<sub>16</sub> denotes a **Swap instruction**. Its operands consist of the following:
 
@@ -2686,8 +2690,8 @@ Opcode 0F<sub>16</sub> denotes a **Swap instruction**. Its operands consist of t
 <a class=req id=F25 href=#F25>F25</a>The stack MUST have more than [=formula/swap_depth=] items.
 <a class=req id=F26 href=#F26>F26</a>It exchanges the top of the stack with the item [=formula/swap_depth=] items below it.
 
-<h4 id=insn-slice>
-Slice instruction</h4>
+<h5 id=insn-slice>
+Slice instruction</h5>
 
 Opcode 10<sub>16</sub> denotes a **Slice instruction**. Its operands consist of the following:
 
@@ -2717,8 +2721,8 @@ Opcode 10<sub>16</sub> denotes a **Slice instruction**. Its operands consist of 
     4. <a class=req id=F29 href=#F29>F29</a>Push the bytes of |c| in [[=formula/slice_start=], [=formula/slice_start=] + [=formula/slice_length=]).
 </ol>
 
-<h4 id=insn-apply>
-Apply instruction</h4>
+<h5 id=insn-apply>
+Apply instruction</h5>
 
 Opcode 16<sub>16</sub> denotes an **Apply instruction**. Its operands consist of the following:
 
@@ -2779,8 +2783,8 @@ Opcode 16<sub>16</sub> denotes an **Apply instruction**. Its operands consist of
     5. Push each item of |outputs| in order.
 </ol>
 
-<h4 id=insn-concat>
-Concatenate instruction</h4>
+<h5 id=insn-concat>
+Concatenate instruction</h5>
 
 Opcode 12<sub>16</sub> denotes a **Concatenate instruction**. Its operands consist of the following:
 
@@ -2799,8 +2803,8 @@ Opcode 12<sub>16</sub> denotes a **Concatenate instruction**. Its operands consi
 
 <a class=req id=F35 href=#F35>F35</a>It pops [=formula/concat_count=] items and pushes their concatenation in order.
 
-<h4 id=insn-pack>
-Pack instruction</h4>
+<h5 id=insn-pack>
+Pack instruction</h5>
 
 Opcode 13<sub>16</sub> denotes a **Pack instruction**. Its operands consist of the following:
 
@@ -2819,8 +2823,8 @@ Opcode 13<sub>16</sub> denotes a **Pack instruction**. Its operands consist of t
 
 <a class=req id=F36 href=#F36>F36</a>It pops [=formula/pack_count=] items and pushes the [=packed byte sequence=] of them in order ([[#packed-byte-sequences]]).
 
-<h4 id=insn-split>
-Split instruction</h4>
+<h5 id=insn-split>
+Split instruction</h5>
 
 Opcode 14<sub>16</sub> denotes a **Split instruction**. Its operands consist of the following:
 
@@ -2846,8 +2850,8 @@ Opcode 14<sub>16</sub> denotes a **Split instruction**. Its operands consist of 
     3. <a class=req id=F39 href=#F39>F39</a>For each |n| of [=formula/split_sizes=] in order, push the next |n| bytes of |x|.
 </ol>
 
-<h4 id=insn-patch>
-Patch instruction</h4>
+<h5 id=insn-patch>
+Patch instruction</h5>
 
 Opcode 15<sub>16</sub> denotes a **Patch instruction**. Its operands consist of the following:
 
@@ -2909,8 +2913,8 @@ Opcode 15<sub>16</sub> denotes a **Patch instruction**. Its operands consist of 
   whose |patch| is an empty raw block, the final one (<code>01 00 00</code>), of an empty output.
 </div>
 
-<h4 id=insn-checksum>
-Checksum instruction</h4>
+<h5 id=insn-checksum>
+Checksum instruction</h5>
 
 Opcode 20<sub>16</sub> denotes a **Checksum instruction**. Its operands consist of the following:
 
@@ -2945,8 +2949,8 @@ An output is <dfn for=output>checksummed</dfn> if an output checksum covers it.
 
 </div>
 
-<h3 id=formula-evaluation>
-Formula evaluation</h3>
+<h4 id=formula-evaluation>
+Formula evaluation</h4>
 
 To <dfn>evaluate a formula block</dfn> |block|:
 
@@ -2970,8 +2974,8 @@ To <dfn>evaluate a formula block</dfn> |block|:
   can be verified by a decompressor that has computed that byte sequence but not the entire output.
 </div>
 
-<h4 id=packed-byte-sequences>
-Packed byte sequences</h4>
+<h5 id=packed-byte-sequences>
+Packed byte sequences</h5>
 
 The <dfn>packed byte sequence</dfn> of a [=list=] of [=byte sequences=] |items|
 is the concatenation of the following, where |n| is the number of |items|:
@@ -3011,11 +3015,11 @@ To <dfn>unpack</dfn> |p|:
   by a Split instruction followed by a Pack instruction.
 </div>
 
-<h2 id=modules>
-Modules</h2>
+<h3 id=modules>
+Modules</h3>
 
-<h3 id=module-block>
-Module block</h3>
+<h4 id=module-block>
+Module block</h4>
 
 Blocks 60<sub>16</sub> through 63<sub>16</sub> are **module blocks**,
 whose [=block/type=] is <code>0110&thinsp;00|ss|</code> in binary ([[#block-types]]).
@@ -3088,8 +3092,8 @@ in which case a [=resource failure=] occurs.
 
 </div>
 
-<h3 id=split-modules>
-Split modules</h3>
+<h4 id=split-modules>
+Split modules</h4>
 
 <div dfn-for=split>
 
@@ -3180,8 +3184,8 @@ and appending to the output, initially empty, as follows. The following terms ar
 <a class=req id=M19 href=#M19 title="reading past the end of a stream">M19</a>Reading past the end of a stream, a LEB128 not within its bound, a byte not allowed,
 or any other condition stated with MUST not holding, results in an [=invalid archive=] failure.
 
-<h4 id=split-sections>
-Code and data sections</h4>
+<h5 id=split-sections>
+Code and data sections</h5>
 
 The content of a code or data section split is joined to a separate byte sequence |c|,
 which is then appended to the output preceded by its length written.
@@ -3205,8 +3209,8 @@ which is then appended to the output preceded by its length written.
             then a LEB128 |n| of <code>misc</code> and |n| bytes of <code>data</code>.
 </ol>
 
-<h4 id=split-expressions>
-Split expressions</h4>
+<h5 id=split-expressions>
+Split expressions</h5>
 
 <a class=req id=M26 href=#M26>M26</a>An expression is joined an instruction at a time, keeping a nesting depth |d|, initially 0,
 and the <dfn>recent locals</dfn> (a [=list=] of integers, initially empty) and |next| (initially 0) made anew for the expression,
@@ -3291,8 +3295,8 @@ Let |r| be the length of the [=split/recent locals=]:
 
 </div>
 
-<h3 id=resource-block>
-Resource block</h3>
+<h4 id=resource-block>
+Resource block</h4>
 
 Blocks 64<sub>16</sub> through 67<sub>16</sub> are **resource blocks**,
 whose [=block/type=] is <code>0110&thinsp;01|ss|</code> in binary ([[#block-types]]).
@@ -3301,8 +3305,8 @@ Their data is [=checksummed Zstandard data=] ([[#shared-external-structure]]).
 The internal structure after decompression is an uninterpreted byte sequence,
 which is supplied to modules by formula blocks referencing it ([[#formula-data]], [[#module-execution]]).
 
-<h3 id=module-execution>
-Module execution</h3>
+<h4 id=module-execution>
+Module execution</h4>
 
 Issue: This section is tentative.
 
@@ -3482,8 +3486,8 @@ A violation of any MUST in host functions is signalled as an error to the module
   as long as the result is indistinguishable from this definition.
 </div>
 
-<h4 id=tasks>
-Tasks</h4>
+<h5 id=tasks>
+Tasks</h5>
 
 A <dfn>task</dfn> is an instance of the module of its own, of a [=class=],
 run on the bytes of the [=working memory=] of the instance that spawns it that the spawn names
@@ -3629,11 +3633,11 @@ Issue: Whether the memories other than the working memory, read-only, should be 
 which would require rejecting the instructions writing them; and the windows of a [=part module=] in tasks.
 
 
-<h2 id=overlays>
-Overlay archives and imports</h2>
+<h3 id=overlays>
+Overlay archives and imports</h3>
 
-<h3 id=import-block>
-Import block</h3>
+<h4 id=import-block>
+Import block</h4>
 
 Blocks 58<sub>16</sub> through 5F<sub>16</sub> are **import blocks**,
 which are [=non-leaf blocks=] supplying byte ranges of files outside the [=segment=].
@@ -3749,8 +3753,8 @@ and its decoded name is subject to the same restrictions as an [=entry name=], s
 
 </div>
 
-<h3 id=import-resolution>
-Resolving an import</h3>
+<h4 id=import-resolution>
+Resolving an import</h4>
 
 To <dfn>resolve an import</dfn> |import| of an import block in a [=segment=]:
 
@@ -3783,8 +3787,8 @@ and an [=invalid archive=] failure in a [=standalone archive=].
   whose path may lead into the part of the base no preceding segment has replaced.
 </div>
 
-<h3 id=bases>
-Reading a base</h3>
+<h4 id=bases>
+Reading a base</h4>
 
 Reading a [=base=] from a file system is outside the archive model, as is extraction.
 A decompressor doing so maps a directory or a single file to an [=archive value=], and is subject to the following requirements:
@@ -3825,208 +3829,204 @@ In that case:
   e.g. when two files are swapped.
 </div>
 
-<h2 id=encrypted-archive>
-Encrypted archives</h2>
+<h2 id=interpretation>
+Interpreting an archive</h2>
 
-An archive might have been **encrypted**,
-in which case it consists of a block-like header of type [=const/ENCRYPTED_HEADER_TYPE=] followed by encrypted chunks.
-<a class=req id=E1 href=#E1>E1</a>An encrypted archive is <dfn for=envelope>mirrored</dfn> if it starts with [=const/ENCRYPTED_MIRRORED_HEADER_MAGIC=],
-in which case copies of its header are placed between encrypted chunks.
+To <dfn export>interpret an archive</dfn> given a [=byte sequence=] |input|, an optional passphrase |passphrase|
+and an optional [=base=] |base|, which is an [=archive value=]:
 
-<div dfn-for=envelope>
+<ol class=algorithm>
+    1. If |input| starts with [=const/ENCRYPTED_HEADER_MAGIC=] or [=const/ENCRYPTED_MIRRORED_HEADER_MAGIC=]:
+        1. <a class=req id=S41 href=#S41>S41</a>Parse |input| as the encrypted archive structure ([[#encrypted-archive]]) in its entirety.
+            If it fails to parse, return an [=invalid archive=] failure.
+        2. <a class=req id=S42 href=#S42>S42</a>If [=envelope/header_checksum=] is present and doesn't match, return an [=invalid archive=] failure.
+        3. <a class=req id=S43 href=#S43>S43</a>If [=envelope/lg_work_factor=] exceeds an implementation-defined limit, return a [=resource failure=].
+        4. <a class=req id=S44 href=#S44>S44</a>If |passphrase| is not given, or the file key can't be unwrapped from [=envelope/encrypted_file_key=]
+            with |passphrase| as described in [[!AGE]], return a [=decryption failure=].
+        5. <a class=req id=S45 href=#S45>S45</a>Using the unwrapped file key, verify [=envelope/age_header_mac=] against the reconstructed age header
+            and decrypt the [=age payload=] as described in [[!AGE]].
+            If either fails, return an [=invalid archive=] failure.
+        6. <a class=req id=S46 href=#S46>S46</a>Set |input| to the decrypted payload.
+            It MUST satisfy the additional constraints in [[#encrypted-archive]],
+            or an [=invalid archive=] failure is returned.
+    2. <a class=req id=S47 href=#S47 title="a critical type not defined">S47</a><a class=req id=S48 href=#S48 title="a shorthand block not known">S48</a>If |input| parses as the unencrypted archive structure ([[#unencrypted-archive]]) in its entirety,
+        with [=block/data=] of every block taken as a [=byte sequence=] without parsing,
+        and either the type of any of [=archive/blocks=] is [=critical=] and not defined by this specification,
+        or any of [=archive/blocks=] is a [=shorthand block=] of 32 bytes of [=block/data=]
+        whose [=registered hash=] the decompressor doesn't know ([[#registered-blocks]]),
+        return an [=unsupported failure=].
+    3. <a class=req id=S49 href=#S49>S49</a>Parse |input| as the unencrypted archive structure ([[#unencrypted-archive]]) in its entirety.
+        If it fails to parse, return an [=invalid archive=] failure.
+    4. <a class=req id=S50 href=#S50>S50</a>If |input| is an [=overlay archive=] and |base| is not given, return a [=base failure=].
+    5. <a class=req id=S51 href=#S51>S51</a>If |input| is a [=standalone archive=], set |base| to an [=archive value=]
+        whose [=archive value/root=] is a [=directory node=] with an empty map as [=directory node/children=]
+        and null as [=directory node/extra=], and whose [=archive value/extra=] is an empty map.
+    6. <a class=req id=S52 href=#S52>S52</a>If [=archive/blocks=] contain no [[#metadata-block|metadata block]]:
+        1. Let |content| be the concatenation of the [=file contents=] of all [=leaf blocks=] in [=archive/blocks=],
+            in the order of appearance, each for every output index from 0 in order
+            (all outputs of a formula block, and the only one of a data block).
+        2. Return an [=archive value=] whose [=archive value/root=] is a [=file node=]
+            with |content| as [=file node/content=], null as [=file node/link group=] and null as [=file node/extra=],
+            and whose [=archive value/extra=] is an empty map.
+    7. <a class=req id=S53 href=#S53>S53</a>If the [=archive value/root=] of |base| is a [=directory node=], let |root| be a copy of it.
+        Otherwise let |root| be a [=directory node=] with an empty map as [=directory node/children=] and null as [=directory node/extra=].
+    8. Let |extra| be a copy of the [=archive value/extra=] of |base|.
+    9. <a class=req id=S54 href=#S54>S54</a>For each [=segment=] |segment| in [=archive/blocks=], in the order of appearance:
+        1. Let |segment root| be the result of [=interpret a segment|interpreting=] |segment|.
+        2. [=Merge directory nodes|Merge=] |segment root| into |root|.
+        3. <a class=req id=S55 href=#S55>S55</a>For each key |k| and value |v| in the top-level map of the segment's [[#optional-metadata|optional metadata]]
+            other than `entry-extras`, `segment-status` ([[#segment-status]]) and `journal` ([[#journal]]), set |extra|[|k|] to |v|.
+    10. Return an [=archive value=] with |root| as [=archive value/root=] and |extra| as [=archive value/extra=].
+</ol>
 
-<table class=data>
-  <thead>
-    <tr>
-      <th>Name
-      <th>Type
-      <th>Conditions
-  </thead>
-  <tbody>
-    <tr>
-      <td><dfn>checksum_start</dfn>
-      <td>[=offset=]
-      <td>
-    <tr>
-      <td><dfn>encrypted_header_magic</dfn>
-      <td>[=u8=][8] ∈ {[=const/ENCRYPTED_HEADER_MAGIC=], [=const/ENCRYPTED_MIRRORED_HEADER_MAGIC=]}
-      <td>
-    <tr>
-      <td><dfn>lg_work_factor</dfn>
-      <td><a class=req id=E2 href=#E2 title="lg_work_factor in [0C, 3F)">E2</a>[=u8=] ∈ [0C<sub>16</sub>, 3F<sub>16</sub>)
-      <td>
-    <tr>
-      <td><dfn>scrypt_ephemeral_secret</dfn>
-      <td>[=u8=][16]
-      <td>
-    <tr>
-      <td><dfn>encrypted_file_key</dfn>
-      <td>[=u8=][32]
-      <td>
-    <tr>
-      <td><dfn>age_header_mac</dfn>
-      <td>[=u8=][32]
-      <td>
-    <tr>
-      <td><dfn>payload_nonce</dfn>
-      <td>[=u8=][16]
-      <td>
-    <tr>
-      <td><dfn>checksum_end</dfn>
-      <td>[=offset=]
-      <td>
-    <tr>
-      <td><dfn>header_checksum</dfn>
-      <td>[=u64le=]
-      <td>[=cond/If=] [=envelope/mirrored=]
-    <tr>
-      <td><dfn>chunks</dfn>
-      <td>[=u8=][*]
-      <td>
-  </tbody>
-</table>
-
-The 97 bytes from [=envelope/lg_work_factor=] to [=envelope/payload_nonce=] are called the <dfn>header fields</dfn>.
-
-<a class=req id=E3 href=#E3>E3</a>[=envelope/header_checksum=] is the XXH64 [[!XXHASH]] hash with the seed zero
-of all bytes from [=envelope/checksum_start=] to [=envelope/checksum_end=].
+<a class=req id=S56 href=#S56>S56</a>The <dfn>archive base</dfn> is |base| after the step 5,
+and the <dfn>preceding result</dfn> of a [=segment=] is |root| just before the segment is interpreted in the step 9,
+or the [=archive value/root=] of the archive base for an archive without a metadata block.
+They are what [=external imports=] and [=internal imports=] respectively refer to ([[#import-resolution]]).
+A given |base| doesn't affect the interpretation of a [=standalone archive=].
 
 <div class=note>
-  [=envelope/header_checksum=] tells a damaged header from a wrong passphrase before running scrypt.
-  Without it, damage to [=envelope/lg_work_factor=], [=envelope/scrypt_ephemeral_secret=] or [=envelope/encrypted_file_key=]
-  results in a [=decryption failure=] for any passphrase,
-  and damage to [=envelope/lg_work_factor=] may make scrypt run for an arbitrarily long time.
+  The preceding result of the first segment of an [=overlay archive=] is its base,
+  so an internal import can also read a file of the base, as long as no preceding segment has replaced or removed it.
+  An external import reads the base as given, even after a preceding segment has replaced the file.
+  An overlay archive without a metadata block replaces its base with a single file,
+  e.g. to patch a single file given as the base.
 </div>
 
-<a class=req id=E4 href=#E4>E4</a>All fields from [=envelope/lg_work_factor=] to [=envelope/age_header_mac=] are used to reconstruct an age v1 textual file header [[!AGE]] as follows:
+The input to this algorithm is exactly the archive, from the first byte of [=archive/header_magic=]
+to the last byte of [=archive/footer_size_copy=].
 
-<pre>
-age-encryption.org/v1
--> scrypt <var>scrypt_ephemeral_secret_base64</var> <var>lg_work_factor_decimal</var>
-<var>encrypted_file_key_base64</var>
---- <var>age_header_mac_base64</var>
-</pre>
+A file may contain an archive with leading or trailing bytes,
+which a decompressor removes by [=locate an archive|locating the archive=] ([[#locating-an-archive]]).
 
-Where,
+Since every [=content block=] has to be described by a subsequent metadata block ([[#content-blocks]]),
+an archive with a metadata block can't have any content block after the last metadata block.
+<a class=req id=S57 href=#S57>S57</a>[=meta/previous_metadata_offset=] and [=archive/metadata_backward_offset=] MUST point to
+the metadata blocks found by parsing [=archive/blocks=] as described in [[#metadata-block]] and [[#unencrypted-archive]],
+so that a decompressor can find each [=segment=] either by scanning blocks forward or by following offsets backward.
 
-* |scrypt_ephemeral_secret_base64| is the base64 encoding of [=envelope/scrypt_ephemeral_secret=] without padding ([[!RFC4648]], Section 4);
-* |lg_work_factor_decimal| is the decimal representation of [=envelope/lg_work_factor=] without leading zeros;
-* |encrypted_file_key_base64| is the base64 encoding of [=envelope/encrypted_file_key=] without padding;
-* |age_header_mac_base64| is the base64 encoding of [=envelope/age_header_mac=] without padding.
+<h3 id=segment-interpretation>
+Interpreting a segment</h3>
 
-<a class=req id=E5 href=#E5>E5</a>The <dfn>age payload</dfn> consists of [=envelope/payload_nonce=] followed by the encrypted chunks in [=envelope/chunks=]
-and is interpreted in accordance with the age v1 format.
-<a class=req id=E6 href=#E6>E6</a>Every encrypted chunk except the last one is 65,552 bytes long,
-i.e. 64 KiB of plaintext followed by a 16-byte authentication tag.
+To <dfn>interpret a segment</dfn> |segment| whose metadata block is |metadata block|:
 
-<a class=req id=E7 href=#E7 title="chunks alone where not mirrored">E7</a><a class=req id=E8 href=#E8 title="mirrored headers before the chunks m, m + 1 a power of two to 32 or a multiple of 64">E8</a>If the archive is not [=envelope/mirrored=], [=envelope/chunks=] consists of the encrypted chunks alone.
-Otherwise [=envelope/chunks=] also contains **mirrored headers**:
-for each encrypted chunk <var>C<sub>m</sub></var> numbered from 0,
-a mirrored header immediately precedes <var>C<sub>m</sub></var>
-if and only if <var>m</var> + 1 is either a power of two from 2 to 32 or a positive multiple of 64.
-The <var>k</var>-th mirrored header numbered from 1 therefore precedes <var>C<sub>m</sub></var>
-where <var>m</var> = 2<sup><var>k</var></sup> − 1 for <var>k</var> ≤ 6 and <var>m</var> = 64(<var>k</var> − 5) − 1 for <var>k</var> ≥ 6,
-and no mirrored header follows the last encrypted chunk.
-A mirrored header consists of the following:
+<ol class=algorithm>
+    1. Let |meta| be the [=decoded data=] of |metadata block|, parsed as its internal structure ([[#metadata-block]]).
+    2. Let |d| be [=meta/num_directories=], |f| be [=meta/num_directories=] + [=meta/num_files=]
+        and |n| be [=meta/num_directories=] + [=meta/num_files=] + [=meta/num_specials=] of |meta|.
+    3. Let |nodes| be a [=list=] containing a single [=directory node=] with an empty map as [=directory node/children=],
+        and [=set the extra and forks=] of it from the [=entry extra=] for the entry 0.
+    4. For each |k| in [1, |n|]:
+        1. Let |entry| be |meta|.[=meta/entries=][|k| - 1].
+        2. Let |name| be the result of [=decode an entry name|decoding=] |entry|.[=meta/entry_name=].
+        3. Let |parent| be 0 if |k| = 1, or |meta|.[=meta/entry_parents=][|k| - 2] otherwise.
+        4. If |k| ≤ |d|, let |node| be a [=directory node=] with an empty map as [=directory node/children=].
+        5. Otherwise, if |k| ≤ |f|:
+            1. Let |param| be |meta|.[=meta/file_params=][|k| - |d| - 1].
+            2. Let |block| be the block at the relative offset |param|.[=meta/file_offset=] - |param|.[=meta/file_offset=] % 2
+                from |metadata block|. <a class=req id=S58 href=#S58>S58</a>It MUST be a [=leaf block=] in |segment|.
+            3. <a class=req id=S59 href=#S59 title="zero: no dictionary">S59</a><a class=req id=S60 href=#S60 title="k: the dictionary at dictionary_offsets[k - 1]">S60</a>If |param|.[=meta/file_dictionary=] is zero, |block| MUST NOT use a dictionary.
+                Otherwise, |block| MUST use the dictionary block at |meta|.[=meta/dictionary_offsets=][|param|.[=meta/file_dictionary=] - 1].
+            4. Let |content| be the [=file content=] of |block| for the [=file output index=] of |param|.
+                <a class=req id=S61 href=#S61>S61</a>Its length MUST be |entry|.[=meta/original_size=].
+            5. Let |node| be a [=file node=] with |content| as [=file node/content=] and null as [=file node/link group=].
+            6. <a class=req id=S62 href=#S62>S62</a>If the [=entry extra=] for the entry |k| has `link-group` with a value |g|,
+                set |node|.[=file node/link group=] to a pair of |segment| and |g| if |g| ≥ 0, or to |g| otherwise.
+        6. Otherwise, if |entry|.[=meta/special_kind=] is 0, let |node| be a [=tombstone=].
+            <a class=req id=S63 href=#S63>S63</a>The [=entry extra=] for the entry |k| MUST be null.
+        7. <a class=req id=S64 href=#S64>S64</a>Otherwise, if |entry|.[=meta/special_kind=] is 1:
+            1. Let |target| be the result of [=decode a link target|decoding=] |entry|.[=meta/link_target=].
+            2. Let |node| be a [=link node=] with |target| as [=link node/target=].
+        8. <a class=req id=S65 href=#S65>S65</a>Otherwise, if |entry|.[=meta/special_kind=] is 2, let |node| be a [=special node=]
+            with "`fifo`" as [=special node/kind=] and null as [=special node/device=].
+        9. <a class=req id=S66 href=#S66>S66</a>Otherwise, if |entry|.[=meta/special_kind=] is 3 or 4, let |node| be a [=special node=]
+            with "`char-device`" or "`block-device`" respectively as [=special node/kind=]
+            and (|entry|.[=meta/device_major=], |entry|.[=meta/device_minor=]) as [=special node/device=].
+        10. <a class=req id=S67 href=#S67>S67</a>Otherwise, let |node| be an [=unknown node=]
+            with |entry|.[=meta/special_kind=] as [=unknown node/kind=] and |entry|.[=meta/special_data=] as [=unknown node/data=].
+        11. If |node| is not a [=tombstone=], [=set the extra and forks=] of |node| from the [=entry extra=] for the entry |k|.
+        12. Let |children| be the [=directory node/children=] of |nodes|[|parent|].
+            <a class=req id=S68 href=#S68>S68</a>|children|[|name|] MUST NOT [=map/exist=].
+        13. Set |children|[|name|] to |node|.
+        14. [=list/Append=] |node| to |nodes|.
+    5. Return |nodes|[0].
+</ol>
 
-<div dfn-for=emirror>
+Since every |parent| is less than |k| and at most |d| by [[#metadata-block]], |nodes|[|parent|] is always a [=directory node=] already in |nodes|.
 
-<table class=data>
-  <thead>
-    <tr>
-      <th>Name
-      <th>Type
-  </thead>
-  <tbody>
-    <tr>
-      <td><dfn>checksum_start</dfn>
-      <td>[=offset=]
-    <tr>
-      <td><dfn noexport>encrypted_mirror_magic</dfn>
-      <td>[=u8=][8] = [=const/ENCRYPTED_MIRROR_MAGIC=]
-    <tr>
-      <td><dfn noexport>mirror_index</dfn>
-      <td>[=u32le=] = <var>k</var>
-    <tr>
-      <td><dfn>mirrored_fields</dfn>
-      <td>[=u8=][97] = [=header fields=]
-    <tr>
-      <td><dfn>checksum_end</dfn>
-      <td>[=offset=]
-    <tr>
-      <td><dfn>mirror_checksum</dfn>
-      <td>[=u64le=]
-  </tbody>
-</table>
+The <dfn>entry extra</dfn> for the entry |k| is the element at the <em>0-based</em> index |k| of `entry-extras`
+in the segment's optional metadata, where the index 0 corresponds to the root directory,
+or null if `entry-extras` or such element doesn't exist.
+<a class=req id=S69 href=#S69>S69</a>`entry-extras` MUST NOT have more elements than the entries including the root directory,
+i.e. [=meta/num_directories=] + [=meta/num_files=] + [=meta/num_specials=] + 1.
 
-[=emirror/mirror_checksum=] is the XXH64 [[!XXHASH]] hash with the seed zero
-of all bytes from [=emirror/checksum_start=] to [=emirror/checksum_end=].
+To <dfn>set the extra and forks</dfn> of a node |node| from an [=entry extra=] |e|:
 
-As with [[#mirror-block|mirror blocks]], the constraints on the fields of a mirrored header are requirements on conforming compressors.
-<a class=req id=E9 href=#E9>E9</a>A mirrored header always occupies 117 bytes at its position,
-and its content doesn't affect the result of [=interpret an archive|interpreting an archive=].
-A mirrored header is <dfn>intact</dfn> if its [=emirror/mirror_checksum=] verifies
-and its fields other than [=emirror/mirrored_fields=] satisfy the constraints above.
-<a class=req id=E10 href=#E10>E10</a>A decompressor MUST NOT use the [=emirror/mirrored_fields=] of a mirrored header that is not [=emirror/intact=].
-
-</div>
+<ol class=algorithm>
+    1. If |e| is null, set the extra of |node| to null and its [=forks=] to an empty map, and return.
+    2. <a class=req id=S70 href=#S70>S70</a>Set the extra of |node| to |e| without its `forks` member, if any.
+    3. Set the [=forks=] of |node| to an empty map.
+    4. For each |name| → [|offset|, |output|, |size|] of `forks` in |e|, if any:
+        1. Let |block| be the block at the relative offset |offset| from the metadata block of the segment.
+            <a class=req id=S71 href=#S71>S71</a>It MUST be a [=leaf block=] in the segment.
+        2. Let |content| be the [=file content=] of |block| for the output index |output|.
+            <a class=req id=S72 href=#S72>S72</a>Its length MUST be |size|.
+        3. Set |node|.[=forks=][|name|] to |content|.
+</ol>
 
 <div class=note>
-  Mirrored headers allow the archive to be decrypted when its header is damaged.
-  Since every encrypted chunk except the last one has the same length,
-  the <var>k</var>-th mirrored header is always 113 + 65,552<var>m</var> + 117(<var>k</var> − 1) bytes
-  after the start of [=envelope/encrypted_header_magic=], with <var>m</var> as above.
-  A single mirrored header found by scanning for [=const/ENCRYPTED_MIRROR_MAGIC=]
-  and verified by [=emirror/mirror_checksum=] thus gives the start of the archive, the position of every encrypted chunk
-  and every field needed to decrypt them.
-  Unlike [[#mirror-block|mirror blocks]], mirrored headers need no offset to tell archives apart:
-  [=envelope/scrypt_ephemeral_secret=] and [=envelope/payload_nonce=] are random,
-  so mirrored headers with the same [=emirror/mirrored_fields=] belong to the same archive.
+  `forks` refers to blocks by relative offsets, which have no meaning outside the segment,
+  so it is resolved here and never remains in the extra of a node.
+  Unlike [=meta/file_params=], `forks` has no dictionary field:
+  a leaf data block names its dictionary by [=dblock/dictionary_index=] anyway,
+  and [=meta/file_dictionary=] only lets a decompressor fetch the dictionary before reading the block.
 </div>
 
+<h3 id=segment-merging>
+Merging segments</h3>
+
+To <dfn>merge directory nodes</dfn> |later| into |earlier|:
+
+<ol class=algorithm>
+    1. For each |name| → |node| of |later|.[=directory node/children=]:
+        1. Let |existing| be |earlier|.[=directory node/children=][|name|], or null if it doesn't [=map/exist=].
+        2. <a class=req id=S73 href=#S73>S73</a>If |node| is a [=tombstone=], [=map/remove=] |earlier|.[=directory node/children=][|name|] if it [=map/exists=].
+        3. <a class=req id=S74 href=#S74>S74</a>Otherwise, if |node| is a [=directory node=]:
+            1. If |existing| is not a [=directory node=], set |existing| to a [=directory node=]
+                with an empty map as [=directory node/children=] and null as [=directory node/extra=],
+                and set |earlier|.[=directory node/children=][|name|] to |existing|.
+            2. [=Merge directory nodes|Merge=] |node| into |existing|.
+        4. <a class=req id=S75 href=#S75>S75</a>Otherwise, set |earlier|.[=directory node/children=][|name|] to |node|.
+    2. <a class=req id=S76 href=#S76>S76</a>If |later|.[=directory node/extra=] is not null,
+        set |earlier|.[=directory node/extra=] to it and |earlier|.[=forks=] to |later|.[=forks=].
+</ol>
+
+As a result, a directory appearing in multiple segments has the union of their children,
+while any other node, or a directory replaced by a node of the different kind, is replaced as a whole with its descendants.
+In particular, a directory replaced by a [=link node=] loses all its descendants,
+so no node is a descendant of a [=link node=] in the result.
+A [=tombstone=] removes the node at its path along with its descendants, and does nothing if there is no such node.
+A tombstone is never kept in the result, even under a directory that didn't exist before.
+A directory with a null [=directory node/extra=] in a later segment keeps the existing [=directory node/extra=] and [=forks=],
+which can instead be replaced with an empty map `{}`.
+
 <div class=note>
-  The interval between mirrored headers doubles from 1 to 64 encrypted chunks and stays at 64 chunks afterwards,
-  which equals the distance of 4 MiB recommended in [[#mirror-block]] measured in plaintext,
-  so that small archives have mirrored headers soon after the header
-  and the overhead stays at 117 bytes per 64 chunks, about 0.003%, for large archives.
-</div>
-
-Issue: The interval of 64 encrypted chunks follows the tentative distance of 4 MiB in [[#mirror-block]] and changes with it.
-
-<a class=req id=E11 href=#E11>E11</a>The [=age payload=] MUST decrypt into a valid unencrypted archive ([[#unencrypted-archive]]),
-either a [=standalone archive=] or an [=overlay archive=],
-with the following additional constraints:
-
-* <a class=req id=E12 href=#E12>E12</a>[=archive/size_hint_block=] is no longer optional;
-* <a class=req id=E13 href=#E13>E13</a>No trailing bytes are allowed after the archive.
-
-Conforming compressors MUST NOT encrypt two different plaintexts of an encrypted chunk
-with the same file key, [=envelope/payload_nonce=] and chunk number,
-because the age payload derives the nonce of each chunk from them and the flag of the last chunk alone,
-so that doing so reveals the difference of the two plaintexts and allows the chunk to be forged.
-In particular, an encrypted archive is not modified in place, e.g. appended to ([[#appending]]);
-an archive changed after its chunks are encrypted is encrypted again as a whole with a new [=envelope/payload_nonce=].
-
-<div class=note>
-  A compressor can satisfy the requirement without comparing the plaintexts
-  by encrypting each chunk at most once for a given [=envelope/payload_nonce=].
-  A chunk whose plaintext isn't final yet, such as the first chunk until the size hint is known
-  or the chunks of a room left for blocks written later,
-  is held unencrypted and encrypted once when all of it is known, which the chunks being of a fixed length allows in any order;
-  a chunk already encrypted that has to change, e.g. when the room left turns out to be too short,
-  leads to a new [=envelope/payload_nonce=] and every chunk encrypted again.
+  Directories necessarily reappear in later segments to hold new files under them,
+  which is why a directory is merged with an existing one rather than replacing it.
+  For the same reason, a reappearing directory doesn't have to repeat its [=entry extra=].
 </div>
 
 <div class=note>
-  Spacer blocks ([[#spacer-block]]) are allowed in the payload as in any other archive.
-  A compressor uses them to fill a room left for blocks written later,
-  and to keep a block and its mirror block an encrypted chunk apart ([[#mirror-block]]).
+  A directory whose children change entirely, e.g. from |A| to |B|, keeps its node and gets tombstones for the names in |A| but not in |B|,
+  while the names in |B| replace or add nodes as usual.
+  A tombstone on a directory states that the directory itself is absent from the result,
+  and a single tombstone removes a whole subtree.
+  So replacing the entire base of an [=overlay archive=] needs a tombstone for each name only in the base
+  at the topmost level where the base and the new tree differ.
 </div>
 
-</div>
-
-<h2 id=recovery>
-Integrity and recovery</h2>
+<h2 id=integrity>
+Integrity</h2>
 
 <h3 id=checksums>
 Checksums</h3>
@@ -4196,6 +4196,9 @@ and SHOULD make it a [=mirrored archive=].
   It may still use modules not registered,
   which a decompressor at a lower level may refuse to apply.
 </div>
+
+<h2 id=recovery>
+Recovery</h2>
 
 <h3 id=mirror-block>
 Mirror block</h3>

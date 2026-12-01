@@ -1,4 +1,4 @@
-//! Archives of several files ([`compress_tree`]; spec, "Segments and entries"): the files of a
+//! Archives of several files ([`compress_tree`]; spec, "Archive model"): the files of a
 //! [`Tree`] are recompressed as the entries of a ZIP archive are, each by its kind by its name
 //! ([`kind_by_name`]) and up to [`Options::depth`] formats deep from the file, the PNG files
 //! alike among them coded as sets; each file's formula is then a leaf of a segment of the

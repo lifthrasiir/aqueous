@@ -69,7 +69,7 @@ pub struct Options {
     /// longer is a batch of its own), which bounds the memory taken.
     pub batch: usize,
     /// Of an archive of several files: about the least bytes of a segment of it (spec,
-    /// "Segments and entries"), which is closed by its metadata block after the batch that
+    /// "Archive model"), which is closed by its metadata block after the batch that
     /// makes it so long (a batch longer makes a segment longer), so that an archive cut short
     /// or damaged loses no more than a segment's names; the next takes nothing of it (its
     /// modules and dictionaries written again, a file of the same content as one of it made

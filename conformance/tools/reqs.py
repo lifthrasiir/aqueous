@@ -3,7 +3,7 @@
     python reqs.py [--list] [--strict]
 
 A requirement of spec/index.bs is numbered by `<a class=req id=F12 href=#F12>F12</a>` before the
-sentence or step stating it (`title="…"` telling it apart from others of the same sentence): a letter for its part of the specification (PARTS) and a number. A
+sentence or step stating it (`title="…"` telling it apart from others of the same sentence): a letter for its part of the specification (PARTS, sections of any level) and a number. A
 number is never given again once taken away, and a requirement added takes the next number of
 its part, wherever it is. A case cites what it tests in "spec": requirement numbers ("#F12")
 where its part is numbered, or else section anchors ("#module-execution").
@@ -24,21 +24,24 @@ import sys
 
 import edn
 
-# The letter of each part (the <h2> of the specification) that has, or will have, numbers.
+# The letter of each part of the specification that has, or will have, numbers, and the sections
+# (of any level) making it up. A section belongs to the part of the innermost of itself and the
+# sections around it listed here, so that a part can be a chapter or sections of one.
 PARTS = {
-    "K": "conventions",
-    "C": "container",
-    "S": "segments",
-    "D": "stored-data",
-    "F": "formulas",
-    "M": "modules",
-    "O": "overlays",
-    "E": "encrypted-archive",
-    "R": "recovery",
-    "A": "optional-metadata",
-    "X": "extraction",
-    "G": "conformance",
+    "K": ("conventions",),
+    "C": ("container",),
+    "S": ("segments", "interpretation"),
+    "D": ("stored-data",),
+    "F": ("formulas",),
+    "M": ("modules",),
+    "O": ("overlays",),
+    "E": ("encrypted-archive",),
+    "R": ("integrity", "recovery"),
+    "A": ("optional-metadata",),
+    "X": ("extraction",),
+    "G": ("conformance",),
 }
+PART_OF = {section: letter for letter, sections in PARTS.items() for section in sections}
 
 REQ = re.compile(r'<a class=req id=([A-Z])(\d+) href=#([A-Z]\d+)(?: title="([^"]*)")?>([A-Z]\d+)</a>')
 
@@ -55,22 +58,26 @@ def plain(s):
 def read_spec(path, errors):
     lines = open(path, encoding="utf-8").read().split("\n")
     ids = set()
-    sections = {}  # section id -> its part (<h2>)
+    sections = {}  # section id -> the letter of its part, or None
     reqs = {}  # number -> (line, text)
+    stack = []  # (level, part) of the sections the line is in
     part = None
     for n, line in enumerate(lines, 1):
         h = re.match(r"<h([2-6]) id=([\w-]+)", line)
         if h:
-            if h.group(1) == "2":
-                part = h.group(2)
+            level = int(h.group(1))
+            while stack and stack[-1][0] >= level:
+                stack.pop()
+            part = PART_OF.get(h.group(2), stack[-1][1] if stack else None)
+            stack.append((level, part))
             sections[h.group(2)] = part
         ids.update(re.findall(r"\bid=\"?([\w-]+)", line))
         for m in REQ.finditer(line):
             num = m.group(1) + m.group(2)
             if m.group(3) != num or m.group(5) != num or m.group(2).startswith("0"):
                 errors.append(f"spec:{n}: malformed number {m.group(0)}")
-            if PARTS.get(m.group(1)) != part:
-                errors.append(f"spec:{n}: {num} is in the part {part}, not {PARTS.get(m.group(1))}")
+            if m.group(1) != part:
+                errors.append(f"spec:{n}: {num} is in the part {part}, not {m.group(1)}")
             if num in reqs:
                 errors.append(f"spec:{n}: {num} given again (first at line {reqs[num][0]})")
             text = REQ.sub("", line[m.end() :])
@@ -97,7 +104,7 @@ def main(argv):
     root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
     errors = []
     ids, sections, reqs = read_spec(os.path.join(root, "..", "spec", "index.bs"), errors)
-    numbered = {PARTS[num[0]] for num in reqs}
+    numbered = {num[0] for num in reqs}
 
     cited = collections.defaultdict(list)
     for path in sorted(glob.glob(os.path.join(root, "cases", "*.edn"))):
@@ -142,7 +149,7 @@ def main(argv):
         mine = [num for num in reqs if num[0] == letter]
         n_cited = sum(num in cited for num in mine)
         n_waived = sum(num in waived for num in mine)
-        print(f"{letter} ({PARTS[letter]}): {len(mine)} requirements, {n_cited} cited, {n_waived} waived, "
+        print(f"{letter} ({", ".join(PARTS[letter])}): {len(mine)} requirements, {n_cited} cited, {n_waived} waived, "
               f"{len(mine) - n_cited - n_waived} uncovered")
     for e in errors:
         print(f"error: {e}")
