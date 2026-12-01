@@ -362,6 +362,9 @@ pub(crate) fn parse(d: &[u8], base: usize, size_hint: u64, metadata: bool, seale
     };
     // (where the metadata block before the blocks is: the preceding segment's, of imports)
     let mut prior = None;
+    // the imports and data pointer blocks of the segment read, none of them repeated (O25, D37)
+    let mut imported = std::collections::HashSet::new();
+    let mut pointed = std::collections::HashSet::new();
     for (start, ty, data, size) in framed {
         let at = base + start + HEADER_MAGIC.len();
         // (a dictionary of the segment's, by its index in it)
@@ -394,6 +397,9 @@ pub(crate) fn parse(d: &[u8], base: usize, size_hint: u64, metadata: bool, seale
             // a data pointer block, resolved once the segments before it are all parsed
             DATA_POINTER => {
                 let (back, ordinal, sum) = pointer_fields(data)?;
+                if !pointed.insert((back, ordinal)) {
+                    return invalid("two data pointer blocks of a segment to the same item");
+                }
                 let segment = b.segments.len();
                 let p = Pointer { segment, back, ordinal, sum };
                 b.non_leaf.push(NonLeaf { pointer: Some(p), ..NonLeaf::data(&[], false, None) });
@@ -405,6 +411,9 @@ pub(crate) fn parse(d: &[u8], base: usize, size_hint: u64, metadata: bool, seale
             0x58..=0x5f => {
                 let imports = imports_of(&decoded(data, true, true)?, ty & 0x04 != 0, prior)?;
                 for (k, i) in imports.into_iter().enumerate() {
+                    if !imported.insert((i.path.clone(), i.offset, i.size)) {
+                        return invalid("a range imported twice in a segment");
+                    }
                     b.non_leaf.push(NonLeaf::import(b.imports.len()));
                     b.imports.push(i);
                     b.non_leaf_at.push(at);
@@ -469,6 +478,8 @@ pub(crate) fn parse(d: &[u8], base: usize, size_hint: u64, metadata: bool, seale
                 let m = Some((at, decoded(data, ty & 0x04 != 0, true)?));
                 b.segments.push(Segmented { first, end, metadata: m });
                 first = end;
+                imported.clear();
+                pointed.clear();
             }
             0x10..=0x17 => return invalid("a metadata block, but none in the footer"),
             _ => return invalid(format!("bad block of type {ty:#x}")),

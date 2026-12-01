@@ -3566,6 +3566,11 @@ and its decoded name is subject to the same restrictions as an [=entry name=], s
 
 [=import/import_checksum=] is the SHA-512/256 hash [[!FIPS180-4]] of the [=imported content=].
 
+<a class=req id=O25 href=#O25>O25</a>Two imports in import blocks of the same [=segment=]
+MUST NOT have the same [=import/external=], [=import/import_path=], [=import/import_offset=] and [=import/import_size=],
+whether in the same import block or not.
+A violation is an [=invalid archive=] failure, in an [=overlay archive=] as well, since it doesn't depend on the [=base=].
+
 <div class=note>
   Since an [=entry name=] can't contain `/` or be `.` or `..`, splitting [=import/import_path=] is unambiguous,
   and no path can refer to anything outside the root.
@@ -3579,6 +3584,10 @@ and its decoded name is subject to the same restrictions as an [=entry name=], s
   An import refers to a byte range rather than a whole file,
   so that a decompressor reading a part of a large file only reads and verifies the part actually imported.
   Multiple ranges of the same file are separate imports.
+  The same range is imported at most once in a segment:
+  a formula block can reference a non-leaf item any number of times,
+  so a repeated import would add nothing but another hash of the same bytes,
+  each costing the decompressor [=import/import_size=] bytes to read and hash for a few bytes of compressed data.
 </div>
 
 <div class=note>
@@ -4263,6 +4272,12 @@ To <dfn>resolve a data pointer block</dfn> |pointer| in a [=segment=] |segment|:
 <a class=req id=D33 href=#D33>D33</a>A violation of any MUST in this algorithm is an [=invalid archive=] failure,
 in an [=overlay archive=] as well, since it doesn't depend on the [=base=].
 <a class=req id=D34 href=#D34>D34</a>An archive without a metadata block has a single segment, so a data pointer block in it is always an invalid archive failure.
+
+<a class=req id=D37 href=#D37>D37</a>Two data pointer blocks of the same segment MUST NOT have both the same [=pointer/pointer_segment=] and the same [=pointer/pointer_ordinal=].
+A violation is an [=invalid archive=] failure.
+Such blocks would supply the same content,
+which a formula block can reference any number of times through either of them alone,
+while a decompressor verifies the checksum of each.
 
 <a class=req id=D35 href=#D35>D35</a>A data pointer block can always be replaced by a non-leaf data block whose stored content is its [=pointed content=],
 without changing the ordinals of non-leaf items or the result of interpreting the archive.

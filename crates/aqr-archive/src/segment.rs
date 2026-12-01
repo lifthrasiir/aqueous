@@ -132,6 +132,9 @@ pub struct SegmentWriter {
     mirrorable: usize,
     /// The dictionary (by index) of each leaf block taking one, by where it is.
     leaf_dictionary: HashMap<usize, usize>,
+    /// The leaf of each file imported in the segment so far, by its path and size: a file is
+    /// imported once a segment (spec, O25).
+    imported: HashMap<(Vec<Vec<u8>>, u64), usize>,
     /// The module and resource blocks so far, one after another, and a stand-in for each
     /// dictionary block ([`super::dictionary_stand_in`]).
     prefix: Vec<u8>,
@@ -374,6 +377,7 @@ impl SegmentWriter {
             dictionary_at: Vec::new(),
             mirrorable: 0,
             leaf_dictionary: HashMap::new(),
+            imported: HashMap::new(),
             prefix: Vec::new(),
             live: None,
             pad: false,
@@ -572,12 +576,28 @@ impl SegmentWriter {
     /// the segment (spec, "Import block"), to follow those so far, taken as written: a formula
     /// block of each, slicing its import (with the output checksum), and after those an import
     /// block of their imports, of [`IMPORTS_A_BLOCK`] at most (so many formula blocks waiting
-    /// for theirs in a streaming decoder). Where each leaf is goes in `leaf_at`. Nothing is
-    /// checked against the archive: an import of a path not there, or of other bytes, fails as
-    /// the archive is read.
+    /// for theirs in a streaming decoder). Where each leaf is goes in `leaf_at`: a file of the
+    /// path and size of one imported before in the segment takes its leaf, since a segment
+    /// imports a range once (spec, O25). Nothing is checked against the archive: an import of a
+    /// path not there, or of other bytes, fails as the archive is read.
     pub fn imports(&mut self, enc: &Encoder, files: &[Imported], leaf_at: &mut Vec<usize>) -> Result<Vec<u8>> {
         let mut out = Vec::new();
-        for group in files.chunks(IMPORTS_A_BLOCK) {
+        // (the files to import, each once, and the index among them of each file)
+        let (mut new, mut of) = (Vec::new(), Vec::with_capacity(files.len()));
+        let mut ordinal = HashMap::new();
+        for f in files {
+            let key = (f.path.clone(), f.size);
+            if let Some(&leaf) = self.imported.get(&key) {
+                of.push(Err(leaf));
+                continue;
+            }
+            of.push(Ok(*ordinal.entry(key).or_insert_with(|| {
+                new.push(f);
+                new.len() - 1
+            })));
+        }
+        let mut new_at = Vec::with_capacity(new.len());
+        for group in new.chunks(IMPORTS_A_BLOCK) {
             for (k, f) in group.iter().enumerate() {
                 // (one item referenced: the k-th after it, of the import block after them all)
                 let mut d = Vec::new();
@@ -587,7 +607,7 @@ impl SegmentWriter {
                 d.push(CHECKSUM);
                 d.extend_from_slice(&f.sum.to_le_bytes());
                 let compressed = always_compressed(&mut enc.cctx(), &[&d], enc.base_level(), enc.threads)?;
-                leaf_at.push(self.at + out.len());
+                new_at.push(self.at + out.len());
                 let start = out.len();
                 formula_block(&mut out, 1, &compressed);
                 self.mirrorable += out.len() - start;
@@ -614,6 +634,13 @@ impl SegmentWriter {
             block(&mut out, super::IMPORT_INTERNAL, &compressed);
             self.mirrorable += out.len() - start;
         }
+        for (f, &at) in new.iter().zip(&new_at) {
+            self.imported.insert((f.path.clone(), f.size), at);
+        }
+        leaf_at.extend(of.into_iter().map(|o| match o {
+            Ok(k) => new_at[k],
+            Err(leaf) => leaf,
+        }));
         self.at += out.len();
         Ok(out)
     }
@@ -647,6 +674,7 @@ impl SegmentWriter {
         self.dictionary_at.clear();
         self.mirrorable = 0;
         self.leaf_dictionary.clear();
+        self.imported.clear();
         self.prefix.clear();
         Ok(out)
     }
@@ -2420,7 +2448,10 @@ mod tests {
         let enc = Encoder::new(Level::Zstd(3));
         let mut w = SegmentWriter::new();
         let mut out = SegmentWriter::header().to_vec();
-        let data: Vec<Vec<u8>> = (0..3).map(|k| format!("the file #{k} ").repeat(50 + k).into_bytes()).collect();
+        // (more than an import block holds)
+        let n = super::super::IMPORTS_A_BLOCK + 3;
+        let data: Vec<Vec<u8>> = (0..n).map(|k| format!("the file #{k} ").repeat(3 + k % 5).into_bytes()).collect();
+        let names: Vec<String> = (0..n).map(|k| format!("f{k}")).collect();
         let mut f = Formula::default();
         let leaves: Vec<Leaf> = (data.iter())
             .map(|d| Leaf { outputs: vec![f.push("s", d.clone())], sums: vec![Some(checksum(d))] })
@@ -2428,52 +2459,57 @@ mod tests {
         let b = w.batch(&enc, &f, &leaves).unwrap();
         w.commit(&b);
         out.extend_from_slice(b.blocks());
-        let names = ["a", "b", "c"];
         let t = Tree {
             root: Extra::default(),
-            entries: (0..3).map(|k| entry(None, names[k], EntryNode::File(k))).collect(),
+            entries: (0..n).map(|k| entry(None, &names[k], EntryNode::File(k))).collect(),
         };
         let contents: Vec<ContentAt> =
-            (0..3).map(|k| ContentAt { leaf: b.leaf_at[k], output: 0, size: data[k].len() as u64 }).collect();
+            (0..n).map(|k| ContentAt { leaf: b.leaf_at[k], output: 0, size: data[k].len() as u64 }).collect();
         out.extend_from_slice(&w.close(&enc, &t, &contents).unwrap());
-        // "a" moved to "d/x", and many copies of "b" and "c" (as many import blocks)
-        let mut files = vec![Imported::of(vec![b"a".to_vec()], &data[0])];
-        let copies = super::super::IMPORTS_A_BLOCK + 3;
-        files.extend((0..copies).map(|k| Imported::of(vec![names[1 + k % 2].as_bytes().to_vec()], &data[1 + k % 2])));
+        // "f0" moved to "d/x", a copy of every file, and of "f1" again twice, then of "f2" in
+        // a call of its own: each file imported once
+        let import = |k: usize| Imported::of(vec![names[k].as_bytes().to_vec()], &data[k]);
+        let mut files: Vec<Imported> = (0..n).map(import).collect();
+        files.extend([import(1), import(1)]);
         let mut leaf_at = Vec::new();
         out.extend_from_slice(&w.imports(&enc, &files, &mut leaf_at).unwrap());
+        files.push(import(2));
+        out.extend_from_slice(&w.imports(&enc, &files[n + 2..], &mut leaf_at).unwrap());
+        assert_eq!(leaf_at.len(), files.len());
+        assert!(leaf_at[..n].is_sorted() && leaf_at[..n].windows(2).all(|w| w[0] < w[1]));
+        assert_eq!(&leaf_at[n..], [leaf_at[1], leaf_at[1], leaf_at[2]]);
+        let copy = |k: usize| match k {
+            0 => "x".to_string(),
+            k if k < n => format!("copy{k}"),
+            k => format!("again{k}"),
+        };
         let mut t = Tree { root: Extra::default(), entries: vec![entry(None, "d", EntryNode::Dir)] };
         t.entries.push(entry(Some(0), "x", EntryNode::File(0)));
-        t.entries.extend((0..copies).map(|k| entry(None, &format!("copy{k}"), EntryNode::File(k + 1))));
-        t.entries.push(entry(None, "a", EntryNode::TOMBSTONE));
+        t.entries.extend((1..files.len()).map(|k| entry(None, &copy(k), EntryNode::File(k))));
+        t.entries.push(entry(None, "f0", EntryNode::TOMBSTONE));
         let contents: Vec<ContentAt> =
             (leaf_at.iter().zip(&files)).map(|(&leaf, f)| ContentAt { leaf, output: 0, size: f.size }).collect();
         out.extend_from_slice(&w.finish(&enc, &t, &contents).unwrap().0);
         let got = top_files(&out).unwrap();
-        assert_eq!(got.len(), 3 + copies, "{:?}", got.iter().map(|g| &g.0).collect::<Vec<_>>());
-        assert!(got.iter().any(|g| g.0 == "d/x") && !got.iter().any(|g| g.0 == "a"));
+        assert_eq!(got.len(), n - 1 + files.len(), "{:?}", got.iter().map(|g| &g.0).collect::<Vec<_>>());
+        assert!(got.iter().any(|g| g.0 == "d/x") && !got.iter().any(|g| g.0 == "f0"));
         for (name, d) in &got {
-            let want = match name.strip_prefix("copy") {
-                Some(k) => &data[1 + k.parse::<usize>().unwrap() % 2],
-                None if name == "b" => &data[1],
-                None if name == "c" => &data[2],
-                None => &data[0],
+            let k = match (name.strip_prefix("copy"), name.strip_prefix("again"), name.strip_prefix("f")) {
+                (Some(k), ..) | (_, _, Some(k)) => k.parse::<usize>().unwrap(),
+                (_, Some(k), _) => [1, 1, 2][k.parse::<usize>().unwrap() - n],
+                _ => 0,
             };
-            assert_eq!(d, want, "{name}");
+            assert_eq!(d, &data[k], "{name}");
         }
-        assert_eq!(looked_up_file(&out, "copy0").unwrap(), data[1]);
-        let n = natives();
-        let a = open(&out, &n).unwrap();
+        assert_eq!(looked_up_file(&out, "copy3").unwrap(), data[3]);
+        let nat = natives();
+        let a = open(&out, &nat).unwrap();
         let sums = a.content_sums().unwrap();
         for (c, s) in sums.iter().enumerate() {
             let (leaf, output, _) = a.content_at(c).unwrap();
             assert_eq!(output, 0);
-            // (the leaves of the first segment's three, then those of the imports in turn)
-            let want = match leaf.checked_sub(3) {
-                Some(k) => files[k].sum,
-                None => checksum(&data[leaf]),
-            };
-            assert_eq!(*s, Some(want), "#{c}");
+            // (the leaves of the first segment's files, then those of the imports in turn)
+            assert_eq!(*s, Some(checksum(&data[leaf % n])), "#{c}");
         }
     }
 

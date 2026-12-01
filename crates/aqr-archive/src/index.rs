@@ -10,7 +10,7 @@
 //! Where every leaf is evaluated, or the archive is told of as a whole, its blocks are all read
 //! as [`super::open`] reads them ([`Index::parsed`]), and checked to be those its metadata tells.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::OnceLock;
 
 use aqr_common::varint;
@@ -363,6 +363,10 @@ struct Reading<'c> {
     items: BTreeMap<(usize, usize), NonLeaf<'c>>,
     aux: Auxiliary<'c>,
     imports: Vec<Import>,
+    /// The imports and data pointer blocks read, by where their segments start: none repeated
+    /// in a segment (O25, D37).
+    imported: HashSet<(usize, Vec<Vec<u8>>, u64, u64)>,
+    pointed: HashSet<(usize, u64, u64)>,
 }
 
 impl<'c> Index<'c> {
@@ -549,6 +553,9 @@ impl<'c> Index<'c> {
                     let prev = r.segments[s].prev;
                     let prior = (prev >= HEADER_MAGIC.len()).then_some(prev);
                     for (k, i) in imports_of(&decoded(data, true, true)?, external, prior)?.into_iter().enumerate() {
+                        if !r.imported.insert((r.segments[s].start, i.path.clone(), i.offset, i.size)) {
+                            return invalid("a range imported twice in a segment");
+                        }
                         r.items.insert((at, k), NonLeaf::import(r.imports.len()));
                         r.imports.push(i);
                         n += 1;
@@ -556,6 +563,9 @@ impl<'c> Index<'c> {
                 }
                 DATA_POINTER => {
                     let (back, ordinal, sum) = pointer_fields(data)?;
+                    if !r.pointed.insert((r.segments[s].start, back, ordinal)) {
+                        return invalid("two data pointer blocks of a segment to the same item");
+                    }
                     let missing = || Failure::Invalid("a data pointer block to an item not there".into());
                     let t = self.segment_back(s, back, r)?;
                     let want = usize::try_from(ordinal).ok().and_then(|o| o.checked_add(1)).ok_or_else(missing)?;
@@ -679,6 +689,8 @@ impl<'c> Index<'c> {
             items: BTreeMap::new(),
             aux: Auxiliary::default(),
             imports: Vec::new(),
+            imported: HashSet::new(),
+            pointed: HashSet::new(),
         };
         let (mut formulas, mut decoded_formulas) = (Vec::new(), Vec::new());
         let mut firsts = Vec::new();
