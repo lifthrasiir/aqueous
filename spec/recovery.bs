@@ -451,7 +451,7 @@ A recovery set consists of the following blocks, called <dfn>recovery blocks</df
 <a class=req id=R24 href=#R24>R24</a>Block types C0<sub>16</sub>, C3<sub>16</sub> and C7<sub>16</sub> are reserved, as a [=parity block=] is always longer than 255 bytes
 and shorter than 2<sup>32</sup> bytes:
 its [=recovery/shard=] takes a [=recovery/slice size=] of 4096 bytes to 128 MiB;
-and an [=index block=], as every block of a size field of [=u64=], would be longer than its kind allows (<a href="../index.html#S80">S80</a>).
+and an [=index block=], as every block of a 64-bit size field, would be longer than its kind allows (<a href="../index.html#S80">S80</a>).
 
 A recovery set without any parity shard consists of index blocks only,
 which locate damage to the range without restoring it.
