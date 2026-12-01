@@ -170,8 +170,6 @@ const APPLY_OLD: u8 = 0x11;
 const CONCAT: u8 = 0x12;
 const PACK: u8 = 0x13;
 const SPLIT: u8 = 0x14;
-/// PatchSlice (spec): the source on the stack, the patch slices of uncompressed non-leaf
-/// items given as operands.
 const PATCH: u8 = 0x15;
 const CHECKSUM: u8 = 0x20;
 

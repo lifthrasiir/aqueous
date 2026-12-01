@@ -32,7 +32,7 @@ CONSTANTS = {
 
 OPCODES = {
     "Nop": 0x00, "Literal": 0x01, "ModuleBytes": 0x02, "ResourceBytes": 0x03, "Drop": 0x0E, "Swap": 0x0F, "Slice": 0x10,
-    "Concatenate": 0x12, "Pack": 0x13, "Split": 0x14, "PatchSlice": 0x15, "Apply": 0x16, "Checksum": 0x20,
+    "Concatenate": 0x12, "Pack": 0x13, "Split": 0x14, "Patch": 0x15, "Apply": 0x16, "Checksum": 0x20,
 }
 
 ZSTD_BLOCK_TYPES = {"Raw_Block": 0, "RLE_Block": 1, "Compressed_Block": 2, "Reserved": 3}
@@ -867,20 +867,9 @@ class Assembler:
             for n in sizes:
                 push((n, None if d is None or not isinstance(n, int) else d[at : at + n]))
                 at += n if isinstance(n, int) else 0
-        elif op == "PatchSlice":
-            slices = i["patch_slices"]
-            put("patch_count", len(slices))
-            patch = b""
-            for p in slices:
-                blk = self.put_num(w, p, "patch_block", leb128)
-                st = self.put_num(w, p, "patch_start", leb128)
-                n = self.put_num(w, p, "patch_length", leb128)
-                d = None
-                if patch is not None and isinstance(blk, int) and blk < len(refs) and refs[blk][1] is not None:
-                    d = refs[blk][1][st : st + n] if isinstance(st, int) and isinstance(n, int) else None
-                patch = patch + d if d is not None and len(d) == n else None
-            xs = pop(1)
-            out = unzstd_simple(patch, xs[0][1]) if patch is not None and known_bytes(xs) else None
+        elif op == "Patch":
+            xs = pop(2)
+            out = unzstd_simple(xs[1][1], xs[0][1]) if known_bytes(xs) else None
             # (the items following the formula block not known yet: of the next pass)
             if out is None and "items" not in self.prev_info:
                 self.unresolved = True

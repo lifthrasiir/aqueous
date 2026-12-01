@@ -20,7 +20,7 @@
 //! - bzip2 streams, one after another: aqr-bz2 on their data, what follows sliced.
 //! - Zstandard files: kept as they are (not rebuilt); the files of the same batch that are
 //!   their content, or a member of the tar archive it is, taken from their frames, which the
-//!   archive's PatchSlice instructions decompress (`zst`, aqr-zstd).
+//!   archive's Patch instructions decompress (`zst`, aqr-zstd).
 //! - LevelDB tables: aqr-snappy on the contents of their blocks.
 //! - ZIP archives: aqr-zip, rebuilding the archive from the contents of its entries (the
 //!   DEFLATE streams by aqr-flate) with its headers derived.

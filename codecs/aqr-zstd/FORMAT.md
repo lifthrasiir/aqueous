@@ -1,7 +1,7 @@
 # aqr-zstd format
 
 A Zstandard file ([RFC 8878]) stays as it is, and what its frames hold is taken from them by the
-archive's own instructions (spec, "PatchSlice instruction", "Split instruction", "Drop
+archive's own instructions (spec, "Patch instruction", "Split instruction", "Drop
 instruction"): the first part of
 this document describes the formulas made of it, so that what they hold is clear; a decoder needs
 nothing beyond the spec. The module `zstd-frames` ([below](#the-module-zstd-frames)) makes frames
@@ -23,17 +23,17 @@ A frame is taken from only if:
 - it has no dictionary (its `Dictionary_ID` is 0 or absent);
 - it decompresses, of the content size its header tells if it tells one, and of its checksum if
   it has one;
-- its content is at most 2^31 bytes (the window of a PatchSlice instruction's frame, a single segment
+- its content is at most 2^31 bytes (the window of a Patch instruction's frame, a single segment
   of its content, in libzstd), and at most the bound the compressor keeps applications under.
 
-## Why a PatchSlice instruction gives a frame's content
+## Why a Patch instruction gives a frame's content
 
-A PatchSlice instruction decompresses Zstandard blocks with its source as a raw content dictionary:
+A Patch instruction decompresses Zstandard blocks with its source as a raw content dictionary:
 the entropy tables start empty and the repeat offsets at (1, 4, 8), as they do at the start of a
 frame without a dictionary. With an empty source, its blocks are decompressed as the frame's
 are. The frame's `Window_Size` does not apply to a patch (any byte of the output so far may be
 matched), which allows all that the frame's window allows. Each block of a frame holds at most
-`Block_Maximum_Size` = min(`Window_Size`, 128 KiB) bytes, as a patch's blocks must. A PatchSlice
+`Block_Maximum_Size` = min(`Window_Size`, 128 KiB) bytes, as a patch's blocks must. A Patch
 instruction does not check the frame's checksum: the archive's output checksums cover the files
 taken.
 
@@ -45,13 +45,14 @@ are left out) is:
 
 ```text
 Concat()                          the empty source
-PatchSlice(the frame's blocks)    of the frame's content size
+Slice(the frame's blocks)         the patch
+Patch                             of the frame's content size
 Split(sizes)                      into its pieces
 ```
 
-The frame's blocks are patch slices of the file's stream, which is stored as it is (uncompressed
-non-leaf blocks, of 128 MiB each at most: a frame's blocks over several are several patch
-slices), as the spec takes a patch from such blocks alone.
+The frame's blocks are a slice of the file's stream, which is stored as it is (Zstandard blocks
+gain nothing compressed again; a slice over several non-leaf blocks, of 128 MiB each at most, is
+the concatenation of their slices).
 
 Its **pieces** are cut at the frame's ends and at the ranges' ends: each is within one range
 (the range's) or between them (nobody's).

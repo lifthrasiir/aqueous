@@ -29,6 +29,29 @@ fn pays_for_repeats_afar() {
     assert!(repeated < 0.05, "{repeated}");
 }
 
+/// An archive of aqr 0.0.20261126 (`testdata/zst-patch-20261126.aqr`, converted from a tar of
+/// `t/f1.txt`..`f3.txt` and `t.tar.zst`, a ustar of them at zstd -3): the files are taken from
+/// the frames by Patch instructions of an empty source, and the tar's headers between them
+/// dropped by Patch instructions of an empty patch.
+#[test]
+fn patch_of_a_release() {
+    let c = include_bytes!("../testdata/zst-patch-20261126.aqr");
+    let Value::Tree(tree, contents) = decode_value(c, &NoModules).unwrap() else {
+        panic!("a tree expected");
+    };
+    let mut files = 0;
+    for e in &tree.entries {
+        let EntryNode::File(i) = e.node else { continue };
+        let Some(n) = e.name.strip_prefix(b"f").and_then(|n| n.strip_suffix(b".txt")) else { continue };
+        let n = std::str::from_utf8(n).unwrap();
+        let want: String =
+            (1..=40).map(|k| format!("line {k} of file {n}: the quick brown fox jumps over the lazy dog\n")).collect();
+        assert_eq!(contents[i], want.as_bytes(), "f{n}.txt");
+        files += 1;
+    }
+    assert_eq!(files, 3);
+}
+
 #[test]
 fn quine_holds_itself() {
     let c = include_bytes!("../testdata/quine.aqr");
@@ -147,8 +170,8 @@ fn shorthand_module() {
 }
 
 /// Patches in archives: of a slice, and of an output of an application of several outputs
-/// against another; one damaged, or of another length, is invalid. A patch not of a stream of
-/// patches (stored as it is) is not made.
+/// against another; one damaged, or of another length, is invalid. A patch of a stream
+/// compressed in its turn is one too.
 #[test]
 fn patches() {
     let noise = aqr_common::rng::noise(10_000);
@@ -175,8 +198,8 @@ fn patches() {
     bad.streams[1].data[3] ^= 0x40;
     assert!(matches!(decode(&encode(&bad, None, Level::Zstd(3)).unwrap(), &natives()), Err(Failure::Invalid(_))));
     let mut compressed = f.clone();
-    compressed.streams[1].kind = Kind::Compressed;
-    assert!(encode(&compressed, None, Level::Zstd(3)).is_err());
+    compressed.streams[1].kind = Kind::Text;
+    assert!(decode(&encode(&compressed, None, Level::Zstd(3)).unwrap(), &natives()).unwrap() == want);
     let Node::Concat(ns) = &mut f.root else { unreachable!() };
     let Node::Patch(p) = &mut ns[1] else { unreachable!() };
     p.len -= 1;
@@ -2014,8 +2037,8 @@ impl crate::chash::Records for Learned {
     }
 }
 
-/// A patch over several non-leaf blocks ([`BLOCK`] bytes each in tests) is several patch slices of
-/// one PatchSlice instruction (its blocks stored as they are, or the decoder would refuse them).
+/// A patch over several non-leaf blocks ([`BLOCK`] bytes each in tests): their slices put together
+/// as the patch of one Patch instruction.
 #[test]
 fn patch_over_blocks() {
     let data = aqr_common::rng::noise(BLOCK * 5 / 2);
@@ -2815,8 +2838,7 @@ fn formula_data_fails() {
     bad(&prog(&[&lit[..], &[SWAP, 1]].concat()), 1, "index 1 out of range");
     bad(&prog(&[&lit[..], &[CONCAT, 2]].concat()), 1, "out of range");
     bad(&prog(&[&lit[..], &[PACK, 2]].concat()), 1, "out of range");
-    bad(&[1, 0, 0, 0, PATCH, 1, 0, 0, 3, 3], 1, "stack underflow");
-    bad(&prog(&[&lit[..], &[PATCH, 0, 3]].concat()), 1, "no patch slices");
+    bad(&prog(&[&lit[..], &[PATCH, 3]].concat()), 1, "stack underflow");
     bad(&prog(&[DROP]), 1, "stack underflow");
     assert_eq!(run(&prog(&[&lit[..], &lit[..], &[DROP]].concat()), 1), Ok(()));
     bad(&prog(&[SPLIT, 1, 3]), 1, "stack underflow");
@@ -3007,12 +3029,12 @@ fn declared_sizes_past_the_bytes() {
         .unwrap()
     };
     for len in big {
-        // a PatchSlice of the source "noise" by a patch of 900 bytes (of a block stored as it
-        // is), its length declared as `len`
+        // a Patch of the source "noise" by a patch of 900 bytes, its length declared as `len`
         let mut d = vec![2, 0, 0, 0, 0, SLICE, 0, 0];
         varint::put(&mut d, 1000);
-        d.extend_from_slice(&[PATCH, 1, 1, 0]);
+        d.extend_from_slice(&[SLICE, 1, 0]);
         varint::put(&mut d, patch.len() as u64);
+        d.push(PATCH);
         varint::put(&mut d, len);
         let c = formula(&d, &[&noise, &patch]);
         // (of the right length, the patch's output)

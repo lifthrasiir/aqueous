@@ -7,9 +7,6 @@ use super::*;
 pub(crate) struct Env<'a, 'n> {
     /// The ordinal of the first non-leaf block after the formula block.
     pub(crate) first: usize,
-    /// The non-leaf items, by their ordinals among all: whether a patch is of uncompressed
-    /// data blocks.
-    pub(crate) non_leaf: &'a [NonLeaf<'a>],
     pub(crate) modules: &'a [ModuleSrc],
     /// The data of the module and resource blocks as stored.
     pub(crate) module_data: &'a [&'a [u8]],
@@ -24,18 +21,11 @@ pub(crate) enum Insn<'a> {
     Literal(&'a [u8]),
     Swap(usize),
     Drop,
-    Slice {
-        block: usize,
-        start: u64,
-        len: u64,
-    },
+    Slice { block: usize, start: u64, len: u64 },
     Apply(Apply<'a>),
     Concat(usize),
     Pack(usize),
     Split(Vec<u64>),
-    /// A PatchSlice instruction's patching, of the source and the patch on the stack: the
-    /// instruction is read as the Slice instructions of its patch slices (concatenated where
-    /// several) followed by this.
     Patch(u64),
     Checksum(u64),
 }
@@ -99,9 +89,6 @@ impl<'a> Reader<'a> {
 /// segment).
 pub(crate) struct Program<'a> {
     pub(crate) insns: Vec<Insn<'a>>,
-    /// The instructions a PatchSlice instruction is read as but its patching (its patch slices
-    /// and their concatenation), in order.
-    pub(crate) patching: Vec<usize>,
     pub(crate) blocks: Vec<usize>,
     pub(crate) resources: Vec<usize>,
     pub(crate) modules: Vec<usize>,
@@ -122,7 +109,7 @@ pub struct FormulaCost {
     /// The items it references, and their contents' bytes (each once).
     pub items: u64,
     pub item_bytes: u64,
-    /// Bytes pushed by Slice instructions (a PatchSlice's slices among them) and by literals
+    /// Bytes pushed by Slice instructions and by literals
     /// (ModuleBytes and ResourceBytes too).
     pub sliced: u64,
     pub literal: u64,
@@ -131,7 +118,7 @@ pub struct FormulaCost {
     /// Bytes put together or cut: of Concatenate and Pack instructions' outputs, of Split
     /// instructions' inputs.
     pub moved: u64,
-    /// Bytes of PatchSlice instructions: their sources, patches and outputs.
+    /// Bytes of Patch instructions: their sources, patches and outputs.
     pub patched: u64,
     /// Applications, and the bytes of their inputs and of their outputs.
     pub applies: u64,
@@ -149,8 +136,7 @@ pub const WORK_PER_BASIS: u64 = 32;
 pub const WORK_FREE: u64 = 65_536;
 
 impl FormulaCost {
-    /// The spec's formula work: the bytes its instructions take and make (a patch's slices
-    /// once, as the patch).
+    /// The spec's formula work: the bytes its instructions take and make.
     pub fn work(&self) -> u64 {
         [self.sliced, self.literal, self.moved, self.patched, self.applied_in, self.applied_out, self.checked]
             .into_iter()
@@ -189,11 +175,7 @@ impl Program<'_> {
         };
         // (the ranges sliced of each item, merged)
         let mut ranges: Vec<(usize, u64, u64)> = Vec::new();
-        let mut patching = self.patching.iter().peekable();
-        for (k, insn) in self.insns.iter().enumerate() {
-            // (a PatchSlice's patch slices and their concatenation, read as instructions of their
-            // own: their bytes are the patch's, counted with it)
-            let of_patch = patching.next_if_eq(&&k).is_some();
+        for insn in &self.insns {
             match insn {
                 Insn::Nop => {}
                 Insn::Literal(l) => {
@@ -201,9 +183,7 @@ impl Program<'_> {
                     push(&mut st, &mut on, l.len() as u64);
                 }
                 &Insn::Slice { block, start, len } => {
-                    if !of_patch {
-                        add(&mut c.sliced, len);
-                    }
+                    add(&mut c.sliced, len);
                     ranges.push((block, start, start.saturating_add(len)));
                     push(&mut st, &mut on, len);
                 }
@@ -226,9 +206,7 @@ impl Program<'_> {
                 }
                 &Insn::Concat(n) => {
                     let t = pop(&mut st, &mut on, n);
-                    if !of_patch {
-                        add(&mut c.moved, t);
-                    }
+                    add(&mut c.moved, t);
                     push(&mut st, &mut on, t);
                 }
                 &Insn::Pack(n) => {
@@ -536,7 +514,7 @@ pub(crate) fn read<'a>(
     let modules = (0..n).map(|_| r.index(env.modules.len())).collect::<Decoded<Vec<_>>>()?;
 
     // a pass checking the stack and the lists
-    let (mut insns, mut depth, mut patching) = (Vec::new(), 0usize, Vec::new());
+    let (mut insns, mut depth) = (Vec::new(), 0usize);
     let (mut b_used, mut r_used, mut m_used) =
         (vec![false; blocks.len()], vec![false; resources.len()], vec![false; modules.len()]);
     let pop = |depth: &mut usize, n: usize| match depth.checked_sub(n) {
@@ -613,34 +591,7 @@ pub(crate) fn read<'a>(
                 }
                 Insn::Split(sizes)
             }
-            // the patch slices, each of a non-leaf data block stored uncompressed (directly or
-            // pointed to), pushed and concatenated: then the patching of the two items on top
-            PATCH => {
-                let n = r.count()?;
-                if n == 0 {
-                    return invalid("a PatchSlice instruction of no patch slices");
-                }
-                for _ in 0..n {
-                    let block = r.index(blocks.len())?;
-                    b_used[block] = true;
-                    let item = &env.non_leaf[blocks[block]];
-                    if item.import.is_some() {
-                        return invalid("a patch slice of an import");
-                    }
-                    if item.zstd {
-                        return invalid("a patch slice of a compressed block");
-                    }
-                    patching.push(insns.len());
-                    insns.push(Insn::Slice { block, start: r.num()?, len: r.num()? });
-                }
-                depth += n;
-                if n > 1 {
-                    patching.push(insns.len());
-                    insns.push(Insn::Concat(n));
-                    depth -= n - 1;
-                }
-                Insn::Patch(r.num()?)
-            }
+            PATCH => Insn::Patch(r.num()?),
             CHECKSUM => {
                 let v = d.get(r.at..r.at + 8).ok_or_else(|| Failure::Invalid("truncated checksum".into()))?;
                 r.at += 8;
@@ -680,7 +631,7 @@ pub(crate) fn read<'a>(
         return invalid(format!("{depth} outputs, not {outputs}"));
     }
     blocks.iter().for_each(|&o| used[o] = true);
-    let p = Program { insns, patching, blocks, resources, modules };
+    let p = Program { insns, blocks, resources, modules };
     if p.cost(&|_| 0).over() {
         return resource("a formula of more work than a decoder takes (spec, F57)");
     }
@@ -697,7 +648,7 @@ pub(crate) fn data_over(d: &[u8]) -> bool {
         for _ in 0..3 {
             r.nums()?;
         }
-        let (mut insns, mut patching) = (Vec::new(), Vec::new());
+        let mut insns = Vec::new();
         // (a ModuleBytes or ResourceBytes instruction a slice of an item of its own, of its size:
         // its bytes pushed and counted in the basis once, as the decoder's literal)
         let mut own = usize::MAX;
@@ -737,18 +688,7 @@ pub(crate) fn data_over(d: &[u8]) -> bool {
                 CONCAT => Insn::Concat(index(r.num()?)),
                 PACK => Insn::Pack(index(r.num()?)),
                 SPLIT => Insn::Split(r.nums()?),
-                PATCH => {
-                    let n = r.count()?;
-                    for _ in 0..n {
-                        patching.push(insns.len());
-                        insns.push(Insn::Slice { block: index(r.num()?), start: r.num()?, len: r.num()? });
-                    }
-                    if n > 1 {
-                        patching.push(insns.len());
-                        insns.push(Insn::Concat(n));
-                    }
-                    Insn::Patch(r.num()?)
-                }
+                PATCH => Insn::Patch(r.num()?),
                 CHECKSUM if r.at + 8 <= d.len() => {
                     r.at += 8;
                     Insn::Checksum(0)
@@ -773,7 +713,7 @@ pub(crate) fn data_over(d: &[u8]) -> bool {
             let Some(d) = depth.checked_sub(pops) else { return Ok(false) };
             depth = d + pushes;
         }
-        let p = Program { insns, patching, blocks: Vec::new(), resources: Vec::new(), modules: Vec::new() };
+        let p = Program { insns, blocks: Vec::new(), resources: Vec::new(), modules: Vec::new() };
         Ok(p.cost(&|_| 0).over())
     };
     read().unwrap_or(false)

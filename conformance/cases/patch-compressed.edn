@@ -1,7 +1,9 @@
-# A patch slice lies within its item: here it goes a byte past its end.
+# A patch is any byte sequence on the stack: here a slice of a block that is Zstandard data in
+# its turn, its decoded data the patch.
 {
-  "title": "A patch slice past its item",
-  "spec": ["#F56"],
+  "title": "A patch of a compressed block",
+  "spec": ["#F44"],
+  "level": 0,
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [
@@ -11,11 +13,13 @@
           "block_ordinal_deltas": [0],
           "instructions": [
             {"opcode": "Literal", "literal_data": ''},
-            {"opcode": "PatchSlice", "patch_slices": [{"patch_block": 0, "patch_start": 0, "patch_length": 9}], "patch_size": 5},
+            {"opcode": "Slice", "slice_block": 0, "slice_start": 0, "slice_length": 8},
+            {"opcode": "Patch", "patch_size": 5},
           ],
         }},
       }}}]),
-      {"type": 0x40, "data": {"uncompressed_data": {"data": h'290000 68656c6c6f'}}},
+      # Zstandard, u8: 0100 01 00
+      {"type": 0x44, "data": {"compressed_data": {"compression_params": {"window_descriptor": 0}, "data": {"decoded": h'290000 68656c6c6f'}}}},
       80001(["@meta", {"type": 0x10, "data": {"uncompressed_data": {"data": {
         "entry_parents": [],
         "file_params": [{"file_offset": ["@f", "@meta"]}],
@@ -24,5 +28,5 @@
     ],
     "footer_magic": "FOOTER_MAGIC",
   },
-  "interpreted": "invalid",
+  "interpreted": {"root": {"children": {"a": {"content": 'hello'}}}},
 }

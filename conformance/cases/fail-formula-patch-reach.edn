@@ -12,7 +12,8 @@
           "block_ordinal_deltas": [0],
           "instructions": [
             {"opcode": "Literal", "literal_data": 'over the lazy dog. '},
-            {"opcode": "PatchSlice", "patch_slices": [{"patch_block": 0, "patch_start": 0, "patch_length": 18}], "patch_size": 65},
+            {"opcode": "Slice", "slice_block": 0, "slice_start": 0, "slice_length": 18},
+            {"opcode": "Patch", "patch_size": 65},
           ],
         }},
       }}}]),

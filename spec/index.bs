@@ -2385,8 +2385,8 @@ whose structure is determined by the opcode as described in the following sectio
       <td>[=formula/split_count=]
     <tr>
       <td>15<sub>16</sub>
-      <td>[[#insn-patch-slice|PatchSlice]]
-      <td>1
+      <td>[[#insn-patch|Patch]]
+      <td>2
       <td>1
     <tr>
       <td>16<sub>16</sub>
@@ -2441,13 +2441,13 @@ The same pass determines what evaluating the formula costs.
 The <dfn>formula work</dfn> of a formula block is the sum, over its [=formula/instructions=], of the lengths of
 the byte sequences each pushes (Literal, ModuleBytes, ResourceBytes, Slice, Concatenate, Pack and Apply instructions),
 of the byte sequence each Split instruction pops,
-of those each PatchSlice instruction pops and pushes and its patch,
+of those each Patch instruction pops and pushes,
 of those each Apply instruction pops,
 and of the byte sequence on the top of the stack at each Checksum instruction;
 a Drop, Nop or Swap instruction adds nothing.
 Its <dfn>formula basis</dfn> is the sum of the lengths of its outputs,
 of the [=formula/literal_data=] of its Literal instructions, the byte sequences of its ModuleBytes and ResourceBytes instructions,
-and of the bytes of the [=referenced items=] that its Slice instructions and patch slices take,
+and of the bytes of the [=referenced items=] that its Slice instructions take,
 each byte of an item counted once however many of them take it.
 
 <a class=req id=F57 href=#F57>F57</a>A decompressor MUST NOT fail with a [=resource failure=] for a formula block
@@ -2572,7 +2572,7 @@ Opcode 03<sub>16</sub> denotes a **ResourceBytes instruction**. Its operands con
   and the checksum of the block covers its [=decoded data=], which the instructions don't compute ([[#partial-access]]).
   The pushed bytes are covered instead by a Checksum instruction covering a byte sequence computed from them,
   typically an [=output checksum=].
-  The size is given as an operand, as the sizes of Slice and PatchSlice instructions are,
+  The size is given as an operand, as the sizes of Slice and Patch instructions are,
   so that the length of every byte sequence on the stack is known from the formula alone.
 </div>
 
@@ -2768,10 +2768,10 @@ Opcode 14<sub>16</sub> denotes a **Split instruction**. Its operands consist of 
     3. <a class=req id=F39 href=#F39>F39</a>For each |n| of [=formula/split_sizes=] in order, push the next |n| bytes of |x|.
 </ol>
 
-<h5 id=insn-patch-slice>
-PatchSlice instruction</h5>
+<h5 id=insn-patch>
+Patch instruction</h5>
 
-Opcode 15<sub>16</sub> denotes a **PatchSlice instruction**. Its operands consist of the following:
+Opcode 15<sub>16</sub> denotes a **Patch instruction**. Its operands consist of the following:
 
 <table class=data>
   <thead>
@@ -2780,78 +2780,40 @@ Opcode 15<sub>16</sub> denotes a **PatchSlice instruction**. Its operands consis
       <th>Type
   </thead>
   <tbody>
-    <tr>
-      <td><dfn>patch_count</dfn>
-      <td><a class=req id=F52 href=#F52 title="patch_count at least 1">F52</a>[=leb128=] ≥ 1
-    <tr>
-      <td><dfn>patch_slices</dfn>
-      <td>[=formula/patch slice=][[=formula/patch_count=]]
     <tr>
       <td><dfn>patch_size</dfn>
       <td>[=leb128=]
   </tbody>
 </table>
 
-Each <dfn>patch slice</dfn> consists of the following:
-
-<table class=data>
-  <thead>
-    <tr>
-      <th>Name
-      <th>Type
-  </thead>
-  <tbody>
-    <tr>
-      <td><dfn>patch_block</dfn>
-      <td>[=leb128=]
-    <tr>
-      <td><dfn>patch_start</dfn>
-      <td>[=leb128=]
-    <tr>
-      <td><dfn>patch_length</dfn>
-      <td>[=leb128=]
-  </tbody>
-</table>
-
 <ol class=algorithm>
-    1. Pop an item as |source|.
-    2. Let |patch| be an empty byte sequence.
-    3. For each patch slice |p| of [=formula/patch_slices=] in order:
-        1. <a class=req id=F53 href=#F53>F53</a>|p|.[=formula/patch_block=] MUST be less than [=formula/num_blocks=].
-        2. Let |item| be the |p|.[=formula/patch_block=]-th [=referenced item=].
-        3. <a class=req id=F54 href=#F54 title="not an import">F54</a><a class=req id=F55 href=#F55 title="not compressed">F55</a>|item| MUST be supplied by a non-leaf [[#data-block|data block]] whose [=compression_method=] is None,
-            or by a [[#data-pointer-block|data pointer block]] pointing to one, and not by an [[#import-block|import block]].
-        4. Let |c| be the [=stored content=] of |item|.
-        5. <a class=req id=F56 href=#F56>F56</a>|p|.[=formula/patch_start=] + |p|.[=formula/patch_length=] MUST be at most the length of |c|.
-        6. Append the bytes of |c| in [|p|.[=formula/patch_start=], |p|.[=formula/patch_start=] + |p|.[=formula/patch_length=]) to |patch|.
-    4. <a class=req id=F40 href=#F40 title="at least one block">F40</a><a class=req id=F41 href=#F41 title="no other bytes">F41</a><a class=req id=F42 href=#F42 title="only the last block final">F42</a><a class=req id=F43 href=#F43 title="at most 128 KiB in a block">F43</a>|patch| MUST consist of one or more [=Zstandard blocks=] without any other bytes,
+    1. Pop 2 items as |source| and |patch|.
+    2. <a class=req id=F40 href=#F40 title="at least one block">F40</a><a class=req id=F41 href=#F41 title="no other bytes">F41</a><a class=req id=F42 href=#F42 title="only the last block final">F42</a><a class=req id=F43 href=#F43 title="at most 128 KiB in a block">F43</a>|patch| MUST consist of one or more [=Zstandard blocks=] without any other bytes,
         where only the last block is signalled as the final block by its block header,
         and each block holds at most 128 KiB of data.
-    5. <a class=req id=F44 href=#F44>F44</a>Let |output| be the result of decompressing |patch| as a sequence of Zstandard blocks [[!RFC8878]]
+    3. <a class=req id=F44 href=#F44>F44</a>Let |output| be the result of decompressing |patch| as a sequence of Zstandard blocks [[!RFC8878]]
         with |source| as the `Content` of a raw content dictionary,
         i.e. the entropy tables start empty and the repeat offsets start at their initial values (1, 4, 8).
         <a class=req id=F45 href=#F45>F45</a>The offset of every match MUST be at most the length of |source| plus the number of bytes already decompressed.
-    6. <a class=req id=F46 href=#F46>F46</a>The length of |output| MUST be [=formula/patch_size=].
-    7. Push |output|.
+    4. <a class=req id=F46 href=#F46>F46</a>The length of |output| MUST be [=formula/patch_size=].
+    5. Push |output|.
 </ol>
 
 <div class=note>
-  A PatchSlice instruction decompresses Zstandard blocks with an earlier byte sequence as a raw content dictionary,
+  A Patch instruction decompresses Zstandard blocks with an earlier byte sequence as a raw content dictionary,
   as `zstd --patch-from` does, so a decompressor reuses its Zstandard decompressor for it.
   The earlier byte sequence is an operand on the stack rather than a [[#dictionary-block|dictionary block]],
   so that it can be any byte sequence computed by the formula,
   e.g. an [=import/import=] or a stream split from it by a module.
-  The patch itself is taken as it is stored, from uncompressed non-leaf data blocks,
-  whose checksums cover the stored patch, while an [=output checksum=] covers the result.
-  It can't be computed or imported:
-  a patch computed by another PatchSlice instruction would nest Zstandard layers,
-  each multiplying what a few bytes of the archive make a decompressor do,
-  and a compressed block would add another layer of its own.
-  It may span several blocks, as the patch of a frame longer than a non-leaf data block holds ([[#data-block]]).
+  The patch itself is typically a slice of an uncompressed non-leaf data block,
+  whose checksum covers the stored patch, while an [=output checksum=] covers the result.
+  The patch can be computed as well, e.g. by another Patch instruction;
+  each layer of Zstandard decompression costs work linear in the lengths of its patch and its output,
+  which the [=formula work=] counts, so nesting patches can't make a decompressor do more than [[#formula-data]] bounds.
 </div>
 
 <div class=note>
-  A PatchSlice instruction has no Zstandard frame and therefore no `Window_Size`:
+  A Patch instruction has no Zstandard frame and therefore no `Window_Size`:
   a match may refer to any byte of |source| or of the output so far,
   and the guaranteed limit of `Window_Size` in [[#zstandard-compression-method]] doesn't apply.
   The decompressor holds both byte sequences anyway, so a long reach costs no additional memory.
@@ -2863,7 +2825,7 @@ Each <dfn>patch slice</dfn> consists of the following:
 </div>
 
 <div class=note>
-  With an empty |source|, a PatchSlice instruction decompresses the blocks of a Zstandard frame without a dictionary,
+  With an empty |source|, a Patch instruction decompresses the blocks of a Zstandard frame without a dictionary,
   which start from the same state.
   A compressor can then keep a Zstandard file as it is, its blocks in uncompressed non-leaf data blocks,
   and take the files its content holds (the whole, or the members of a tar archive) from a Split instruction of that output,
@@ -3717,7 +3679,7 @@ A violation is an [=invalid archive=] failure, in an [=overlay archive=] as well
 <div class=note>
   [=import/import_checksum=] tells a wrong or modified base before anything is evaluated from it.
   This matters because a wrong base often doesn't make the evaluation fail,
-  e.g. a [[#insn-patch-slice|PatchSlice instruction]] produces a different output from a different source.
+  e.g. a [[#insn-patch|Patch instruction]] produces a different output from a different source.
   Unlike other checksums in this specification, it uses a cryptographic hash:
   the base is not part of the archive,
   so an archive authenticated by other means (e.g. a signature) would otherwise not authenticate the result.
@@ -4411,7 +4373,7 @@ is known before anything is decoded ([[#shared-external-structure]]).
   2<sup>27</sup> bytes is also the largest `Window_Size` every decompressor supports ([[#zstandard-compression-method]]),
   so a longer block would gain little from being a single unit of decompression,
   while a decompressor has to hold the whole of a block that a formula slices from its end.
-  The limit also bounds what a single [=referenced item=], [=pointed content=] or [[#insn-patch-slice|PatchSlice]] source
+  The limit also bounds what a single [=referenced item=], [=pointed content=] or [[#insn-patch|Patch]] source
   costs a decompressor to decode and hash, however many times it is referenced.
   A leaf data block has no such limit:
   it is never referenced by a formula, and an uncompressed one can be read in place, e.g. by mapping it into memory.
@@ -4507,7 +4469,7 @@ The data block it points to remains subject to the rules of its own segment,
 
 <div class=note>
   A data pointer block lets a later version of a file refer to the streams of an earlier version,
-  e.g. as the source of a [[#insn-patch-slice|PatchSlice instruction]],
+  e.g. as the source of a [[#insn-patch|Patch instruction]],
   where a formula decomposes the earlier version into the same kind of streams as the later one.
   A patch between such streams is often far smaller than one between the bytes of the files,
   and reading its source takes the decompression of a single block, without evaluating any formula.
@@ -4686,7 +4648,7 @@ Unless explicitly requested otherwise, conforming compressors SHOULD make every 
 
 <div class=note>
   An output checksum is the only checksum verifying a module application or a patch,
-  so it matters most for an output computed by an [[#insn-apply|Apply instruction]] or a [[#insn-patch-slice|PatchSlice instruction]].
+  so it matters most for an output computed by an [[#insn-apply|Apply instruction]] or a [[#insn-patch|Patch instruction]].
   An output computed only by other instructions is already covered by the checksums of [=formula/formula_data=]
   and of the [=non-leaf items=] it is computed from,
   but its output checksum still lets the content of the file be verified by itself,
@@ -5014,7 +4976,6 @@ The format itself bounds the work that a few bytes of an archive can make a deco
 a block other than a spacer block or a leaf data block holds at most 128 MiB as decoded ([[#block-kinds]]),
 a range is imported and a block pointed to at most once in a segment ([[#import-block]], [[#data-pointer-block]]),
 a data pointer block declares the length of what it points to,
-a patch is taken from uncompressed blocks as they are stored, never computed ([[#insn-patch-slice]]),
 mirror and recovery blocks are verified a chunk at a time, so that scanning for them costs no more than a bounded multiple of the archive's length (<a href="recovery/index.html#mirror-block">Mirror block</a>),
 recovery sets cover ranges apart (<a href="recovery/index.html#recovery-sets">Recovery sets</a>),
 an instance has few spawns of tasks not all taken, each of whose regions a decompressor keeps until its tasks start ([[#tasks]]),

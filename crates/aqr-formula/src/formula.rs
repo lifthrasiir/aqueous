@@ -78,7 +78,7 @@ impl Formula {
         outputs
     }
 
-    /// Adds the PatchSlice instruction of `patch` against `source` ([`Of::Patch`]), its output split
+    /// Adds the Patch instruction of `patch` against `source` ([`Of::Patch`]), its output split
     /// into outputs of `sizes` bytes, returning them to be placed in the formula, each once.
     pub fn split_patch(&mut self, source: Node, patch: Node, sizes: Vec<u64>) -> Vec<Node> {
         let shared = self.shared.len();

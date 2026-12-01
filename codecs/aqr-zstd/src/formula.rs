@@ -1,5 +1,5 @@
 //! What Zstandard frames hold, taken out of them in a formula (see aqr-formula): each frame's
-//! blocks decompressed by a PatchSlice instruction of an empty source, its output split
+//! blocks decompressed by a Patch instruction of an empty source, its output split
 //! ([`Formula::split_patch`]) into the pieces wanted and those between them, which are dropped
 //! ([`Node::Drop`]). `FORMAT.md` describes it.
 

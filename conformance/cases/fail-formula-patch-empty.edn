@@ -1,4 +1,4 @@
-# A patch has to be one or more Zstandard blocks: here it is empty, a patch slice of no bytes.
+# A patch has to be one or more Zstandard blocks: here it is empty, a slice of no bytes.
 {
   "title": "An empty patch",
   "spec": ["#F40"],
@@ -11,7 +11,8 @@
           "block_ordinal_deltas": [0],
           "instructions": [
             {"opcode": "Literal", "literal_data": ''},
-            {"opcode": "PatchSlice", "patch_slices": [{"patch_block": 0, "patch_start": 0, "patch_length": 0}], "patch_size": 0},
+            {"opcode": "Slice", "slice_block": 0, "slice_start": 0, "slice_length": 0},
+            {"opcode": "Patch", "patch_size": 0},
           ],
         }},
       }}}]),

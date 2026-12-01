@@ -111,11 +111,7 @@ pub struct Either {
     pub sizes: (usize, usize),
 }
 
-/// The output of `patch` ([`patch`]), of `len` bytes, against `source` (a PatchSlice
-/// instruction): `patch` is slices of streams of [`Kind::Patch`] alone, stored as they are, as
-/// the spec takes a patch from uncompressed non-leaf blocks only (the encoder fails on another).
-///
-/// [`Kind::Patch`]: crate::Kind::Patch
+/// The output of `patch` ([`patch`]), of `len` bytes, against `source` (a Patch instruction).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Patch {
     pub source: Node,
@@ -127,7 +123,7 @@ pub struct Patch {
 /// formula: in its root, or in the inputs of a later one).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Shared {
-    /// What makes the outputs: an application, or a PatchSlice instruction (always split).
+    /// What makes the outputs: an application, or a Patch instruction (always split).
     pub of: Of,
     /// Bytes of each output.
     pub sizes: Vec<u64>,
@@ -142,7 +138,7 @@ pub struct Shared {
 pub enum Of {
     /// An application, its `len` the outputs' sizes added up.
     Apply(Apply),
-    /// A PatchSlice instruction ([`Patch`]) of its `inputs`, the source then the patch, of `len`
+    /// A Patch instruction ([`Patch`]) of its `inputs`, the source then the patch, of `len`
     /// bytes, the outputs' sizes added up: e.g. a Zstandard frame's blocks decompressed (an
     /// empty source), what they hold taken by several files.
     Patch { inputs: [Node; 2], len: u64 },
@@ -193,7 +189,7 @@ impl Shared {
         }
     }
 
-    /// The outputs of a PatchSlice instruction ([`Of::Patch`]) on `inputs`, the source and the patch
+    /// The outputs of a Patch instruction ([`Of::Patch`]) on `inputs`, the source and the patch
     /// evaluated, or of a node split ([`Of::Node`]) on its bytes; None of an application.
     pub fn patched(&self, inputs: &[&[u8]]) -> Option<Result<Vec<Vec<u8>>>> {
         if let Of::Node(_) = self.of {

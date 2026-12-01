@@ -1,8 +1,8 @@
-# PatchSlice decompresses Zstandard blocks with the source as a raw content dictionary: raw and
-# RLE blocks, a compressed block matching the source, the empty final raw block (of an empty
-# output), and a patch of two slices of two blocks (a block header cut between them).
+# Patch decompresses Zstandard blocks with the source as a raw content dictionary: raw and RLE
+# blocks, a compressed block matching the source, the empty final raw block (of an empty output),
+# and a patch put together of slices of two blocks (a block header cut between them).
 {
-  "title": "PatchSlice instructions",
+  "title": "Patch instructions",
   "spec": ["#F44"],
   "level": 0,
   "archive": {
@@ -14,18 +14,22 @@
           "block_ordinal_deltas": [0, 0, 0, 0, 0, 0],
           "instructions": [
             {"opcode": "Literal", "literal_data": ''},
-            {"opcode": "PatchSlice", "patch_slices": [{"patch_block": 0, "patch_start": 0, "patch_length": 8}]},
+            {"opcode": "Slice", "slice_block": 0, "slice_start": 0, "slice_length": 8},
+            {"opcode": "Patch"},
             {"opcode": "Literal", "literal_data": 'abc'},
-            {"opcode": "PatchSlice", "patch_slices": [{"patch_block": 1, "patch_start": 0, "patch_length": 4}]},
+            {"opcode": "Slice", "slice_block": 1, "slice_start": 0, "slice_length": 4},
+            {"opcode": "Patch"},
             {"opcode": "Literal", "literal_data": 'The quick brown fox jumps over the lazy dog. '},
-            {"opcode": "PatchSlice", "patch_slices": [{"patch_block": 2, "patch_start": 0, "patch_length": 18}], "patch_size": 65},
+            {"opcode": "Slice", "slice_block": 2, "slice_start": 0, "slice_length": 18},
+            {"opcode": "Patch", "patch_size": 65},
             {"opcode": "Literal", "literal_data": 'dropped'},
-            {"opcode": "PatchSlice", "patch_slices": [{"patch_block": 3, "patch_start": 0, "patch_length": 3}]},
+            {"opcode": "Slice", "slice_block": 3, "slice_start": 0, "slice_length": 3},
+            {"opcode": "Patch"},
             {"opcode": "Literal", "literal_data": ''},
-            {"opcode": "PatchSlice", "patch_slices": [
-              {"patch_block": 4, "patch_start": 1, "patch_length": 7},
-              {"patch_block": 5, "patch_start": 0, "patch_length": 4},
-            ]},
+            {"opcode": "Slice", "slice_block": 4, "slice_start": 1, "slice_length": 7},
+            {"opcode": "Slice", "slice_block": 5, "slice_start": 0, "slice_length": 4},
+            {"opcode": "Concatenate", "concat_count": 2},
+            {"opcode": "Patch"},
           ],
         }},
       }}}]),

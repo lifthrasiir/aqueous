@@ -12,7 +12,8 @@
           "block_ordinal_deltas": [0],
           "instructions": [
             {"opcode": "Literal", "literal_data": ''},
-            {"opcode": "PatchSlice", "patch_slices": [{"patch_block": 0, "patch_start": 0, "patch_length": 4}], "patch_size": 131073},
+            {"opcode": "Slice", "slice_block": 0, "slice_start": 0, "slice_length": 4},
+            {"opcode": "Patch", "patch_size": 131073},
           ],
         }},
       }}}]),

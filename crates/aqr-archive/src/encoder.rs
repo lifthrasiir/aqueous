@@ -669,8 +669,7 @@ impl Encoder {
             // the non-leaf blocks sliced, of each stream in order, by their ordinals
             let mut nodes: Vec<&Node> = f.shared.iter().flat_map(|s| s.inputs()).collect();
             nodes.push(&f.root);
-            let can = |s: usize| s < own && !self.sizing.get() && f.streams[s].kind != Kind::Patch;
-            let lit = literals(f.streams.len(), can, nodes.iter().copied());
+            let lit = literals(f.streams.len(), |s| s < own && !self.sizing.get(), nodes.iter().copied());
             let mut used = sliced(f.streams.len(), |s| len_of(s).unwrap_or(0), nodes);
             used.iter_mut().zip(&lit).filter(|(_, l)| **l).for_each(|(u, _)| u.clear());
             let (ordinals, next) = listed(&used, 0..f.streams.len());
@@ -726,7 +725,6 @@ impl Encoder {
         checksum: Option<u64>,
     ) -> Result<(Vec<u8>, Vec<Module>, Vec<&'f Resource>)> {
         let (modules, resources) = f.blocks();
-        check_patches(f, &mut f.shared.iter().flat_map(|s| s.inputs()).chain([&f.root]))?;
         let mut checked = Ok(());
         for n in f.shared.iter().flat_map(|s| s.inputs()).chain([&f.root]) {
             n.visit(&mut |n| match n {

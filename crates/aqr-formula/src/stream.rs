@@ -161,9 +161,8 @@ pub enum Kind {
     /// level 1 over all of it at once saves 1/32 (what repeats from afar, as a video's
     /// keyframes may), and keeps it apart from the streams of other kinds.
     Compressed,
-    /// The Zstandard blocks of patches ([`crate::Patch`]): stored as it is, never compressed,
-    /// put together with other streams or taken as literals, as the spec's PatchSlice
-    /// instruction takes a patch from uncompressed non-leaf blocks alone.
+    /// The Zstandard blocks of patches ([`crate::Patch`]): stored as it is, never compressed or
+    /// put together with other streams, as Zstandard blocks gain nothing compressed again.
     Patch,
     /// A file of the format named (as aqr-compress names them: `zlib`, `png`, ...) from the
     /// first byte: recompressed as such without looking for it, and kept as it is where its
