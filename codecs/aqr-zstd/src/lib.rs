@@ -1,6 +1,6 @@
 //! Zstandard frames ([RFC 8878]) taken apart by their structure, so that an archive keeps them
 //! as they are and gives what they hold to the files having the same: the blocks of a frame are
-//! what an archive's Patch instruction decompresses (of an empty source), the frame's content
+//! what an archive's PatchSlice instruction decompresses (of an empty source), the frame's content
 //! split from it ([`formula`], with the feature `encode`). A frame is not rebuilt from its
 //! content in general, as that would gain little: the frame is already about as small as the
 //! archive would make the content. Where many small frames are of the same compressor (the
@@ -24,11 +24,11 @@ use std::ops::Range;
 pub const MAGIC: [u8; 4] = [0x28, 0xb5, 0x2f, 0xfd];
 
 /// The most bytes of content a frame may have to be taken: the window of the frame that the
-/// Patch instruction is decompressed in, a single segment of its content, is at most 2^31
+/// PatchSlice instruction is decompressed in, a single segment of its content, is at most 2^31
 /// bytes (`ZSTD_WINDOWLOG_MAX` of 64-bit builds).
 pub const CONTENT_MAX: u64 = 1 << 31;
 
-/// The most bytes a block holds (`Block_Maximum_Size` at most), which a Patch instruction's
+/// The most bytes a block holds (`Block_Maximum_Size` at most), which a PatchSlice instruction's
 /// blocks may hold.
 const BLOCK_MAX: usize = 128 << 10;
 
@@ -248,7 +248,7 @@ mod tests {
         assert!(out == [&data[..], b"a little more"].concat());
         assert_eq!(lens, [data.len() as u64, 13]);
         assert!(decode(&d, &fr, data.len() as u64).is_none());
-        // what Patch instructions give of the blocks
+        // what PatchSlice instructions give of the blocks
         let patched = aqr_formula::patch::apply(b"", &d[fs[0].blocks.clone()], data.len() as u64).unwrap();
         assert!(patched == data);
         assert!(parse(&d[..first - 1]).is_none() && starts(&d[..20]) && !starts(&d[..5]) && !starts(b"(\xb5/\xfd\x08"));

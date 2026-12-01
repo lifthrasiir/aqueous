@@ -2383,7 +2383,9 @@ fn laid(mut f: Formula, files: &[File], enc: aqr_archive::Encoder, memo: verify:
     crate::hints::settle(&mut f);
     let merge_probe = MERGE_PROBE.get();
     let probed: Vec<usize> = (0..f.streams.len())
-        .filter(|&s| f.streams[s].kind != Kind::Compressed && f.streams[s].data.len() >= merge_probe)
+        .filter(|&s| {
+            !matches!(f.streams[s].kind, Kind::Compressed | Kind::Patch) && f.streams[s].data.len() >= merge_probe
+        })
         .collect();
     let ds: Vec<&[u8]> = probed.iter().map(|&s| &f.streams[s].data[..]).collect();
     let compresses = {

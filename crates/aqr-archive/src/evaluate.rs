@@ -62,6 +62,7 @@ impl Evaluate for Formula {
             match n {
                 Node::Concat(ns) | Node::Pack(ns) => ns.iter().for_each(|n| visit(n, out)),
                 Node::Patch(p) => [&p.source, &p.patch].into_iter().for_each(|n| visit(n, out)),
+                Node::Drop(n) => visit(n, out),
                 Node::Either(e) => [&e.kept, &e.made].into_iter().for_each(|n| visit(n, out)),
                 Node::Apply(a) => {
                     out.push(a);
@@ -74,6 +75,7 @@ impl Evaluate for Formula {
             match n {
                 Node::Concat(ns) | Node::Pack(ns) => ns.iter_mut().for_each(|n| visit_mut(n, limits)),
                 Node::Patch(p) => [&mut p.source, &mut p.patch].into_iter().for_each(|n| visit_mut(n, limits)),
+                Node::Drop(n) => visit_mut(n, limits),
                 Node::Either(e) => [&mut e.kept, &mut e.made].into_iter().for_each(|n| visit_mut(n, limits)),
                 Node::Apply(a) => {
                     let l = limits.next().expect("a limit for each application");

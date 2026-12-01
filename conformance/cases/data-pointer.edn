@@ -28,8 +28,7 @@
           "block_ordinal_deltas": [0, 0],
           "instructions": [
             {"opcode": "Slice", "slice_block": 0, "slice_start": 0, "slice_length": 45},
-            {"opcode": "Slice", "slice_block": 1, "slice_start": 0, "slice_length": 18},
-            {"opcode": "Patch", "patch_size": 65},
+            {"opcode": "PatchSlice", "patch_slices": [{"patch_block": 1, "patch_start": 0, "patch_length": 18}], "patch_size": 65},
           ],
         }},
       }}}]),

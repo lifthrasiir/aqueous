@@ -1011,7 +1011,7 @@ fn lzma_held_once() {
 
 /// Files, a `.tar.zst` of them, a file of two frames (a skippable frame between them) of
 /// another, and a `.zst` of the same as the tar archive: the files taken from the frames
-/// (decompressed by Patch instructions), which are kept as they are, so that the files cost
+/// (decompressed by PatchSlice instructions), which are kept as they are, so that the files cost
 /// next to nothing; the tar archive taken from the frames of its own. In a batch together
 /// however small the batches.
 #[test]

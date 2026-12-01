@@ -95,6 +95,7 @@ impl Blocks<'_> {
         let (m, r) = (s.first.modules..modules, s.first.resources..resources);
         let env = Env {
             first: non_leaf,
+            non_leaf: &self.non_leaf,
             modules: &self.modules[m.clone()],
             module_data: &self.module_data[m.clone()],
             resource_data: &self.resource_data[r.clone()],

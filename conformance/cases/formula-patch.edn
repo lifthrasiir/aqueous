@@ -1,7 +1,8 @@
-# Patch decompresses Zstandard blocks with the source as a raw content dictionary: raw and RLE
-# blocks, a compressed block matching the source, and the empty final raw block that drops a source.
+# PatchSlice decompresses Zstandard blocks with the source as a raw content dictionary: raw and
+# RLE blocks, a compressed block matching the source, the empty final raw block (of an empty
+# output), and a patch of two slices of two blocks (a block header cut between them).
 {
-  "title": "Patch instructions",
+  "title": "PatchSlice instructions",
   "spec": ["#F44"],
   "level": 0,
   "archive": {
@@ -10,38 +11,51 @@
       80001(["@f", {"type": 0x70, "data": {"formula_data": {
         "compression_params": {"window_descriptor": 0},
         "data": {"decoded": {
-          "block_ordinal_deltas": [0],
+          "block_ordinal_deltas": [0, 0, 0, 0, 0, 0],
           "instructions": [
             {"opcode": "Literal", "literal_data": ''},
-            {"opcode": "Literal", "literal_data": h'290000 68656c6c6f'},    # raw, last: 'hello'
-            {"opcode": "Patch"},
+            {"opcode": "PatchSlice", "patch_slices": [{"patch_block": 0, "patch_start": 0, "patch_length": 8}]},
             {"opcode": "Literal", "literal_data": 'abc'},
-            {"opcode": "Literal", "literal_data": h'230000 7a'},            # RLE of 4, last
-            {"opcode": "Patch"},
+            {"opcode": "PatchSlice", "patch_slices": [{"patch_block": 1, "patch_start": 0, "patch_length": 4}]},
             {"opcode": "Literal", "literal_data": 'The quick brown fox jumps over the lazy dog. '},
-            {"opcode": "Slice", "slice_block": 0, "slice_start": 0, "slice_length": 18},
-            {"opcode": "Patch", "patch_size": 65},
+            {"opcode": "PatchSlice", "patch_slices": [{"patch_block": 2, "patch_start": 0, "patch_length": 18}], "patch_size": 65},
             {"opcode": "Literal", "literal_data": 'dropped'},
-            {"opcode": "Literal", "literal_data": h'010000'},
-            {"opcode": "Patch"},
+            {"opcode": "PatchSlice", "patch_slices": [{"patch_block": 3, "patch_start": 0, "patch_length": 3}]},
+            {"opcode": "Literal", "literal_data": ''},
+            {"opcode": "PatchSlice", "patch_slices": [
+              {"patch_block": 4, "patch_start": 1, "patch_length": 7},
+              {"patch_block": 5, "patch_start": 0, "patch_length": 4},
+            ]},
           ],
         }},
       }}}]),
+      # raw, last: 'hello'
+      {"type": 0x40, "data": {"uncompressed_data": {"data": h'290000 68656c6c6f'}}},
+      # RLE of 4, last
+      {"type": 0x40, "data": {"uncompressed_data": {"data": h'230000 7a'}}},
       # by zstd --patch-from, a compressed block
       {"type": 0x40, "data": {"uncompressed_data": {"data": h'7d0000 38546361742e202102002051b0546c'}}},
+      # empty raw, last
+      {"type": 0x40, "data": {"uncompressed_data": {"data": h'010000'}}},
+      # a byte not taken, raw 'hel' (not last), and the first byte of the next header...
+      {"type": 0x40, "data": {"uncompressed_data": {"data": h'ff 180000 68656c 11'}}},
+      # ...the rest of it: raw 'lo', last
+      {"type": 0x40, "data": {"uncompressed_data": {"data": h'0000 6c6f'}}},
       80001(["@meta", {"type": 0x10, "data": {"uncompressed_data": {"data": {
-        "entry_parents": [0, 0, 0],
+        "entry_parents": [0, 0, 0, 0],
         "file_params": [
           {"file_offset": ["@f", "@meta"]},
           {"file_offset": ["@f", "@meta", 1], "file_output": 0},
           {"file_offset": ["@f", "@meta", 1], "file_output": 1},
           {"file_offset": ["@f", "@meta", 1], "file_output": 2},
+          {"file_offset": ["@f", "@meta", 1], "file_output": 3},
         ],
         "entries": [
           {"entry_name": "raw", "original_size": undefined},
           {"entry_name": "rle", "original_size": undefined},
           {"entry_name": "compressed", "original_size": 65},
           {"entry_name": "dropped", "original_size": undefined},
+          {"entry_name": "two", "original_size": undefined},
         ],
       }}}}]),
     ],
@@ -52,5 +66,6 @@
     "rle": {"content": 'zzzz'},
     "compressed": {"content": 'The quick brown fox jumps over the lazy cat. The quick brown fox!'},
     "dropped": {"content": ''},
+    "two": {"content": 'hello'},
   }}},
 }

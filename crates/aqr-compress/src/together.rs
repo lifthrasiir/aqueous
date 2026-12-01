@@ -14,7 +14,7 @@ aqr_common::zopt! {
 }
 
 /// Of the streams of `f`: every slice where the formula takes it, in the order that
-/// `map_slices` visits them; whether each stream may be taken (not [`Kind::Compressed`], made,
+/// `map_slices` visits them; whether each stream may be taken (not [`Kind::Compressed`] or [`Kind::Patch`], made,
 /// not sunk, no slice past its end); and the rank of its class and kind, in the order of their
 /// first streams.
 #[allow(clippy::type_complexity)]
@@ -33,7 +33,10 @@ pub(crate) fn survey(f: &mut Formula) -> (Vec<(usize, u64, u64)>, Vec<bool>, Vec
     let taken: Vec<bool> = (0..n)
         .map(|s| {
             let st = &f.streams[s];
-            !past[s] && st.kind != Kind::Compressed && !st.data.is_lazy() && st.data.sunk_in().is_none()
+            !past[s]
+                && !matches!(st.kind, Kind::Compressed | Kind::Patch)
+                && !st.data.is_lazy()
+                && st.data.sunk_in().is_none()
         })
         .collect();
     let mut rank: Vec<usize> = vec![0; n];

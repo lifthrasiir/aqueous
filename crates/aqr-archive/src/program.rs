@@ -7,6 +7,9 @@ use super::*;
 pub(crate) struct Env<'a, 'n> {
     /// The ordinal of the first non-leaf block after the formula block.
     pub(crate) first: usize,
+    /// The non-leaf items, by their ordinals among all: whether a patch is of uncompressed
+    /// data blocks.
+    pub(crate) non_leaf: &'a [NonLeaf<'a>],
     pub(crate) modules: &'a [ModuleSrc],
     /// The data of the module and resource blocks as stored.
     pub(crate) module_data: &'a [&'a [u8]],
@@ -20,11 +23,19 @@ pub(crate) enum Insn<'a> {
     Nop,
     Literal(&'a [u8]),
     Swap(usize),
-    Slice { block: usize, start: u64, len: u64 },
+    Drop,
+    Slice {
+        block: usize,
+        start: u64,
+        len: u64,
+    },
     Apply(Apply<'a>),
     Concat(usize),
     Pack(usize),
     Split(Vec<u64>),
+    /// A PatchSlice instruction's patching, of the source and the patch on the stack: the
+    /// instruction is read as the Slice instructions of its patch slices (concatenated where
+    /// several) followed by this.
     Patch(u64),
     Checksum(u64),
 }
@@ -114,6 +125,7 @@ impl Program<'_> {
                 &Insn::Concat(n) | &Insn::Pack(n) => replace(&mut st, n, 1),
                 Insn::Split(sizes) => replace(&mut st, 1, sizes.len()),
                 Insn::Patch(_) => replace(&mut st, 2, 1),
+                Insn::Drop => replace(&mut st, 1, 0),
                 Insn::Checksum(_) => *st.last_mut().expect("checked when read") = true,
             }
         }
@@ -141,6 +153,7 @@ impl Program<'_> {
                 &Insn::Concat(n) | &Insn::Pack(n) => replace(&mut st, n, 1),
                 Insn::Split(sizes) => replace(&mut st, 1, sizes.len()),
                 Insn::Patch(_) => replace(&mut st, 2, 1),
+                Insn::Drop => replace(&mut st, 1, 0),
                 &Insn::Checksum(v) => *st.last_mut().expect("checked when read") = Some(v),
             }
         }
@@ -182,6 +195,7 @@ impl Program<'_> {
                 }
                 Insn::Split(sizes) => (pop(&mut st, &mut on, 1), sizes.clone()),
                 &Insn::Patch(len) => (pop(&mut st, &mut on, 2), vec![len]),
+                Insn::Drop => (pop(&mut st, &mut on, 1), Vec::new()),
                 Insn::Nop | Insn::Swap(_) | Insn::Checksum(_) => continue,
             };
             let out = outs.iter().fold(0u64, |a, &b| a.saturating_add(b));
@@ -391,6 +405,7 @@ pub(crate) fn read<'a>(
                 stored_bytes(env.resource_data[resources[resource]], r.num()?)?
             }
             SWAP => Insn::Swap(r.index(depth)?),
+            DROP => Insn::Drop,
             SLICE => {
                 let block = r.index(blocks.len())?;
                 b_used[block] = true;
@@ -435,7 +450,32 @@ pub(crate) fn read<'a>(
                 }
                 Insn::Split(sizes)
             }
-            PATCH => Insn::Patch(r.num()?),
+            // the patch slices, each of a non-leaf data block stored uncompressed (directly or
+            // pointed to), pushed and concatenated: then the patching of the two items on top
+            PATCH => {
+                let n = r.count()?;
+                if n == 0 {
+                    return invalid("a PatchSlice instruction of no patch slices");
+                }
+                for _ in 0..n {
+                    let block = r.index(blocks.len())?;
+                    b_used[block] = true;
+                    let item = &env.non_leaf[blocks[block]];
+                    if item.import.is_some() {
+                        return invalid("a patch slice of an import");
+                    }
+                    if item.zstd {
+                        return invalid("a patch slice of a compressed block");
+                    }
+                    insns.push(Insn::Slice { block, start: r.num()?, len: r.num()? });
+                }
+                depth += n;
+                if n > 1 {
+                    insns.push(Insn::Concat(n));
+                    depth -= n - 1;
+                }
+                Insn::Patch(r.num()?)
+            }
             CHECKSUM => {
                 let v = d.get(r.at..r.at + 8).ok_or_else(|| Failure::Invalid("truncated checksum".into()))?;
                 r.at += 8;
@@ -445,6 +485,7 @@ pub(crate) fn read<'a>(
         };
         match &insn {
             Insn::Nop | Insn::Swap(_) => {}
+            Insn::Drop => pop(&mut depth, 1)?,
             Insn::Literal(_) | Insn::Slice { .. } => depth += 1,
             Insn::Apply(a) => {
                 pop(&mut depth, a.num_inputs)?;

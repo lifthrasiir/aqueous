@@ -1,4 +1,4 @@
-//! Patches (spec, "Patch instruction"): Zstandard blocks without a frame, decompressed with an
+//! Patches (spec, "PatchSlice instruction"): Zstandard blocks without a frame, decompressed with an
 //! earlier byte sequence, the *source*, as a raw content dictionary, as `zstd --patch-from`
 //! does. A match may reach any byte of the source or of the output so far.
 

@@ -8,14 +8,14 @@
       80001(["@f", {"type": 0x70, "data": {"formula_data": {
         "compression_params": {"window_descriptor": 0},
         "data": {"decoded": {
-          "block_ordinal_deltas": [],
+          "block_ordinal_deltas": [0],
           "instructions": [
             {"opcode": "Literal", "literal_data": ''},
-            {"opcode": "Literal", "literal_data": h'290000 68656c6c6f'},
-            {"opcode": "Patch", "patch_size": 6},
+            {"opcode": "PatchSlice", "patch_slices": [{"patch_block": 0, "patch_start": 0, "patch_length": 8}], "patch_size": 6},
           ],
         }},
       }}}]),
+      {"type": 0x40, "data": {"uncompressed_data": {"data": h'290000 68656c6c6f'}}},
       80001(["@meta", {"type": 0x10, "data": {"uncompressed_data": {"data": {
         "entry_parents": [],
         "file_params": [{"file_offset": ["@f", "@meta"]}],

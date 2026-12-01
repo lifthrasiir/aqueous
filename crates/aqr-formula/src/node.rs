@@ -80,6 +80,10 @@ pub enum Node {
         len: u64,
     },
     Patch(Box<Patch>),
+    /// No bytes, once the node is made and let go of (a Drop instruction): what an application
+    /// or a split makes that nothing takes, made all the same (its checksums checked, a failure
+    /// of it a failure). Within a concatenation it is no part of it.
+    Drop(Box<Node>),
     /// The data of the module block of `module` as stored, which is to be these bytes (a
     /// ModuleBytes instruction): those of a module block of another archive, as when it is
     /// archived. The encoder fails where its block of the module is other bytes.
@@ -107,7 +111,11 @@ pub struct Either {
     pub sizes: (usize, usize),
 }
 
-/// The output of `patch` ([`patch`]), of `len` bytes, against `source`.
+/// The output of `patch` ([`patch`]), of `len` bytes, against `source` (a PatchSlice
+/// instruction): `patch` is slices of streams of [`Kind::Patch`] alone, stored as they are, as
+/// the spec takes a patch from uncompressed non-leaf blocks only (the encoder fails on another).
+///
+/// [`Kind::Patch`]: crate::Kind::Patch
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Patch {
     pub source: Node,
@@ -119,7 +127,7 @@ pub struct Patch {
 /// formula: in its root, or in the inputs of a later one).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Shared {
-    /// What makes the outputs: an application, or a Patch instruction (always split).
+    /// What makes the outputs: an application, or a PatchSlice instruction (always split).
     pub of: Of,
     /// Bytes of each output.
     pub sizes: Vec<u64>,
@@ -134,7 +142,7 @@ pub struct Shared {
 pub enum Of {
     /// An application, its `len` the outputs' sizes added up.
     Apply(Apply),
-    /// A Patch instruction ([`Patch`]) of its `inputs`, the source then the patch, of `len`
+    /// A PatchSlice instruction ([`Patch`]) of its `inputs`, the source then the patch, of `len`
     /// bytes, the outputs' sizes added up: e.g. a Zstandard frame's blocks decompressed (an
     /// empty source), what they hold taken by several files.
     Patch { inputs: [Node; 2], len: u64 },
@@ -185,7 +193,7 @@ impl Shared {
         }
     }
 
-    /// The outputs of a Patch instruction ([`Of::Patch`]) on `inputs`, the source and the patch
+    /// The outputs of a PatchSlice instruction ([`Of::Patch`]) on `inputs`, the source and the patch
     /// evaluated, or of a node split ([`Of::Node`]) on its bytes; None of an application.
     pub fn patched(&self, inputs: &[&[u8]]) -> Option<Result<Vec<Vec<u8>>>> {
         if let Of::Node(_) = self.of {
@@ -303,6 +311,7 @@ impl Node {
             Node::Pack(ns) => ns.iter_mut().for_each(Node::flatten),
             Node::Apply(a) => a.inputs.iter_mut().for_each(Node::flatten),
             Node::Patch(p) => [&mut p.source, &mut p.patch].into_iter().for_each(Node::flatten),
+            Node::Drop(n) => n.flatten(),
             Node::Either(e) => [&mut e.kept, &mut e.made].into_iter().for_each(Node::flatten),
             Node::Slice { .. } | Node::Output { .. } | Node::ModuleBytes(..) | Node::ResourceBytes(_) => {}
         }
@@ -364,6 +373,11 @@ impl Node {
         Node::Patch(Box::new(Patch { source, patch, len }))
     }
 
+    /// Nothing, once `node` is made ([`Node::Drop`]).
+    pub fn drop(node: Node) -> Node {
+        Node::Drop(Box::new(node))
+    }
+
     /// Bytes of the output, as declared.
     pub fn len(&self) -> u64 {
         match self {
@@ -373,6 +387,7 @@ impl Node {
             Node::Apply(a) => a.len,
             Node::Output { len, .. } => *len,
             Node::Patch(p) => p.len,
+            Node::Drop(_) => 0,
             Node::ModuleBytes(_, d) => d.len() as u64,
             Node::ResourceBytes(r) => r.stored_data().map_or(0, |d| d.len() as u64),
             Node::Either(e) => e.len,
@@ -391,6 +406,7 @@ impl Node {
             Node::Concat(ns) | Node::Pack(ns) => ns.iter().for_each(|n| n.visit(f)),
             Node::Apply(a) => a.inputs.iter().for_each(|n| n.visit(f)),
             Node::Patch(p) => [&p.source, &p.patch].into_iter().for_each(|n| n.visit(f)),
+            Node::Drop(n) => n.visit(f),
             Node::Either(e) => [&e.kept, &e.made].into_iter().for_each(|n| n.visit(f)),
         }
     }
@@ -413,6 +429,7 @@ impl Node {
             Node::Concat(ns) | Node::Pack(ns) => ns.iter_mut().for_each(|n| n.map_slices(f)),
             Node::Apply(a) => a.inputs.iter_mut().for_each(|n| n.map_slices(f)),
             Node::Patch(p) => [&mut p.source, &mut p.patch].into_iter().for_each(|n| n.map_slices(f)),
+            Node::Drop(n) => n.map_slices(f),
             Node::Either(e) => [&mut e.kept, &mut e.made].into_iter().for_each(|n| n.map_slices(f)),
         }
     }
@@ -425,6 +442,7 @@ impl Node {
             Node::Concat(ns) | Node::Pack(ns) => ns.iter_mut().for_each(|n| n.visit_mut(f)),
             Node::Apply(a) => a.inputs.iter_mut().for_each(|n| n.visit_mut(f)),
             Node::Patch(p) => [&mut p.source, &mut p.patch].into_iter().for_each(|n| n.visit_mut(f)),
+            Node::Drop(n) => n.visit_mut(f),
             Node::Either(e) => [&mut e.kept, &mut e.made].into_iter().for_each(|n| n.visit_mut(f)),
         }
     }

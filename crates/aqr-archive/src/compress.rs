@@ -49,6 +49,7 @@ pub(crate) fn plan_by(level: Level, how: How, data: &[&[u8]], compress: &mut Com
     };
     match level {
         Level::STORED => return Ok(Plan::Done(None, STORED)),
+        _ if how == How::Stored => return Ok(Plan::Done(None, STORED)),
         _ if how == How::Light => return probe_all(&mut trial),
         _ => {}
     }
@@ -205,6 +206,7 @@ pub(crate) fn key_how(data: &[&[u8]], how: How) -> StreamKey {
         How::Usual => h,
         How::Dense(l) => !h ^ (l as u128) << 64,
         How::Light => h.rotate_left(64),
+        How::Stored => h.rotate_left(32),
     };
     (h, n)
 }

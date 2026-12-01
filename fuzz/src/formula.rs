@@ -231,7 +231,7 @@ impl<'a, 'b> Gen<'a, 'b> {
             }
         }
         let p = patch::make(&from, &to, 1).unwrap_or_default();
-        Ok((self.f.push_as("d", Kind::Compressed, p), to.len() as u64))
+        Ok((self.f.push_as("d", Kind::Patch, p), to.len() as u64))
     }
 
     fn node(&mut self, depth: u32) -> Result<Node> {
@@ -357,6 +357,10 @@ impl Reference<'_> {
                 (d.len() as u64 == *len).then_some(d)?
             }
             Node::Patch(p) => patch::apply(&self.node(&p.source)?, &self.node(&p.patch)?, p.len).ok()?,
+            Node::Drop(d) => {
+                self.node(d)?;
+                Vec::new()
+            }
             Node::ModuleBytes(..) | Node::ResourceBytes(_) | Node::Either(_) => return None,
         };
         (out.len() as u64 == n.len()).then_some(out)

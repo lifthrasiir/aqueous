@@ -185,7 +185,7 @@ impl Nest {
         match kind {
             Kind::Unknown => Some(self),
             Kind::Text => Some(Nest::As(Format::Text)),
-            Kind::Pixels | Kind::Font | Kind::Table | Kind::Compressed => None,
+            Kind::Pixels | Kind::Font | Kind::Table | Kind::Compressed | Kind::Patch => None,
             Kind::Words => Some(Nest::Words),
             Kind::Column => Some(Nest::Column),
             Kind::Format(name) => Some(Format::from_name(name).map_or(self, Nest::As)),

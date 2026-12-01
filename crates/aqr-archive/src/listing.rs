@@ -550,6 +550,7 @@ pub(super) fn graph<'f>(blocks: &Blocks, name: &'f dyn Fn(usize) -> String) -> D
                             let kids = pop(2);
                             st.push(g.add(Shape::Patch, kids, at, len));
                         }
+                        Insn::Drop => _ = pop(1),
                     }
                 }
                 if st.len() as u64 != outputs {

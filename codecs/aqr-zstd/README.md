@@ -2,7 +2,7 @@
 
 Zstandard frames kept as they are, and what they hold given to the files having the same: the
 files of a batch that are the content of a `.zst` file (the whole, or a member of the tar archive
-it is) are taken from its frames, which the archive's Patch instructions decompress, rather than
+it is) are taken from its frames, which the archive's PatchSlice instructions decompress, rather than
 stored again. A frame is not rebuilt from its content, except in other data (a SQLite database's
 blobs) where libzstd's level 3 is emulated. `FORMAT.md` specifies the formulas, the module
 `zstd-frames`, and how they work.
@@ -75,7 +75,7 @@ cargo rt -p aqr-compress --test archive zstd_held_once # files beside a .tar.zst
   from: only the files of a batch, before they are recompressed.
 - **Frames over the bound.** The decoder makes a patch's output whole, so frames of more than an
   application's bound (256 MiB) of content are not used; streaming it would lift that.
-- **Dictionaries and size.** Frames with a dictionary (a Patch instruction has none) and of more than
+- **Dictionaries and size.** Frames with a dictionary (a PatchSlice instruction has none) and of more than
   2^31 bytes.
 - **Rebuilding a frame** where its content would archive much smaller (`zstd -1` of text, say): only
   `compress` for others' formats, at level 3. Fast-strategy levels (1, 2) and the block splitting of

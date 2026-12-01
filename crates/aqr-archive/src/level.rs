@@ -204,6 +204,8 @@ pub(crate) fn dense_level(n: u8) -> Option<i32> {
 pub(crate) enum How {
     /// Of [`Kind::Compressed`]: stored as it is, unless all of it compresses at [`PROBE_LEVEL`].
     Light,
+    /// Of [`Kind::Patch`]: stored as it is, always (spec, PatchSlice).
+    Stored,
     Usual,
     /// PE code or text ([`dense_level`]), or the stream of [`TOGETHER`] ([`TOGETHER_LEVEL`]), at
     /// this zstd level where the [`Pick`] has a dense level.

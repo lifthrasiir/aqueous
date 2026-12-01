@@ -1,27 +1,25 @@
 //! What Zstandard frames hold, taken out of them in a formula (see aqr-formula): each frame's
-//! blocks decompressed by a Patch instruction of an empty source, its output split
+//! blocks decompressed by a PatchSlice instruction of an empty source, its output split
 //! ([`Formula::split_patch`]) into the pieces wanted and those between them, which are dropped
-//! (the source of a Patch instruction of an empty block). `FORMAT.md` describes it.
+//! ([`Node::Drop`]). `FORMAT.md` describes it.
 
 use std::ops::Range;
 
-use aqr_formula::{Formula, Node, Patch};
-
-/// The patch of an empty output: a raw block of no bytes, the final one.
-pub const EMPTY: [u8; 3] = [1, 0, 0];
+use aqr_formula::{Formula, Kind, Node};
 
 /// The nodes giving the ranges `wanted` of the content of the frames `frames` (each the bytes
 /// of its blocks in stream `stream` of `f`, and the size of its content, one after another),
 /// in order and apart. Each frame that a range is in is decompressed once, its pieces taken
 /// by the ranges; those between them are dropped by the node of the range after them (by the
-/// last one, after it). Frames holding none are left out.
+/// last one, after it). Frames holding none are left out. The stream becomes one of
+/// [`Kind::Patch`], stored as it is: a patch is taken from such blocks alone.
 pub fn take(f: &mut Formula, stream: usize, frames: &[(Range<u64>, u64)], wanted: &[Range<u64>]) -> Vec<Node> {
     debug_assert!(wanted.windows(2).all(|w| w[0].end <= w[1].start) && wanted.iter().all(|w| w.start < w.end));
     debug_assert!(wanted.last().is_none_or(|w| w.end <= frames.iter().map(|f| f.1).sum()));
     // of each range: the pieces dropped before it, and its own
     let mut takes: Vec<(Vec<Node>, Vec<Node>)> = vec![Default::default(); wanted.len()];
     let mut dropped: Vec<Node> = Vec::new();
-    let empty = f.push("zstd/empty", EMPTY.to_vec());
+    f.streams[stream].kind = Kind::Patch;
     let mut at = 0u64;
     // the first range that the frame holds or that comes after it
     let mut w = 0;
@@ -68,7 +66,7 @@ pub fn take(f: &mut Formula, stream: usize, frames: &[(Range<u64>, u64)], wanted
             }
         }
     }
-    let drop = |ns: Vec<Node>| Node::Patch(Box::new(Patch { source: Node::concat(ns), patch: empty.clone(), len: 0 }));
+    let drop = |ns: Vec<Node>| Node::drop(Node::concat(ns));
     // (what is left after the last range, dropped after it)
     let n = takes.len();
     takes

@@ -283,6 +283,7 @@ fn parents(f: &Formula, index: &HashMap<*const Either, usize>) -> Vec<Option<(us
             Node::Concat(ns) | Node::Pack(ns) => ns.iter().for_each(|n| walk(n, at, index, out)),
             Node::Apply(a) => a.inputs.iter().for_each(|n| walk(n, at, index, out)),
             Node::Patch(p) => [&p.source, &p.patch].into_iter().for_each(|n| walk(n, at, index, out)),
+            Node::Drop(n) => walk(n, at, index, out),
             Node::Slice { .. } | Node::Output { .. } | Node::ModuleBytes(..) | Node::ResourceBytes(_) => {}
         }
     }
@@ -321,6 +322,7 @@ fn blocks_of(f: &Formula, n: &Node, out: &mut Vec<Block>) {
             Node::Either(e) => walk(f, &e.kept, seen, out),
             Node::Concat(ns) | Node::Pack(ns) => ns.iter().for_each(|n| walk(f, n, seen, out)),
             Node::Patch(p) => [&p.source, &p.patch].into_iter().for_each(|n| walk(f, n, seen, out)),
+            Node::Drop(n) => walk(f, n, seen, out),
             Node::Slice { .. } | Node::ModuleBytes(..) | Node::ResourceBytes(_) => {}
         }
     }
@@ -407,6 +409,7 @@ fn live_streams(f: &Formula, index: &HashMap<*const Either, usize>, made: &[bool
             Node::Concat(ns) | Node::Pack(ns) => ns.iter().for_each(|n| walk(n, index, made, live)),
             Node::Apply(a) => a.inputs.iter().for_each(|n| walk(n, index, made, live)),
             Node::Patch(p) => [&p.source, &p.patch].into_iter().for_each(|n| walk(n, index, made, live)),
+            Node::Drop(n) => walk(n, index, made, live),
             Node::Either(e) => {
                 let take = index.get(&(&**e as *const Either)).is_some_and(|&i| made[i]);
                 walk(if take { &e.made } else { &e.kept }, index, made, live)
@@ -439,6 +442,7 @@ fn pieces_of<'a>(
         Node::Concat(ns) | Node::Pack(ns) => ns.iter().for_each(|n| pieces_of(f, n, index, made, out)),
         Node::Apply(a) => a.inputs.iter().for_each(|n| pieces_of(f, n, index, made, out)),
         Node::Patch(p) => [&p.source, &p.patch].into_iter().for_each(|n| pieces_of(f, n, index, made, out)),
+        Node::Drop(n) => pieces_of(f, n, index, made, out),
         Node::Either(e) => {
             let take = index.get(&(&**e as *const Either)).is_some_and(|&i| made[i]);
             pieces_of(f, if take { &e.made } else { &e.kept }, index, made, out)

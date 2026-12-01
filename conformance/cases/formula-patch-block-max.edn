@@ -1,9 +1,8 @@
 # A block of a patch holds at most 128 KiB: here an RLE block of exactly 131072 bytes, the last.
-# The rest is dropped as the source of a Patch of the empty final raw block, and the first byte
-# is the file.
+# The rest is dropped by a Drop instruction, and the first byte is the file.
 {
   "title": "A patch block of 128 KiB",
-  "spec": ["#F43", "#F44"],
+  "spec": ["#F43", "#F44", "#F51"],
   "level": 0,
   "archive": {
     "header_magic": "HEADER_MAGIC",
@@ -11,18 +10,16 @@
       80001(["@f", {"type": 0x70, "data": {"formula_data": {
         "compression_params": {"window_descriptor": 0},
         "data": {"decoded": {
-          "block_ordinal_deltas": [],
+          "block_ordinal_deltas": [0],
           "instructions": [
             {"opcode": "Literal", "literal_data": ''},
-            {"opcode": "Literal", "literal_data": h'030010 61'},
-            {"opcode": "Patch", "patch_size": 131072},
+            {"opcode": "PatchSlice", "patch_slices": [{"patch_block": 0, "patch_start": 0, "patch_length": 4}], "patch_size": 131072},
             {"opcode": "Split", "split_sizes": [1, 131071]},
-            {"opcode": "Literal", "literal_data": h'010000'},
-            {"opcode": "Patch", "patch_size": 0},
-            {"opcode": "Concatenate", "concat_count": 2},
+            {"opcode": "Drop"},
           ],
         }},
       }}}]),
+      {"type": 0x40, "data": {"uncompressed_data": {"data": h'030010 61'}}},
       80001(["@meta", {"type": 0x10, "data": {"uncompressed_data": {"data": {
         "entry_parents": [],
         "file_params": [{"file_offset": ["@f", "@meta"]}],

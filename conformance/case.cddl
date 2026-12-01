@@ -268,20 +268,27 @@ formula-data = {
 
 ; Sizes that only an evaluation tells (patch_size, checksum_value) are inferred where the stack
 ; is known without applying a module, and are an error otherwise.
-instruction = insn-nop / insn-literal / insn-module-bytes / insn-resource-bytes / insn-swap
-            / insn-slice / insn-concat / insn-pack / insn-split / insn-patch / insn-apply
-            / insn-checksum / rawb
+instruction = insn-nop / insn-literal / insn-module-bytes / insn-resource-bytes / insn-drop
+            / insn-swap / insn-slice / insn-concat / insn-pack / insn-split / insn-patch-slice
+            / insn-apply / insn-checksum / rawb
 
 insn-nop = { "opcode": "Nop" }
 insn-literal = { "opcode": "Literal", ? "literal_size": inum, "literal_data": bytes }
 insn-module-bytes = { "opcode": "ModuleBytes", "module_bytes_module": num, ? "module_bytes_size": inum }
 insn-resource-bytes = { "opcode": "ResourceBytes", "resource_bytes_resource": num, ? "resource_bytes_size": inum }
+insn-drop = { "opcode": "Drop" }
 insn-swap = { "opcode": "Swap", "swap_depth": num }
 insn-slice = { "opcode": "Slice", "slice_block": num, "slice_start": num, "slice_length": num }
 insn-concat = { "opcode": "Concatenate", "concat_count": num }
 insn-pack = { "opcode": "Pack", "pack_count": num }
 insn-split = { "opcode": "Split", ? "split_count": inum, "split_sizes": nums }
-insn-patch = { "opcode": "Patch", ? "patch_size": inum }
+insn-patch-slice = {
+  "opcode": "PatchSlice",
+  ? "patch_count": inum,
+  "patch_slices": [* patch-slice],
+  ? "patch_size": inum,
+}
+patch-slice = { "patch_block": num, "patch_start": num, "patch_length": num }
 insn-apply = {
   "opcode": "Apply",
   "apply_module": num,

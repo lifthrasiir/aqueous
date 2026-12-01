@@ -1,0 +1,30 @@
+# A patch is taken from non-leaf data blocks stored uncompressed: here the block is Zstandard
+# data, though it decodes to a valid patch.
+{
+  "title": "A patch slice of a compressed block",
+  "spec": ["#F55"],
+  "archive": {
+    "header_magic": "HEADER_MAGIC",
+    "blocks": [
+      80001(["@f", {"type": 0x70, "data": {"formula_data": {
+        "compression_params": {"window_descriptor": 0},
+        "data": {"decoded": {
+          "block_ordinal_deltas": [0],
+          "instructions": [
+            {"opcode": "Literal", "literal_data": ''},
+            {"opcode": "PatchSlice", "patch_slices": [{"patch_block": 0, "patch_start": 0, "patch_length": 8}], "patch_size": 5},
+          ],
+        }},
+      }}}]),
+      # Zstandard, u8: 0100 01 00
+      {"type": 0x44, "data": {"compressed_data": {"compression_params": {"window_descriptor": 0}, "data": {"decoded": h'290000 68656c6c6f'}}}},
+      80001(["@meta", {"type": 0x10, "data": {"uncompressed_data": {"data": {
+        "entry_parents": [],
+        "file_params": [{"file_offset": ["@f", "@meta"]}],
+        "entries": [{"entry_name": "a", "original_size": 5}],
+      }}}}]),
+    ],
+    "footer_magic": "FOOTER_MAGIC",
+  },
+  "interpreted": "invalid",
+}

@@ -513,11 +513,14 @@ pub fn rewrite_payload(
             if !whole {
                 let mut dead = vec![false; keep.len()];
                 let mut sliced: Vec<Vec<(u64, u64)>> = vec![Vec::new(); keep.len()];
+                // (those a patch is of, which stay stored as they are)
+                let mut patched = vec![false; keep.len()];
                 for l in leaves.clone() {
                     if let Some(p) = referred(&blocks, l, seg.end.non_leaf).map_err(fail)? {
                         for &o in &p.ordinals {
                             *if live[l] { &mut keep[o - nl] } else { &mut dead[o - nl] } = true;
                         }
+                        p.slices.iter().filter(|x| x.patch).for_each(|x| patched[p.ordinals[x.block] - nl] = true);
                         if live[l] {
                             p.slices.iter().for_each(|x| {
                                 sliced[p.ordinals[x.block] - nl].push((x.start, x.start.saturating_add(x.len)))
@@ -527,7 +530,7 @@ pub fn rewrite_payload(
                     }
                 }
                 // (those a file taken away sliced too: of the bytes still sliced alone)
-                for i in (0..keep.len()).filter(|&i| keep[i] && dead[i]) {
+                for i in (0..keep.len()).filter(|&i| keep[i] && dead[i] && !patched[i]) {
                     if let Some(p) = pack(&blocks, nl + i, &mut sliced[i], &enc, &ensure)? {
                         packed.insert(nl + i, p);
                     }
@@ -825,13 +828,15 @@ struct Referred {
     slices: Vec<SliceAt>,
 }
 
-/// A Slice instruction: of the referenced item `block` (by its index in the formula's list), and
-/// where its start operand is in the formula data.
+/// A Slice instruction, or a patch slice of a PatchSlice instruction (`patch`): of the
+/// referenced item `block` (by its index in the formula's list), and where its start operand is
+/// in the formula data.
 struct SliceAt {
     block: usize,
     start: u64,
     len: u64,
     at: std::ops::Range<usize>,
+    patch: bool,
 }
 
 /// A non-leaf block made again of the bytes still sliced ([`pack`]): its bytes, and where each
@@ -874,12 +879,13 @@ fn referred(blocks: &super::Blocks, l: usize, end: usize) -> super::Decoded<Opti
     Ok(Some(Referred { ordinals, data: d, prefix, slices }))
 }
 
-/// The Slice instructions of formula data `d`, its resources' and modules' lists from `at` on,
+/// The Slice instructions and patch slices of formula data `d`, its resources' and modules' lists from `at` on,
 /// of `blocks` referenced items: the instructions' operands read (spec, "Formula data"), not
 /// checked further than they have to be to be read.
 fn slices(d: &[u8], at: usize, blocks: usize) -> super::Decoded<Vec<SliceAt>> {
     use super::{
-        APPLY, APPLY_OLD, CHECKSUM, CONCAT, LITERAL, MODULE_BYTES, NOP, PACK, PATCH, RESOURCE_BYTES, SLICE, SPLIT, SWAP,
+        APPLY, APPLY_OLD, CHECKSUM, CONCAT, DROP, LITERAL, MODULE_BYTES, NOP, PACK, PATCH, RESOURCE_BYTES, SLICE,
+        SPLIT, SWAP,
     };
     let mut r = Reader { d, at };
     r.nums()?;
@@ -889,16 +895,26 @@ fn slices(d: &[u8], at: usize, blocks: usize) -> super::Decoded<Vec<SliceAt>> {
         let op = d[r.at];
         r.at += 1;
         match op {
-            NOP => {}
+            NOP | DROP => {}
             LITERAL => _ = r.bytes()?,
             MODULE_BYTES | RESOURCE_BYTES => _ = (r.num()?, r.num()?),
-            SWAP | CONCAT | PACK | PATCH => _ = r.num()?,
+            SWAP | CONCAT | PACK => _ = r.num()?,
             SLICE => {
                 let block = r.index(blocks)?;
                 let s = r.at;
                 let start = r.num()?;
                 let at = s..r.at;
-                out.push(SliceAt { block, start, len: r.num()?, at });
+                out.push(SliceAt { block, start, len: r.num()?, at, patch: false });
+            }
+            PATCH => {
+                for _ in 0..r.count()? {
+                    let block = r.index(blocks)?;
+                    let s = r.at;
+                    let start = r.num()?;
+                    let at = s..r.at;
+                    out.push(SliceAt { block, start, len: r.num()?, at, patch: true });
+                }
+                r.num()?;
             }
             APPLY | APPLY_OLD => {
                 r.num()?;
@@ -1439,13 +1455,13 @@ mod tests {
     #[test]
     fn slices_past_every_opcode() {
         use super::super::{
-            APPLY, APPLY_OLD, CHECKSUM, CONCAT, LITERAL, MODULE_BYTES, NOP, PACK, PATCH, RESOURCE_BYTES, SLICE, SPLIT,
-            SWAP,
+            APPLY, APPLY_OLD, CHECKSUM, CONCAT, DROP, LITERAL, MODULE_BYTES, NOP, PACK, PATCH, RESOURCE_BYTES, SLICE,
+            SPLIT, SWAP,
         };
         let d: Vec<u8> = [
             // (a resource list and a module list, empty; then each instruction)
             &[0, 0, NOP, LITERAL, 2, b'a', b'b', MODULE_BYTES, 0, 1, RESOURCE_BYTES, 0, 2, SWAP, 1, CONCAT, 2][..],
-            &[PACK, 3, PATCH, 5, SLICE, 1, 130, 1, 20],
+            &[PACK, 3, PATCH, 1, 0, 4, 9, 5, DROP, SLICE, 1, 130, 1, 20],
             // an application: module, resources (two), params (three bytes), memory limit, task limits (two),
             // inputs, outputs (two)
             &[APPLY, 0, 2, 0, 1, 3, 9, 9, 9, 7, 2, 4, 5, 1, 2, 6, 8],
@@ -1457,10 +1473,12 @@ mod tests {
         .concat();
         let got = slices(&d, 0, 2).unwrap();
         let view: Vec<(usize, u64, u64)> = got.iter().map(|s| (s.block, s.start, s.len)).collect();
-        assert_eq!(view, [(1, 130, 20), (0, 0, 0), (1, 5, 6)]);
-        // (the start of the first, as two bytes of a varint)
-        assert_eq!(&d[got[0].at.clone()], &[130, 1]);
-        assert_eq!(d[got[2].at.clone()], [5]);
+        assert_eq!(view, [(0, 4, 9), (1, 130, 20), (0, 0, 0), (1, 5, 6)]);
+        // (the start of the patch slice; of the first Slice, as two bytes of a varint)
+        assert!(got[0].patch && !got[1].patch);
+        assert_eq!(d[got[0].at.clone()], [4]);
+        assert_eq!(&d[got[1].at.clone()], &[130, 1]);
+        assert_eq!(d[got[3].at.clone()], [5]);
         // a block past those listed, a reserved opcode, a checksum cut short
         assert!(slices(&[0, 0, SLICE, 2, 0, 0], 0, 2).is_err());
         assert!(slices(&[0, 0, 0x7f], 0, 2).is_err());

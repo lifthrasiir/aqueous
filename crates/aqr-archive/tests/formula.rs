@@ -325,7 +325,7 @@ fn eval_shared() {
 fn eval_patch() {
     let (source, target) = (b"the quick brown fox jumps".to_vec(), b"the quick red fox jumps!".to_vec());
     let mut f = Formula::raw("a", source.clone());
-    let d = f.push_as("d", Kind::Compressed, patch::make(&source, &target, 3).unwrap());
+    let d = f.push_as("d", Kind::Patch, patch::make(&source, &target, 3).unwrap());
     let n = target.len() as u64;
     f.root = Node::concat([Node::slice(0, 0, 4), Node::patch(Node::slice(0, 0, 25), d, n)]);
     assert_eq!(f.eval(&Rev).unwrap(), [&b"the "[..], &target].concat());

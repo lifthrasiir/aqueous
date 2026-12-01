@@ -719,6 +719,10 @@ impl SegmentWriter {
             shared: f.shared.clone(),
         };
         check.check_outputs()?;
+        super::check_patches(
+            f,
+            &mut f.shared.iter().flat_map(|s| s.inputs()).chain(leaves.iter().flat_map(|l| &l.outputs)),
+        )?;
         for (i, l) in leaves.iter().enumerate() {
             if l.outputs.is_empty() || l.sums.len() != l.outputs.len() {
                 return Err(Error::new(format!("leaf #{i} of no outputs, or not as many checksums")));
@@ -1262,7 +1266,10 @@ fn planned(f: &Formula, leaves: &[Leaf]) -> (Vec<Uses>, Vec<Option<Option<usize>
         let shared = uses[i].shared.iter().flat_map(|&s| f.shared[s].inputs());
         shared.chain(&leaves[i].outputs)
     });
-    let literal = super::literals(f.streams.len(), |st| !of_data[st] && f.streams[st].data.sunk_in().is_none(), nodes);
+    let can = |st: usize| {
+        !of_data[st] && f.streams[st].data.sunk_in().is_none() && f.streams[st].kind != aqr_formula::Kind::Patch
+    };
+    let literal = super::literals(f.streams.len(), can, nodes);
     uses.iter_mut().for_each(|u| u.streams.retain(|&st| !literal[st]));
     (uses, data_leaves, literal)
 }

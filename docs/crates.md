@@ -267,7 +267,7 @@ What the READMEs may not say up front: how each was made and what is left in bri
   Firefox's mozlz4 is liblz4's `LZ4_compress_default`.
 - aqr-zstd: a `.zst` file's frames are not rebuilt (it would gain little); it is kept as it is and
   the files of its batch that its content holds (the whole, a tar archive's members) are taken
-  from its frames, decompressed by Patch instructions of an empty source and split
+  from its frames, decompressed by PatchSlice instructions of an empty source and split
   (`Formula::split_patch`, `crates/aqr-compress/src/zst.rs`). `compress` emulates libzstd's
   compressor at level 3 (the double-fast strategy, contents under 256 KiB), written from its
   behaviour with libzstd as the black box, not its code: the module `zstd-frames` (a part module)

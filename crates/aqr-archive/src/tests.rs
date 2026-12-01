@@ -147,7 +147,8 @@ fn shorthand_module() {
 }
 
 /// Patches in archives: of a slice, and of an output of an application of several outputs
-/// against another; one damaged, or of another length, is invalid.
+/// against another; one damaged, or of another length, is invalid. A patch not of a stream of
+/// patches (stored as it is) is not made.
 #[test]
 fn patches() {
     let noise = aqr_common::rng::noise(10_000);
@@ -155,7 +156,7 @@ fn patches() {
     target[100..200].fill(1);
     let mut f = Formula::default();
     let a = f.push("a", noise.clone());
-    let d = f.push_as("d", Kind::Compressed, aqr_formula::patch::make(&noise[..6000], &target, 3).unwrap());
+    let d = f.push_as("d", Kind::Patch, aqr_formula::patch::make(&noise[..6000], &target, 3).unwrap());
     let cut = aqr_formula::Apply {
         module: CUT,
         resources: vec![],
@@ -173,6 +174,9 @@ fn patches() {
     let mut bad = f.clone();
     bad.streams[1].data[3] ^= 0x40;
     assert!(matches!(decode(&encode(&bad, None, Level::Zstd(3)).unwrap(), &natives()), Err(Failure::Invalid(_))));
+    let mut compressed = f.clone();
+    compressed.streams[1].kind = Kind::Compressed;
+    assert!(encode(&compressed, None, Level::Zstd(3)).is_err());
     let Node::Concat(ns) = &mut f.root else { unreachable!() };
     let Node::Patch(p) = &mut ns[1] else { unreachable!() };
     p.len -= 1;
@@ -211,18 +215,16 @@ fn shared_outputs() {
 }
 
 /// A patch's output split ([`aqr_formula::Of::Patch`]): Zstandard blocks decompressed (of an empty
-/// source), their pieces taken in another order, one dropped (the source of a patch of an
-/// empty raw block). The archive gives what the formula does.
+/// source), their pieces taken in another order, one dropped (a Drop instruction). The archive
+/// gives what the formula does.
 #[test]
 fn patch_outputs() {
     let data: Vec<u8> = (0..300_000u32).map(|i| (i / 7 % 251) as u8).collect();
     let mut f = Formula::default();
-    let blocks = f.push_as("zstd", Kind::Compressed, aqr_formula::patch::make(b"", &data, 3).unwrap());
-    let drop = f.push("drop", vec![1, 0, 0]);
+    let blocks = f.push_as("zstd", Kind::Patch, aqr_formula::patch::make(b"", &data, 3).unwrap());
     let empty = Node::concat([]);
     let [o0, o1, o2] = <[Node; 3]>::try_from(f.split_patch(empty, blocks, vec![10, 200_000, 99_990])).unwrap();
-    let drop = Node::Patch(Box::new(aqr_formula::Patch { source: o1, patch: drop, len: 0 }));
-    f.root = Node::concat([o2, drop, Node::slice(0, 0, 4), o0]);
+    f.root = Node::concat([o2, Node::drop(o1), Node::slice(0, 0, 4), o0]);
     let want = [&data[200_010..], &f.streams[0].data[..4], &data[..10]].concat();
     let none = |_: &aqr_formula::Apply, _: &[&[u8]]| -> aqr_formula::Result<Vec<u8>> { unreachable!("no module") };
     assert!(f.eval(&none).unwrap() == want);
@@ -2012,6 +2014,19 @@ impl crate::chash::Records for Learned {
     }
 }
 
+/// A patch over several non-leaf blocks ([`BLOCK`] bytes each in tests) is several patch slices of
+/// one PatchSlice instruction (its blocks stored as they are, or the decoder would refuse them).
+#[test]
+fn patch_over_blocks() {
+    let data = aqr_common::rng::noise(BLOCK * 5 / 2);
+    let mut f = Formula::default();
+    let blocks = f.push_as("zstd", Kind::Patch, aqr_formula::patch::make(b"", &data, 1).unwrap());
+    assert!(f.streams[0].data.len() > 2 * BLOCK, "a patch over three blocks");
+    f.root = Node::patch(Node::concat([]), blocks, data.len() as u64);
+    let c = encode(&f, None, Level::Zstd(3)).unwrap();
+    assert!(decode(&c, &natives()).unwrap() == data);
+}
+
 /// A formula of applications, a Split of one, packed items, concatenations and a patch, and the
 /// bytes it makes.
 fn mixed() -> (Formula, Vec<u8>) {
@@ -2021,7 +2036,7 @@ fn mixed() -> (Formula, Vec<u8>) {
     let mut f = Formula::default();
     f.push("a", noise.clone());
     f.push("b", b"0123456789abcdef".repeat(20));
-    let patch = f.push_as("d", Kind::Compressed, aqr_formula::patch::make(&noise[..6000], &target, 3).unwrap());
+    let patch = f.push_as("d", Kind::Patch, aqr_formula::patch::make(&noise[..6000], &target, 3).unwrap());
     let rev = |s: usize, start: u64, len: u64| Node::apply(REV, vec![1, 2, 3], vec![Node::slice(s, start, len)], len);
     let [r0, r1] = <[Node; 2]>::try_from(f.split_node(rev(0, 500, 10), vec![4, 6])).unwrap();
     f.root = Node::concat([
@@ -2800,7 +2815,10 @@ fn formula_data_fails() {
     bad(&prog(&[&lit[..], &[SWAP, 1]].concat()), 1, "index 1 out of range");
     bad(&prog(&[&lit[..], &[CONCAT, 2]].concat()), 1, "out of range");
     bad(&prog(&[&lit[..], &[PACK, 2]].concat()), 1, "out of range");
-    bad(&prog(&[&lit[..], &[PATCH, 3]].concat()), 1, "stack underflow");
+    bad(&[1, 0, 0, 0, PATCH, 1, 0, 0, 3, 3], 1, "stack underflow");
+    bad(&prog(&[&lit[..], &[PATCH, 0, 3]].concat()), 1, "no patch slices");
+    bad(&prog(&[DROP]), 1, "stack underflow");
+    assert_eq!(run(&prog(&[&lit[..], &lit[..], &[DROP]].concat()), 1), Ok(()));
     bad(&prog(&[SPLIT, 1, 3]), 1, "stack underflow");
     bad(&prog(&[&lit[..], &[SPLIT, 0]].concat()), 1, "a split into no items");
     // a swap with itself is a no-op, a concatenation of nothing is empty
@@ -2937,15 +2955,20 @@ fn declared_sizes_past_the_bytes() {
         .unwrap()
     };
     for len in big {
-        // a Patch of the source "noise" by a patch of 900 bytes, its length declared as `len`
-        let mut d = vec![1, 0, 0, 0, SLICE, 0, 0];
+        // a PatchSlice of the source "noise" by a patch of 900 bytes (of a block stored as it
+        // is), its length declared as `len`
+        let mut d = vec![2, 0, 0, 0, 0, SLICE, 0, 0];
         varint::put(&mut d, 1000);
-        d.extend_from_slice(&[LITERAL]);
+        d.extend_from_slice(&[PATCH, 1, 1, 0]);
         varint::put(&mut d, patch.len() as u64);
-        d.extend_from_slice(&patch);
-        d.push(PATCH);
         varint::put(&mut d, len);
-        let c = formula(&d, &[&noise]);
+        let c = formula(&d, &[&noise, &patch]);
+        // (of the right length, the patch's output)
+        if len == 1 << 36 {
+            let mut right = d[..d.len() - varint::len(len)].to_vec();
+            varint::put(&mut right, 900);
+            assert_eq!(decode(&formula(&right, &[&noise, &patch]), &n).unwrap(), noise[..900]);
+        }
         let r = verdict(&c, &format!("a patch of {len} bytes"));
         assert!(matches!(r, Err(Failure::Invalid(_) | Failure::Resource(_))), "patch {len}: {r:?}");
         // an application's outputs of those sizes, and one of them among others

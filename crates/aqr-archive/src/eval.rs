@@ -79,6 +79,10 @@ enum Op<'p, 'a> {
     Patch(Val, Val, u64),
 }
 
+/// The patch of an empty output, a raw block of no bytes and the final one: what a dropped
+/// value is patched with, made as the source of a patch whose output is part of nothing.
+static EMPTY_PATCH: [u8; 3] = [1, 0, 0];
+
 /// A program as a graph of its values.
 struct Graph<'p, 'a> {
     ops: Vec<Op<'p, 'a>>,
@@ -98,9 +102,16 @@ impl<'p, 'a> Graph<'p, 'a> {
     fn of(p: &'p Program<'a>, blocks: &dyn Blocks) -> Decoded<Self> {
         let mut g = Graph { ops: Vec::new(), lens: Vec::new(), fans: 0, sums: HashMap::new(), roots: Vec::new() };
         let mut stack: Vec<Val> = Vec::new();
+        // (each value dropped as the source of a patch of no bytes, made before the first output)
+        let mut dropped: Vec<Val> = Vec::new();
         for insn in &p.insns {
             match *insn {
                 Insn::Nop | Insn::Concat(1) => {}
+                Insn::Drop => {
+                    let x = stack.pop().unwrap();
+                    let empty = g.push(Op::Literal(&EMPTY_PATCH), EMPTY_PATCH.len() as u64);
+                    dropped.push(g.push(Op::Patch(x, empty, 0), 0));
+                }
                 Insn::Literal(l) => stack.push(g.push(Op::Literal(l), l.len() as u64)),
                 Insn::Swap(depth) => {
                     let top = stack.len() - 1;
@@ -179,6 +190,16 @@ impl<'p, 'a> Graph<'p, 'a> {
                 }
                 Insn::Checksum(sum) => g.sums.entry(*stack.last().unwrap()).or_default().push(sum),
             }
+        }
+        // (the first output made after what was dropped: the same bytes, its checksums its own)
+        if !dropped.is_empty() {
+            let first = stack[0];
+            dropped.push(first);
+            let w = g.push(Op::Concat(dropped), g.len(first));
+            if let Some(sums) = g.sums.remove(&first) {
+                g.sums.insert(w, sums);
+            }
+            stack[0] = w;
         }
         g.roots = stack;
         Ok(g)
@@ -1430,8 +1451,7 @@ pub(super) fn hashed(
         let made: Vec<Option<Vec<Ch>>> = match *op {
             Op::Literal(l) => vec![Some(vec![Ch::of(l)])],
             Op::Slice { .. } => vec![Some(vec![sliced[&n]])],
-            // (a Patch of no bytes, whatever its source: a part of a value dropped, its bytes told by
-            // the value's other parts)
+            // (a patch of no bytes, whatever its source: a value dropped, no part of any output)
             Op::Patch(_, _, 0) => vec![Some(Vec::new())],
             Op::Absent | Op::Patch(..) => vec![None],
             Op::Concat(ref items) => {
@@ -1934,6 +1954,11 @@ impl<'f> Graph<'f, 'f> {
             Node::Patch(p) => {
                 let (source, patch) = (self.node(f, &p.source, outputs)?, self.node(f, &p.patch, outputs)?);
                 self.push(Op::Patch(source, patch, p.len), p.len)
+            }
+            Node::Drop(n) => {
+                let x = self.node(f, n, outputs)?;
+                let empty = self.push(Op::Literal(&EMPTY_PATCH), EMPTY_PATCH.len() as u64);
+                self.push(Op::Patch(x, empty, 0), 0)
             }
             // (chosen before the formula is evaluated: [`aqr_formula::Formula::resolve`])
             Node::Either(_) => return Err(Error::new("an alternative not resolved")),

@@ -28,6 +28,7 @@ pub(crate) fn how_of(level: Level, class: &str, kind: Kind) -> How {
         });
     match kind {
         Kind::Compressed => How::Light,
+        Kind::Patch => How::Stored,
         _ if from && class == TOGETHER => How::Dense(TOGETHER_LEVEL.get()),
         _ if dense => How::Dense(at.expect("a dense level")),
         _ => How::Usual,
@@ -88,16 +89,27 @@ impl Emit<'_> {
                 // (before a part taking an output, the items so far put together as a counter
                 // of base [`FOLD`] counts, so that the Swaps bringing the output up pass few
                 // items of each concatenation open, and each byte is copied into few
-                // concatenations: a concatenation of concatenations is the same)
+                // concatenations: a concatenation of concatenations is the same; a part
+                // dropped is no item of it)
                 let mut levels: Vec<u32> = Vec::new();
                 for n in ns {
                     if takes_output(n) {
                         self.fold(&mut levels);
                     }
-                    self.node(n);
-                    levels.push(0);
+                    match n {
+                        Node::Drop(d) => self.dropped(d),
+                        n => {
+                            self.node(n);
+                            levels.push(0);
+                        }
+                    }
                 }
                 self.concat(CONCAT, levels.len());
+            }
+            // (no bytes, outside a concatenation: an empty one)
+            Node::Drop(d) => {
+                self.dropped(d);
+                self.concat(CONCAT, 0);
             }
             Node::Pack(ns) => {
                 ns.iter().for_each(|n| self.node(n));
@@ -145,14 +157,42 @@ impl Emit<'_> {
             }
             Node::Patch(p) => {
                 self.node(&p.source);
-                self.node(&p.patch);
-                self.out.push(PATCH);
-                varint::put(self.out, p.len);
-                self.stack.truncate(self.stack.len() - 2);
-                self.stack.push(None);
+                self.patch(&p.patch, p.len);
             }
             Node::Either(_) => unreachable!("an alternative not resolved, refused by formula_data"),
         }
+    }
+
+    /// The instructions making node `n` and dropping it (a Drop instruction).
+    fn dropped(&mut self, n: &Node) {
+        self.node(n);
+        self.out.push(DROP);
+        self.stack.pop();
+    }
+
+    /// The PatchSlice instruction of `patch` (slices of streams of blocks stored as they are:
+    /// [`check_patches`]) making `len` bytes against the item at the top.
+    fn patch(&mut self, patch: &Node, len: u64) {
+        let parts = match patch {
+            Node::Concat(ns) => &ns[..],
+            n => std::slice::from_ref(n),
+        };
+        let mut slices = Vec::new();
+        for n in parts {
+            let &Node::Slice { stream, start, len: n @ 1.. } = n else { continue };
+            for (k, at, n) in slice_blocks(start, n) {
+                slices.push((self.ordinals[stream][k as usize].expect("a patch's block listed"), at, n));
+            }
+        }
+        self.out.push(PATCH);
+        varint::put(self.out, slices.len() as u64);
+        for (o, at, n) in slices {
+            [o, at, n].into_iter().for_each(|x| varint::put(self.out, x));
+        }
+        varint::put(self.out, len);
+        // (the source taken, the output pushed)
+        self.stack.pop();
+        self.stack.push(None);
     }
 
     /// Puts the item at the top, the `k`-th output of a formula block of several, in its place
@@ -196,12 +236,12 @@ impl Emit<'_> {
 
     /// The instructions pushing the outputs of `s`, the `i`-th application of several outputs.
     pub(crate) fn shared(&mut self, i: usize, s: &aqr_formula::Shared) {
-        s.inputs().iter().for_each(|n| self.node(n));
-        if let aqr_formula::Of::Patch { len, .. } = s.of {
-            self.out.push(PATCH);
-            varint::put(self.out, len);
-            self.stack.truncate(self.stack.len() - 2);
-            self.stack.push(None);
+        match &s.of {
+            aqr_formula::Of::Patch { inputs: [source, patch], len } => {
+                self.node(source);
+                self.patch(patch, *len);
+            }
+            _ => s.inputs().iter().for_each(|n| self.node(n)),
         }
         if let Some(a) = s.apply().filter(|_| !s.split) {
             self.apply(a, &s.sizes);
@@ -248,6 +288,39 @@ impl Emit<'_> {
     }
 }
 
+/// Whether the patches of `f` are slices of its streams of [`Kind::Patch`] alone (some bytes of
+/// them), the spec's PatchSlice instruction taking a patch from uncompressed non-leaf blocks
+/// only: their blocks are stored as they are ([`How::Stored`]), and never literals.
+pub(crate) fn check_patches(f: &Formula, nodes: &mut dyn Iterator<Item = &Node>) -> Result<()> {
+    let of = |patch: &Node| -> Result<()> {
+        let parts = match patch {
+            Node::Concat(ns) => &ns[..],
+            n => std::slice::from_ref(n),
+        };
+        let fits = |n: &Node| matches!(*n, Node::Slice { stream, .. } if f.streams.get(stream).is_some_and(|s| s.kind == Kind::Patch));
+        if patch.is_empty() || !parts.iter().all(fits) {
+            return Err(Error::new("a patch not of slices of streams of patches"));
+        }
+        Ok(())
+    };
+    for s in &f.shared {
+        if let aqr_formula::Of::Patch { inputs: [_, patch], .. } = &s.of {
+            of(patch)?;
+        }
+    }
+    let mut checked = Ok(());
+    for n in nodes {
+        n.visit(&mut |n| {
+            if let Node::Patch(p) = n
+                && checked.is_ok()
+            {
+                checked = of(&p.patch);
+            }
+        });
+    }
+    checked
+}
+
 /// Items of a level of a concatenation put together at a time ([`Emit::fold`]).
 const FOLD: usize = 8;
 
@@ -259,6 +332,7 @@ fn takes_output(n: &Node) -> bool {
         Node::Concat(ns) | Node::Pack(ns) => ns.iter().any(takes_output),
         Node::Apply(a) => a.inputs.iter().any(takes_output),
         Node::Patch(p) => takes_output(&p.source) || takes_output(&p.patch),
+        Node::Drop(n) => takes_output(n),
         Node::Either(e) => takes_output(&e.kept) || takes_output(&e.made),
     }
 }
@@ -277,7 +351,9 @@ pub fn description_bound(n: &Node) -> usize {
     match n {
         Node::Output { .. } => 1 + 3,
         Node::ModuleBytes(..) | Node::ResourceBytes(_) => 1 + 2 + varint::len(n.len()),
-        Node::Patch(p) => description_bound(&p.source) + description_bound(&p.patch) + 1 + varint::len(p.len),
+        // (the patch's slices as operands, as many as their instructions at most, and their count)
+        Node::Patch(p) => description_bound(&p.source) + description_bound(&p.patch) + 1 + 3 + varint::len(p.len),
+        Node::Drop(n) => description_bound(n) + 1 + 2,
         // (whichever is chosen)
         Node::Either(e) => description_bound(&e.kept).max(description_bound(&e.made)),
         &Node::Slice { start, len, .. } => {

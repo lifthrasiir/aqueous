@@ -78,7 +78,7 @@ impl Formula {
         outputs
     }
 
-    /// Adds the Patch instruction of `patch` against `source` ([`Of::Patch`]), its output split
+    /// Adds the PatchSlice instruction of `patch` against `source` ([`Of::Patch`]), its output split
     /// into outputs of `sizes` bytes, returning them to be placed in the formula, each once.
     pub fn split_patch(&mut self, source: Node, patch: Node, sizes: Vec<u64>) -> Vec<Node> {
         let shared = self.shared.len();
@@ -145,6 +145,7 @@ impl Formula {
                 Node::Concat(ns) | Node::Pack(ns) => ns.iter().for_each(|n| walk(n, content, out)),
                 Node::Apply(a) => apply(a, out),
                 Node::Patch(p) => [&p.source, &p.patch].into_iter().for_each(|n| walk(n, false, out)),
+                Node::Drop(n) => walk(n, false, out),
                 Node::Either(e) => [&e.kept, &e.made].into_iter().for_each(|n| walk(n, content, out)),
                 Node::Output { .. } | Node::ModuleBytes(..) | Node::ResourceBytes(_) => {}
             }
@@ -202,6 +203,7 @@ impl Formula {
                 Node::Concat(ns) | Node::Pack(ns) => ns.iter().for_each(|n| walk(n, depth, out)),
                 Node::Apply(a) => a.inputs.iter().for_each(|n| walk(n, depth, out)),
                 Node::Patch(p) => [&p.source, &p.patch].into_iter().for_each(|n| walk(n, depth, out)),
+                Node::Drop(n) => walk(n, depth, out),
                 Node::Slice { .. } | Node::Output { .. } | Node::ModuleBytes(..) | Node::ResourceBytes(_) => {}
             }
         }
@@ -291,6 +293,7 @@ impl Formula {
                 Node::Pack(ns) => ns.iter_mut().for_each(|n| walk(n, made)),
                 Node::Apply(a) => a.inputs.iter_mut().for_each(|n| walk(n, made)),
                 Node::Patch(p) => [&mut p.source, &mut p.patch].into_iter().for_each(|n| walk(n, made)),
+                Node::Drop(n) => walk(n, made),
                 Node::Slice { .. } | Node::Output { .. } | Node::ModuleBytes(..) | Node::ResourceBytes(_) => {}
             }
         }
@@ -533,7 +536,7 @@ impl Formula {
     /// Puts the streams of each class and kind one after another, in one stream (in the place
     /// of the first): they are alike, and archive smaller together (the archive encoder
     /// compresses each stream on its own). The streams of [`Kind::Compressed`] (mostly stored as
-    /// they are), the contents, those [`Stream::apart`], and those that a slice goes past the end
+    /// they are) and of [`Kind::Patch`] (always), the contents, those [`Stream::apart`], and those that a slice goes past the end
     /// of are left apart. The output is the same.
     pub fn merge_classes(&mut self) {
         self.merge_classes_within(u64::MAX);
@@ -626,7 +629,11 @@ impl Formula {
         visit(&self.root);
         let alike = |i: usize| {
             let s = &self.streams[i];
-            s.kind != Kind::Compressed && (contents || !s.content) && !s.apart && !past[i] && s.data.sunk_in().is_none()
+            !matches!(s.kind, Kind::Compressed | Kind::Patch)
+                && (contents || !s.content)
+                && !s.apart
+                && !past[i]
+                && s.data.sunk_in().is_none()
         };
 
         // the streams longer than half the limit, of each class and kind, cut into pieces of a
@@ -915,7 +922,7 @@ impl Formula {
 /// Indented, a node a line: `slice #stream [start, +len) CLASS` (and the kind of the stream
 /// unless [`Kind::Unknown`] and not [`Stream::content`], with `content` if it is), `concat LEN`, `pack LEN`, `apply MODULE LEN` with the lengths of its
 /// resources and its parameters in hex, `output #SHARED.INDEX LEN`, `patch LEN` (its source then
-/// its patch), `module bytes MODULE LEN`, `resource bytes LEN`, `either LEN sizes MADE KEPT` (what
+/// its patch), `drop` (what it drops), `module bytes MODULE LEN`, `resource bytes LEN`, `either LEN sizes MADE KEPT` (what
 /// is kept, then what is made): first each application of
 /// several outputs, `shared #I MODULE SIZES...` and its inputs, then the root.
 impl fmt::Display for Formula {
@@ -945,6 +952,10 @@ impl fmt::Display for Formula {
                 Node::Patch(p) => {
                     writeln!(f, "patch {}", p.len)?;
                     [&p.source, &p.patch].into_iter().try_for_each(|n| node(fm, n, depth + 1, f))
+                }
+                Node::Drop(n) => {
+                    writeln!(f, "drop")?;
+                    node(fm, n, depth + 1, f)
                 }
                 Node::Either(e) => {
                     writeln!(f, "either {} sizes {} {}", e.len, e.sizes.0, e.sizes.1)?;
