@@ -401,6 +401,7 @@ pub(crate) fn parse(d: &[u8], base: usize, size_hint: u64, metadata: bool, seale
             }
             0x40..=0x4b => {
                 let (data, dict) = dictionary_of(data, ty & 0x08 != 0)?;
+                non_leaf_len_holds(data, ty & 0x0c != 0)?;
                 b.non_leaf.push(NonLeaf::data(data, ty & 0x0c != 0, dict));
                 b.non_leaf_at.push(at);
                 b.sizes.non_leaf.push(size);
@@ -640,6 +641,18 @@ fn zstd_fields(d: &[u8], end: usize) -> Decoded<(u8, &[u8], u64)> {
 pub(crate) fn decoded_len(d: &[u8], zstd: bool) -> Decoded<u64> {
     let end = d.len().checked_sub(8).ok_or_else(|| Failure::Invalid("truncated".into()))?;
     if zstd { Ok(zstd_fields(d, end)?.2) } else { Ok(end as u64) }
+}
+
+/// The most bytes the stored content of a non-leaf data block has (spec, D39).
+pub(crate) const NON_LEAF_MAX: u64 = 1 << 27;
+
+/// Whether `d`, the data of a non-leaf data block (Zstandard data where `zstd`), is of
+/// [`NON_LEAF_MAX`] bytes of content at most, as it declares it.
+pub(crate) fn non_leaf_len_holds(d: &[u8], zstd: bool) -> Decoded<()> {
+    if decoded_len(d, zstd)? > NON_LEAF_MAX {
+        return invalid("a non-leaf data block of more than 128 MiB");
+    }
+    Ok(())
 }
 
 /// [`decoded_with`] of the first `want` bytes alone, where the data is longer: decompressed only

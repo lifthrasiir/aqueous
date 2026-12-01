@@ -1,0 +1,33 @@
+# A non-leaf data block of 2^27 + 131072 bytes (1025 RLE blocks of zeros): over 128 MiB.
+{
+  "title": "A non-leaf data block over 128 MiB",
+  "spec": ["#D39"],
+  "archive": {
+    "header_magic": "HEADER_MAGIC",
+    "blocks": [
+      80001(["@f", {"type": 0x70, "data": {"formula_data": {
+        "compression_params": {"window_descriptor": 0},
+        "data": {"decoded": {
+          "block_ordinal_deltas": [0],
+          "instructions": [
+            {"opcode": "Slice", "slice_block": 0, "slice_start": 0, "slice_length": 1},
+          ],
+        }},
+      }}}]),
+      # Zstandard, u16: 0100 01 01
+      {"type": 0x45, "data": {"compressed_data": {
+        "original_size_delta": 134344700,
+        "compression_params": {"window_descriptor": 0x50},
+        "data": 80003("data/zeros-rle-1025-blocks.bin"),
+        "checksum": h'1e17097aecdb94e0',
+      }}},
+      80001(["@m", {"type": 0x10, "data": {"uncompressed_data": {"data": {
+        "entry_parents": [],
+        "file_params": [{"file_offset": ["@f", "@m"]}],
+        "entries": [{"entry_name": "a", "original_size": undefined}],
+      }}}}]),
+    ],
+    "footer_magic": "FOOTER_MAGIC",
+  },
+  "interpreted": "invalid",
+}

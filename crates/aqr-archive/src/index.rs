@@ -20,8 +20,8 @@ use super::tree::{self, Read, Status, Tree};
 use super::{
     BlockSizes, Blocks, ContentRef, Counts, DATA_POINTER, Decoded, Failure, HEADER_MAGIC, Import, LeafBlock, ModuleSrc,
     NonLeaf, Payload, Pointer, Resource, SIZE_HINT, Segmented, critical, decoded, decoded_with, defined, dict,
-    import_type, imports_of, invalid, leb, module_of_decoded, opened, pointed_size_holds, pointer_fields, resource,
-    tree_of,
+    import_type, imports_of, invalid, leb, module_of_decoded, non_leaf_len_holds, opened, pointed_size_holds,
+    pointer_fields, resource, tree_of,
 };
 
 /// A segment's blocks as its metadata block tells where they are.
@@ -547,6 +547,7 @@ impl<'c> Index<'c> {
                 0x40..=0x4b => {
                     let seg = r.segments[s].clone();
                     let (data, dict) = self.dictionary_of(&seg, at, data, ty & 0x08 != 0, &mut r.aux)?;
+                    non_leaf_len_holds(data, ty & 0x0c != 0)?;
                     r.items.insert((at, 0), NonLeaf::data(data, ty & 0x0c != 0, dict));
                     n += 1;
                 }

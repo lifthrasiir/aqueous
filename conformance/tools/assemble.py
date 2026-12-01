@@ -564,8 +564,8 @@ class Assembler:
 
     def zstd(self, w, v, enc, wd):
         """Writes Zstandard blocks, returning their decoded data (None if not known)."""
-        if is_raw(v):
-            w.put(raw_bytes(v))
+        if is_raw(v) or (isinstance(v, Tag) and v.tag == EXT):
+            w.put(self.bytes_of(v, "data"))
             return None
         if isinstance(v, Map):
             if wd is None:

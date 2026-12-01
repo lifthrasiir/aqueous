@@ -4206,6 +4206,21 @@ with [=compression_method=] and [=checksum_method=] determined as above.
 <a class=req id=D17 href=#D17>D17</a>The [=stored content=] of a data block of these types, whether a [=leaf block=] or not,
 is the [=decoded data=] of its [=dblock/compressed_data=] or [=dblock/uncompressed_data=].
 
+<a class=req id=D39 href=#D39>D39</a>The [=stored content=] of a non-leaf data block MUST be at most 2<sup>27</sup> bytes (128 MiB) long,
+or an [=invalid archive=] failure occurs.
+Its length, the [=cdata/original_size=] of [=dblock/compressed_data=] or the length of [=dblock/uncompressed_data=],
+is known before anything is decoded ([[#shared-external-structure]]).
+
+<div class=note>
+  2<sup>27</sup> bytes is also the largest `Window_Size` every decompressor supports ([[#zstandard-compression-method]]),
+  so a longer block would gain little from being a single unit of decompression,
+  while a decompressor has to hold the whole of a block that a formula slices from its end.
+  The limit also bounds what a single [=referenced item=], [=pointed content=] or [[#insn-patch|Patch]] source
+  costs a decompressor to decode and hash, however many times it is referenced.
+  A leaf data block has no such limit:
+  it is never referenced by a formula, and an uncompressed one can be read in place, e.g. by mapping it into memory.
+</div>
+
 A compressed block is a single unit of decompression:
 reading any part of its content requires decompressing it from the beginning.
 Content larger than a desired unit of random access is split into multiple blocks:

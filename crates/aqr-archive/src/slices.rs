@@ -13,6 +13,9 @@ pub const BLOCK: usize = 128 << 20;
 #[cfg(test)]
 pub const BLOCK: usize = 1 << 20;
 
+// (the spec's limit, D39)
+const _: () = assert!(BLOCK as u64 <= NON_LEAF_MAX);
+
 /// Non-leaf blocks of a stream of `len` bytes (one at least).
 pub(crate) fn blocks_in(len: usize) -> u64 {
     len.div_ceil(BLOCK).max(1) as u64

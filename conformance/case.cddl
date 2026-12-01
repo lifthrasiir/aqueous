@@ -127,7 +127,7 @@ zstd-params = { "window_descriptor": num }
 
 ; Zstandard blocks (#zstandard-compression-method). `decoded` stores D as raw blocks, each of
 ; Block_Maximum_Size but the last: the same bytes whatever the encoder.
-zstd-data<D> = { "decoded": D } / [+ zstd-block] / rawb
+zstd-data<D> = { "decoded": D } / [+ zstd-block] / rawb / ext   ; ext: the blocks, of a file
 
 zstd-block = {
   "block_type": "Raw_Block" / "RLE_Block" / "Compressed_Block" / "Reserved",
