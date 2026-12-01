@@ -26,6 +26,9 @@ pub struct Sender(u32);
 #[derive(Clone, Copy, Debug)]
 pub struct Receiver(u32);
 
+// (handles: numbers of the host's channels, no pointers)
+crate::flat!(Sender, Receiver);
+
 /// A channel holding up to `cap` messages (at least one).
 pub fn channel(cap: usize) -> (Sender, Receiver) {
     let c = crate::sys::chan(u32::try_from(cap.max(1)).unwrap_or(u32::MAX >> 1));

@@ -241,6 +241,8 @@ pub struct Limits {
     pub result: u64,
 }
 
+aqr_api::flat!(Limits);
+
 impl Limits {
     /// The most bytes of a message from the instance to a stripe's task: a byte for its kind, the
     /// side piece and the stripe's, each with its two lengths (five bytes each at most).

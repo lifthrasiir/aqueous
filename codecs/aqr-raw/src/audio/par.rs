@@ -530,6 +530,8 @@ pub mod apart {
         pub out: usize,
     }
 
+    aqr_api::flat!(Rooms);
+
     impl Rooms {
         /// Bytes of a message of the stages.
         pub fn item(&self) -> usize {
@@ -623,32 +625,41 @@ pub mod apart {
         }
     }
 
-    /// Runs the pipeline: spawns the LMS task and `workers` workers, each made by `work` (which
-    /// writes what it makes of each item after the byte of the last), then runs `body` on the
-    /// instance with the ends of the channels, once the tasks are spawned: what it makes before
-    /// the tasks do not copy. Gives what `body` gives, after the tasks have ended.
-    pub fn run<W: FnMut(&Item<'_>, &mut Vec<u8>), R>(
-        workers: usize,
+    /// What the tasks of the pipeline read: its channels and the data of its workers.
+    struct Pipeline<'a, D, W> {
         rooms: Rooms,
-        work: impl Fn() -> W + Sync,
-        body: impl FnOnce(Link<'_>) -> R,
-    ) -> R {
-        let workers = workers.clamp(1, 64);
+        c2: (Sender, Receiver),
+        c3: &'a [(Sender, Receiver)],
+        c4: &'a [(Sender, Receiver)],
+        data: &'a D,
+        work: fn(&D) -> W,
+    }
+
+    // SAFETY: its slices of channels' ends, which hold no pointer, and its data
+    unsafe impl<D: aqr_api::region::Region, W> aqr_api::region::Region for Pipeline<'_, D, W> {
+        fn indirect(&self, r: &mut aqr_api::region::Regions) {
+            r.of(self.c3);
+            r.of(self.c4);
+            r.of(self.data);
+        }
+    }
+
+    /// Task `i` of the pipeline: the LMS stage (0), or a worker.
+    fn stage<D, W: FnMut(&Item<'_>, &mut Vec<u8>)>(q: &Pipeline<'_, D, W>, i: usize, _: &mut Vec<u8>) {
+        let rooms = q.rooms;
+        let workers = q.c3.len();
         let (item, frame) = (rooms.item(), || msg::frame_with(rooms.channels, rooms.block, rooms.parts));
-        let c2 = chan::channel(CAP);
-        let c3: Vec<_> = (0..workers).map(|_| chan::channel(CAP)).collect();
-        let c4: Vec<_> = (0..workers).map(|_| chan::channel(CAP)).collect();
-        let task = |i: usize, _: &mut Vec<u8>| match i {
+        match i {
             0 => {
                 let mut ld = LmsDecoder::default();
                 let (mut rx, mut tx, mut f) = (Vec::with_capacity(item), Vec::with_capacity(item), frame());
                 let (mut k, mut done) = (0, false);
-                while c2.1.recv_into(&mut rx) {
+                while q.c2.1.recv_into(&mut rx) {
                     if done {
                         continue;
                     }
                     done = rx[0] != 0;
-                    let to = &c3[k % workers].0;
+                    let to = &q.c3[k % workers].0;
                     k += 1;
                     if rx[1] != FRAME {
                         to.send(&rx);
@@ -663,14 +674,14 @@ pub mod apart {
                     msg::put_frame(&f, true, &mut tx);
                     to.send(&tx);
                 }
-                c3.iter().for_each(|c| c.0.close());
+                q.c3.iter().for_each(|c| c.0.close());
             }
             _ => {
                 let j = i - 1;
                 let (mut rx, mut f) = (Vec::with_capacity(item), frame());
-                let mut w = work();
+                let mut w = (q.work)(q.data);
                 let mut tx = Vec::with_capacity(rooms.out);
-                while c3[j].1.recv_into(&mut rx) {
+                while q.c3[j].1.recv_into(&mut rx) {
                     tx.clear();
                     tx.push(rx[0]);
                     match rx[1] {
@@ -690,13 +701,31 @@ pub mod apart {
                         ERR => w(&Item::Err(Error("(in a task)")), &mut tx),
                         _ => tx.push(END),
                     }
-                    c4[j].0.send(&tx);
+                    q.c4[j].0.send(&tx);
                 }
-                c4[j].0.close();
+                q.c4[j].0.close();
             }
-        };
-        // SAFETY: dropped below, before `task` goes
-        let tasks = unsafe { aqr_api::task::spawn_gang(0, 1 + workers, &task) };
+        }
+    }
+
+    /// Runs the pipeline: spawns the LMS task and `workers` workers, each made by `work` (which
+    /// writes what it makes of each item after the byte of the last), then runs `body` on the
+    /// instance with the ends of the channels, once the tasks are spawned: what it makes before
+    /// the tasks do not copy. Gives what `body` gives, after the tasks have ended.
+    pub fn run<D: aqr_api::region::Region + Sync, W: FnMut(&Item<'_>, &mut Vec<u8>), R>(
+        workers: usize,
+        rooms: Rooms,
+        data: &D,
+        work: fn(&D) -> W,
+        body: impl FnOnce(Link<'_>) -> R,
+    ) -> R {
+        let workers = workers.clamp(1, 64);
+        let c2 = chan::channel(CAP);
+        let c3: Vec<_> = (0..workers).map(|_| chan::channel(CAP)).collect();
+        let c4: Vec<_> = (0..workers).map(|_| chan::channel(CAP)).collect();
+        let q = Pipeline { rooms, c2, c3: &c3, c4: &c4, data, work };
+        // SAFETY: dropped below, before `q` goes
+        let tasks = unsafe { aqr_api::task::spawn_gang_with(0, 1 + workers, &q, stage) };
         let r = body(Link { tx: c2.0, rx: &c4, rooms, closed: false });
         drop(tasks);
         r

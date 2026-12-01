@@ -77,6 +77,8 @@ pub struct Room {
     pub frame: usize,
 }
 
+aqr_api::flat!(Room);
+
 impl Room {
     /// What the WebAssembly pipeline (`par::apart`) takes of it: a subframe's partitions are
     /// as many as its samples at most (and 2^15), and a worker's message is a frame's bytes,
@@ -731,7 +733,9 @@ pub fn decode_part(
     ] = inputs;
     // (a frame whose long codes take more than its room cannot be of it)
     let budget = 8 * room.frame as u64;
-    let work = || {
+    // (what a worker reads: the room and the budget)
+    let work = |d: &(Room, u64)| {
+        let (room, budget) = *d;
         let mut w = bits::FastWriter::with_capacity(room.writer());
         move |it: &Item<'_>, tx: &mut Vec<u8>| match it {
             Item::Frame(f) => {
@@ -753,7 +757,7 @@ pub fn decode_part(
         }
     };
     let rooms = room.rooms();
-    par::apart::run(workers, rooms, work, |link| {
+    par::apart::run(workers, rooms, &(room, budget), work, |link| {
         let mut written = 0u64;
         let si = copy_prefix(&mut Slide::new(prefix, PIECE), out, &mut written)?;
         let t = tables().ok_or(Error("tables"))?;

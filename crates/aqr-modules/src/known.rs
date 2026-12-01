@@ -282,7 +282,7 @@ pub static KNOWN: &[Known] = &[
     Known {
         name: "flac-recons",
         version: 5,
-        sha512_256: hex("cf4febb22b08058d51f407b897a573c0fb5c43c1a939bfd04aa9af4947448cb4"),
+        sha512_256: hex("583f383451504143c199f8b677ffe5b1b9437a8e931e54f5894a1b4a47e61c6d"),
         block: include_bytes!("../wasm/flac-recons.block"),
     },
     Known {
@@ -450,7 +450,7 @@ pub static KNOWN: &[Known] = &[
     Known {
         name: "pcm-recons",
         version: 2,
-        sha512_256: hex("777314db607b6344c51dadb09dcddfb0f161a402a9c69fa25e87096337820e67"),
+        sha512_256: hex("a6eac45e7d7eec54fb55e3f1083bc9e2c4db6de731db3ad16818805188f0cf3c"),
         block: include_bytes!("../wasm/pcm-recons.block"),
     },
     Known {
@@ -498,7 +498,7 @@ pub static KNOWN: &[Known] = &[
     Known {
         name: "prores-recons",
         version: 3,
-        sha512_256: hex("a21bdb30c82d5933d099ff2a0a66c18a91102f3ddf47bc2f7fbc0179750d26f8"),
+        sha512_256: hex("00f9cd022b86b4af3e617782e417c59188ba63c83e9106049157d5b884b6c9e5"),
         block: include_bytes!("../wasm/prores-recons.block"),
     },
     Known {

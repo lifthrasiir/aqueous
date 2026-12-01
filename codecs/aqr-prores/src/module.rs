@@ -131,12 +131,30 @@ fn part(params_len: u64, lens: [u64; 3], size: u64) -> Result<()> {
     let k = l.stripes as usize;
     let to: Vec<(Sender, Receiver)> = (0..k).map(|_| chan::channel(DEPTH)).collect();
     let from: Vec<(Sender, Receiver)> = (0..k).map(|_| chan::channel(DEPTH)).collect();
-    let task = |i: usize, _: &mut Vec<u8>| run_stripe(&l, i, to[i].1, from[i].0);
-    // SAFETY: dropped below, before `task` goes
-    let tasks = unsafe { aqr_api::task::spawn_gang(0, k, &task) };
+    // (what the tasks read: the limits and their channels' ends)
+    let q = Gang { l: &l, to: &to, from: &from };
+    // SAFETY: dropped below, before `q` goes
+    let tasks =
+        unsafe { aqr_api::task::spawn_gang_with(0, k, &q, |q, i, _| run_stripe(q.l, i, q.to[i].1, q.from[i].0)) };
     let r = drive(&l, lens, size, &to, &from);
     drop(tasks);
     r
+}
+
+/// What the tasks of the stripes read: the limits, and the channels to and from the tasks.
+struct Gang<'a> {
+    l: &'a Limits,
+    to: &'a [(Sender, Receiver)],
+    from: &'a [(Sender, Receiver)],
+}
+
+// SAFETY: its references and slices, of values of no pointers
+unsafe impl aqr_api::region::Region for Gang<'_> {
+    fn indirect(&self, r: &mut aqr_api::region::Regions) {
+        r.of(self.l);
+        r.of(self.to);
+        r.of(self.from);
+    }
 }
 
 /// The task of stripe `s`: messages from the instance, a result sent back for each frame

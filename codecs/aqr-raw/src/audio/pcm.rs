@@ -48,6 +48,8 @@ pub struct Format {
     pub unsigned: bool,
 }
 
+aqr_api::flat!(Format);
+
 impl Format {
     pub fn valid(&self) -> bool {
         (1..=frame::MAX_CHANNELS).contains(&self.channels) && (1..=4).contains(&self.bytes)
@@ -773,7 +775,10 @@ pub fn decode_part(
     let nframes = (len / frame_bytes as u64) as usize;
     let rooms = rooms(fmt, nframes);
     let [(hdr, _), (sub, _), (warm, _), (words, words_len), (raw0, raw0_len), (raw1, raw1_len)] = inputs;
-    let work = || {
+    // (what a worker reads: the format and the rooms)
+    let work = |d: &(Format, par::apart::Rooms)| {
+        let (fmt, rooms) = *d;
+        let frame_bytes = fmt.frame_bytes();
         let mut ch = scratch(fmt.channels, rooms.block);
         move |it: &Item<'_>, tx: &mut Vec<u8>| match it {
             Item::Frame(f) => {
@@ -785,7 +790,7 @@ pub fn decode_part(
             _ => tx.push(ERR),
         }
     };
-    par::apart::run(workers, rooms, work, |link| {
+    par::apart::run(workers, rooms, &(fmt, rooms), work, |link| {
         let t = tables().ok_or(Error("tables"))?;
         let max = rooms.block * fmt.channels;
         let errors = ResStream::new(&t, words, words_len, [(raw0, raw0_len), (raw1, raw1_len)], max)?;
