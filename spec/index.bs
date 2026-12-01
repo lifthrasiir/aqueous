@@ -4246,6 +4246,9 @@ and it uses no dictionary of its own.
       <td><dfn>pointer_ordinal</dfn>
       <td>[=leb128=]
     <tr>
+      <td><dfn>pointer_size</dfn>
+      <td>[=leb128=]
+    <tr>
       <td><dfn>pointer_checksum</dfn>
       <td>[=u64le=]
   </tbody>
@@ -4257,6 +4260,9 @@ Every segment counts, including one without [=content blocks=].
 <a class=req id=D26 href=#D26>D26</a>[=pointer/pointer_ordinal=] is the <em>0-based</em> ordinal of a [=non-leaf item=] within that segment,
 among all non-leaf items supplied by its non-leaf blocks in the order of appearance,
 i.e. the ordinals by which formula blocks of that segment refer to non-leaf items ([[#formula-data]]).
+[=pointer/pointer_size=] is the length of the [=pointed content=],
+so that the length of every non-leaf item is known without reading a preceding segment,
+and what resolving the pointer costs is bounded by the pointer itself.
 
 To <dfn>resolve a data pointer block</dfn> |pointer| in a [=segment=] |segment|:
 
@@ -4268,6 +4274,7 @@ To <dfn>resolve a data pointer block</dfn> |pointer| in a [=segment=] |segment|:
         not by another data pointer block or an [[#import-block|import block]].
     4. <a class=req id=D31 href=#D31>D31</a>Let |content| be the [=stored content=] of |block|,
         decoded with the dictionary block at its [=dblock/dictionary_index=] within |target| if it uses one.
+        <a class=req id=D38 href=#D38>D38</a>The length of |content| MUST be |pointer|.[=pointer/pointer_size=].
     5. <a class=req id=D32 href=#D32>D32</a>The [[#xxh64-checksum-method|XXH64]] checksum of |content| MUST be equal to |pointer|.[=pointer/pointer_checksum=].
     6. Return |content| as the <dfn>pointed content</dfn> of |pointer|.
 </ol>

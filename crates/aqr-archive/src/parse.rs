@@ -143,6 +143,7 @@ pub(crate) struct Pointer {
     pub(crate) segment: usize,
     pub(crate) back: u64,
     pub(crate) ordinal: u64,
+    pub(crate) size: u64,
     pub(crate) sum: u64,
 }
 
@@ -227,14 +228,23 @@ pub(crate) fn imported_holds(i: &Import, content: &[u8]) -> Decoded<()> {
     Ok(())
 }
 
-/// The fields of a data pointer block of data `d`: segments back, ordinal, checksum.
-pub(crate) fn pointer_fields(d: &[u8]) -> Decoded<(u64, u64, u64)> {
+/// The fields of a data pointer block of data `d`: segments back, ordinal, size and checksum.
+pub(crate) fn pointer_fields(d: &[u8]) -> Decoded<(u64, u64, u64, u64)> {
     let mut at = 0;
-    let (back, ordinal) = (leb(d, &mut at)?, leb(d, &mut at)?);
+    let (back, ordinal, size) = (leb(d, &mut at)?, leb(d, &mut at)?, leb(d, &mut at)?);
     match d.get(at..) {
-        Some(sum) if sum.len() == 8 => Ok((back, ordinal, u64::from_le_bytes(sum.try_into().unwrap()))),
+        Some(sum) if sum.len() == 8 => Ok((back, ordinal, size, u64::from_le_bytes(sum.try_into().unwrap()))),
         _ => invalid("a data pointer block not of its fields alone"),
     }
+}
+
+/// Whether non-leaf item `t`, the one a data pointer block of `size` points to, is of a data
+/// block whose content is of that size (D38, as its data declares it).
+pub(crate) fn pointed_size_holds(t: &NonLeaf, size: u64) -> Decoded<()> {
+    if decoded_len(t.data, t.zstd)? != size {
+        return invalid("a data pointer block of another size than the block it points to");
+    }
+    Ok(())
 }
 
 /// Whether `d`, the data of a non-leaf data block as it is in the archive (with its checksum at
@@ -270,6 +280,7 @@ pub(crate) fn resolve_pointers(b: &mut Blocks) -> Decoded<()> {
         if t.import.is_some() {
             return invalid("a data pointer block to an import");
         }
+        pointed_size_holds(&t, p.size)?;
         b.non_leaf[i] = NonLeaf { pointer: Some(p), ..t };
     }
     Ok(())
@@ -396,12 +407,12 @@ pub(crate) fn parse(d: &[u8], base: usize, size_hint: u64, metadata: bool, seale
             }
             // a data pointer block, resolved once the segments before it are all parsed
             DATA_POINTER => {
-                let (back, ordinal, sum) = pointer_fields(data)?;
+                let (back, ordinal, size, sum) = pointer_fields(data)?;
                 if !pointed.insert((back, ordinal)) {
                     return invalid("two data pointer blocks of a segment to the same item");
                 }
                 let segment = b.segments.len();
-                let p = Pointer { segment, back, ordinal, sum };
+                let p = Pointer { segment, back, ordinal, size, sum };
                 b.non_leaf.push(NonLeaf { pointer: Some(p), ..NonLeaf::data(&[], false, None) });
                 b.non_leaf_at.push(at);
                 b.sizes.non_leaf.push(size);
@@ -600,11 +611,39 @@ pub(crate) fn decoded_with(d: &[u8], zstd: bool, checked: bool, dict: Option<&di
     decoded_upto(d, zstd, checked, dict, u64::MAX)
 }
 
-/// [`decoded_with`] of the first `want` bytes alone, where the data is longer: decompressed only
-/// as far as those, its checksum (of all of it) not checked then (spec, "Partial access").
 /// The most bytes a Zstandard block makes (RFC 8878, `Block_Maximum_Size`).
 const ZSTD_BLOCK_MAX: u64 = 128 << 10;
 
+/// The fields of Zstandard data `d` (its checksum, if any, from `end` on): the window
+/// descriptor, the blocks and the size they make, as the data declares it.
+fn zstd_fields(d: &[u8], end: usize) -> Decoded<(u8, &[u8], u64)> {
+    let mut at = 0;
+    // the original size by how much longer it is, or `0` then by how much shorter
+    let delta = leb(d, &mut at)?;
+    let shrink = if delta == 0 { leb(d, &mut at)? } else { 0 };
+    let &window = d.get(at).filter(|_| at < end).ok_or_else(|| Failure::Invalid("truncated".into()))?;
+    let blocks = &d[at + 1..end];
+    let size = (blocks.len() as u64)
+        .checked_add(delta)
+        .and_then(|n| n.checked_sub(shrink))
+        .ok_or_else(|| Failure::Invalid("bad size".into()))?;
+    // (each block making any bytes takes 4 at least, its header and one, and makes 128 KiB at
+    // most, RFC 8878's Block_Maximum_Size: more declared is invalid, not reserved)
+    if size > (blocks.len() as u64 / 4 + 1).saturating_mul(ZSTD_BLOCK_MAX) {
+        return invalid("a size declared beyond what its Zstandard blocks make");
+    }
+    Ok((window, blocks, size))
+}
+
+/// The length of the decoded data of checksummed data `d` (Zstandard data where `zstd`), as it
+/// declares it: nothing decoded.
+pub(crate) fn decoded_len(d: &[u8], zstd: bool) -> Decoded<u64> {
+    let end = d.len().checked_sub(8).ok_or_else(|| Failure::Invalid("truncated".into()))?;
+    if zstd { Ok(zstd_fields(d, end)?.2) } else { Ok(end as u64) }
+}
+
+/// [`decoded_with`] of the first `want` bytes alone, where the data is longer: decompressed only
+/// as far as those, its checksum (of all of it) not checked then (spec, "Partial access").
 pub(crate) fn decoded_upto(
     d: &[u8],
     zstd: bool,
@@ -614,21 +653,7 @@ pub(crate) fn decoded_upto(
 ) -> Decoded<Vec<u8>> {
     let end = d.len().checked_sub(if checked { 8 } else { 0 }).ok_or_else(|| Failure::Invalid("truncated".into()))?;
     let (out, whole) = if zstd {
-        let mut at = 0;
-        // the original size by how much longer it is, or `0` then by how much shorter
-        let delta = leb(d, &mut at)?;
-        let shrink = if delta == 0 { leb(d, &mut at)? } else { 0 };
-        let &window = d.get(at).filter(|_| at < end).ok_or_else(|| Failure::Invalid("truncated".into()))?;
-        let blocks = &d[at + 1..end];
-        let size = (blocks.len() as u64)
-            .checked_add(delta)
-            .and_then(|n| n.checked_sub(shrink))
-            .ok_or_else(|| Failure::Invalid("bad size".into()))?;
-        // (each block making any bytes takes 4 at least, its header and one, and makes 128 KiB
-        // at most, RFC 8878's Block_Maximum_Size: more declared is invalid, not reserved)
-        if size > (blocks.len() as u64 / 4 + 1).saturating_mul(ZSTD_BLOCK_MAX) {
-            return invalid("a size declared beyond what its Zstandard blocks make");
-        }
+        let (window, blocks, size) = zstd_fields(d, end)?;
         (unzstd(window, blocks, size, want.min(size), dict)?, want >= size)
     } else {
         let n = end.min(usize::try_from(want).unwrap_or(usize::MAX));

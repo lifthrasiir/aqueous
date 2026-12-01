@@ -212,6 +212,7 @@ dictionary = {
 data-pointer-block = {
   "pointer_segment": num,
   "pointer_ordinal": num,
+  ? "pointer_size": inum,             ; inferred from the non-leaf data block pointed to
   ? "pointer_checksum": ibytes,       ; inferred from the non-leaf data block pointed to
 } / rawb
 

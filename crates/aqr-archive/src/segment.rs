@@ -2331,21 +2331,23 @@ mod tests {
 
     /// Data pointer blocks (spec, "Data pointer block"): each the non-leaf data block of a
     /// segment before it, read as the whole archive is and as paths are looked up, of a segment
-    /// before those read for them too; one of another checksum, or to another pointer or past the
-    /// items of its segment, invalid.
+    /// before those read for them too; one of another size or checksum, or to another pointer or
+    /// past the items of its segment, invalid.
     #[test]
     fn data_pointers() {
         use super::super::{DATA_POINTER, Failure};
         const FOX: &[u8] = b"The quick brown fox jumps over the lazy dog. ";
-        let pointer = |back: u64, ordinal: u64, sum: u64| {
+        let sized = |back: u64, ordinal: u64, size: u64, sum: u64| {
             let mut d = Vec::new();
             varint::put(&mut d, back);
             varint::put(&mut d, ordinal);
+            varint::put(&mut d, size);
             d.extend_from_slice(&sum.to_le_bytes());
             let mut b = Vec::new();
             block(&mut b, DATA_POINTER, &d);
             b
         };
+        let pointer = |back, ordinal, sum| sized(back, ordinal, FOX.len() as u64, sum);
         let fox = raw_non_leaf(FOX);
         let archive = hand_archive;
         let sum = checksum(FOX);
@@ -2365,8 +2367,10 @@ mod tests {
             assert_eq!(looked_up_file(&c, path).unwrap(), d, "{path}");
         }
         crate::inspect::inspect(&c, false, &|_| None, None).unwrap();
-        // another checksum, to the pointer of the segment before, and past the items there
+        // another size or checksum, to the pointer of the segment before, and past the items
+        // there
         for (bad, what) in [
+            (sized(1, 0, FOX.len() as u64 - 1, sum), "size"),
             (pointer(1, 0, sum ^ 1), "checksum"),
             (pointer(0, 0, sum), "another data pointer"),
             (pointer(1, 1, sum), "not there"),

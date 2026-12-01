@@ -687,7 +687,7 @@ class Assembler:
         self.field(w, i.get("import_checksum", UNDEFINED), go)
 
     def pointer(self, w, v, content):
-        """A data pointer block's data; the checksum inferred of the non-leaf data block pointed to,
+        """A data pointer block's data; the size and checksum inferred of the non-leaf data block pointed to,
         as the previous pass found the items of its segment."""
         if is_raw(v):
             w.put(raw_bytes(v))
@@ -701,6 +701,15 @@ class Assembler:
             items = [d for seg, _, _, d in self.prev_info["items"] if seg == self.seg_no - 1 - back]
             target = items[ordinal] if ordinal < len(items) else None
         content["bytes"] = target
+
+        def size():
+            if target is not None:
+                return len(target)
+            if self.unresolved:
+                return 0
+            raise CaseError("pointer_size: give it (no data block is there to infer it of)")
+
+        self.put_num(w, v, "pointer_size", leb128, size)
 
         def go(w, x):
             if not is_infer(x):

@@ -20,7 +20,8 @@ use super::tree::{self, Read, Status, Tree};
 use super::{
     BlockSizes, Blocks, ContentRef, Counts, DATA_POINTER, Decoded, Failure, HEADER_MAGIC, Import, LeafBlock, ModuleSrc,
     NonLeaf, Payload, Pointer, Resource, SIZE_HINT, Segmented, critical, decoded, decoded_with, defined, dict,
-    import_type, imports_of, invalid, leb, module_of_decoded, opened, pointer_fields, resource, tree_of,
+    import_type, imports_of, invalid, leb, module_of_decoded, opened, pointed_size_holds, pointer_fields, resource,
+    tree_of,
 };
 
 /// A segment's blocks as its metadata block tells where they are.
@@ -562,7 +563,7 @@ impl<'c> Index<'c> {
                     }
                 }
                 DATA_POINTER => {
-                    let (back, ordinal, sum) = pointer_fields(data)?;
+                    let (back, ordinal, size, sum) = pointer_fields(data)?;
                     if !r.pointed.insert((r.segments[s].start, back, ordinal)) {
                         return invalid("two data pointer blocks of a segment to the same item");
                     }
@@ -581,7 +582,8 @@ impl<'c> Index<'c> {
                     if target.import.is_some() {
                         return invalid("a data pointer block to an import");
                     }
-                    let p = Pointer { segment: s, back, ordinal, sum };
+                    pointed_size_holds(&target, size)?;
+                    let p = Pointer { segment: s, back, ordinal, size, sum };
                     r.items.insert((at, 0), NonLeaf { pointer: Some(p), ..target });
                     n += 1;
                 }

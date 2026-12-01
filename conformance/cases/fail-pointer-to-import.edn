@@ -52,7 +52,7 @@
           ],
         }},
       }}}]),
-      {"type": 0x68, "data": {"pointer_segment": 0, "pointer_ordinal": 0, "pointer_checksum": h'ce96fca51f773f4e'}},
+      {"type": 0x68, "data": {"pointer_segment": 0, "pointer_ordinal": 0, "pointer_size": 45, "pointer_checksum": h'ce96fca51f773f4e'}},
       80001(["@m3", {"type": 0x10, "data": {"uncompressed_data": {"data": {
         "previous_metadata_offset": ["@m2", "@m3"],
         "entry_parents": [],

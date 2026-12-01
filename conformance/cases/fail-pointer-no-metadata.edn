@@ -18,7 +18,7 @@
         }},
       }}},
       {"type": 0x40, "data": {"uncompressed_data": {"data": 'The quick brown fox jumps over the lazy dog. '}}},
-      {"type": 0x68, "data": {"pointer_segment": 0, "pointer_ordinal": 0, "pointer_checksum": h'ce96fca51f773f4e'}},
+      {"type": 0x68, "data": {"pointer_segment": 0, "pointer_ordinal": 0, "pointer_size": 45, "pointer_checksum": h'ce96fca51f773f4e'}},
     ],
     "footer_magic": "FOOTER_MAGIC",
   },
