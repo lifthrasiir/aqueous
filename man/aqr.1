@@ -585,6 +585,13 @@ Compress blocks alike with dictionaries trained for them where it pays.
 .It Fl A , Fl -archival
 Make an archive for long-term preservation: the blocks whose damage would lose more than a
 file mirrored, to be restored from as it is read.
+.It Fl -recovery Ar pct
+Give the archive recovery sets of
+.Ar pct
+percent parity (more than 0, up to 25): Reed\(enSolomon parity of its bytes, by slices of
+4 KiB or more (64 KiB in an encrypted archive), its ranges closed as its segments are.
+A damaged archive is restored from them as it is read, as many damaged slices of a range
+as it has parity slices, the content of files too.
 .It Fl -no-check
 Do not decode the archive made to check it.
 .It Fl -lossy Ar spec

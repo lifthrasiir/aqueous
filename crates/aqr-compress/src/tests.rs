@@ -947,6 +947,83 @@ fn mirrors() {
     assert_eq!(files(&r.bytes), [gz.clone(), text.clone()]);
 }
 
+/// With [`Options::recovery`], an archive has recovery sets covering it from its header magic to
+/// its footer (one range, or one of each segment), and is repaired from them where its bytes are
+/// damaged as far as their parity shards restore (a burst of several slices, in any range); not
+/// beyond that. With mirror blocks or without.
+#[test]
+fn recovery_sets() {
+    // (of bytes of every value: stored as they are)
+    let noise = |n: usize, mut x: u64| -> Vec<u8> {
+        (0..n)
+            .map(|_| {
+                x = x.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+                (x >> 56) as u8
+            })
+            .collect()
+    };
+    let files: Vec<Vec<u8>> = (0..4).map(|k| noise(300_000, k + 1)).collect();
+    let tree = aqr_archive::Tree {
+        entries: (0..files.len())
+            .map(|c| aqr_archive::Entry {
+                parent: None,
+                name: format!("f{c}").into_bytes(),
+                node: aqr_archive::EntryNode::File(c),
+                extra: Default::default(),
+            })
+            .collect(),
+        ..Default::default()
+    };
+    let inputs: Vec<Input> = files.iter().map(|d| Input { name: b"f", data: d }).collect();
+    let all = |c: &[u8]| match aqr_decompress::decompress_value(c, 2) {
+        Ok(aqr_archive::Value::Tree(_, got)) => got == files,
+        _ => false,
+    };
+    let base = Options { threads: 2, recovery: Some(0.03), ..Options::default() };
+    for opt in [
+        base.clone(),
+        Options { mirrors: true, ..base.clone() },
+        Options { batch: 300_000, segment: 1, ..base.clone() },
+    ] {
+        let a = compress_tree(&tree, &inputs, &opt);
+        assert_eq!(a.report.len, a.archive.len());
+        assert!(a.report.recovery > 0 && all(&a.archive));
+        let c = aqr_archive::mirror::check(&a.archive);
+        assert!(c.walked && !c.recovery.is_empty());
+        // (the ranges one after another, from the header magic to the footer)
+        let mut sets: Vec<_> = c.recovery.iter().map(|f| f.set).collect();
+        sets.sort_by_key(|s| s.start);
+        sets.dedup();
+        assert_eq!(sets[0].start, 6);
+        assert!(sets.windows(2).all(|w| w[0].end() == w[1].start));
+        let footer =
+            a.archive.len() - 10 - u16::from_le_bytes(a.archive[a.archive.len() - 2..].try_into().unwrap()) as usize;
+        let last = sets.last().unwrap();
+        assert!(last.end() <= footer as u64 && c.recovery.iter().all(|f| f.at as u64 >= f.set.end()));
+        // a burst of 3 slices of the first range, and of the last: restored
+        let p = c
+            .recovery
+            .iter()
+            .filter(|f| f.set == sets[0] && matches!(f.holds, aqr_archive::recovery::Holds::Parity(_)))
+            .count();
+        assert!(p >= 3, "{p} {sets:?}");
+        let s = sets[0].slice();
+        for at in [100_000, last.start as usize + 5_000] {
+            let mut d = a.archive.clone();
+            // (of 3 slices, as it starts within one)
+            d[at..at + 2 * s].iter_mut().for_each(|b| *b ^= 0x5a);
+            assert!(!all(&d));
+            let r = aqr_archive::mirror::repair(&d, &aqr_archive::mirror::check(&d), false, &[]).unwrap().unwrap();
+            assert!(r.recovered.restored == 3 && r.bytes[..] == a.archive[..], "{:?}", r.recovered);
+        }
+        // more slices than the parity shards of the first range: not
+        let mut d = a.archive.clone();
+        d[100_000..100_000 + (p + 1) * s].iter_mut().for_each(|b| *b ^= 0x5a);
+        let r = aqr_archive::mirror::repair(&d, &aqr_archive::mirror::check(&d), false, &[]).unwrap();
+        assert!(r.is_none_or(|r| r.recovered.restored == 0 && !all(&r.bytes)));
+    }
+}
+
 /// Of a text coded once for two, the formula kept is not evaluated beforehand again; nor is
 /// the first where the text is large.
 #[test]

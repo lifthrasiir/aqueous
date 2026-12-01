@@ -131,6 +131,103 @@ pub struct Mirroring<W> {
     /// Bytes added to the archive: of the mirror blocks (and spacer blocks), and of the footer
     /// as its offsets grew.
     added: u64,
+    /// Whether it writes mirror blocks (else recovery sets alone).
+    mirrors: bool,
+    /// The recovery sets written ([`Mirroring::protecting`]).
+    sets: Option<Sets>,
+}
+
+/// The recovery sets of an archive written by [`Mirroring`]: its bytes after the header magic in
+/// ranges one after another, each closed as a segment is ([`Mirroring::mirror_before`]), as its
+/// data shards take all the points, or as the footer comes; the recovery blocks of each written
+/// where the archive allows blocks to be added (between segments, before the footer) once
+/// [`FAR`] bytes have come after its range, those of the last before the footer.
+struct Sets {
+    /// Parity shards to data shards, the slice size and the parity shards of every set (those
+    /// of a range as long as the points allow: of one shorter, the first of them alone).
+    ratio: f64,
+    lg_slice: u8,
+    parity: usize,
+    open: Option<super::recovery::Encoder>,
+    closed: Vec<Closed>,
+    /// Bytes of the recovery blocks written.
+    written: u64,
+    /// Where the first range starts: after the header magic, and after the size hint block to
+    /// be filled in where the archive has one (of an encrypted archive's payload, `chunked`): its
+    /// bytes are not those written yet, and repairing makes them again (spec, R76).
+    first: u64,
+}
+
+/// A recovery set closed: its parity shards and the hashes of its data shards.
+struct Closed {
+    set: super::recovery::Set,
+    parity: Vec<Vec<u8>>,
+    hashes: Vec<u64>,
+}
+
+/// The slice size (its log) and the parity shards of the recovery sets of `ratio` parity shards to
+/// data shards (at most 1/4) of ranges of about `range` bytes, in an encrypted archive's payload
+/// where `chunked` (slices of 64 KiB at least, a chunk each, spec R43): the group of the parity
+/// shards the least that the parity shards of a range as long as the points allow fit in; the
+/// slices the least of which `range` bytes fit in the points left.
+pub fn recovery_sizes(ratio: f64, range: u64, chunked: bool) -> (u8, usize) {
+    use super::recovery::{LG_SLICE, POINTS};
+    assert!(ratio > 0.0 && ratio <= 0.25);
+    let parity = |m: usize| ((ratio * (POINTS - m) as f64).ceil() as usize).max(1);
+    let m = (0..16).map(|k| 1usize << k).find(|&m| parity(m) <= m).expect("a group within the points");
+    let shards = (POINTS - m) as u64 - 1;
+    let least = if chunked { 16 } else { LG_SLICE.start };
+    let lg = (least..LG_SLICE.end).find(|&lg| range.div_ceil(1 << lg) <= shards).unwrap_or(LG_SLICE.end - 1);
+    (lg, parity(m))
+}
+
+impl Sets {
+    /// Takes `d`, the bytes of the archive at `at` on (those of the header magic left out).
+    fn write(&mut self, at: u64, mut d: &[u8]) {
+        let skip = self.first.saturating_sub(at).min(d.len() as u64) as usize;
+        let mut at = at + skip as u64;
+        d = &d[skip..];
+        while !d.is_empty() {
+            let e = self.open.get_or_insert_with(|| super::recovery::Encoder::new(at, self.lg_slice, self.parity));
+            let n = (e.room().min(d.len() as u64)) as usize;
+            e.write(&d[..n]);
+            (at, d) = (at + n as u64, &d[n..]);
+            if !d.is_empty() {
+                self.close();
+            }
+        }
+    }
+
+    /// Closes the range open, where it has a byte.
+    fn close(&mut self) {
+        if let Some(e) = self.open.take().filter(|e| !e.is_empty()) {
+            let p = ((self.ratio * e.shards() as f64).ceil() as usize).clamp(1, self.parity);
+            let (set, parity, hashes) = e.finish(p);
+            self.closed.push(Closed { set, parity, hashes });
+        }
+    }
+
+    /// Appends the recovery blocks of the sets closed whose ranges end by `end`, to start at
+    /// `at` (an overlay archive's where `overlay`): of each an index block, its parity blocks,
+    /// then an index block again (the two apart).
+    fn blocks(&mut self, out: &mut Vec<u8>, at: u64, end: u64, overlay: bool) {
+        use super::recovery::{Holds, block, index_body};
+        let start = out.len();
+        let (now, later): (Vec<Closed>, Vec<Closed>) =
+            std::mem::take(&mut self.closed).into_iter().partition(|c| c.set.end() <= end);
+        self.closed = later;
+        let archive_start = HEADER_MAGIC.len() as u64;
+        for c in now {
+            let index = index_body(&c.hashes);
+            let here = |out: &Vec<u8>| at + (out.len() - start) as u64;
+            block(out, &c.set, &Holds::Index, &index, here(out), archive_start, overlay);
+            for (j, shard) in c.parity.iter().enumerate() {
+                block(out, &c.set, &Holds::Parity(j), shard, here(out), archive_start, overlay);
+            }
+            block(out, &c.set, &Holds::Index, &index, here(out), archive_start, overlay);
+        }
+        self.written += (out.len() - start) as u64;
+    }
 }
 
 impl<W: Write> Mirroring<W> {
@@ -147,7 +244,25 @@ impl<W: Write> Mirroring<W> {
             mirror_head: Vec::new(),
             mirrored: HashSet::new(),
             added: 0,
+            mirrors: true,
+            sets: None,
         }
+    }
+
+    /// Writes recovery sets too (spec, "Recovery sets"), of `ratio` parity shards to data shards
+    /// (at most 1/4), of ranges of about `range` bytes ([`recovery_sizes`]); mirror blocks only
+    /// where `mirrors`.
+    pub fn protecting(mut self, ratio: f64, range: u64, mirrors: bool) -> Mirroring<W> {
+        let (lg_slice, parity) = recovery_sizes(ratio, range, self.chunked);
+        let first = (HEADER_MAGIC.len() + if self.chunked { super::SIZE_HINT_PLACEHOLDER.len() } else { 0 }) as u64;
+        self.sets = Some(Sets { ratio, lg_slice, parity, open: None, closed: Vec::new(), written: 0, first });
+        self.mirrors = mirrors;
+        self
+    }
+
+    /// Bytes of the recovery blocks written.
+    pub fn recovery(&self) -> u64 {
+        self.sets.as_ref().map_or(0, |s| s.written)
     }
 
     /// Bytes added to the archive: of the mirror blocks (and the spacer blocks before them), and
@@ -172,6 +287,10 @@ impl<W: Write> Mirroring<W> {
     /// Forgets what was written, to be written again from the start (to `out` as it is then).
     pub fn restart(&mut self) {
         (self.at, self.written, self.added, self.magic) = (At::Magic, 0, 0, MIRROR_MAGIC);
+        if let Some(s) = &mut self.sets {
+            (s.open, s.written) = (None, 0);
+            s.closed.clear();
+        }
         self.held.clear();
         self.targets.clear();
         self.mirror_head.clear();
@@ -184,8 +303,15 @@ impl<W: Write> Mirroring<W> {
 
     fn pass(&mut self, d: &[u8]) -> io::Result<()> {
         self.out.write_all(d)?;
+        if let Some(s) = &mut self.sets {
+            s.write(self.written, d);
+        }
         self.written += d.len() as u64;
         Ok(())
+    }
+
+    fn overlay(&self) -> bool {
+        self.magic == OVERLAY_MIRROR_MAGIC
     }
 
     /// Writes now, between blocks, the mirror blocks of the blocks kept that end by `end` (those
@@ -212,6 +338,16 @@ impl<W: Write> Mirroring<W> {
             mirror_block(&mut tail, &self.magic, at, t.start, t.ty, &t.data);
         }
         self.pass(&tail)?;
+        // the range open closed, and the recovery blocks of those [`FAR`] before written
+        let overlay = self.overlay();
+        if let Some(s) = &mut self.sets {
+            s.close();
+            let n = tail.len();
+            s.blocks(&mut tail, self.written, self.written.saturating_sub(FAR), overlay);
+            let r = tail.split_off(n);
+            self.pass(&r)?;
+            tail.extend_from_slice(&r);
+        }
         self.added += tail.len() as u64;
         Ok(tail.len() as u64)
     }
@@ -238,7 +374,7 @@ impl<W: Write> Mirroring<W> {
         let size = u64::from_le_bytes(std::array::from_fn(|i| if i < width { h[p + i] } else { 0 }));
         let (start, len) = (self.written, h.len() as u64);
         let keep = match ty {
-            ty if mirrorable(ty) => Keep::Target,
+            ty if mirrorable(ty) && self.mirrors => Keep::Target,
             ty if is_mirror(ty) => Keep::Mirror(start),
             _ => Keep::Nothing,
         };
@@ -301,6 +437,14 @@ impl<W: Write> Mirroring<W> {
             }
             let at = footer_at + tail.len() as u64;
             mirror_block(&mut tail, &self.magic, at, t.start, t.ty, &t.data);
+        }
+        // the last range (to the footer) closed, and the recovery blocks of all
+        let overlay = self.overlay();
+        if let Some(s) = &mut self.sets {
+            s.write(footer_at, &tail);
+            s.close();
+            s.blocks(&mut tail, footer_at, u64::MAX, overlay);
+            s.open = None;
         }
         let added = tail.len() as u64;
         let mut f = Vec::new();
@@ -592,6 +736,10 @@ pub struct Check {
     /// Whether it is of an encrypted archive's payload ([`check_sealed`]): its mirror blocks only
     /// those its trusted bytes tell the places of, restoring only blocks of bytes not trusted.
     pub sealed: bool,
+    /// The intact recovery blocks (spec, "Recovery sets"), found as the mirror blocks are.
+    pub recovery: Vec<super::recovery::Found>,
+    /// Of an encrypted archive's payload, whether it is cut after a chunk ([`check_sealed`]).
+    pub cut: bool,
 }
 
 impl Check {
@@ -634,8 +782,17 @@ pub fn check(a: &[u8]) -> Check {
     if headed && let Some(c) = walk(a) {
         return c;
     }
+    // (where the archive starts: as known, else the least start the blocks found tell, those of
+    // archives within it starting later; R60)
     let start = headed.then_some(HEADER_MAGIC.len());
-    Check { mirrors: scan(a, start), ..Check::default() }
+    let (mirrors, recovery) = (scan(a, start), super::recovery::scan(a, start));
+    let start =
+        start.or_else(|| mirrors.iter().map(|f| f.archive_start).chain(recovery.iter().map(|f| f.archive_start)).min());
+    Check {
+        mirrors: mirrors.into_iter().filter(|f| Some(f.archive_start) == start).collect(),
+        recovery: recovery.into_iter().filter(|f| Some(f.archive_start) == start).collect(),
+        ..Check::default()
+    }
 }
 
 /// The mirror blocks of an encrypted archive's payload `a` (decrypted; its bytes `erased` not to
@@ -655,7 +812,7 @@ pub fn check_sealed(a: &[u8], erased: &[Range<usize>], cut: bool) -> Check {
         && !cut
         && let Some(c) = walk(a)
     {
-        return Check { sealed: true, ..c };
+        return Check { sealed: true, cut, ..c };
     }
     // (the trusted bytes from `at` on: up to the first byte erased)
     let upto = |at: usize| erased.iter().filter(|e| e.end > at).map(|e| e.start).min().unwrap_or(a.len()).max(at);
@@ -672,7 +829,7 @@ pub fn check_sealed(a: &[u8], erased: &[Range<usize>], cut: bool) -> Check {
     {
         anchors.push(meta);
     }
-    let mut c = Check { sealed: true, ..Check::default() };
+    let mut c = Check { sealed: true, cut, ..Check::default() };
     let mut seen = HashSet::new();
     for at in anchors {
         let (blocks, _) = blocks_from(&a[..upto(at)], at);
@@ -682,10 +839,13 @@ pub fn check_sealed(a: &[u8], erased: &[Range<usize>], cut: bool) -> Check {
                     Some(m) => c.mirrors.push(m),
                     None => c.broken += 1,
                 }
+            } else if super::recovery::is_recovery(ty) && seen.insert(start) {
+                c.recovery.extend(super::recovery::recovery_at(a, start, ty, data, Some(HEADER_MAGIC.len())));
             }
         }
     }
     c.mirrors.sort_by_key(|m| m.at);
+    c.recovery.sort_by_key(|r| r.at);
     c
 }
 
@@ -765,13 +925,15 @@ fn walk(a: &[u8]) -> Option<Check> {
                 Some(m) => c.mirrors.push(m),
                 None => c.broken += 1,
             }
+        } else if super::recovery::is_recovery(ty) {
+            c.recovery.extend(super::recovery::recovery_at(a, start, ty, data, Some(HEADER_MAGIC.len())));
         }
     }
     Some(c)
 }
 
-/// The intact mirror blocks of `a` found by their magic, the archive starting at `start` where
-/// known; else (its header damaged) where the mirror blocks found tell it starts first.
+/// The intact mirror blocks of `a` found by their magic, of an archive starting at `start` where
+/// known (else of any; [`check`] takes those of the least start).
 fn scan(a: &[u8], start: Option<usize>) -> Vec<Found> {
     let mut found = Vec::new();
     let mut from = 0;
@@ -790,13 +952,10 @@ fn scan(a: &[u8], start: Option<usize>) -> Vec<Found> {
             let Some(end) = usize::try_from(size).ok().and_then(|n| m.checked_add(n)).filter(|&e| e <= a.len()) else {
                 continue;
             };
-            found.extend(mirror_at(a, at, ty, m..end, None));
+            found.extend(mirror_at(a, at, ty, m..end, start));
         }
     }
-    // (where the archive starts: as known, else the least start a mirror block tells, those
-    // of archives within it starting later)
-    let start = start.or_else(|| found.iter().map(|f| f.archive_start).min());
-    found.into_iter().filter(|f| Some(f.archive_start) == start).collect()
+    found
 }
 
 /// The bytes of an archive repaired: in memory, or where a hole of many bytes is in them (spec,
@@ -964,6 +1123,8 @@ pub struct Repaired {
     /// Of those, the blocks of a segment cut short, cut off: files whose names are not known
     /// are lost with them.
     pub cut_off: Option<Range<usize>>,
+    /// What was done of the recovery sets.
+    pub recovered: super::recovery::Recovered,
 }
 
 /// Whether ranges `a` and `b` overlap.
@@ -1032,9 +1193,52 @@ fn failing_non_leaf(out: &mut Vec<u8>, n: usize) {
 /// before it in pages mapped and never touched ([`Bytes`]), as long as the address space holds
 /// them.
 pub fn repair(a: &[u8], c: &Check, salvage: bool, erased: &[Range<usize>]) -> Decoded<Option<Repaired>> {
+    repair_from(a, c, salvage, erased, 0)
+}
+
+/// [`repair`], after so many rounds of restoring from recovery sets (as these may restore the
+/// blocks of others, a few at most).
+fn repair_from(a: &[u8], c: &Check, salvage: bool, erased: &[Range<usize>], round: usize) -> Decoded<Option<Repaired>> {
+    // the slices restored from the recovery sets first, then the rest of the archive repaired
+    // again as their bytes then are (the spec restores from mirror blocks first: the same bytes
+    // as far as either restores them)
+    let mut recovered = super::recovery::Recovered::default();
+    if !c.recovery.is_empty() && round < 4 {
+        let (got, done) = super::recovery::recover(a, &c.recovery, erased);
+        if let Some((b, left)) = got {
+            let again = if c.sealed { check_sealed(&b, &left, c.cut) } else { check(&b) };
+            let r = repair_from(&b, &again, salvage, &left, round + 1)?;
+            let mut r = r.unwrap_or_else(|| Repaired {
+                bytes: b.into(),
+                restored: 0,
+                header: false,
+                footer: false,
+                lost: Vec::new(),
+                cut_off: None,
+                recovered: Default::default(),
+            });
+            r.recovered.sets = r.recovered.sets.max(done.sets);
+            (r.recovered.erased, r.recovered.restored) = (done.erased, done.restored + r.recovered.restored);
+            return Ok(Some(r));
+        }
+        recovered = done;
+    }
+    // (slices found damaged and not restored told, the archive as it is)
+    let unchanged = |recovered: super::recovery::Recovered| match recovered.erased {
+        0 => Ok(None),
+        _ => Ok(Some(Repaired {
+            bytes: a.to_vec().into(),
+            restored: 0,
+            header: false,
+            footer: false,
+            lost: Vec::new(),
+            cut_off: None,
+            recovered,
+        })),
+    };
     // (read one after another up to a footer at the end, as all its blocks are as they are to be)
     if c.walked && erased.is_empty() && c.differing(a).next().is_none() {
-        return Ok(None);
+        return unchanged(recovered);
     }
     let mirrors: Vec<&Found> =
         c.mirrors.iter().filter(|m| !erased.iter().any(|e| overlap(e, &(m.at..m.end)))).collect();
@@ -1197,9 +1401,10 @@ pub fn repair(a: &[u8], c: &Check, salvage: bool, erased: &[Range<usize>]) -> De
         }
     }
     if restored.is_empty() && !footer && !header && lost.is_empty() {
-        return Ok(None);
+        return unchanged(recovered);
     }
-    Ok(Some(Repaired { bytes: v.expect("changed"), restored: restored.len(), header, footer, lost, cut_off }))
+    let bytes = v.expect("changed");
+    Ok(Some(Repaired { bytes, restored: restored.len(), header, footer, lost, cut_off, recovered }))
 }
 
 /// The blocks of archive `a` (repaired or not: those before `cut` do not matter) from the start

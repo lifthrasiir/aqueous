@@ -198,6 +198,11 @@ impl Encoder {
         self.len == 0
     }
 
+    /// The data shards of the range written.
+    pub fn shards(&self) -> usize {
+        self.set().shards()
+    }
+
     /// The bytes that the range may take more (its data shards and its group within the points).
     pub fn room(&self) -> u64 {
         let s = 1u64 << self.lg_slice;
@@ -469,6 +474,108 @@ pub fn scan(a: &[u8], start: Option<usize>) -> Vec<Found> {
         }
     }
     found
+}
+
+/// What [`recover`] did of an archive's recovery sets.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Recovered {
+    /// The sets taken (not ignored as overlapping one before), the data shards found erased,
+    /// and those of them restored.
+    pub sets: usize,
+    pub erased: usize,
+    pub restored: usize,
+}
+
+/// Archive `a` (from its header magic) restored from its recovery sets (spec, "restore from a
+/// recovery set"), the intact recovery blocks `found` of it (those of an archive starting where
+/// it does), its bytes `untrusted` (sorted, apart): the bytes, and those left untrusted, where any
+/// was restored; and what was done. The sets are taken in the order of decreasing ends (of the
+/// same end, the greatest start first), one overlapping a set taken before ignored (R62, R92); a
+/// data shard is erased where a byte of it is untrusted or past the end of `a`, or its hash is
+/// not the first index block's (R67); restored as [`restore`] does from the first parity block
+/// of each parity shard (R68, R69), the archive made longer where a range runs past its end.
+pub fn recover(
+    a: &[u8],
+    found: &[Found],
+    untrusted: &[Range<usize>],
+) -> (Option<(Vec<u8>, Vec<Range<usize>>)>, Recovered) {
+    let mut sets: Vec<(Set, usize)> = Vec::new();
+    for f in found {
+        if !sets.contains(&(f.set, f.archive_start)) {
+            sets.push((f.set, f.archive_start));
+        }
+    }
+    sets.sort_by_key(|(s, _)| (std::cmp::Reverse(s.end()), std::cmp::Reverse(s.start)));
+    let mut done = Recovered::default();
+    let mut taken: Vec<Range<u64>> = Vec::new();
+    let mut b: Option<Vec<u8>> = None;
+    let mut untrusted = untrusted.to_vec();
+    for (set, archive_start) in sets {
+        let origin = (archive_start - HEADER_MAGIC.len()) as u64;
+        let range = origin + set.start..origin + set.end();
+        if taken.iter().any(|t| t.start < range.end && range.start < t.end) {
+            continue;
+        }
+        taken.push(range.clone());
+        done.sets += 1;
+        if set.parity == 0 {
+            continue;
+        }
+        let ours = |f: &&Found| f.set == set && f.archive_start == archive_start;
+        // (the blocks found intact in `a`: their bytes as they are there)
+        let hashes = found.iter().filter(ours).find(|f| f.holds == Holds::Index).map(|f| f.hashes(a));
+        let cur = b.as_deref().unwrap_or(a);
+        // (the data shards: each of the slice size, the bytes outside the range zero)
+        let shard = |cur: &[u8], i: usize| {
+            let (within, at) = set.within(i);
+            let mut d = vec![0u8; set.slice()];
+            let (x, y) = ((origin + within.start) as usize, (origin + within.end) as usize);
+            let have = y.min(cur.len()).max(x);
+            d[at..at + have - x].copy_from_slice(&cur[x..have]);
+            d
+        };
+        let erased: Vec<usize> = (0..set.shards())
+            .filter(|&i| {
+                let (within, at) = set.within(i);
+                let r = (origin + within.start) as usize..(origin + within.end) as usize;
+                r.end > cur.len()
+                    || untrusted.iter().any(|u| u.start < r.end && r.start < u.end)
+                    || hashes.as_ref().is_some_and(|h| {
+                        let w = r.len();
+                        h.get(i) != Some(&xxh64(&shard(cur, i)[at..at + w], 0))
+                    })
+            })
+            .collect();
+        if erased.is_empty() {
+            continue;
+        }
+        done.erased += erased.len();
+        let mut q: Vec<(usize, &[u8])> = Vec::new();
+        for f in found.iter().filter(ours) {
+            if let Holds::Parity(j) = f.holds
+                && !q.iter().any(|x| x.0 == j)
+            {
+                q.push((j, &a[f.body.clone()]));
+            }
+        }
+        let Some(got) = restore(&set, &erased, &|i| shard(cur, i), &q, hashes.as_deref()) else { continue };
+        let v = b.get_or_insert_with(|| a.to_vec());
+        if v.len() < range.end as usize {
+            v.resize(range.end as usize, 0);
+        }
+        for (i, d) in got {
+            let (within, at) = set.within(i);
+            let r = (origin + within.start) as usize..(origin + within.end) as usize;
+            v[r.clone()].copy_from_slice(&d[at..at + r.len()]);
+            untrusted = untrusted
+                .into_iter()
+                .flat_map(|u| [u.start..u.end.min(r.start), u.start.max(r.end)..u.end])
+                .filter(|u| !u.is_empty())
+                .collect();
+            done.restored += 1;
+        }
+    }
+    (b.map(|b| (b, untrusted)), done)
 }
 
 #[cfg(test)]

@@ -453,9 +453,13 @@ pub(crate) fn finish(
     let (sink, direct) = sink.map_or((None, None), |(s, d)| (Some(s), d));
     use progress::Note;
     let mut mirroring = None;
-    let out: &mut dyn Sink = match opt.mirrors {
-        true => mirroring.insert(aqr_archive::Mirroring::new(out, opt.size_hint)),
-        false => out,
+    let out: &mut dyn Sink = match (opt.mirrors, opt.recovery) {
+        (false, None) => out,
+        (_, None) => mirroring.insert(aqr_archive::Mirroring::new(out, opt.size_hint)),
+        // (ranges of 1 GiB: an archive of a file has no segments to close them)
+        (mirrors, Some(r)) => {
+            mirroring.insert(aqr_archive::Mirroring::new(out, opt.size_hint).protecting(r, 1 << 30, mirrors))
+        }
     };
     lzma::apply(&mut f, opt.threads);
     together::apply(&mut f);

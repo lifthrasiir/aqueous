@@ -351,11 +351,15 @@ fn sfx_into(a: &Args, inputs: Inputs, out: &Path, force: bool) -> Result<Vec<Gon
 
 /// Compresses `inputs` into Aqueous archive `out` ([`compress_into`]).
 fn compress_aqr(a: &Args, inputs: Inputs, out: &Path, force: bool) -> Result<Vec<Gone>, String> {
-    if a.append && (a.passphrase || a.opt.mirrors) {
+    if a.append && (a.passphrase || a.opt.mirrors || a.opt.recovery.is_some()) {
         return Err(format!(
             "{}: not with {}",
             a.verb(),
-            if a.passphrase { "-P (an encrypted archive is not appended to)" } else { "-A" }
+            match () {
+                _ if a.passphrase => "-P (an encrypted archive is not appended to)",
+                _ if a.opt.mirrors => "-A",
+                _ => "--recovery",
+            }
         ));
     }
     // (the archive appended to opened first: one not to be appended to told before the inputs are read)
@@ -630,6 +634,9 @@ fn compress_aqr(a: &Args, inputs: Inputs, out: &Path, force: bool) -> Result<Vec
         eprintln!("archive overhead (header, modules, metadata): {}", size(r.overhead as f64));
         if r.mirrors > 0 {
             eprintln!("mirror blocks: {}", size(r.mirrors as f64));
+        }
+        if r.recovery > 0 {
+            eprintln!("recovery blocks: {}", size(r.recovery as f64));
         }
         if a.verbose && r.alternatives.0 > 0 {
             let (n, made, bytes) = r.alternatives;

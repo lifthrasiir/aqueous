@@ -450,3 +450,55 @@ fn differing_mirror_fails_test() {
     assert_eq!(files(&d.join("out")), want);
     fs::remove_dir_all(&d).unwrap();
 }
+
+/// Archives made with `--recovery` (an encrypted one too, whose size hint block is filled in
+/// after its bytes are written), damaged amid the files' content, which no mirror block covers:
+/// the slices restored from the recovery sets, as many as their parity slices, every file given
+/// back; more than that damaged, a file lost.
+#[test]
+fn restores_from_recovery_sets() {
+    let d = scratch("recovery");
+    let mut want = source(&d);
+    for i in 0..4 {
+        let name = format!("n{i}.bin");
+        let n = noise(1_000_000, 300 + i);
+        fs::write(d.join("src").join(&name), &n).unwrap();
+        want.push((name, n));
+    }
+    want.sort();
+    for (sealed, args) in [
+        (false, &["-q", "-f", "--recovery", "5", "-o", "r.aqr", "src"][..]),
+        (true, &["-q", "-f", "-P", "--recovery", "5", "-o", "r.aqr", "src"]),
+    ] {
+        let o = aqr_fed(&d, args, b"secret\n");
+        assert!(o.status.success(), "{}", stderr(&o));
+        let r = fs::read(d.join("r.aqr")).unwrap();
+        let extract = |name: &str, bytes: &[u8]| {
+            fs::write(d.join("x.aqr"), bytes).unwrap();
+            let out = d.join(name);
+            let pw: &[&str] = if sealed { &["-P"] } else { &[] };
+            let o = aqr_fed(&d, &[&["-d", "-o", out.to_str().unwrap(), "x.aqr"][..], pw].concat(), b"secret\n");
+            (o.status.success(), stderr(&o), if out.exists() { files(&out) } else { Vec::new() })
+        };
+        // two slices' worth (of 8 KiB, or 64 KiB in the encrypted archive: 2 or 3 slices)
+        let burst = if sealed { 2 * 65536 } else { 2 * 8192 };
+        let mut x = r.clone();
+        let at = x.len() / 2;
+        x[at..at + burst].iter_mut().for_each(|b| *b ^= 0x5a);
+        let (ok, t, got) = extract(if sealed { "sealed" } else { "plain" }, &x);
+        assert!(ok && t.contains("restored") && t.contains("damaged slice"), "{t}");
+        assert_eq!(got, want, "{t}");
+        // (of the encrypted archive, a slice a chunk: those not authenticating alone)
+        if sealed {
+            let n = |what: &str| t.split(what).next().and_then(|l| l.rsplit(' ').next()).map(String::from);
+            assert_eq!(n(" encrypted chunks not authenticating"), n(" damaged slices of"), "{t}");
+        }
+        // more than the parity slices of its range (5% of about 4 MB, in slices)
+        let mut x = r.clone();
+        let at = x.len() / 4;
+        x[at..at + 15 * burst].iter_mut().for_each(|b| *b ^= 0x5a);
+        let (ok, t, got) = extract(if sealed { "sealed-more" } else { "plain-more" }, &x);
+        assert!(!ok && t.contains(", 0 restored") && got.len() < want.len(), "{t}");
+    }
+    fs::remove_dir_all(&d).unwrap();
+}

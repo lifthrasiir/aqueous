@@ -62,6 +62,11 @@ pub struct Options {
     /// (spec, "Mirror block"; [`aqr_archive::Mirroring`]), for it to be repaired: as far from it as an
     /// encrypted archive's payload asks where [`Options::size_hint`] (which it has to have).
     pub mirrors: bool,
+    /// Give the archive recovery sets (spec, "Recovery sets") of so many parity shards to data
+    /// shards (at most 1/4), which restore its damaged slices, the content of files too, as many
+    /// as their parity shards; their ranges closed as its segments are ([`Options::segment`]).
+    /// None by default.
+    pub recovery: Option<f64>,
     /// Of an archive of several files: the most bytes of the files of a set coded against each
     /// other, which a file of it read alone has to decode.
     pub set_bytes: usize,
@@ -242,6 +247,7 @@ impl Default for Options {
             dictionaries: false,
             size_hint: false,
             mirrors: false,
+            recovery: None,
             set_bytes: SET_BYTES.get(),
             batch: 512 << 20,
             segment: SEGMENT,

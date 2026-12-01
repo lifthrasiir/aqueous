@@ -428,6 +428,12 @@ pub(crate) fn parse_from(all: Vec<OsString>) -> Result<Args, String> {
                 a.opt.dictionaries = true
             }
             "-A" | "--archival" => a.opt.mirrors = true,
+            "--recovery" => {
+                let v = text(value("--recovery")?);
+                let pct = v.strip_suffix('%').unwrap_or(&v).parse::<f64>().ok().filter(|p| *p > 0.0 && *p <= 25.0);
+                let pct = pct.ok_or("--recovery takes a percentage of more than 0 up to 25 (1, 0.5%, ...)")?;
+                a.opt.recovery = Some(pct / 100.0)
+            }
             "--no-check" => a.opt.verify = false,
             "--lossy" => {
                 a.recompressing.push("--lossy");
@@ -749,6 +755,9 @@ pub(crate) fn parse_from(all: Vec<OsString>) -> Result<Args, String> {
                 if a.opt.mirrors {
                     return Err(format!("-A: {} archives are not made so here (.aqr only)", f.ext()));
                 }
+                if a.opt.recovery.is_some() {
+                    return Err(format!("--recovery: {} archives are not made so here (.aqr only)", f.ext()));
+                }
                 if a.opt.lossy.is_some() {
                     return Err(format!("--lossy: {} archives are not made so here (.aqr only)", f.ext()));
                 }
@@ -769,6 +778,7 @@ pub(crate) fn parse_from(all: Vec<OsString>) -> Result<Args, String> {
         match () {
             _ if a.append => return not("-a"),
             _ if a.opt.mirrors => return not("-A"),
+            _ if a.opt.recovery.is_some() => return not("--recovery"),
             _ if a.passphrase => return not("-P (the program does not ask for one)"),
             _ if a.journal.is_some() => return not("-j"),
             _ => {}
@@ -855,6 +865,7 @@ fn edit_args(a: &mut Args, renames: Vec<(usize, PathBuf)>, dir: bool) -> Result<
         (a.append, a.verb()),
         (a.passphrase, "-P (an encrypted archive is not edited: --convert takes its encryption off)"),
         (a.opt.mirrors, "-A"),
+        (a.opt.recovery.is_some(), "--recovery"),
         (a.journal.is_some(), "-j"),
         (a.output.is_some(), "-o"),
         (dir, "-C"),

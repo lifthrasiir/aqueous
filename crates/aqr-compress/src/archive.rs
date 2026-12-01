@@ -242,6 +242,8 @@ pub struct Report {
     /// Bytes of the mirror blocks ([`Options::mirrors`]; and of the spacer blocks beside them,
     /// and of the footer as its offsets grew).
     pub mirrors: usize,
+    /// Bytes of the recovery blocks ([`Options::recovery`]).
+    pub recovery: usize,
     /// The contents kept raw because the archive did not give them back.
     pub unverified: Vec<usize>,
     /// Bytes of the archive, and of the contents read.
@@ -431,15 +433,20 @@ fn compress_tree_noting<S: Source + ?Sized>(
     tell: &(dyn Fn(Event) + Sync),
 ) -> io::Result<Report> {
     // (commits only of an archive as it is written: mirror blocks make the footer theirs)
-    let commit = (out.commits() && !opt.mirrors && !opt.size_hint).then(|| out.base());
+    let commit = (out.commits() && !opt.mirrors && opt.recovery.is_none() && !opt.size_hint).then(|| out.base());
     let once = out.commits_once();
     if from.is_some() && commit.is_none() {
         let e = "an archive appended to by commits alone: not with mirror blocks, a size hint block, nor to an output that does not commit";
         return Err(io::Error::new(io::ErrorKind::InvalidInput, e));
     }
-    let mut out = match opt.mirrors {
-        true => Out::Mirrored(aqr_archive::Mirroring::new(out, opt.size_hint)),
-        false => Out::Plain(out),
+    let mut out = match (opt.mirrors, opt.recovery) {
+        (false, None) => Out::Plain(out),
+        (_, None) => Out::Mirrored(aqr_archive::Mirroring::new(out, opt.size_hint)),
+        (mirrors, Some(r)) => {
+            // (ranges of a segment's bytes, or of 1 GiB in an archive of one segment)
+            let range = if opt.segment > 0 { opt.segment as u64 } else { 1 << 30 };
+            Out::Mirrored(aqr_archive::Mirroring::new(out, opt.size_hint).protecting(r, range, mirrors))
+        }
     };
     let n = src.len();
     if from.is_none() && (0..n).any(|c| src.imported(c).is_some()) {
@@ -674,9 +681,11 @@ fn compress_tree_noting<S: Source + ?Sized>(
     }
     out.write_all(&end)?;
     out.output().end()?;
-    r.mirrors = mirror.len() + out.added() as usize;
-    // (the mirror blocks of segments closed, written between batches, counted by the writer)
-    r.len = w.len() + end.len() + r.mirrors - inserted;
+    r.recovery = out.recovery() as usize;
+    r.mirrors = mirror.len() + out.added() as usize - r.recovery;
+    // (the mirror and recovery blocks of segments closed, written between batches, counted by the
+    // writer)
+    r.len = w.len() + end.len() + r.mirrors + r.recovery - inserted;
     r.overhead = r.len - r.files.iter().map(|f| f.archived).sum::<f64>().round() as usize;
     r.unverified.sort_unstable();
     Ok(r)
@@ -1118,11 +1127,19 @@ impl Out<'_> {
         }
     }
 
-    /// Bytes of the mirror blocks written (and of the footer as it grew).
+    /// Bytes of the mirror and recovery blocks written (and of the footer as it grew).
     fn added(&self) -> u64 {
         match self {
             Out::Plain(_) => 0,
             Out::Mirrored(m) => m.added(),
+        }
+    }
+
+    /// Bytes of the recovery blocks written.
+    fn recovery(&self) -> u64 {
+        match self {
+            Out::Plain(_) => 0,
+            Out::Mirrored(m) => m.recovery(),
         }
     }
 }
@@ -1520,8 +1537,9 @@ impl Writer {
             out.write_all(&b)?;
         }
         self.held_len = 0;
-        if let (Some(end), Out::Mirrored(m)) = (self.metadata_end, &mut *out) {
-            let n = m.mirror_before(end)? as usize;
+        // (of the first, the recovery blocks alone where there are)
+        if let Out::Mirrored(m) = &mut *out {
+            let n = m.mirror_before(self.metadata_end.unwrap_or(0))? as usize;
             self.w.skip(n);
             self.inserted += n;
         }
@@ -1664,8 +1682,9 @@ impl Writer {
             }
             out.write_all(&end)?;
             out.output().end()?;
-            r.mirrors = mirror.len() + out.added() as usize;
-            r.len = self.w.len() + end.len() + r.mirrors - self.inserted;
+            r.recovery = out.recovery() as usize;
+            r.mirrors = mirror.len() + out.added() as usize - r.recovery;
+            r.len = self.w.len() + end.len() + r.mirrors + r.recovery - self.inserted;
         }
         r.stopped.as_mut().unwrap().kept = true;
         r.overhead = r.len.saturating_sub(r.files.iter().map(|f| f.archived).sum::<f64>().round() as usize);

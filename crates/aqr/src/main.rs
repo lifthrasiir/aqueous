@@ -503,6 +503,8 @@ Compression:
   -D, --dictionaries    compress blocks alike with dictionaries trained for them
   -A, --archival        for long-term preservation: mirror the blocks whose damage
                         would lose more than a file, to be restored from as it is read
+      --recovery PCT    add recovery sets of PCT% parity (up to 25), restoring as many
+                        damaged slices of 4K or more, files' content too, as it is read
       --no-check        do not decode the archive made to check it
       --lossy SPEC      archive files as others read the same: what their encoders chose
                         lost (coding: streams made again; slack: unused bytes zeroed,

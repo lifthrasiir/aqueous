@@ -6,8 +6,8 @@
 끝낸 일의 경과는 git 이력에 있다.
 
 상태: segment 주기(§5.1), mirror block(§5.2), 암호화 아카이브의 mirrored header(§5.5), repair와
-salvage(§5.6)는 명세와 코드에 있다. slice 해시(§5.3)와 RS parity(§5.4)는 명세(§Recovery sets)에만 있고
-**구현이 없다**(코드에 RS 부호가 없음을 2026-11-27에 확인).
+salvage(§5.6)는 명세와 코드에 있다. RS parity(§5.4)는 `aqr --recovery PCT`로 쓰고 repair가 복원한다
+(`aqr_archive::recovery`, `Mirroring::protecting`). parity 없는 index만의 set(§5.3)은 쓰지 않는다.
 
 관련 명세와 코드:
 
@@ -190,12 +190,27 @@ header/footer/size hint는 재구성 가능. 중요 구조는 보통 아카이�
 > 측정(cloud VM): 156 KB gzip과 그 원문 617 KB의 디렉토리에서 183,467 → 267,810 B(module block 두 개의 사본).
 > 작은 아카이브는 module 크기만큼을 한 번 더 낸다. 10gb에서는 +0.45%(§5.1).
 
-### 5.3 slice 해시 인덱스: 감지 전용 [잠정, 미구현]
+### 5.3 slice 해시 인덱스: 감지 전용 [잠정, 쓰기 미구현]
 
 §5.4의 index block만 두고 parity block이 없는 set(`parity_count` = 0)으로 표현한다. S = 64 KiB에서
 오버헤드 0.0125%. §5.2가 있으면 각 파일의 checksum으로 대부분 대체되므로 우선순위는 낮다.
 
-### 5.4 전체 RS parity (E3) [잠정, 미구현]
+### 5.4 전체 RS parity (E3) [확정, 구현]
+
+**구현에서 정한 것.**
+
+- 범위는 segment를 닫을 때(`Mirroring::mirror_before`)나 data shard가 점을 다 쓸 때 닫고, recovery block은
+  범위 끝에서 `FAR`(4 MiB) 뒤의 다음 segment 경계에, 마지막 범위는 footer 앞에 쓴다(블록 사이에 끼울 수
+  있는 곳은 writer가 오프셋을 아는 그 둘뿐). set마다 index, parity들, index 순.
+- group 크기 m은 점을 다 쓰는 범위의 parity(⌈r·(65536 − m)⌉ ≤ m인 최소 m)로 정하고 `parity_count`로
+  선언한다. 짧은 범위는 앞의 ⌈r·n⌉개만 쓴다(R43이 허용). 메모리는 열린 범위의 2·m·S(1%, S = 4 KiB에서
+  16 MiB).
+- S는 segment 크기(-S, 기본 256 MiB; 한 segment면 1 GiB)가 점에 드는 최소(암호화 아카이브는 64 KiB부터).
+- size hint block을 나중에 채우는 아카이브(암호화 payload)는 첫 범위를 그 뒤에서 시작한다(채우기 전 바이트를
+  해시하면 slice 0이 늘 틀린다; 그 블록은 repair가 R76으로 다시 만든다).
+- repair는 명세와 달리 recovery set을 mirror보다 먼저 복원하고, 복원한 것이 있으면 그 바이트로 다시 검사해
+  repair한다(최대 4번). 어느 쪽이든 복원되는 바이트는 같다.
+- 측정: 무작위 12 MB 디렉토리, `--recovery 2` → recovery block 278.8 KB(2.3%).
 
 파일 내용까지 복구하려는 선택 기능. 정의는 명세 §Recovery sets(C1–C7; C0은 parity block이 255바이트를
 넘어서 예약)와 §Repair. 아래는 명세에 없는 근거와 기각한 대안이다.
@@ -306,7 +321,7 @@ RS 선형성을 이용한 제자리 갱신 옵션은, 범위가 분리되면 필
 - ⊥는 두지 않는다. 잘려 없거나 믿을 수 없는 바이트는 블록째 spacer(non-leaf면 checksum이 안 맞는 non-leaf
   블록)로 바꿔 그 블록의 파일만 잃는다. placeholder 값으로 채우면 checksum 없는 leaf에서 그 값이 파일 내용이
   된다.
-- recovery set(§5.4)의 복원은 mirror 복원과 번갈아 돌며 §Repair가 정의한다(구현 없음).
+- recovery set(§5.4)의 복원은 mirror 복원과 번갈아 돌며 §Repair가 정의한다(§5.4의 구현 노트).
 
 ## 6. 범위 밖
 
@@ -340,5 +355,5 @@ E5(별도 사본), E6(필요해지면 rolling hash 기반 slice 재탐색을 따
 - [ ] **I4.** `verify`에 slice 해시 검사(§5.3, §5.4). (checksum, archival profile, mirrored 여부와 mirror/원본
   일치는 `aqr -t`/`-K`가 보고한다.)
 - [ ] **I5.** I1로 "손상된 바이트가 속한 parcel만 잃는다"는 목표를 E1과 E2(D 이상 아카이브)에 대해 검증.
-- [ ] **I6.** (선택) §5.4의 recovery set 구현과, I1로 L ≤ r·R − S 한계의 검증. 스트리밍 경로를 고정 버전으로
-  시험하는 것(R6의 남은 것) 포함.
+- [ ] **I6.** I1로 recovery set의 L ≤ r·R − S 한계 검증. (구현과, 스트리밍 경로를 고정 버전의 인코더와
+  명세의 식으로 시험하는 것은 했다.)

@@ -51,7 +51,8 @@ more there.
 - `aqr-archive` — the archive structure: the archive encoder (`src/encoder.rs`, `emit.rs`,
   `compress.rs`) and decoder (`open.rs`, `parse.rs`, `program.rs`), the evaluation of formulas
   (`Evaluate`, `Modules`: by the decoder's evaluator of formula blocks, `src/eval.rs`), metadata
-  trees, segments, envelopes, mirroring, released modules. Of the codecs' libraries only aqr-mkv
+  trees, segments, envelopes, mirroring and recovery sets (`recovery.rs`: the high-rate
+  Reed–Solomon code of `reed-solomon-simd`, pinned), released modules. Of the codecs' libraries only aqr-mkv
   (`description_bound`) and aqr-tensors (`BLOCK`) take it; their tests and tools
   (`examples/aqr-NAME.rs`) take it as a dev-dependency.
 - `aqr-compress` — picks a recompressor by magic bytes, makes the formula, stores the archive; the

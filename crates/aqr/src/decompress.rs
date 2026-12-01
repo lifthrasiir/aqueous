@@ -258,6 +258,11 @@ impl Repair {
                 let s = plural(r.restored);
                 eprintln!("{}: {} damaged block{s} restored from mirror blocks", input.display(), r.restored);
             }
+            let rec = &r.recovered;
+            if rec.erased > 0 {
+                let (n, s) = (rec.restored, plural(rec.erased));
+                eprintln!("{}: {} damaged slice{s} of its recovery sets, {n} restored", input.display(), rec.erased);
+            }
             if r.footer {
                 eprintln!("{}: its footer made again", input.display());
             }

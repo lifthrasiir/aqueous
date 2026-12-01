@@ -154,6 +154,7 @@ pub const OPTIONS: &[Opt] = &[
     opt(Some('S'), Some("segment-size"), Value::Text, "close a segment after about SIZE"),
     opt(Some('D'), Some("dictionaries"), Value::None, "compress blocks alike with dictionaries"),
     opt(Some('A'), Some("archival"), Value::None, "mirror blocks for long-term preservation"),
+    opt(None, Some("recovery"), Value::Text, "recovery sets of PCT% parity"),
     opt(None, Some("no-check"), Value::None, "do not decode the archive made to check it"),
     opt(None, Some("lossy"), Value::Of(|| of(&["coding", "slack", "all"])), "archive files as others read the same"),
     opt(None, Some("atomic"), Value::None, "make the archive whole or not at all"),
