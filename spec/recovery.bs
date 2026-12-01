@@ -24,11 +24,21 @@ spec:infra; type:dfn; text:list
 path: core-anchors.include
 </pre>
 
+<pre class=anchors>
+urlPrefix: ../shorthand/index.html; spec: AQUEOUS-SHORTHAND; type: dfn
+    text: shorthand block; url: #shorthand-block
+</pre>
+
 <pre class=biblio>
 {
   "AQUEOUS": {
     "title": "Aqueous Archive Format",
     "href": "../index.html",
+    "status": "ED"
+  },
+  "AQUEOUS-SHORTHAND": {
+    "title": "Aqueous Archive Format: Shorthand Blocks",
+    "href": "../shorthand/index.html",
     "status": "ED"
   },
   "XXHASH": {
@@ -118,7 +128,8 @@ Mirror block</h2>
 A <dfn id=dfn-mirror-block>mirror block</dfn> holds a verbatim copy of another block, called its <dfn for=mirror>target block</dfn>,
 so that the target block can be restored when it is damaged.
 <a class=req id=R7 href=#R7>R7</a>Mirror blocks are only defined for block types whose damage affects more than a single [=parcel=]
-and can be detected by reading the block alone, i.e. that have a checksum:
+and can be detected by reading the block alone, i.e. that have a checksum,
+or that name what they stand for by a hash, as [=shorthand blocks=] do [[AQUEOUS-SHORTHAND]]:
 
 <table class=data>
   <thead>
@@ -132,13 +143,13 @@ and can be detected by reading the block alone, i.e. that have a checksum:
       <td>10<sub>16</sub>&nbsp;—&nbsp;17<sub>16</sub> (<a href="../index.html#metadata-block">Metadata block</a>)
     <tr>
       <td>C50<sub>16</sub>&nbsp;—&nbsp;C57<sub>16</sub>
-      <td>50<sub>16</sub>&nbsp;—&nbsp;57<sub>16</sub> (<a href="../index.html#dictionary-block">Dictionary block</a>)
+      <td>50<sub>16</sub>&nbsp;—&nbsp;57<sub>16</sub> (<a href="../index.html#dictionary-block">Dictionary block</a>, including the [=shorthand block=] 50<sub>16</sub>)
     <tr>
       <td>C58<sub>16</sub>&nbsp;—&nbsp;C5F<sub>16</sub>
       <td>58<sub>16</sub>&nbsp;—&nbsp;5F<sub>16</sub> (<a href="../index.html#import-block">Import block</a>)
     <tr>
       <td>C60<sub>16</sub>&nbsp;—&nbsp;C63<sub>16</sub>
-      <td>60<sub>16</sub>&nbsp;—&nbsp;63<sub>16</sub> (<a href="../index.html#module-block">Module block</a>)
+      <td>60<sub>16</sub>&nbsp;—&nbsp;63<sub>16</sub> (<a href="../index.html#module-block">Module block</a>, including the [=shorthand block=] 60<sub>16</sub>)
     <tr>
       <td>C64<sub>16</sub>&nbsp;—&nbsp;C67<sub>16</sub>
       <td>64<sub>16</sub>&nbsp;—&nbsp;67<sub>16</sub> (<a href="../index.html#resource-block">Resource block</a>)
@@ -249,6 +260,7 @@ including its [=block/type=] and [=block/size=] fields.
   Unlike other checksums of an archive, [=mirror/mirror_checksum=] is computed over the stored bytes,
   so that the copy can be verified without decoding it and the mirror block can be verified when found by scanning.
   A decompressor normally uses a mirror block only after the checksum of its target block fails,
+  or after the hash of a [=shorthand block=], which has no checksum, names nothing it knows,
   while a verifier can also compare the copy with the target block directly.
 </div>
 
