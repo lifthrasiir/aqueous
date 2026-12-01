@@ -104,7 +104,96 @@ pub(crate) struct Program<'a> {
     pub(crate) modules: Vec<usize>,
 }
 
+/// What a formula block makes its decoder do, by the terms of a cost model under study (the
+/// bytes each kind of instruction takes and makes): `aqr-decompress-formula-costs`.
+#[derive(Debug, Clone, Default)]
+pub struct FormulaCost {
+    /// Bytes of the formula block as stored, and of its formula data decoded.
+    pub stored: u64,
+    pub data: u64,
+    pub insns: u64,
+    /// Bytes of its outputs.
+    pub outputs: u64,
+    /// The items it references, and their contents' bytes (each once).
+    pub items: u64,
+    pub item_bytes: u64,
+    /// Bytes pushed by Slice instructions (a PatchSlice's slices among them) and by literals
+    /// (ModuleBytes and ResourceBytes too).
+    pub sliced: u64,
+    pub literal: u64,
+    /// Bytes put together or cut: of Concatenate and Pack instructions' outputs, of Split
+    /// instructions' inputs.
+    pub moved: u64,
+    /// Bytes of PatchSlice instructions: their sources, patches and outputs.
+    pub patched: u64,
+    /// Applications, and the bytes of their inputs and of their outputs.
+    pub applies: u64,
+    pub applied_in: u64,
+    pub applied_out: u64,
+    /// Bytes Checksum instructions hash, and Drop instructions drop.
+    pub checked: u64,
+    pub dropped: u64,
+    /// The most bytes on the stack at once.
+    pub peak: u64,
+}
+
 impl Program<'_> {
+    /// What it costs ([`FormulaCost`], but for the bytes of the block), its items' contents of
+    /// `item_len(o)` bytes (by ordinal among all).
+    pub(crate) fn cost(&self, item_len: &dyn Fn(usize) -> u64) -> FormulaCost {
+        let mut c =
+            FormulaCost { insns: self.insns.len() as u64, items: self.blocks.len() as u64, ..Default::default() };
+        c.item_bytes = self.blocks.iter().map(|&o| item_len(o)).sum();
+        let mut st: Vec<u64> = Vec::new();
+        let pop = |st: &mut Vec<u64>, n: usize| -> u64 { st.drain(st.len().saturating_sub(n)..).sum() };
+        for insn in &self.insns {
+            match insn {
+                Insn::Nop => {}
+                Insn::Literal(l) => {
+                    c.literal += l.len() as u64;
+                    st.push(l.len() as u64);
+                }
+                &Insn::Slice { len, .. } => {
+                    c.sliced += len;
+                    st.push(len);
+                }
+                &Insn::Swap(d) => {
+                    let top = st.len() - 1;
+                    st.swap(top, top - d);
+                }
+                Insn::Drop => c.dropped += pop(&mut st, 1),
+                Insn::Apply(a) => {
+                    c.applies += 1;
+                    c.applied_in += pop(&mut st, a.num_inputs);
+                    c.applied_out += a.output_sizes.iter().sum::<u64>();
+                    st.extend(&a.output_sizes);
+                }
+                &Insn::Concat(n) => {
+                    let t = pop(&mut st, n);
+                    c.moved += t;
+                    st.push(t);
+                }
+                &Insn::Pack(n) => {
+                    let t = pop(&mut st, n) + aqr_formula::packed::header_len(n);
+                    c.moved += t;
+                    st.push(t);
+                }
+                Insn::Split(sizes) => {
+                    c.moved += pop(&mut st, 1);
+                    st.extend(sizes);
+                }
+                &Insn::Patch(len) => {
+                    c.patched += pop(&mut st, 2) + len;
+                    st.push(len);
+                }
+                Insn::Checksum(_) => c.checked += st.last().copied().unwrap_or(0),
+            }
+            c.peak = c.peak.max(st.iter().sum());
+        }
+        c.outputs = st.iter().sum();
+        c
+    }
+
     /// Whether a Checksum instruction covers each output: the item on top of the stack as it
     /// runs, the same item as Swap instructions move it (spec, "Checksum instruction").
     pub(crate) fn outputs_checked(&self) -> bool {

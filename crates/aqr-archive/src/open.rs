@@ -816,6 +816,32 @@ impl<'c, 'n> Archive<'c, 'n> {
         Ok(a)
     }
 
+    /// What each formula block of the archive costs to evaluate ([`FormulaCost`]), in order.
+    pub fn formula_costs(&self) -> Decoded<Vec<FormulaCost>> {
+        let blocks = self.parsed()?;
+        let mut out = Vec::new();
+        let mut used = vec![false; blocks.non_leaf.len()];
+        let item_len = |o: usize| {
+            let n = &blocks.non_leaf[o];
+            match n.import {
+                Some(i) => blocks.imports[i].size,
+                None => decoded_len(n.data, n.zstd).unwrap_or(0),
+            }
+        };
+        for leaf in &blocks.leaves {
+            if let LeafBlock::Formula { outputs, data, .. } = *leaf {
+                let (stored, dict) = blocks.formulas[data];
+                let d = decoded_with(stored, true, true, dict.map(|d| &blocks.dictionaries[d]))?;
+                let (env, end) = blocks.env(leaf, &self.loaded, self.runner);
+                let p = read(&d, outputs, &env, end, &mut used)?;
+                let mut c = p.cost(&item_len);
+                (c.stored, c.data) = (stored.len() as u64, d.len() as u64);
+                out.push(c);
+            }
+        }
+        Ok(out)
+    }
+
     /// [`Archive::each_leaf`], a leaf of a formula written to `sink` as it is evaluated where
     /// it is given ([`eval::run`]): `f` given no output of it then. Where `only` is given, the
     /// leaves (by index) not marked there are not evaluated, nor their formula blocks read, nor

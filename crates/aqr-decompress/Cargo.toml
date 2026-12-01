@@ -121,6 +121,10 @@ name = "aqr-decompress-modules"
 path = "examples/modules.rs"
 
 [[example]]
+name = "aqr-decompress-formula-costs"
+path = "examples/formula-costs.rs"
+
+[[example]]
 name = "aqr-decompress-wasm"
 path = "examples/wasm.rs"
 required-features = ["wasm"]
