@@ -954,21 +954,23 @@ class Assembler:
         self.put_num(w, v, "archive_offset", leb128, lambda: start - self.archive_start + widened())
         self.put_num(w, v, "target_offset", leb128)
 
-        def go(w, x):
+        td = v.get("target_data", UNDEFINED)
+        data = (b"" if target is None else target[1]) if is_infer(td) else self.bytes_of(td, "target_data")
+        sums = b"".join(ule(xxh64(data[i : i + 256], i // 256), 8) for i in range(0, len(data), 256))
+
+        def go_head(w, x):
             if is_infer(x):
-                w.put(b"" if target is None else target[1])
+                w.put(ule(xxh64(header(len(w) + 8 + len(data) + len(sums)) + bytes(w.buf)), 8))
             else:
-                w.put(self.bytes_of(x, "target_data"))
+                w.put(self.bytes_of(x, "header_checksum"))
 
-        self.field(w, v.get("target_data", UNDEFINED), go)
+        self.field(w, v.get("header_checksum", UNDEFINED), go_head)
+        self.field(w, td, lambda w, x: w.put(data))
 
-        def go_sum(w, x):
-            if is_infer(x):
-                w.put(ule(xxh64(header(len(w) + 8) + bytes(w.buf)), 8))
-            else:
-                w.put(self.bytes_of(x, "mirror_checksum"))
+        def go_sums(w, x):
+            w.put(sums if is_infer(x) else self.bytes_of(x, "chunk_checksums"))
 
-        self.field(w, v.get("mirror_checksum", UNDEFINED), go_sum)
+        self.field(w, v.get("chunk_checksums", UNDEFINED), go_sums)
 
     # --- Metadata block
 

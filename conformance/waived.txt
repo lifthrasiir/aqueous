@@ -18,10 +18,12 @@ X1-X17 writing an archive value to a file system: outside interpreting, for a su
 # apart from interpreting; for a suite of repair (none yet).
 R6-R8 recovery: reports, mirror block types
 R10-R11 recovery: mirror block types
-R13-R18 recovery: mirror block fields
-R21-R42 recovery: restoring from mirror blocks, mirrored archives, recovery sets and parity shards
+R13-R17 recovery: mirror block fields
+R21-R32 recovery: restoring from mirror blocks, mirrored archives, recovery sets
+R34-R42 recovery: recovery sets and parity shards
 R45-R46 recovery: restoring from recovery blocks, reports
 R48-R90 recovery: decrypting a damaged encrypted archive, repairing, salvaging
 R91-R92 recovery: recovery sets of ranges apart, and a repair ignoring one overlapping a set before it
 R93 recovery: no memory for a hole of salvaging
+R94-R98 recovery: the header and chunk checksums of mirror and recovery blocks
 D36 the block pointed to referenced in its own segment: S17 there already, whatever points to it

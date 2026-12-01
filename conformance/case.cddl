@@ -311,8 +311,9 @@ mirror-block = {
   "mirror_magic": "MIRROR_MAGIC" / "OVERLAY_MIRROR_MAGIC" / rawb,
   ? "archive_offset": inum,           ; inferred with the widened bit from the two types
   "target_offset": num,
+  ? "header_checksum": ibytes,
   ? "target_data": ibytes,            ; inferred: the data of the target block
-  ? "mirror_checksum": ibytes,
+  ? "chunk_checksums": ibytes,        ; inferred: of target_data
 }
 
 ; --- Recovery blocks (#recovery-sets)

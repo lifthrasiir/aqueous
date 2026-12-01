@@ -155,16 +155,22 @@ header/footer/size hint는 재구성 가능. 중요 구조는 보통 아카이�
 
 정의는 명세 §Mirror block. 명세에 없는 근거와 기각한 대안:
 
-- 처음 제안의 `target_hash`는 뺐다(원본 checksum이 손상을 감지하고 `mirror_checksum`이 사본을 검증).
+- 처음 제안의 `target_hash`는 뺐다(원본 checksum이 손상을 감지하고 mirror의 checksum이 사본을 검증).
   원본(metadata, dictionary, module, resource, formula)의 checksum 필수화는 이 설계에서 나왔다(§Checksums 노트).
 - 오프셋을 mirror 자신 기준으로 두면 archive_start나 체인이 깨져도 원본 위치를 안다.
-- magic은 8바이트 하나(overlay만 따로). 후보 탐색에만 쓰고 확정은 mirror type, size 폭, `mirror_checksum`이
+- magic은 8바이트 하나(overlay만 따로). 후보 탐색에만 쓰고 확정은 mirror type, size 폭, checksum이
   하므로 길이는 오탐 비용만 정한다. 압축 데이터에서 우연한 일치의 기댓값은 1 TiB당 8바이트면 약 6×10⁻⁸개
   (6바이트 0.004개, 4바이트 256개). 값의 조건: 0x00/0xFF 연속 없음(0 채움, 지워진 flash), ASCII로 안 읽힘,
   자기 겹침과 다른 magic과의 앞뒤 겹침 없음. target type별 magic은 스캔 패턴만 늘려 두지 않는다.
 - `archive_offset`(중첩 아카이브 구별)의 근거는 명세 노트. 아카이브별 무작위 ID는 같은 아카이브의 이전
   세대가 들어 있으면 사본을 못 가려 기각. archive_start 추정에 다수결을 안 쓰는 것은 안쪽 아카이브의
   mirror가 더 많을 수 있어서이다.
+- 블록 전체에 checksum 하나(`mirror_checksum`)를 두던 것을 header checksum과 256바이트 chunk마다 chunk
+  번호를 seed로 한 checksum으로 바꿨다. 하나로는 magic과 size 필드 몇 바이트가 나머지 아카이브 전체의
+  해시를 시켰고, 겹친 후보가 많으면 스캔이 아카이브 길이의 제곱이 되었다. chunk 단위로 앞에서부터 확인하면
+  후보 하나의 비용은 처음 틀린 chunk까지이고, seed가 chunk 번호라 위치가 다른 후보끼리 checksum을 나눠
+  쓸 수 없어 전체가 checksum 바이트의 약 32배(아카이브 길이의 약 48배)로 묶인다. seed가 없으면 여전히
+  제곱이다. 크기는 3% 늘지만 mirror 대상은 metadata 등 작은 블록뿐이다.
 - 원본의 size 필드를 넓히라는 요구는 기존 아카이브에 나중에 mirror를 못 붙이게 해서 기각. mirror 쪽에
   widened 표시를 둔다(방향 비트가 필요해지면서 widened 비트를 `archive_offset`으로 옮겼다).
 

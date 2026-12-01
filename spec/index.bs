@@ -4809,6 +4809,15 @@ unless it knows their [=module hash=] ([[#module-block]]).
 Formula blocks and modules can produce outputs far larger than the archive itself,
 and some fields (e.g. [=envelope/lg_work_factor=]) directly control the amount of computation.
 A decompressor is expected to enforce implementation-defined limits and fail with a [=resource failure=] when they are exceeded.
+The format itself bounds the work that a few bytes of an archive can make a decompressor do where it can:
+a non-leaf data block holds at most 128 MiB ([[#data-block]]),
+a range is imported and a block pointed to at most once in a segment ([[#import-block]], [[#data-pointer-block]]),
+a data pointer block declares the length of what it points to,
+a patch is taken from uncompressed blocks as they are stored, never computed ([[#insn-patch-slice]]),
+mirror and recovery blocks are verified a chunk at a time, so that scanning for them costs no more than a bounded multiple of the archive's length (<a href="recovery/index.html#mirror-block">Mirror block</a>),
+recovery sets cover ranges apart (<a href="recovery/index.html#recovery-sets">Recovery sets</a>),
+and a module block need not be validated unless it is applied ([[#module-block]]).
+What remains, such as a formula referencing the same block many times or a module running long, is left to those limits.
 A decompressor writing an archive to a file system is subject to the requirements in [[#extraction]],
 in particular to prevent writing outside the destination directory.
 An unencrypted archive provides no confidentiality,

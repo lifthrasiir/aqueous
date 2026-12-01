@@ -426,6 +426,25 @@ pub fn mirror_of(b: &[u8], target: u64, at: u64, overlay: bool) -> Vec<u8> {
     out
 }
 
+/// Bytes of a chunk of the chunk checksums (spec, "chunk checksums").
+const SUMMED: usize = 256;
+
+/// Appends the chunk checksums of `d` (spec): the XXH64 of each [`SUMMED`] bytes, seeded with its
+/// index.
+fn chunk_sums(out: &mut Vec<u8>, d: &[u8]) {
+    for (i, c) in d.chunks(SUMMED).enumerate() {
+        out.extend_from_slice(&xxh64(c, i as u64).to_le_bytes());
+    }
+}
+
+/// Of `l` bytes after a mirror block's header checksum, the length of its target data, those
+/// and its chunk checksums taking all of them (spec, R95): none where they can't.
+fn target_len(l: usize) -> Option<usize> {
+    let k = l.div_ceil(SUMMED + 8);
+    let n = l.checked_sub(8 * k)?;
+    (n.div_ceil(SUMMED) == k).then_some(n)
+}
+
 /// Appends the mirror block of the block of type `ty` and `data` starting at `target`, to start
 /// at `at` in the archive (its magic `magic`): its archive offset odd where it is widened, its
 /// target offset odd where the block follows it.
@@ -433,7 +452,8 @@ fn mirror_block(out: &mut Vec<u8>, magic: &[u8; 8], at: u64, target: u64, ty: u6
     let archive_offset = at - HEADER_MAGIC.len() as u64;
     let target_offset = if target < at { at - target } else { target - at + 1 };
     // (an even archive offset plus 1 is as long, as the LEB128s of each length end at odd ones)
-    let n = (magic.len() + varint::len(archive_offset) + varint::len(target_offset) + data.len() + 8) as u64;
+    let sums = 8 * data.len().div_ceil(SUMMED);
+    let n = (magic.len() + varint::len(archive_offset) + varint::len(target_offset) + 8 + data.len() + sums) as u64;
     let fits = ty % 4 == 3 || n < 1 << (8 << (ty % 4));
     let (ty, archive_offset) = if fits { (MIRROR + ty, archive_offset) } else { (MIRROR + ty + 1, archive_offset + 1) };
     let start = out.len();
@@ -442,9 +462,10 @@ fn mirror_block(out: &mut Vec<u8>, magic: &[u8; 8], at: u64, target: u64, ty: u6
     out.extend_from_slice(magic);
     varint::put(out, archive_offset);
     varint::put(out, target_offset);
-    out.extend_from_slice(data);
     let sum = xxh64(&out[start..], 0);
     out.extend_from_slice(&sum.to_le_bytes());
+    out.extend_from_slice(data);
+    chunk_sums(out, data);
     if (out.len() - start) % 2 == 1 {
         out.push(0);
     }
@@ -499,15 +520,21 @@ fn mirror_at(a: &[u8], at: usize, ty: u64, data: Range<usize>, start: Option<usi
     if d.len() < 8 + 2 + 8 || (d[..8] != MIRROR_MAGIC && d[..8] != OVERLAY_MIRROR_MAGIC) {
         return None;
     }
-    let sum = u64::from_le_bytes(d[d.len() - 8..].try_into().unwrap());
-    if !crate::sum_holds(xxh64(&a[at..data.end - 8], 0), sum) {
-        return None;
-    }
+    // the header, then each chunk in turn: no more hashed than up to the first that fails
     let mut p = 8;
     let archive_offset = usize::try_from(varint::get(d, &mut p).ok()?).ok()?;
     let target_offset = usize::try_from(varint::get(d, &mut p).ok()?).ok()?;
-    if p > d.len() - 8 {
+    let sum = u64::from_le_bytes(d.get(p..p + 8)?.try_into().unwrap());
+    if !crate::sum_holds(xxh64(&a[at..data.start + p], 0), sum) {
         return None;
+    }
+    p += 8;
+    let n = target_len(d.len() - p)?;
+    let (body, sums) = d[p..].split_at(n);
+    for (i, (c, s)) in body.chunks(SUMMED).zip(sums.chunks(8)).enumerate() {
+        if !crate::sum_holds(xxh64(c, i as u64), u64::from_le_bytes(s.try_into().unwrap())) {
+            return None;
+        }
     }
     let widened = (archive_offset % 2) as u64;
     let archive_start = at.checked_sub(archive_offset - widened as usize)?;
@@ -529,7 +556,7 @@ fn mirror_at(a: &[u8], at: usize, ty: u64, data: Range<usize>, start: Option<usi
         return None;
     }
     let end = data.end;
-    let data = data.start + p..data.end - 8;
+    let data = data.start + p..data.start + p + n;
     let width = 1 << (target_ty % 4);
     if width < 8 && data.len() as u64 >= 1 << (8 * width) {
         return None;
@@ -1650,6 +1677,35 @@ mod tests {
         assert!(of(true).conforms());
     }
 
+    /// A mirror block's target data takes the bytes after its header checksum but its chunk
+    /// checksums, of 8 bytes for each 256 bytes begun (lengths no target data gives back are of
+    /// none); a damaged chunk, or a damaged header, makes it not intact.
+    #[test]
+    fn chunk_checksums() {
+        for n in [0usize, 1, 255, 256, 257, 512, 1000, 70_000] {
+            assert_eq!(target_len(n + 8 * n.div_ceil(SUMMED)), Some(n), "{n}");
+        }
+        assert_eq!((1..=8).filter_map(target_len).count(), 0);
+        assert_eq!((265..=272).filter_map(target_len).count(), 0);
+        let data: Vec<u8> = (0..1000u32).map(|i| (i * 7) as u8).collect();
+        let mut out = HEADER_MAGIC.to_vec();
+        let mut b = vec![0x72];
+        b.extend_from_slice(&1000u32.to_le_bytes());
+        b.extend_from_slice(&data);
+        out.extend_from_slice(&b);
+        out.push(0);
+        let at = out.len();
+        out.extend_from_slice(&mirror_of(&b, 6, at as u64, false));
+        let found = |out: &[u8]| scan(out, Some(6)).len();
+        assert_eq!(found(&out), 1);
+        // (the target data's last chunk, its first, and the archive offset)
+        for k in [out.len() - 8 * 4 - 3, at + 2 + 4 + 8 + 2 + 2 + 8 + 5, at + 2 + 4 + 8] {
+            let mut bad = out.clone();
+            bad[k] ^= 1;
+            assert_eq!(found(&bad), 0, "{k}");
+        }
+    }
+
     /// A block whose mirror block would not fit its size field has a widened one, its archive
     /// offset odd; a block following its mirror block has an odd target offset.
     #[test]
@@ -1676,12 +1732,12 @@ mod tests {
         assert_eq!((archive_offset, target_offset), (at - 6 + 1, at - 6));
         // (the block after its mirror block: odd)
         let mut out = HEADER_MAGIC.to_vec();
-        out.extend_from_slice(&mirror_of(&[0x70, 3, 1, 2, 3], 6 + 30, 6, false));
-        let pad = 6 + 30 - out.len();
+        out.extend_from_slice(&mirror_of(&[0x70, 3, 1, 2, 3], 6 + 40, 6, false));
+        let pad = 6 + 40 - out.len();
         out.extend_from_slice(&vec![0; pad]);
         out.extend_from_slice(&[0x70, 3, 1, 2, 3]);
         let (f, (archive_offset, target_offset)) = read(&out, 6);
-        assert!(f.target == 36 && f.matches(&out));
-        assert_eq!((archive_offset, target_offset), (0, 31));
+        assert!(f.target == 46 && f.matches(&out));
+        assert_eq!((archive_offset, target_offset), (0, 41));
     }
 }

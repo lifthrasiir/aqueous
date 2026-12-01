@@ -82,12 +82,12 @@ and those of the blocks defined here are as follows:
   <tbody>
     <tr>
       <td>[[#mirror-block|Mirror blocks]]
-      <td>XXH64 ([=mirror/mirror_checksum=])
+      <td>XXH64 ([=mirror/header_checksum=], [=mirror/chunk_checksums=])
       <td>Stored bytes
       <td>Always
     <tr>
       <td>[[#recovery-sets|Recovery blocks]]
-      <td>XXH64 ([=recovery/recovery_checksum=])
+      <td>XXH64 ([=recovery/header_checksum=], [=recovery/chunk_checksums=])
       <td>Stored bytes
       <td>Always
     <tr>
@@ -209,14 +209,14 @@ Its data consists of the following:
       <td><dfn>target_offset</dfn>
       <td>[=leb128=]
     <tr>
-      <td><dfn>target_data</dfn>
-      <td>[=u8=][*]
-    <tr>
-      <td><dfn>checksum_end</dfn>
-      <td>[=offset=]
-    <tr>
-      <td><dfn>mirror_checksum</dfn>
+      <td><dfn>header_checksum</dfn>
       <td>[=u64le=]
+    <tr>
+      <td><dfn>target_data</dfn>
+      <td>[=u8=][|n|]
+    <tr>
+      <td><dfn>chunk_checksums</dfn>
+      <td>[=u64le=][⌈|n| / 256⌉]
   </tbody>
 </table>
 
@@ -257,18 +257,35 @@ MUST be equal to the concatenation of the following:
 The [=block/padding=] of the target block, if any, is not compared, and is restored as a zero byte.
 The [=block/type=] of the mirror block itself is 2 bytes long, as every block type uses the shortest [=leb128=] encoding.
 
-<a class=req id=R18 href=#R18>R18</a>[=mirror/mirror_checksum=] is the XXH64 [[!XXHASH]] hash with the seed zero
-of all bytes from the [=block/block_start=] of the mirror block to [=mirror/checksum_end=],
-including its [=block/type=] and [=block/size=] fields.
+<a class=req id=R94 href=#R94>R94</a>[=mirror/header_checksum=] is the XXH64 [[!XXHASH]] hash with the seed zero
+of all bytes from the [=block/block_start=] of the mirror block to [=mirror/header_checksum=],
+i.e. of its [=block/type=] and [=block/size=] fields, [=mirror/mirror_magic=], [=mirror/archive_offset=] and [=mirror/target_offset=].
+<a class=req id=R95 href=#R95>R95</a>The length |n| of [=mirror/target_data=] is the one for which the bytes after [=mirror/header_checksum=],
+|L| of them, are |n| + 8 × ⌈|n| / 256⌉ long:
+|n| = |L| − 8 × ⌈|L| / 264⌉, and a mirror block for which this |n| doesn't give back |L| doesn't satisfy this requirement.
+<a class=req id=R96 href=#R96>R96</a>[=mirror/chunk_checksums=] are the [=chunk checksums=] of [=mirror/target_data=].
+
+The <dfn for="">chunk checksums</dfn> of a byte sequence |b| are, for each |i| from 0 to ⌈|b| / 256⌉ − 1,
+the XXH64 [[!XXHASH]] hash with the seed |i| of the bytes of |b| in [256|i|, min(256|i| + 256, |b|)),
+each a [=u64le=], one after another.
 
 </div>
 
 <div class=note>
-  Unlike other checksums of an archive, [=mirror/mirror_checksum=] is computed over the stored bytes,
+  Unlike other checksums of an archive, those of a mirror block are computed over the stored bytes,
   so that the copy can be verified without decoding it and the mirror block can be verified when found by scanning.
   A decompressor normally uses a mirror block only after the checksum of its target block fails,
   or after the hash of a [=shorthand block=], which has no checksum, names nothing it knows,
   while a verifier can also compare the copy with the target block directly.
+
+  A mirror block is verified in pieces, its header first and then its chunks in order,
+  so that a candidate found by scanning costs a decoder no more than the bytes verified before the first that fails.
+  The chunk checksums are seeded with their index,
+  so that a chunk checksum can't serve two candidates at different positions:
+  an archive can't make a decoder hash more than about 32 times the bytes of the chunk checksums it holds,
+  however many candidates overlap in it.
+  A single checksum over the whole block let a few bytes of an archive, a magic and a size field, cost a decoder the hash of the rest of the archive,
+  and many of them overlapping cost it the square of the archive's length.
 </div>
 
 <div class=note>
@@ -279,7 +296,7 @@ including its [=block/type=] and [=block/size=] fields.
 A mirror block SHOULD be [=mirror/unwidened=] unless its [=block/data=] doesn't fit in the [=block/size=] field for the target type.
 
 <div class=note>
-  The data of a mirror block is at least 18 bytes longer than that of its target block,
+  The data of a mirror block is at least 18 bytes longer than that of its target block, and 3% more for its chunk checksums,
   so this is only relevant when the target block is close to the limit of its [=block/size=] field.
   A single step is always sufficient, since the next width can hold far more than the additional bytes.
   The width of the target block's [=block/size=] field can't be inferred from the size of [=mirror/target_data=],
@@ -297,7 +314,7 @@ A mirror block SHOULD be [=mirror/unwidened=] unless its [=block/data=] doesn't 
   To find mirror blocks by scanning, a decoder can look for [=const/MIRROR_MAGIC=]
   and try each of four possible widths of the [=block/size=] field preceding it.
   The candidate is correct when the 2 bytes before the [=block/size=] field encode a mirror block type with the matching width
-  and [=mirror/mirror_checksum=] verifies.
+  and [=mirror/header_checksum=] and every chunk checksum verify, which are checked in that order.
   The candidate is then discarded unless the start of the archive it implies,
   its [=block/block_start=] minus the offset given by [=mirror/archive_offset=],
   equals [=archive/archive_start=], because it belongs to another archive stored inside this archive otherwise.
@@ -319,7 +336,7 @@ The requirements on a mirror block in this section are requirements on conformin
 and a mirror block violating them doesn't make the archive an [=invalid archive=].
 Mirror blocks don't affect the result of [=interpret an archive|interpreting an archive=] at all.
 
-A mirror block is <dfn for=mirror>intact</dfn> if its [=mirror/mirror_checksum=] verifies
+A mirror block is <dfn for=mirror>intact</dfn> if its [=mirror/header_checksum=] and its [=mirror/chunk_checksums=] verify
 and it satisfies the requirements above other than being equal to its target block.
 <a class=req id=R21 href=#R21 title="only from intact mirror blocks">R21</a><a class=req id=R22 href=#R22 title="reported where not intact or different">R22</a>A decompressor MUST NOT restore a target block from a mirror block that is not [=mirror/intact=],
 and SHOULD report a mirror block that is not intact or differs from its intact target block when it reads one.
@@ -480,6 +497,10 @@ Its data consists of the following:
       <td><a class=req id=R27 href=#R27 title="shard_index below parity_count">R27</a>[=leb128=] &lt; [=recovery/parity_count=]
       <td>[=If=] a [=parity block=]
     <tr>
+      <td><dfn>header_checksum</dfn>
+      <td>[=u64le=]
+      <td>
+    <tr>
       <td><dfn>shard</dfn>
       <td>[=u8=][[=recovery/slice size=]]
       <td>[=If=] a [=parity block=]
@@ -488,15 +509,13 @@ Its data consists of the following:
       <td>[=u64le=][[=recovery/data shard count=]]
       <td>[=If=] an [=index block=]
     <tr>
-      <td><dfn>checksum_end</dfn>
-      <td>[=offset=]
-      <td>
-    <tr>
-      <td><dfn>recovery_checksum</dfn>
-      <td>[=u64le=]
+      <td><dfn>chunk_checksums</dfn>
+      <td>[=u64le=][⌈|m| / 256⌉]
       <td>
   </tbody>
 </table>
+
+where |m| is the length of [=recovery/shard=] or [=recovery/slice_hashes=], whichever the block has.
 
 [=recovery/recovery_magic=] is a fixed byte sequence that allows recovery blocks to be found by scanning,
 as [=mirror/mirror_magic=] does for mirror blocks.
@@ -520,9 +539,11 @@ and the number of parity shards |p| is [=recovery/parity_count=].
 [=recovery/lg_slice_size=] and [=recovery/parity_count=] belong to the same recovery set,
 and all others belong to other recovery sets.
 
-<a class=req id=R33 href=#R33>R33</a>[=recovery/recovery_checksum=] is the XXH64 [[!XXHASH]] hash with the seed zero
-of all bytes from the [=block/block_start=] of the recovery block to [=recovery/checksum_end=],
+<a class=req id=R97 href=#R97>R97</a>[=recovery/header_checksum=] is the XXH64 [[!XXHASH]] hash with the seed zero
+of all bytes from the [=block/block_start=] of the recovery block to [=recovery/header_checksum=],
 including its [=block/type=] and [=block/size=] fields.
+<a class=req id=R98 href=#R98>R98</a>[=recovery/chunk_checksums=] are the [=chunk checksums=] of [=recovery/shard=] or [=recovery/slice_hashes=],
+as a mirror block's are of its [=mirror/target_data=] ([[#mirror-block]]).
 
 </div>
 
@@ -697,7 +718,7 @@ As for mirror blocks, the requirements on a recovery block in this section are r
 and a recovery block violating them doesn't make the archive an [=invalid archive=].
 Recovery blocks don't affect the result of [=interpret an archive|interpreting an archive=] at all.
 
-A recovery block is <dfn for=recovery>intact</dfn> if its [=recovery/recovery_checksum=] verifies
+A recovery block is <dfn for=recovery>intact</dfn> if its [=recovery/header_checksum=] and its [=recovery/chunk_checksums=] verify
 and it satisfies the requirements above other than those on the values of [=recovery/shard=] and [=recovery/slice_hashes=],
 and other than the range lying before [=archive/archive_end=].
 <a class=req id=R45 href=#R45>R45</a>A decompressor MUST NOT restore any byte from a recovery block that is not intact.
