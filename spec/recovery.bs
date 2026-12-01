@@ -512,6 +512,7 @@ and [=recovery/range_end=] is [=recovery/range_start=] + [=recovery/range_length
 and every recovery block MUST start at or after [=recovery/range_end=],
 i.e. [=recovery/range_offset=] ≥ [=recovery/range_length=].
 The range MAY start or end in the middle of a block, and MAY contain recovery blocks of other recovery sets and mirror blocks.
+<a class=req id=R91 href=#R91>R91</a>The ranges of two recovery sets of an archive MUST NOT overlap.
 
 The <dfn>slice size</dfn> |S| is 2<sup>[=recovery/lg_slice_size=]</sup>,
 and the number of parity shards |p| is [=recovery/parity_count=].
@@ -530,6 +531,12 @@ including its [=block/type=] and [=block/size=] fields.
   so no identifier is needed to tell recovery sets apart:
   successive sets have distinct ranges, and the sets of another archive stored inside this archive
   imply another start of the archive by [=recovery/archive_offset=].
+
+  The ranges are kept apart because checking a set hashes its whole range,
+  while a set of [=index blocks=] alone takes a few bytes per [=slice=]:
+  sets of overlapping ranges would make repairing hash the same bytes once per set.
+  A repair takes the sets in the order of decreasing [=recovery/range_end=] and ignores one overlapping a set taken before ([[#repair]]),
+  so every byte is checked by a single set however the archive was made or damaged.
 </div>
 
 <h3 id=slices>
@@ -837,7 +844,9 @@ from its [=archive/header_magic=] on, with a set |untrusted| of the bytes of |a|
             and the following byte with 0 if the length of |restored| is odd and |a| has a following byte.
             Remove those bytes from |untrusted|.
     5. <a class=req id=R62 href=#R62>R62</a>For each [=recovery set=] of the blocks of |rfound|, in the order of decreasing [=recovery/range_end=],
-        [=restore from a recovery set|restore=] |a| from it.
+        [=restore from a recovery set|restore=] |a| from it,
+        <a class=req id=R92 href=#R92>R92</a>unless its range overlaps the range of a recovery set before it in that order that this step didn't ignore.
+        Of recovery sets of the same [=recovery/range_end=], the one of the greatest [=recovery/range_start=] comes first.
     6. <a class=req id=R63 href=#R63>R63</a>If the step 5 restored any byte that no earlier repetition of it has restored, repeat from the step 2.
     7. <a class=req id=R64 href=#R64>R64</a>If |start| is 6, [=reconstruct the footer=] of |a|.
     8. Return |a| and |untrusted|.

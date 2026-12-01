@@ -22,4 +22,5 @@ R13-R18 recovery: mirror block fields
 R21-R42 recovery: restoring from mirror blocks, mirrored archives, recovery sets and parity shards
 R45-R46 recovery: restoring from recovery blocks, reports
 R48-R90 recovery: decrypting a damaged encrypted archive, repairing, salvaging
+R91-R92 recovery: recovery sets of ranges apart, and a repair ignoring one overlapping a set before it
 D36 the block pointed to referenced in its own segment: S17 there already, whatever points to it
