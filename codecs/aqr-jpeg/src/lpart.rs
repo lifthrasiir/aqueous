@@ -312,6 +312,45 @@ fn rec<'a>(script: &'a [u8], at: &mut usize) -> Result<Rec<'a>, Error> {
     Ok(r)
 }
 
+/// What the tasks of the groups of a job read: the script, each group's place in it, and each
+/// group's chunk of arithmetic code.
+struct Groups<'a> {
+    script: &'a [u8],
+    places: &'a [Place],
+    chunks: &'a [Vec<u8>],
+}
+
+// SAFETY: its slices
+unsafe impl aqr_api::region::Region for Groups<'_> {
+    fn indirect(&self, r: &mut aqr_api::region::Regions) {
+        r.of(self.script);
+        r.of(self.places);
+        r.of(self.chunks);
+    }
+}
+
+/// What the tasks of the bands of a round read: the frame's header, the bands' rows and bits, and
+/// the chunks of the round's bands, from the band `first`.
+struct Bands<'a> {
+    h: &'a Header,
+    rows: &'a [(usize, usize)],
+    bits: &'a [u64],
+    chunks: &'a [Vec<u8>],
+    first: usize,
+}
+
+// SAFETY: its slices and the header, which holds no pointer
+unsafe impl aqr_api::region::Region for Bands<'_> {
+    fn indirect(&self, r: &mut aqr_api::region::Regions) {
+        r.of(self.h);
+        r.of(self.rows);
+        r.of(self.bits);
+        r.of(self.chunks);
+    }
+}
+
+aqr_api::flat!(Header);
+
 /// The entropy-coded data of the streams of a group, one after the other (the task of a job).
 fn group_task(script: &[u8], place: Place, chunk: &[u8]) -> Result<Vec<u8>, Error> {
     let [mut at, count, total] = place;
@@ -447,12 +486,14 @@ fn groups(st: &mut State, sink: &mut Sink, count: u64, mut left: u64) -> Result<
                 }
             }
         }
-        let task = |i: usize| group_task(&script, places[i], &chunks[i]).unwrap_or_default();
-        aqr_common::pool::par_each_apart(
+        // (what a group's task reads: the script, the places and the chunks)
+        let q = Groups { script: &script, places: &places, chunks: &chunks };
+        aqr_common::pool::par_each_apart_with(
             places.len(),
             THREADS,
             2,
-            task,
+            &q,
+            |q, i| group_task(q.script, q.places[i], &q.chunks[i]).unwrap_or_default(),
             || (),
             |i, bytes| {
                 let [mut at, count, total] = places[i];
@@ -578,13 +619,14 @@ fn banded(st: &mut State, sink: &mut Sink, bands: usize) -> Result<(), Error> {
         for _ in 0..n {
             chunks.push(st.chunk()?);
         }
-        let task = |i: usize| band_task(&h, rows[first + i], &chunks[i], bits[first + i]).unwrap_or_default();
+        let q = Bands { h: &h, rows: &rows, bits: &bits, chunks: &chunks, first };
         // (in WebAssembly as tasks even alone, as the plan has them)
-        aqr_common::pool::par_each_apart(
+        aqr_common::pool::par_each_apart_with(
             n,
             THREADS,
             2,
-            task,
+            &q,
+            |q, i| band_task(q.h, q.rows[q.first + i], &q.chunks[i], q.bits[q.first + i]).unwrap_or_default(),
             || (),
             |i, bytes| {
                 let (r0, r1) = rows[first + i];

@@ -336,7 +336,7 @@ pub static KNOWN: &[Known] = &[
     Known {
         name: "jpeg-lossless-recons",
         version: 1,
-        sha512_256: hex("4766ac7034376b16cddc8adeddc77dd23bc20c14d49bec98b85d8736be46c858"),
+        sha512_256: hex("4d62b2b7cb64fcb9129b156b3e58d710bbb5da68c98a242c297469505a52612e"),
         block: include_bytes!("../wasm/jpeg-lossless-recons.block"),
     },
     Known {
