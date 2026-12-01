@@ -12,7 +12,7 @@
         "entry_parents": [],
         "file_params": [{"file_offset": ["@blk", "@meta"]}],
         "entries": [{"entry_name": "a", "original_size": undefined}],
-        "optional_metadata": {-2: [null, {-100: {0: h'01', 7: h'0304', -8: h'05', -1: h'', 65535: h'ff', -65536: h'fe', 22: 80003("data/zip-extra-65531.bin")}}]},
+        "extensible_metadata": {-2: [null, {-100: {0: h'01', 7: h'0304', -8: h'05', -1: h'', 65535: h'ff', -65536: h'fe', 22: 80003("data/zip-extra-65531.bin")}}]},
       }}}}]),
     ],
     "footer_magic": "FOOTER_MAGIC",

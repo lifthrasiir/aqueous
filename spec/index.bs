@@ -88,7 +88,7 @@ Checksums cover every block except, optionally, leaf data blocks,
 and except shorthand blocks, which name registered dictionaries and modules by their hashes ([[#registered-blocks]]).
 Mirror blocks hold copies of the blocks whose damage would affect many files [[AQUEOUS-RECOVERY]].
 Metadata that is not necessary to read the files, such as timestamps, comments and permissions,
-is encoded in CBOR and may be ignored by a decompressor ([[#optional-metadata]], [[#extraction]]).
+is encoded in CBOR and may be ignored by a decompressor ([[#extensible-metadata]], [[#extraction]]).
 
 <h2 id=conventions>
 Conventions</h2>
@@ -1215,8 +1215,8 @@ An <dfn>archive value</dfn> is a [=struct=] with the following [=struct/items=]:
 
 * <dfn for="archive value">root</dfn>, either a [=directory node=] or a [=file node=].
     The latter represents a single unnamed file.
-* <dfn for="archive value">extra</dfn>, an [=ordered map=] from integers and text strings (the keys of `aqr-opt-metadata`) to CBOR data items [[!RFC8949]]
-    representing the archive-wide part of the [[#optional-metadata|optional metadata]].
+* <dfn for="archive value">extra</dfn>, an [=ordered map=] from integers and text strings (the keys of `aqr-ext-metadata`) to CBOR data items [[!RFC8949]]
+    representing the archive-wide part of the [[#extensible-metadata|extensible metadata]].
 
 A <dfn>file node</dfn> is a [=struct=] with the following [=struct/items=]:
 
@@ -1443,7 +1443,7 @@ Content blocks</h3>
 
 Any block other than spacer, size hint, metadata, [=mirror block|mirror=] and [=ignored blocks=]
 <a class=req id=S11 href=#S11 title="none after the last metadata block">S11</a><a class=req id=S12 href=#S12 title="each described by a field or a fork">S12</a>is a <dfn>content block</dfn> which has to be described by a subsequent [[#metadata-block|metadata block]],
-either by its fields or by `forks` in its [[#optional-metadata|optional metadata]] ([[#fork-streams]]).
+either by its fields or by `forks` in its [[#extensible-metadata|extensible metadata]] ([[#fork-streams]]).
 A metadata block and all content blocks between the previous metadata block (or the beginning of the archive if none)
 and that metadata block form a <dfn>segment</dfn>.
 As an exception, an archive without a metadata block ([[#unencrypted-archive]]) forms a single segment with no metadata block.
@@ -1559,7 +1559,7 @@ Its [=decoded data=] has the following internal structure:
       <td><dfn>entries_size</dfn>
       <td><a class=req id=S26 href=#S26 title="entries_size">S26</a>[=leb128=] = [=meta/entries_end=] - [=meta/entries_start=]
     <tr>
-      <td><dfn>optional_metadata_size</dfn>
+      <td><dfn>extensible_metadata_size</dfn>
       <td>[=leb128=]
     <tr>
       <td><dfn>module_offsets</dfn>
@@ -1589,8 +1589,8 @@ Its [=decoded data=] has the following internal structure:
       <td><dfn>entries_end</dfn>
       <td>[=offset=]
     <tr>
-      <td><dfn>optional_metadata</dfn>
-      <td><a class=req id=S27 href=#S27 title="optional_metadata, to the end">S27</a>[=u8=][[=meta/optional_metadata_size=]]
+      <td><dfn>extensible_metadata</dfn>
+      <td><a class=req id=S27 href=#S27 title="extensible_metadata, to the end">S27</a>[=u8=][[=meta/extensible_metadata_size=]]
   </tbody>
 </table>
 
@@ -1764,7 +1764,7 @@ or [=meta/entries_end=] for the last entry.
 <div class=note>
   Special entries are numbered separately from files, as directories are,
   so that [=meta/file_params=] remain directly indexed by entry numbers.
-  A link target is stored in the entry rather than in the [[#optional-metadata|optional metadata]],
+  A link target is stored in the entry rather than in the [[#extensible-metadata|extensible metadata]],
   because it defines the node itself and can't be ignored.
   Since the metadata block is compressed as a whole, similar targets compress well.
 
@@ -1786,7 +1786,7 @@ The entry 1 always starts at [=meta/entries_start=], so its offset is omitted,
 and [=meta/entry_offsets=][|k| - 2] is the offset to the beginning of the entry |k| for each |k| ≥ 2.
 <a class=req id=S40 href=#S40>S40</a>They MUST agree with the actual positions of [=meta/entries=].
 
-[=meta/optional_metadata=] is described in Optional metadata ([[#optional-metadata]]).
+[=meta/extensible_metadata=] is described in Extensible metadata ([[#extensible-metadata]]).
 
 </div>
 
@@ -3411,7 +3411,7 @@ and an optional [=base=] |base|, which is an [=archive value=]:
     9. <a class=req id=S54 href=#S54>S54</a>For each [=segment=] |segment| in [=archive/blocks=], in the order of appearance:
         1. Let |segment root| be the result of [=interpret a segment|interpreting=] |segment|.
         2. [=Merge directory nodes|Merge=] |segment root| into |root|.
-        3. <a class=req id=S55 href=#S55>S55</a>For each key |k| and value |v| in the top-level map of the segment's [[#optional-metadata|optional metadata]]
+        3. <a class=req id=S55 href=#S55>S55</a>For each key |k| and value |v| in the top-level map of the segment's [[#extensible-metadata|extensible metadata]]
             other than `entry-extras`, `segment-status` ([[#segment-status]]) and `journal` ([[#journal]]), set |extra|[|k|] to |v|.
     10. Return an [=archive value=] with |root| as [=archive value/root=] and |extra| as [=archive value/extra=].
 </ol>
@@ -3492,7 +3492,7 @@ To <dfn>interpret a segment</dfn> |segment| whose metadata block is |metadata bl
 Since every |parent| is less than |k| and at most |d| by [[#metadata-block]], |nodes|[|parent|] is always a [=directory node=] already in |nodes|.
 
 The <dfn>entry extra</dfn> for the entry |k| is the element at the <em>0-based</em> index |k| of `entry-extras`
-in the segment's optional metadata, where the index 0 corresponds to the root directory,
+in the segment's extensible metadata, where the index 0 corresponds to the root directory,
 or null if `entry-extras` or such element doesn't exist.
 <a class=req id=S69 href=#S69>S69</a>`entry-extras` MUST NOT have more elements than the entries including the root directory,
 i.e. [=meta/num_directories=] + [=meta/num_files=] + [=meta/num_specials=] + 1.
@@ -4263,28 +4263,28 @@ and SHOULD make it a [=mirrored archive=].
   which a decompressor at a lower level may refuse to apply.
 </div>
 
-<h2 id=optional-metadata>
-Optional metadata</h2>
+<h2 id=extensible-metadata>
+Extensible metadata</h2>
 
-The [=meta/optional_metadata=] field of the metadata block ([[#metadata-block]]) holds the **optional metadata**, encoded in CBOR [[!RFC8949]].
+The [=meta/extensible_metadata=] field of the metadata block ([[#metadata-block]]) holds the **extensible metadata**, encoded in CBOR [[!RFC8949]].
 This part encodes any metadata that is not strictly necessary to read the file,
 including associated dates and times, access control information and comments.
 
-<a class=req id=A1 href=#A1 title="a map of aqr-opt-metadata">A1</a>The optional metadata is described by the following CDDL [[RFC8610]] definitions:
+<a class=req id=A1 href=#A1 title="a map of aqr-ext-metadata">A1</a>The extensible metadata is described by the following CDDL [[RFC8610]] definitions:
 
 <pre class=cddl>
-aqr-opt-metadata = {
+aqr-ext-metadata = {
   aqr-archive-comment
   ? &(entry-extras: -2) => [* aqr-entry-extra / null]  ; Indexed by entry numbers, starting from the root directory
   aqr-segment-status
   aqr-journal
   aqr-archive-label
 
-    * $$aqr-opt-metadata-member  ; For future extensions
+    * $$aqr-ext-metadata-member  ; For future extensions
     * aqr-extension-member
 }
 
-$$aqr-opt-metadata-member = ()  ; No extension is defined by this specification
+$$aqr-ext-metadata-member = ()  ; No extension is defined by this specification
 
 aqr-entry-extra = {
   aqr-entry-timestamps
@@ -4311,7 +4311,7 @@ aqr-extension-member = (tstr => any)  ; Extension keys
 <a class=req id=A2 href=#A2 title="well-formed CBOR">A2</a><a class=req id=A3 href=#A3 title="no bytes after it">A3</a><a class=req id=A4 href=#A4 title="no duplicate keys">A4</a>It MUST be a single well-formed CBOR data item [[!RFC8949]] without any following bytes,
 and no map in it can have duplicate keys.
 <a class=req id=A5 href=#A5 title="archive-comment, archive-label, comment: an aqr-text">A5</a><a class=req id=A6 href=#A6 title="entry-extras: an array of extras or null">A6</a><a class=req id=A7 href=#A7 title="segment-status: true or a map of files and bytes">A7</a><a class=req id=A8 href=#A8 title="journal: a map of uint to aqr-text">A8</a><a class=req id=A9 href=#A9 title="crtime, ctime, mtime, atime, arctime: an aqr-time">A9</a><a class=req id=A10 href=#A10 title="link-group: an int">A10</a><a class=req id=A11 href=#A11 title="xattrs: a map of aqr-name to bstr">A11</a><a class=req id=A12 href=#A12 title="forks: a map of aqr-name to [offset, output, size]">A12</a><a class=req id=A13 href=#A13 title="win-link-type: 0, 1 or 2">A13</a><a class=req id=A14 href=#A14 title="win-attrs: a uint">A14</a><a class=req id=A15 href=#A15 title="unix-mode: a uint up to 4095">A15</a><a class=req id=A16 href=#A16 title="unix-uid, unix-gid: a uint">A16</a><a class=req id=A17 href=#A17 title="unix-uname, unix-gname: an aqr-text">A17</a><a class=req id=A18 href=#A18 title="mac-flags: a uint">A18</a><a class=req id=A19 href=#A19 title="zip-extras: keys of -65536..65535, values of 0..65531 bytes">A19</a>The value of every key defined by this specification MUST match its definition.
-<a class=req id=A20 href=#A20>A20</a>If [=meta/optional_metadata_size=] is 0, the optional metadata is an empty map `{}`.
+<a class=req id=A20 href=#A20>A20</a>If [=meta/extensible_metadata_size=] is 0, the extensible metadata is an empty map `{}`.
 
 The members of `aqr-entry-extra` are grouped by their purposes, and each group is described in the following sections.
 Keys of `aqr-entry-extra` from -1 to -59 are platform-neutral.
@@ -4322,7 +4322,7 @@ and a compressor MUST NOT use it.
 
 <h3 id=extension-keys>Extension keys</h3>
 
-Integer keys of `aqr-opt-metadata` and `aqr-entry-extra` are reserved for this specification,
+Integer keys of `aqr-ext-metadata` and `aqr-entry-extra` are reserved for this specification,
 and a compressor MUST NOT use an integer key that this specification does not define.
 A text string key of either map is an <dfn>extension key</dfn>:
 it holds metadata that a program defines for its own use, outside this specification.
@@ -4583,10 +4583,10 @@ Timestamps from ZIP are discussed in [[#timestamps-from-zip]].
 
 <h3 id=comments>Comments</h3>
 
-`archive-comment` of `aqr-opt-metadata` and `comment` of `aqr-entry-extra`
+`archive-comment` of `aqr-ext-metadata` and `comment` of `aqr-entry-extra`
 are free-form comments attached to the whole archive and to each entry respectively,
 e.g. an archive comment and a file comment of ZIP or RAR.
-`archive-label` of `aqr-opt-metadata` is a label naming the whole archive,
+`archive-label` of `aqr-ext-metadata` is a label naming the whole archive,
 e.g. the volume label of a tar archive ([[#labels-from-tar]]).
 All of them are an `aqr-text`, which is a Unicode string,
 a WTF-8 [[!WTF-8]] string with lone surrogates, or a byte sequence in an unknown encoding:
@@ -4636,7 +4636,7 @@ SHOULD keep them in the segment that ends up with the members of the last segmen
 
 <h3 id=segment-status><code>segment-status</code>: Commits and the end of an archive</h3>
 
-`segment-status` of `aqr-opt-metadata` tells whether the compressor meant its writing to end with the segment,
+`segment-status` of `aqr-ext-metadata` tells whether the compressor meant its writing to end with the segment,
 and whether that writing was complete:
 
 <pre class=cddl>
@@ -4659,7 +4659,7 @@ aqr-incomplete = {
 <a class=req id=A35 href=#A35>A35</a>It doesn't affect the result of [=interpret an archive|interpreting an archive=] ([[#interpretation]]):
 a later segment may still follow it, e.g. a segment appended to the archive afterwards,
 and it is not a part of the [=archive value/extra=] of the result.
-Conforming compressors SHOULD put `true` in the optional metadata of the last segment of a writing that completes,
+Conforming compressors SHOULD put `true` in the extensible metadata of the last segment of a writing that completes,
 and `aqr-incomplete` in that of the last segment of every other commit, and nothing in any other segment.
 
 A decompressor SHOULD report an archive whose last segment has `aqr-incomplete` as incomplete, telling what was left out if given,
@@ -4674,7 +4674,7 @@ SHOULD report that segments after it may have been lost, and SHOULD NOT report t
   The footer is reconstructed either way ([[AQUEOUS-RECOVERY]]),
   and `segment-status` tells the two apart where the compressor meant a footer to follow only the last segment it wrote.
   An archive cut short just where a segment was later appended to it still reads as whole, as it was before the appending.
-  The hint is lost with the optional metadata of a damaged metadata block,
+  The hint is lost with the extensible metadata of a damaged metadata block,
   which then can't be relied on for anything else either.
 </div>
 
@@ -4686,7 +4686,7 @@ SHOULD report that segments after it may have been lost, and SHOULD NOT report t
 
 <h3 id=journal><code>journal</code>: Points to return to</h3>
 
-`journal` of `aqr-opt-metadata` names the states of the archive that its writer meant to be returned to,
+`journal` of `aqr-ext-metadata` names the states of the archive that its writer meant to be returned to,
 e.g. the states after each run of a backup:
 
 <pre class=cddl>

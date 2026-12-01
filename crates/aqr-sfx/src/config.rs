@@ -11,7 +11,7 @@
 //!
 //! The magic and the length at both ends, so that the stub finds the record after the bundle
 //! (reading forward) or right before an archive it found by scanning (reading back). The CBOR
-//! is one map of negative integer keys, as the archive's optional metadata (spec, "Optional
+//! is one map of negative integer keys, as the archive's extensible metadata (spec, "Extensible
 //! metadata"); keys not known are ignored, and a [`VERSION`] not known fails:
 //!
 //! ```cddl

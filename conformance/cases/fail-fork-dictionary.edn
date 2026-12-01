@@ -14,7 +14,7 @@
         "entry_parents": [],
         "file_params": [{"file_offset": ["@blk", "@meta"]}],
         "entries": [{"entry_name": "a", "original_size": undefined}],
-        "optional_metadata": {-2: [null, {-50: {"s": [80000(["@dict", "@meta"]), 0, 4]}}]},
+        "extensible_metadata": {-2: [null, {-50: {"s": [80000(["@dict", "@meta"]), 0, 4]}}]},
       }}}}]),
     ],
     "footer_magic": "FOOTER_MAGIC",

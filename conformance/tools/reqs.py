@@ -37,7 +37,7 @@ PARTS = {
     "O": ("overlays", "import-block-types"),
     "E": ("encrypted-archive",),
     "R": ("integrity", "mirror-block", "mirrored-archives", "recovery-sets", "repair", "salvage"),  # recovery.bs
-    "A": ("optional-metadata",),
+    "A": ("extensible-metadata",),
     "X": ("extraction",),
     "G": ("conformance",),
 }

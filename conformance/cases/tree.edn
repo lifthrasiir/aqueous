@@ -27,7 +27,7 @@
             {"entry_name": "z", "original_size": undefined},
             {"entry_name": "l", "special_kind": 1, "link_target": "a/x"},
           ],
-          "optional_metadata": {
+          "extensible_metadata": {
             -1: "an archive comment",
             -2: [{-6: "the root"}, null, null, {-7: 0}, null, {-7: 0}],
           },

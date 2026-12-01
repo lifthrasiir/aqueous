@@ -14,7 +14,7 @@
         "entry_parents": [0],
         "file_params": [{"file_offset": ["@blk", "@meta"]}],
         "entries": [{"entry_name": "d"}, {"entry_name": "f", "original_size": undefined}],
-        "optional_metadata": {-2: [
+        "extensible_metadata": {-2: [
           null,
           {-50: {"Zone.Identifier": [80000(["@ads", "@meta"]), 0, 6]}},
           {-6: "c", -50: {"AFP_Resource": [80000(["@rsrc", "@meta"]), 0, 4], h'01': [80000(["@blk", "@meta"]), 0, 4],

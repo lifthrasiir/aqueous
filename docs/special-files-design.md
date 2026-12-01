@@ -9,7 +9,7 @@ symbolic link, hard link, FIFO, device를 아카이브 모델에 어떻게 넣�
 관련:
 
 - `spec/index.bs` §Archive model(link node, special node, unknown node, link target), §Metadata block,
-  §Optional metadata(`link-group`, `win-link-type`, `unix-mode`), §Extraction, §Merging segments, §Partial access.
+  §Extensible metadata(`link-group`, `win-link-type`, `unix-mode`), §Extraction, §Merging segments, §Partial access.
 - `zip-extras-design.md` §3.4, §5: 0x000d와 0x756e의 흡수.
 - `xform-design.md` §4.1: "경로, 심링크, 파일별 체크섬, 같은 내용 파일의 중복 제거는 아카이브의 것이다."
 
@@ -185,7 +185,7 @@ hard link로 묶인 파일은 모델에서 각각 독립된 `file node`이고, �
 
 ### 6.5 `unix-mode`와 `S_IFMT`
 
-명세 §Optional metadata.
+명세 §Extensible metadata.
 
 ### 6.6 ZIP 변환 (`zip-extras-design.md`) [잠정]
 

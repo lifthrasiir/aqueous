@@ -17,7 +17,7 @@
           {"entry_name": "lone", "special_kind": 1, "link_target": 273(h'eda080')},
           {"entry_name": "win", "special_kind": 1, "link_target": "C:/Windows"},
         ],
-        "optional_metadata": {-2: [null, null, null, null, null, {-60: 1}]},
+        "extensible_metadata": {-2: [null, null, null, null, null, {-60: 1}]},
       }}}},
     ],
     "footer_magic": "FOOTER_MAGIC",

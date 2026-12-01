@@ -14,7 +14,7 @@
           {"entry_name": "l", "special_kind": 1, "link_target": "t"},
           {"entry_name": "p", "special_kind": 2},
         ],
-        "optional_metadata": {-2: [null, {-7: 3}, {-7: 3}, {-7: 3}]},
+        "extensible_metadata": {-2: [null, {-7: 3}, {-7: 3}, {-7: 3}]},
       }}}},
     ],
     "footer_magic": "FOOTER_MAGIC",

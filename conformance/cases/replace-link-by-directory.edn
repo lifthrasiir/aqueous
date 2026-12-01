@@ -11,7 +11,7 @@
         "entry_parents": [],
         "file_params": [],
         "entries": [{"entry_name": "a", "special_kind": 1, "link_target": "x"}],
-        "optional_metadata": {-2: [null, {-6: "link"}]},
+        "extensible_metadata": {-2: [null, {-6: "link"}]},
       }}}}]),
       80001(["@blk", {"type": 0x20, "data": {"uncompressed_data": {"data": 'x'}}}]),
       80001(["@m2", {"type": 0x10, "data": {"uncompressed_data": {"data": {

@@ -20,7 +20,7 @@
         "entry_parents": [],
         "file_params": [{"file_offset": ["@f", "@meta"]}],
         "entries": [{"entry_name": "a", "original_size": undefined}],
-        "optional_metadata": {-2: [null, {-50: {"s": [80000(["@f", "@meta"]), 1, 4]}}]},
+        "extensible_metadata": {-2: [null, {-50: {"s": [80000(["@f", "@meta"]), 1, 4]}}]},
       }}}}]),
     ],
     "footer_magic": "FOOTER_MAGIC",

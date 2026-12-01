@@ -14,7 +14,7 @@
         "entry_parents": [],
         "file_params": [{"file_offset": ["@blk", "@meta"]}],
         "entries": [{"entry_name": "뷁", "original_size": undefined}],
-        "optional_metadata": {
+        "extensible_metadata": {
           -2: [null, {-70: 0o644, -71: 1000, -72: 1000, -73: "user", -74: "user"}],
         },
       }}}}]),

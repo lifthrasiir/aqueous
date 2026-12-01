@@ -13,7 +13,7 @@
         "entry_parents": [0, 1],
         "file_params": [{"file_offset": ["@b1", "@m1"]}],
         "entries": [{"entry_name": "d"}, {"entry_name": "e"}, {"entry_name": "x", "original_size": undefined}],
-        "optional_metadata": {-2: [
+        "extensible_metadata": {-2: [
           {-6: "root"},
           {-6: "d", -50: {"s": [80000(["@s", "@m1"]), 0, 1]}},
           {-6: "e", -50: {"s": [80000(["@s", "@m1"]), 0, 1]}},
@@ -25,7 +25,7 @@
         "entry_parents": [0, 1],
         "file_params": [{"file_offset": ["@b2", "@m2"]}],
         "entries": [{"entry_name": "d"}, {"entry_name": "e"}, {"entry_name": "y", "original_size": undefined}],
-        "optional_metadata": {-2: [null, null, {}]},
+        "extensible_metadata": {-2: [null, null, {}]},
       }}}}]),
     ],
     "footer_magic": "FOOTER_MAGIC",

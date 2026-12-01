@@ -15,7 +15,7 @@
           {"entry_name": "p", "special_kind": 2},
           {"entry_name": "u", "special_kind": 9, "special_data": 'nine'},
         ],
-        "optional_metadata": {-2: [null,
+        "extensible_metadata": {-2: [null,
           {-50: {"s": [80000(["@s", "@meta"]), 0, 4]}},
           {-50: {"s": [80000(["@s", "@meta"]), 0, 4]}},
           {-6: "u", -50: {"s": [80000(["@s", "@meta"]), 0, 4]}}]},

@@ -11,7 +11,7 @@
         "entry_parents": [],
         "file_params": [{"file_offset": ["@b1", "@m1"]}],
         "entries": [{"entry_name": "f", "original_size": undefined}],
-        "optional_metadata": {-2: [null, {-6: "kept?"}]},
+        "extensible_metadata": {-2: [null, {-6: "kept?"}]},
       }}}}]),
       80001(["@b2", {"type": 0x20, "data": {"uncompressed_data": {"data": 'two'}}}]),
       80001(["@m2", {"type": 0x10, "data": {"uncompressed_data": {"data": {

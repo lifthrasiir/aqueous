@@ -11,7 +11,7 @@
         "entry_parents": [],
         "file_params": [{"file_offset": ["@blk", "@meta"]}],
         "entries": [{"entry_name": "a", "original_size": undefined}],
-        "optional_metadata": {-2: [null, {-100: {22: 80003("data/zip-extra-65532.bin")}}]},
+        "extensible_metadata": {-2: [null, {-100: {22: 80003("data/zip-extra-65532.bin")}}]},
       }}}}]),
     ],
     "footer_magic": "FOOTER_MAGIC",

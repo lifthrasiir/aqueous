@@ -1055,11 +1055,11 @@ class Assembler:
         self.field(ew, entries, put_entries)
         entries_size = self.put_num(head, m, "entries_size", leb128, len(ew))
 
-        om = m.get("optional_metadata", None)
+        om = m.get("extensible_metadata", None)
         omw = Writer()
         if om is not None:
             self.field(omw, om, lambda w, x: w.put(raw_bytes(x) if isinstance(x, Tag) and x.tag == RAW and isinstance(x.value, bytes) else cbor(x, self.cbor_hook)))
-        self.put_num(head, m, "optional_metadata_size", leb128, len(omw))
+        self.put_num(head, m, "extensible_metadata_size", leb128, len(omw))
         w.append(head)
 
         def put_list(key, width, inferred):

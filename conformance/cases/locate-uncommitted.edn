@@ -12,7 +12,7 @@
         "entry_parents": [],
         "file_params": [{"file_offset": ["@b1", "@m1"]}],
         "entries": [{"entry_name": "a", "original_size": undefined}],
-        "optional_metadata": {-3: true},
+        "extensible_metadata": {-3: true},
       }}}}]),
       # the footer of the archive before the appending (no block: it ends the archive found)
       h'fdaaaede8512020026220200',
@@ -22,7 +22,7 @@
         "entry_parents": [],
         "file_params": [{"file_offset": ["@b2", "@m2"]}],
         "entries": [{"entry_name": "b", "original_size": undefined}],
-        "optional_metadata": {-3: true},
+        "extensible_metadata": {-3: true},
       }}}}]),
     ],
     "footer_magic": "FOOTER_MAGIC",

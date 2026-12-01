@@ -1,4 +1,4 @@
-# The optional metadata is any well-formed CBOR, of the preferred serialization or not:
+# The extensible metadata is any well-formed CBOR, of the preferred serialization or not:
 # indefinite lengths, integers longer than they need, a half float, simple values, a tag of no
 # meaning here; it is taken as the data items it encodes.
 {
@@ -13,7 +13,7 @@
         "entry_parents": [],
         "file_params": [{"file_offset": ["@blk", "@meta"]}],
         "entries": [{"entry_name": "a", "original_size": undefined}],
-        "optional_metadata": 80000(h'bf38007f6161ff6d6f72672e6578616d706c652e789f1801f0f93e00f7d903e74100ffff'),
+        "extensible_metadata": 80000(h'bf38007f6161ff6d6f72672e6578616d706c652e789f1801f0f93e00f7d903e74100ffff'),
       }}}}]),
     ],
     "footer_magic": "FOOTER_MAGIC",

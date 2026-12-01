@@ -1,6 +1,6 @@
-# The optional metadata is a map.
+# The extensible metadata is a map.
 {
-  "title": "Optional metadata not a map",
+  "title": "Extensible metadata not a map",
   "spec": ["#A1"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
@@ -10,7 +10,7 @@
         "entry_parents": [],
         "file_params": [{"file_offset": ["@blk", "@meta"]}],
         "entries": [{"entry_name": "a", "original_size": undefined}],
-        "optional_metadata": [],
+        "extensible_metadata": [],
       }}}}]),
     ],
     "footer_magic": "FOOTER_MAGIC",

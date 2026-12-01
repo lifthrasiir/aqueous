@@ -6,7 +6,7 @@
 ; (Tags are written as CDDL has them here, `#6.80001(x)`; in EDN they are `80001(x)`.)
 ;
 ; Notation, everywhere in `archive` except where the specification takes a CBOR data item
-; (optional metadata, and what is inside it):
+; (extensible metadata, and what is inside it):
 ;
 ; * A text string is a constant (`"HEADER_MAGIC"`, an opcode's name) or a key.
 ;   Where a field holds text (an entry name, a link target, an import path) it is an aqr-text
@@ -157,7 +157,7 @@ meta = {
   ? "num_files": inum,
   ? "num_specials": inum,
   ? "entries_size": inum,
-  ? "optional_metadata_size": inum,
+  ? "extensible_metadata_size": inum,
   ? "module_offsets": inums,          ; inferred: the blocks of the kind in the segment, in order
   ? "resource_offsets": inums,
   ? "dictionary_offsets": inums,
@@ -165,7 +165,7 @@ meta = {
   "file_params": [* file-param] / rawb,
   ? "entry_offsets": inums,
   "entries": [* entry] / rawb,
-  ? "optional_metadata": cbor-item,   ; left out: none (optional_metadata_size 0)
+  ? "extensible_metadata": cbor-item,   ; left out: none (extensible_metadata_size 0)
 } / rawb
 
 file-param = {
@@ -186,7 +186,7 @@ entry = {
   ? "special_data": bytes,
 } / rawb
 
-; The optional metadata as a CBOR item (#optional-metadata), or its bytes.
+; The extensible metadata as a CBOR item (#extensible-metadata), or its bytes.
 cbor-item = any / raw
 
 ; --- Data block (#data-block)

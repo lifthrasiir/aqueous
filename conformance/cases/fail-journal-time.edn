@@ -10,7 +10,7 @@
         "entry_parents": [],
         "file_params": [{"file_offset": ["@blk", "@meta"]}],
         "entries": [{"entry_name": "a", "original_size": undefined}],
-        "optional_metadata": {-4: {-1: "before"}},
+        "extensible_metadata": {-4: {-1: "before"}},
       }}}}]),
     ],
     "footer_magic": "FOOTER_MAGIC",

@@ -1,6 +1,6 @@
-# optional_metadata_size 0: the optional metadata is the empty map, no member and no extra.
+# extensible_metadata_size 0: the extensible metadata is the empty map, no member and no extra.
 {
-  "title": "No optional metadata",
+  "title": "No extensible metadata",
   "spec": ["#A20"],
   "level": 0,
   "archive": {
@@ -8,7 +8,7 @@
     "blocks": [
       80001(["@blk", {"type": 0x20, "data": {"uncompressed_data": {"data": 'x'}}}]),
       80001(["@meta", {"type": 0x10, "data": {"uncompressed_data": {"data": {
-        "optional_metadata_size": 0,
+        "extensible_metadata_size": 0,
         "entry_parents": [],
         "file_params": [{"file_offset": ["@blk", "@meta"]}],
         "entries": [{"entry_name": "a", "original_size": undefined}],

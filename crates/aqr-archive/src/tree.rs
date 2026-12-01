@@ -1964,7 +1964,7 @@ pub(crate) fn members(d: &[u8], n: usize, cut: Option<usize>) -> Decoded<(Vec<Me
     Ok((top, entries))
 }
 
-/// The name of member `k` of an entry extra (spec, "Optional metadata").
+/// The name of member `k` of an entry extra (spec, "Extensible metadata").
 pub fn entry_key_name(k: i128) -> Option<&'static str> {
     Some(match k {
         CRTIME => "crtime",

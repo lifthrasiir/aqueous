@@ -11,7 +11,7 @@
         "entry_parents": [],
         "file_params": [{"file_offset": ["@b1", "@m1"]}],
         "entries": [{"entry_name": "a", "original_size": undefined}],
-        "optional_metadata": {-3: {}},
+        "extensible_metadata": {-3: {}},
       }}}}]),
       # the old footer (10 bytes) and its padding, zeroed after its first 2 bytes
       {"type": 0, "size": 10, "data": {}},
@@ -21,7 +21,7 @@
         "entry_parents": [],
         "file_params": [{"file_offset": ["@b2", "@m2"]}],
         "entries": [{"entry_name": "b", "original_size": undefined}],
-        "optional_metadata": {-3: true},
+        "extensible_metadata": {-3: true},
       }}}}]),
     ],
     "footer_magic": "FOOTER_MAGIC",
