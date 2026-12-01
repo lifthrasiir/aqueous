@@ -792,6 +792,24 @@ pub(crate) fn metadata(
     m
 }
 
+/// The most bytes that entry `e` takes of a metadata block decoded (spec, "Metadata block"):
+/// its parent, file parameters and offset (at their widest), its name and node, and its extra
+/// (its forks' at their widest).
+pub fn entry_len(e: &Entry) -> usize {
+    let node = match &e.node {
+        EntryNode::Link(target) => 11 + target.len(),
+        EntryNode::Device { .. } => 21,
+        _ => 10,
+    };
+    let mut x = Vec::new();
+    match e.extra.is_empty() {
+        true => x.push(NULL),
+        false => extra(&mut x, &e.extra, &|_| [u64::MAX; 3]),
+    }
+    // (a parent and an offset of 8 bytes each, file parameters of 1 + 8 + 10)
+    35 + e.name.len() + 1 + node + x.len()
+}
+
 /// Bytes of `u(n)`.
 fn width(n: u64) -> usize {
     match n {
@@ -2308,6 +2326,50 @@ pub(crate) fn read_with(d: &[u8], wanted: &mut dyn FnMut(&Entries) -> Option<Vec
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The bytes of a metadata block are within those [`entry_len`] tells of its entries: of
+    /// entries of each kind, extras and forks, at the widest offsets.
+    #[test]
+    fn entry_len_bounds() {
+        let t = Time::new(1_700_000_000, 123_456_789);
+        let rich = Extra {
+            crtime: Some(t),
+            ctime: Some(t),
+            mtime: Some(t),
+            atime: Some(t),
+            comment: Some(b"a comment"[..].into()),
+            link_group: Some(-(1 << 40)),
+            xattrs: vec![(b"user.a"[..].into(), vec![1; 300].into())],
+            win_attrs: Some(0x20),
+            mode: Some(0o100644),
+            uid: Some(u64::MAX),
+            gid: Some(501),
+            uname: Some(b"someone"[..].into()),
+            gname: Some(b"staff"[..].into()),
+            mac_flags: Some(0x40),
+            zip_extras: vec![(0x5455, vec![3; 9].into())],
+            ..Extra::default()
+        };
+        let mut entries = vec![Entry { parent: None, name: b"d".to_vec(), node: EntryNode::Dir, extra: rich.clone() }];
+        let file = |c, extra: Extra| Entry {
+            parent: Some(0),
+            name: format!("f{c}").into_bytes(),
+            node: EntryNode::File(c),
+            extra,
+        };
+        entries.push(file(0, Extra { forks: vec![(b"fork".to_vec(), 1)], ..rich.clone() }));
+        entries.push(file(2, Extra::default()));
+        entries.push(Entry { parent: None, name: b"l".to_vec(), node: EntryNode::Link(b"d/f0".to_vec()), extra: rich });
+        let dev = EntryNode::Device { block: false, major: u64::MAX, minor: u64::MAX };
+        entries.push(Entry { parent: Some(0), name: b"dev".to_vec(), node: dev, extra: Extra::default() });
+        let tree = Tree { root: Extra::default(), entries };
+        let far = 1usize << 40;
+        let p = FileParam { leaf: 0, output: u64::MAX >> 1, size: u64::MAX >> 1, dictionary: Some(0) };
+        let m = metadata(&tree, far, 0, Status::None, &[], &ArchiveExtra::default(), &[], &[], &[far - 1], &[p; 3]);
+        let bound: usize = tree.entries.iter().map(entry_len).sum();
+        // (the counts and the rest within what is told of the entries at their widest)
+        assert!(m.len() <= bound, "{} > {bound}", m.len());
+    }
 
     /// Items gone over by their heads ([`skip`]) end where those read do, and are bad where
     /// their heads are.

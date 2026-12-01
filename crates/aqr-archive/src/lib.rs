@@ -92,7 +92,7 @@ pub use slices::*;
 pub use stand_in::*;
 pub use tree::{
     ArchiveExtra, Entry, EntryNode, Extension, Extra, MAC_FLAGS_ALLOWED, Member, Status, Time, Tree, WIN_ATTRS_ALLOWED,
-    Xattr, Zone, archive_key_name, diagnostic, entry_key_name, name_bytes, name_from,
+    Xattr, Zone, archive_key_name, diagnostic, entry_key_name, entry_len, name_bytes, name_from,
 };
 
 use std::borrow::Cow;
@@ -135,6 +135,9 @@ const STAND_IN_SECTION: &str = "aqueous-stand-in";
 /// The largest memory limit, of an application declaring none ([`aqr_formula::NO_LIMIT`]): what the
 /// instruction bounds are made for.
 pub const MEMORY_LIMIT: u64 = aqr_formula::NO_LIMIT;
+/// The most entries (directories, files and specials) of a metadata block that every decoder
+/// supports (spec, "Guaranteed limits", G9): a writer splits more into several segments (G10).
+pub const ENTRIES_MAX: usize = 1 << 20;
 
 // Block types with a u8 size field, all with checksums; `+ 0..=3` widens the size field.
 const LEAF_RAW: u64 = 0x24;

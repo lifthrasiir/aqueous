@@ -75,6 +75,12 @@ pub struct Options {
     /// modules and dictionaries written again, a file of the same content as one of it made
     /// again). None (0): one segment.
     pub segment: usize,
+    /// Of an archive of several files: the most entries of a segment's metadata block (its
+    /// directories, files and specials), more closing it before the batch that would take them
+    /// there (a batch, of the contents held together, made of at most half as many); fewer where
+    /// their names, extended attributes and the like would make the block longer than 120 MiB
+    /// decoded. By default [`aqr_archive::ENTRIES_MAX`], what every decoder supports.
+    pub entries: usize,
     /// Of an archive of several files: the contents (by index of the source) put first, in a
     /// segment of their own (and of the contents they are held together with): what a reader
     /// opens alone, the settings of a self-extracting program (docs/sfx-config-design.md, 2.1).
@@ -239,6 +245,7 @@ impl Default for Options {
             set_bytes: SET_BYTES.get(),
             batch: 512 << 20,
             segment: SEGMENT,
+            entries: aqr_archive::ENTRIES_MAX,
             lead: Vec::new(),
             spill: None,
             application_bound: None,

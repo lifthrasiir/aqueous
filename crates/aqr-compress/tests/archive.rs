@@ -304,6 +304,66 @@ fn segments() {
     assert_eq!(metadata_blocks(&m), metadata_blocks(&c));
 }
 
+/// The entries of each segment of archive `c`.
+fn segment_entries(c: &[u8]) -> Vec<usize> {
+    let i = aqr_archive::inspect::inspect(c, false, &|_| None, None).unwrap();
+    i.segments.iter().map(|s| s.entries.len() - 1).collect()
+}
+
+/// Segments of at most [`Options::entries`] entries (spec, G10): batches of at most half as many
+/// (the directories they are in counted), a segment closed before the batch that would take
+/// more, the entries of no content as far as there is room, those left in segments of their own;
+/// every file, directory and link given back. As many entries as that in one segment; fewer
+/// where they would make a metadata block too long.
+#[test]
+fn segments_of_entries() {
+    let names: Vec<String> = (0..12).map(|i| format!("d{}/e{}/f{i}.txt", i % 3, i % 2)).collect();
+    let files: Vec<(&str, Vec<u8>)> = names.iter().enumerate().map(|(i, n)| (n.as_str(), text(100, i))).collect();
+    let (mut tree, contents) = tree_of(&files);
+    for i in 0..20 {
+        let e = Entry { parent: None, name: format!("empty{i}").into(), node: EntryNode::Dir, extra: Extra::default() };
+        tree.entries.push(e);
+    }
+    let inputs: Vec<Input> = contents.iter().map(|(n, d)| Input { name: n.as_bytes(), data: d }).collect();
+    let entries_of = |tree: &Tree, opt: &Options| {
+        let a = compress_tree(tree, &inputs, opt);
+        let Ok(Value::Tree(t, got)) = decompress_value(&a.archive, 1) else { panic!("not decoded") };
+        let listed = |t: &Tree, got: Option<&[Vec<u8>]>| {
+            let mut v: Vec<(Vec<u8>, Vec<u8>)> = (0..t.entries.len())
+                .map(|k| {
+                    let mut path = t.entries[k].name.clone();
+                    let mut at = t.entries[k].parent;
+                    while let Some(p) = at {
+                        path = [&t.entries[p].name[..], b"/", &path].concat();
+                        at = t.entries[p].parent;
+                    }
+                    let what = match &t.entries[k].node {
+                        EntryNode::File(c) => got.map_or_else(|| contents[*c].1.clone(), |g| g[*c].clone()),
+                        n => format!("{n:?}").into_bytes(),
+                    };
+                    (path, what)
+                })
+                .collect();
+            v.sort();
+            v.dedup();
+            v
+        };
+        assert!(listed(tree, None) == listed(&t, Some(&got)));
+        segment_entries(&a.archive)
+    };
+    let all = tree.entries.len();
+    assert_eq!(entries_of(&tree, &Options { entries: all, ..Options::default() }), [all]);
+    let got = entries_of(&tree, &Options { entries: 8, ..Options::default() });
+    assert!(got.len() > 5 && got.iter().all(|&n| n <= 8), "{got:?}");
+    // (fewer where their extended attributes would make the metadata block longer than S79 allows)
+    let big: std::sync::Arc<[u8]> = vec![7; 40 << 20].into();
+    for e in tree.entries.iter_mut().filter(|e| e.name.starts_with(b"empty")).take(4) {
+        e.extra.xattrs.push((b"user.big"[..].into(), big.clone()));
+    }
+    let got = entries_of(&tree, &Options::default());
+    assert!(got.len() >= 2 && got.iter().sum::<usize>() >= all, "{got:?}");
+}
+
 /// An archive written as a log of what was done: bytes appended, synced, written over.
 #[derive(Default)]
 struct Logged {

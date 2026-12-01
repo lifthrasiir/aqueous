@@ -458,6 +458,12 @@ fn compress_tree_noting<S: Source + ?Sized>(
     order.iter().for_each(|&c| members.entry(group[c]).or_default().push(c));
     let mut batches: Vec<Vec<usize>> = vec![Vec::new()];
     let mut bytes = 0u64;
+    // (and of at most half the entries of a segment, the directories they are in counted:
+    // [`costs`])
+    let owners = Owners::new(tree, n);
+    let costs = costs(tree, opt.entries);
+    let weight_of = |new: &HashSet<usize>| new.iter().map(|&k| costs[k]).sum::<u64>();
+    let (mut in_batch, mut unit_new, mut batch_weight) = (HashSet::new(), HashSet::new(), 0);
     // the units of the contents led with first, a batch of their own
     let mut led = 0;
     if !opt.lead.is_empty() {
@@ -473,10 +479,27 @@ fn compress_tree_noting<S: Source + ?Sized>(
     for &c in &order {
         let Some(unit) = members.remove(&group[c]) else { continue };
         let size = unit.iter().fold(0u64, |n, &c| n.saturating_add(src.size(c)));
-        if !batches.last().unwrap().is_empty() && bytes.saturating_add(size) > opt.batch as u64 {
+        let entries_of = |in_batch: &HashSet<usize>, new: &mut HashSet<usize>| {
+            new.clear();
+            for &c in &unit {
+                for &k in owners.of(c) {
+                    take(tree, k, |k| in_batch.contains(&k), new);
+                }
+            }
+        };
+        entries_of(&in_batch, &mut unit_new);
+        if !batches.last().unwrap().is_empty()
+            && (bytes.saturating_add(size) > opt.batch as u64
+                || batch_weight + weight_of(&unit_new) > METADATA_BUDGET / 2)
+        {
             batches.push(Vec::new());
             bytes = 0;
+            in_batch.clear();
+            batch_weight = 0;
+            entries_of(&in_batch, &mut unit_new);
         }
+        batch_weight += weight_of(&unit_new);
+        in_batch.extend(unit_new.drain());
         batches.last_mut().unwrap().extend(unit);
         bytes = bytes.saturating_add(size);
     }
@@ -557,6 +580,15 @@ fn compress_tree_noting<S: Source + ?Sized>(
         once,
         files_of: files_of(tree, n),
         link_groups: from.map_or(0, |a| a.link_groups.min(0)),
+        loose: (0..tree.entries.len())
+            .filter(|&k| !matches!(tree.entries[k].node, EntryNode::File(_)) && tree.entries[k].extra.forks.is_empty())
+            .collect(),
+        loose_at: 0,
+        taken: vec![false; tree.entries.len()],
+        taken_list: Vec::new(),
+        taken_weight: 0,
+        owners,
+        costs,
     };
     wr.imports(&cx, tell, &mut out)?;
     std::thread::scope(|s| {
@@ -578,6 +610,10 @@ fn compress_tree_noting<S: Source + ?Sized>(
         let _done = Done(&pipe);
         wr.run(&pipe, &cx, tell, &mut out)
     })?;
+    // the entries of no content past what the last segment takes, in segments of their own
+    while wr.segment_tree(tree).2 < wr.loose.len() {
+        wr.close(&cx, &mut out)?;
+    }
     // the last segment's entries, or all of them where it is the only one
     let (last, contents) = match wr.segments {
         0 => {
@@ -585,7 +621,7 @@ fn compress_tree_noting<S: Source + ?Sized>(
             (None, (0..n).map(|c| at(c).expect("every content made")).collect())
         }
         _ => {
-            let (t, contents) = wr.segment_tree(tree);
+            let (t, contents, _) = wr.segment_tree(tree);
             (Some(t), contents)
         }
     };
@@ -979,6 +1015,77 @@ struct Writer {
     /// The least archive-wide link group of the archive appended to ([`Appending`]): those of
     /// the segments written taken below it.
     link_groups: i128,
+    /// The entries of no content (directories, links, specials, of no fork), in order, which the
+    /// segments take as far as there is room ([`Options::entries`]), and the first of them not
+    /// yet taken.
+    loose: Vec<usize>,
+    loose_at: usize,
+    /// The entries the segment being written takes (with the directories they are in) by the
+    /// contents of its batches, by index and as listed, and their weight ([`costs`]).
+    taken: Vec<bool>,
+    taken_list: Vec<usize>,
+    taken_weight: u64,
+    owners: Owners,
+    costs: Vec<u64>,
+}
+
+/// The bytes of a metadata block decoded that the entries of a segment are to take at most, by
+/// [`costs`]: below the 128 MiB of every block kind but the leaf data (spec, S79), leaving room
+/// for the rest of the block (its counts, its archive-wide members).
+const METADATA_BUDGET: u64 = 120 << 20;
+
+/// By entry of `tree`, the most bytes it takes of a metadata block decoded
+/// ([`aqr_archive::entry_len`]), but at least a `max`th of [`METADATA_BUDGET`]: a segment takes
+/// entries as long as their sum is within it, no more than `max` of them.
+fn costs(tree: &Tree, max: usize) -> Vec<u64> {
+    let least = METADATA_BUDGET / max.max(1) as u64;
+    tree.entries.iter().map(|e| (aqr_archive::entry_len(e) as u64).max(least)).collect()
+}
+
+/// By content, the entries of a tree of it (its file, or one of its forks): those a segment takes
+/// with it.
+struct Owners {
+    at: Vec<usize>,
+    entries: Vec<usize>,
+}
+
+impl Owners {
+    fn new(tree: &Tree, n: usize) -> Owners {
+        let each = |f: &mut dyn FnMut(usize, usize)| {
+            for (k, e) in tree.entries.iter().enumerate() {
+                if let EntryNode::File(c) = e.node {
+                    f(c, k);
+                }
+                e.extra.forks.iter().for_each(|fk| f(fk.1, k));
+            }
+        };
+        let mut at = vec![0; n + 1];
+        each(&mut |c, _| at[c + 1] += 1);
+        (0..n).for_each(|c| at[c + 1] += at[c]);
+        let mut entries = vec![0; at[n]];
+        let mut next = at.clone();
+        each(&mut |c, k| {
+            entries[next[c]] = k;
+            next[c] += 1;
+        });
+        Owners { at, entries }
+    }
+
+    fn of(&self, c: usize) -> &[usize] {
+        &self.entries[self.at[c]..self.at[c + 1]]
+    }
+}
+
+/// Puts in `new` entry `k` of `tree` and the directories it is in, as far as one is neither
+/// `taken` nor in it already.
+fn take(tree: &Tree, k: usize, taken: impl Fn(usize) -> bool, new: &mut HashSet<usize>) {
+    let mut at = Some(k);
+    while let Some(k) = at {
+        if taken(k) || !new.insert(k) {
+            break;
+        }
+        at = tree.entries[k].parent;
+    }
 }
 
 /// By content of `tree` (of `n`), the files of it (each hard link).
@@ -1148,7 +1255,9 @@ impl Writer {
                 let segment = cx.opt.segment;
                 // (the batch of the contents led with ended by a segment: [`Options::lead`])
                 let led = self.next == 1 && cx.opt.lead.first().is_some_and(|c| cx.batches[0].contains(c));
-                if self.next < cx.batches.len() && (led || segment > 0 && self.w.segment_len() >= segment) {
+                if self.next < cx.batches.len()
+                    && (led || segment > 0 && self.w.segment_len() >= segment || self.full(cx))
+                {
                     self.close(cx, out)?;
                 }
                 continue;
@@ -1183,6 +1292,17 @@ impl Writer {
             (self.r.files[c].len, self.r.files[c].same_as) = (len, same_as);
         }
         self.segment.extend_from_slice(batch);
+        let mut new = HashSet::new();
+        for &c in batch {
+            for &k in self.owners.of(c) {
+                take(cx.tree, k, |k| self.taken[k], &mut new);
+            }
+        }
+        for k in new {
+            self.taken[k] = true;
+            self.taken_list.push(k);
+            self.taken_weight += self.costs[k];
+        }
         if let Some((files, part)) = made {
             self.put(i, &files, part, cx, out)?;
         }
@@ -1405,7 +1525,7 @@ impl Writer {
             self.w.skip(n);
             self.inserted += n;
         }
-        let (t, contents) = self.segment_tree(cx.tree);
+        let (t, contents, loose_at) = self.segment_tree(cx.tree);
         let enc = aqr_archive::Encoder::with_threads(cx.opt.level, cx.opt.threads).with_modules(cx.opt.modules);
         let commits = self.commit.is_some() && !self.once;
         let status = if commits { self.left(cx) } else { aqr_archive::Status::None };
@@ -1420,7 +1540,22 @@ impl Writer {
         (self.segment_at, self.segments) = (self.w.len(), self.segments + 1);
         self.segment.clear();
         self.again.clear();
+        self.loose_at = loose_at;
+        self.taken_list.drain(..).for_each(|k| self.taken[k] = false);
+        self.taken_weight = 0;
         Ok(())
+    }
+
+    /// Whether the entries of the segment being written would weigh more than
+    /// [`METADATA_BUDGET`] with the next batch ([`costs`]).
+    fn full<S: Source + ?Sized>(&self, cx: &Ctx<S>) -> bool {
+        let mut new = HashSet::new();
+        for &c in &cx.batches[self.next] {
+            for &k in self.owners.of(c) {
+                take(cx.tree, k, |k| self.taken[k], &mut new);
+            }
+        }
+        self.taken_weight + new.iter().map(|&k| self.costs[k]).sum::<u64>() > METADATA_BUDGET
     }
 
     /// What is left to write, as a commit tells it (`segment-status`): the files and bytes of the
@@ -1479,7 +1614,7 @@ impl Writer {
     }
 
     fn end_stopped<S: Source + ?Sized>(&self, cx: &Ctx<S>, out: &mut Out) -> io::Result<Report> {
-        let (t, contents) = self.segment_tree(cx.tree);
+        let (t, contents, _) = self.segment_tree(cx.tree);
         let status = self.left(cx);
         let aqr_archive::Status::Incomplete { files: Some(files), bytes: Some(bytes) } = status else { unreachable!() };
         let mut r = Report { stopped: Some(Stopped { files, bytes, kept: false }), ..self.r.clone() };
@@ -1559,11 +1694,13 @@ impl Writer {
     }
 
     /// The entries of the segment being written, of `tree`, and its contents (by
-    /// [`EntryNode::File`]): those whose contents (file and forks) are of it, those of none in
-    /// the first segment; and the directories they are in, again (their extra where they are of
-    /// the segment, else none, which keeps theirs before). The root's extra likewise. Link
-    /// groups are taken as archive-wide (negative), as the archive is of several segments.
-    fn segment_tree(&self, tree: &Tree) -> (Tree, Vec<ContentAt>) {
+    /// [`EntryNode::File`]): those whose contents (file and forks) are of it, those of none
+    /// (from [`Writer::loose_at`] on) as far as the entries of the segment then weigh at most
+    /// [`METADATA_BUDGET`] (one at least, [`costs`]); and the directories they are in, again (their extra where they are of
+    /// the segment, else none, which keeps theirs before). The root's extra is of the first
+    /// segment where it has no fork. Link groups are taken as archive-wide (negative), as the
+    /// archive is of several segments. With them, the first of those of no content left.
+    fn segment_tree(&self, tree: &Tree) -> (Tree, Vec<ContentAt>, usize) {
         let at = |c: usize| self.at[c].or_else(|| self.at[self.r.files[c].same_as?]);
         // (those written: of a batch being made, none where the archive is stopped)
         let mine: HashSet<usize> = self.segment.iter().copied().filter(|&c| at(c).is_some()).collect();
@@ -1581,7 +1718,14 @@ impl Writer {
             }
         };
         let n = tree.entries.len();
-        let own: Vec<bool> = tree.entries.iter().map(|e| of(Some(&e.node), &e.extra)).collect();
+        let mut loose = self.loose[self.loose_at..].iter().peekable();
+        let mut own: Vec<bool> = (0..n)
+            .map(|k| {
+                let e = &tree.entries[k];
+                loose.next_if_eq(&&k).is_none() && of(Some(&e.node), &e.extra)
+            })
+            .collect();
+        drop(loose);
         let mut taken = own.clone();
         for k in (0..n).rev() {
             if taken[k]
@@ -1589,6 +1733,18 @@ impl Writer {
             {
                 taken[p] = true;
             }
+        }
+        let mut weight: u64 = (0..n).filter(|&k| taken[k]).map(|k| self.costs[k]).sum();
+        let mut loose_at = self.loose_at;
+        for &k in &self.loose[self.loose_at..] {
+            let mut new = HashSet::new();
+            take(tree, k, |k| taken[k], &mut new);
+            let add: u64 = new.iter().map(|&k| self.costs[k]).sum();
+            if weight > 0 && weight + add > METADATA_BUDGET {
+                break;
+            }
+            new.into_iter().for_each(|k| taken[k] = true);
+            (own[k], weight, loose_at) = (true, weight + add, loose_at + 1);
         }
         let mut contents: Vec<ContentAt> = Vec::new();
         let mut index: HashMap<usize, usize> = HashMap::new();
@@ -1624,7 +1780,7 @@ impl Writer {
             }
             entries.push(Entry { parent, name: e.name.clone(), node, extra: x });
         }
-        (Tree { root, entries }, contents)
+        (Tree { root, entries }, contents, loose_at)
     }
 
     /// The mark of a file of `node` archived as another file than it was ([`crate::lossy::Mark`]),
