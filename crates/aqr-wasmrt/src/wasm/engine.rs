@@ -562,9 +562,19 @@ impl Unit {
     }
 }
 
-/// A task, as the instance that spawned it sees it.
-#[derive(Default)]
-struct Cell(Mutex<Spawned>);
+/// A task, as the instance that spawned it sees it, and the hold of its unit on a slot of its
+/// class (with task limits).
+struct Cell(Mutex<Spawned>, Option<Arc<Held>>);
+
+/// A unit's hold on a task slot of its class (spec, "Tasks"): from its start until all of its
+/// tasks are taken. Its class, its place among the units of the class in the order spawned; the
+/// tasks of it not taken yet; whether it started.
+struct Held {
+    class: usize,
+    seq: u64,
+    left: AtomicU64,
+    started: std::sync::atomic::AtomicBool,
+}
 
 #[derive(Default)]
 struct Spawned {
@@ -593,31 +603,77 @@ fn wake(wakers: Vec<Waker>) {
 }
 
 /// The units of a class (of the tasks an instance spawned, with the earlier Apply): how many are
-/// running, and those to start as they end, in the order spawned. A unit is a task, or the tasks
-/// of a gang, started together. A unit to start is not an instance yet: it has no memory, and
-/// is not one that waits (so where those running all wait, it is a deadlock).
+/// running and how many hold a slot ([`Held`]), and those to start, in the order spawned: the
+/// first starts once fewer than the concurrency run and fewer than the task slots are held. A
+/// unit is a task, or the tasks of a gang, started together. A unit to start is not an instance
+/// yet: it has no memory, and is not one that waits (so where those running all wait, it is a
+/// deadlock).
 #[derive(Default)]
-struct Slots(Mutex<(usize, VecDeque<Vec<Boxed>>)>);
+struct Slots(Mutex<Units>);
+
+#[derive(Default)]
+struct Units {
+    running: usize,
+    held: usize,
+    /// The concurrency and the task slots of the class.
+    limits: (usize, usize),
+    /// The place of the next unit spawned.
+    next: u64,
+    queue: VecDeque<(Vec<Boxed>, Option<Arc<Held>>)>,
+}
 
 type Boxed = std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>>;
 
 impl Slots {
-    /// Runs `unit` on `exec` once fewer than `concurrency` are running.
-    fn start(self: &Arc<Self>, exec: &Arc<Exec>, concurrency: usize, unit: Vec<Boxed>) {
+    /// A hold for the next unit of the class `class`, of `n` tasks.
+    fn hold(&self, class: usize, n: u64) -> Arc<Held> {
+        let mut s = self.0.lock().unwrap();
+        s.next += 1;
+        Arc::new(Held { class, seq: s.next - 1, left: AtomicU64::new(n), started: Default::default() })
+    }
+
+    /// Runs `unit` on `exec` once fewer than `concurrency` are running and (where it holds a slot)
+    /// fewer than `slots` are held, after those before it.
+    fn start(
+        self: &Arc<Self>,
+        exec: &Arc<Exec>,
+        (concurrency, slots): (usize, usize),
+        unit: Vec<Boxed>,
+        held: Option<Arc<Held>>,
+    ) {
         if unit.is_empty() {
             return;
         }
-        let mut s = self.0.lock().unwrap();
-        if s.0 < concurrency {
-            s.0 += 1;
-            drop(s);
+        {
+            let mut s = self.0.lock().unwrap();
+            s.limits = (concurrency, slots);
+            s.queue.push_back((unit, held));
+        }
+        self.pump(exec);
+    }
+
+    /// Starts the units that may start now, in order.
+    fn pump(self: &Arc<Self>, exec: &Arc<Exec>) {
+        loop {
+            let (unit, held) = {
+                let mut s = self.0.lock().unwrap();
+                let Some((_, held)) = s.queue.front() else { return };
+                let holds = held.is_some();
+                if s.running >= s.limits.0 || holds && s.held >= s.limits.1 {
+                    return;
+                }
+                s.running += 1;
+                s.held += holds as usize;
+                s.queue.pop_front().unwrap()
+            };
+            if let Some(h) = held {
+                h.started.store(true, Ordering::Release);
+            }
             self.run(exec, unit);
-        } else {
-            s.1.push_back(unit);
         }
     }
 
-    /// Runs `unit`, which holds a slot, and then the next to start in its slot once all of its tasks
+    /// Runs `unit`, which runs in a slot, and then those that may start once all of its tasks
     /// have ended.
     fn run(self: &Arc<Self>, exec: &Arc<Exec>, unit: Vec<Boxed>) {
         let left = Arc::new(AtomicU64::new(unit.len() as u64));
@@ -628,19 +684,16 @@ impl Slots {
                 if left.fetch_sub(1, Ordering::AcqRel) != 1 {
                     return;
                 }
-                let next = {
-                    let mut s = slots.0.lock().unwrap();
-                    let next = s.1.pop_front();
-                    if next.is_none() {
-                        s.0 -= 1;
-                    }
-                    next
-                };
-                if let Some(next) = next {
-                    slots.run(&ex, next);
-                }
+                slots.0.lock().unwrap().running -= 1;
+                slots.pump(&ex);
             });
         }
+    }
+
+    /// A unit's slot given back, its tasks all taken: those that may start.
+    fn release(self: &Arc<Self>, exec: &Arc<Exec>) {
+        self.0.lock().unwrap().held -= 1;
+        self.pump(exec);
     }
 }
 
@@ -691,9 +744,22 @@ fn spawn(c: &mut Caller<'_, State>, class: usize, start: Start, arg: u32, n: u32
         false => s.app.classes[class].clone(),
     };
     let concurrency = if earlier { s.c.0.slots[class] } else { s.app.concurrency[class] };
+    let limits = (concurrency, s.c.0.slots[class]);
+    // (with task limits, each unit holds a slot until its tasks are taken: a gang one for all)
+    let hold = |k: u64| (!earlier).then(|| slots.hold(class, k));
+    if s.own.len() < classes {
+        s.own.resize_with(classes, Default::default);
+    }
+    let gang_held = owner.as_ref().and_then(|_| hold(n as u64));
     let (mut cells, mut units) = (Vec::new(), Vec::new());
     for i in 0..n {
-        let cell = Arc::new(Cell::default());
+        let held = if owner.is_some() { gang_held.clone() } else { hold(1) };
+        if let Some(h) = &held
+            && (owner.is_none() || i == 0)
+        {
+            s.own[class].insert(h.seq);
+        }
+        let cell = Arc::new(Cell(Mutex::default(), held));
         // (a unit of its own for a task that is no gang's; none with the earlier Apply)
         let unit = match (&owner, earlier) {
             (Some(o), _) => Some(o.unit.clone()),
@@ -717,10 +783,11 @@ fn spawn(c: &mut Caller<'_, State>, class: usize, start: Start, arg: u32, n: u32
     }
     if owner.is_some() {
         // (the tasks of a gang start together)
-        slots.start(&s.app.exec, concurrency, units);
+        slots.start(&s.app.exec, limits, units, gang_held);
     } else {
-        for task in units {
-            slots.start(&s.app.exec, concurrency, vec![task]);
+        for (task, cell) in units.into_iter().zip(&cells) {
+            let held = cell.as_ref().and_then(|c: &Arc<Cell>| c.1.clone());
+            slots.start(&s.app.exec, limits, vec![task], held);
         }
     }
     s.spawned.push(cells);
@@ -836,6 +903,8 @@ struct State {
     /// Of each class, the tasks spawned running and those to start (without task limits; with
     /// them, the application's `classes`).
     slots: Vec<Arc<Slots>>,
+    /// Of each class, the places of the units it spawned whose tasks are not all taken.
+    own: Vec<std::collections::BTreeSet<u64>>,
 }
 
 /// What a task is: its class, the unit it counts toward and its gang.
@@ -870,6 +939,7 @@ impl State {
             result: Vec::new(),
             spawned: Vec::new(),
             slots: Vec::new(),
+            own: Vec::new(),
         }
     }
 
@@ -888,6 +958,28 @@ impl State {
     /// The task `i` of handle `h`, not taken.
     fn cell(&self, h: i32, i: i32) -> Option<Arc<Cell>> {
         self.spawned.get(h as u32 as usize)?.get(i as u32 as usize)?.clone()
+    }
+
+    /// Why task `cell` can never start while this instance waits for it, if so: its unit is to
+    /// start after as many units of its class that this instance spawned before it, not all
+    /// taken, as the class has task slots, which hold them all (spec: the join traps at once).
+    fn unstartable(&self, cell: &Cell) -> Option<String> {
+        let h = cell.1.as_ref().filter(|h| !h.started.load(Ordering::Acquire))?;
+        let (class, slots) = (h.class, self.c.0.slots[h.class]);
+        let before = self.own.get(class)?.range(..h.seq).count();
+        (before >= slots).then(|| {
+            format!("a join of a task of class {class} after {before} units of it not taken, of {slots} task slots")
+        })
+    }
+
+    /// Task `cell` taken: its unit's slot given back once all of its tasks are.
+    fn taken(&mut self, cell: &Cell) {
+        if let Some(h) = &cell.1
+            && h.left.fetch_sub(1, Ordering::AcqRel) == 1
+        {
+            self.own[h.class].remove(&h.seq);
+            self.app.classes[h.class].release(&self.app.exec);
+        }
     }
 }
 
@@ -1616,6 +1708,9 @@ fn host(store: &mut Store<State>, f: HostFn) -> Func {
                 let Some(cell) = c.data().cell(h, i) else {
                     return violation(format!("aqr_join({h}, {i}) of no task, or one taken"));
                 };
+                if let Some(why) = c.data().unstartable(&cell) {
+                    return violation(why);
+                }
                 poll_fn(|cx| {
                     let mut st = cell.0.lock().unwrap();
                     match &st.result {
@@ -1651,6 +1746,7 @@ fn host(store: &mut Store<State>, f: HostFn) -> Func {
                 w.data_mut(&mut c)[range].copy_from_slice(&r[..len as u32 as usize]);
                 c.data_mut().spawned[h as u32 as usize][i as u32 as usize] = None;
                 c.data().app.tasks.fetch_sub(1, Ordering::Relaxed);
+                c.data_mut().taken(&cell);
                 Ok(())
             },
         ),

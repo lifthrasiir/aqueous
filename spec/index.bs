@@ -3412,12 +3412,15 @@ and the memory limit, not a task limit, applies to the instance.
 The tasks spawned at once by one [=aqr_spawn=] of a [=gang class=] are a <dfn>gang</dfn>.
 A <dfn>unit</dfn> is a task of a class that is not a [=gang class=], and a [=gang=] otherwise;
 it is pending until it is started, and then running until all of its tasks are done or failed.
+<a class=req id=M154 href=#M154>M154</a>A unit is <dfn for=unit>held</dfn> from when it is started until all of its tasks are [=task/taken=]:
+it holds a [=task slots|task slot=] of its class while its results wait to be taken, after it stopped running.
 The tasks of a [=gang=] are started together: all of them or none.
 A pending task is not yet an instance of the application: it has no memories, and it does not [=wait=].
 
 The units of each class start in the order they were spawned over the application (by handle, then by index; no unit overtakes another),
 and an implementation chooses, for each class |c|, its <dfn>concurrency</dfn>, any number from 1 to the [=task slots=] of |c|:
-whenever fewer units of class |c| than that are running, the first of them pending is started.
+whenever fewer units of class |c| than that are running and fewer than the [=task slots=] of |c| are [=unit/held=],
+the first of them pending is started.
 A running task stops running when it is done or failed.
 
 A <dfn>channel</dfn> links instances of an application: a [=queue=] of messages ([=byte sequences=]) of at most its <dfn for=channel>capacity</dfn>,
@@ -3467,6 +3470,9 @@ where |arg|, |n|, |h|, |i|, |ptr|, |dst| and |len| are of type `i32`, unsigned:
     <a class=req id=M130 href=#M130>M130</a>Set the result of |I| to the |len| bytes of its [=working memory=] from the offset |ptr|.
 : <dfn>aqr_join</dfn>(|h|, |i|)
 :: <a class=req id=M131 href=#M131>M131</a>The |i|-th task of the |h|-th handle of |I| MUST exist and not be [=task/taken=].
+    <a class=req id=M155 href=#M155>M155</a>If its unit is pending, the units of its class that |I| spawned before it and that are pending or [=unit/held=]
+    MUST be fewer than the [=task slots=] of the class:
+    otherwise those would all have to be held at once for it to start, and none of them is released while |I| waits.
     Wait until it is done or failed.
     <a class=req id=M132 href=#M132>M132</a>If it failed, the instance |I| fails with its failure.
     <a class=req id=M133 href=#M133>M133</a>Otherwise return the length of its result.
@@ -3514,6 +3520,11 @@ A task of a class that is not a [=gang class=] therefore takes no end of a chann
   A pending unit holds no memory under any limit (what implementations keep of its regions is their own),
   and the [=concurrency=] of a class, which an implementation picks between 1 and its [=task slots=] to fit the memory it has,
   bounds the units of the class running at once.
+  A unit stays [=unit/held=] after it stops running, until its results are taken,
+  so that the results waiting to be taken are bounded as well, by the [=task slots=] of each class;
+  whether a join can ever be satisfied then depends on the task slots alone, not on the concurrency an implementation picks.
+  An instance taking the tasks of a class in the order it spawned them never waits for a unit that can't start,
+  and one that would is told at once ([=aqr_join=]) rather than when every instance waits.
   The memory of an application is then at most its memory limit and, for each class |c|,
   the [=concurrency=] of |c| times the task limit of |c|, which is at most the [=task slots=] of |c| times that limit,
   however deep the tasks spawn tasks and whatever the order the tasks run in.

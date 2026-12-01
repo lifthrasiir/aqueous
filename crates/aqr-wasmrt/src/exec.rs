@@ -332,7 +332,9 @@ mod tests {
                             1 => l.lock().unwrap().take(),
                             _ => f.lock().unwrap().take(),
                         };
-                        w.map(Waker::wake);
+                        if let Some(w) = w {
+                            w.wake();
+                        }
                         Poll::<()>::Pending
                     }));
                     // waiting for the other to be polled (its waker kept), then keeping none

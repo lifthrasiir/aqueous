@@ -57,7 +57,10 @@ file is what a change to a module's code must keep in mind. CLAUDE.md has the sh
   (the emulation checks the same, by `spawn_gang`), and only that gang's tasks and the spawner
   take their ends. Tasks spawn only classes above their own.
 - The decoder picks each class's concurrency from 1 to its slots (`choose_concurrency`: lowered to
-  fit `-M` when one is given).
+  fit `-M` when one is given). A unit (a task, or a gang) holds a slot of its class until all of
+  its tasks are taken, not only while it runs (spec, "Tasks"): take the tasks of a class in the
+  order they were spawned (`Tasks::join` in order, as `par_map_apart` does), or a join may wait
+  for a unit that can't start, which the decoder fails at once.
 - Port a pipeline only when its speedup is worth the module's growth; report both (png, psd and
   mp3 were measured and not ported).
 
