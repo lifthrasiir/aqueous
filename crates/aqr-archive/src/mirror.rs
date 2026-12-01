@@ -871,10 +871,13 @@ impl Bytes {
     fn mapped(a: &[u8], n: usize) -> Decoded<Bytes> {
         let cap =
             n.checked_add(ROOM).ok_or_else(|| crate::Failure::Resource("a hole past the address space".into()))?;
-        let ptr = aqr_common::pages::map_own(cap)
+        let ptr = aqr_common::pages::reserve_own(cap)
             .map_err(|e| crate::Failure::Resource(format!("no room for {cap} bytes of an archive repaired: {e}")))?;
         // SAFETY: `a` within the pages mapped, apart from them
-        unsafe { std::ptr::copy_nonoverlapping(a.as_ptr(), ptr, a.len()) };
+        unsafe {
+            aqr_common::pages::commit_own(ptr, a.len());
+            std::ptr::copy_nonoverlapping(a.as_ptr(), ptr, a.len())
+        };
         Ok(Bytes(Buf::Mapped { ptr, cap, len: a.len(), written: a.len() }))
     }
 }
@@ -883,7 +886,7 @@ impl Drop for Buf {
     fn drop(&mut self) {
         if let Buf::Mapped { ptr, cap, .. } = *self {
             // SAFETY: as mapped, used no more
-            unsafe { aqr_common::pages::unmap_own(ptr, cap) };
+            unsafe { aqr_common::pages::unreserve_own(ptr, cap) };
         }
     }
 }

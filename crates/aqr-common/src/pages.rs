@@ -164,6 +164,10 @@ pub fn map_own(n: usize) -> std::io::Result<*mut u8> {
     #[cfg(unix)]
     {
         let (prot, flags) = (libc::PROT_READ | libc::PROT_WRITE, libc::MAP_PRIVATE | libc::MAP_ANON);
+        // (not counted against the memory committed: Linux's heuristic refuses a mapping larger
+        // than all the memory and swap otherwise, though its pages are never touched)
+        #[cfg(any(target_os = "linux", target_os = "android"))]
+        let flags = flags | libc::MAP_NORESERVE;
         // SAFETY: a new mapping, not at a fixed address
         let p = unsafe { libc::mmap(std::ptr::null_mut(), n, prot, flags, -1, 0) };
         if p == libc::MAP_FAILED { Err(std::io::Error::last_os_error()) } else { Ok(p.cast()) }
@@ -180,6 +184,156 @@ pub fn map_own(n: usize) -> std::io::Result<*mut u8> {
         // SAFETY: a layout of a nonzero size
         let p = unsafe { std::alloc::alloc_zeroed(l) };
         if p.is_null() { Err(std::io::ErrorKind::OutOfMemory.into()) } else { Ok(p) }
+    }
+}
+
+/// `n` bytes (at least 1) of zeroed pages of the process's own, as [`map_own`] gives them, but
+/// counted against no limit of memory committed but for those touched: on Windows reserved
+/// alone, each 64 KiB committed as it is first touched (by a handler of the access violations
+/// in them), elsewhere mapped as [`map_own`] does (a Linux mapping is of no reserve). For many
+/// bytes of which few are ever touched (a hole of an archive salvaged), to be given back by
+/// [`unreserve_own`]; [`commit_own`] commits those about to be touched all at once. Fails where
+/// the system has no such address space to give.
+pub fn reserve_own(n: usize) -> std::io::Result<*mut u8> {
+    #[cfg(windows)]
+    {
+        lazy::reserve(n.max(1))
+    }
+    #[cfg(not(windows))]
+    {
+        map_own(n)
+    }
+}
+
+/// Commits the `n` bytes at `p` of those [`reserve_own`] gave, which are to be touched: no more
+/// than a hint, as a page is committed when it is touched anyway.
+///
+/// # Safety
+///
+/// `p` and `n` are within bytes [`reserve_own`] gave.
+pub unsafe fn commit_own(p: *mut u8, n: usize) {
+    #[cfg(windows)]
+    if n > 0 {
+        // SAFETY: within a reservation of the process's own, as the caller tells
+        unsafe { win::VirtualAlloc(p.cast(), n, win::MEM_COMMIT, win::RW) };
+    }
+    #[cfg(not(windows))]
+    let _ = (p, n);
+}
+
+/// Gives back the `n` bytes [`reserve_own`] gave at `p`.
+///
+/// # Safety
+///
+/// `p` and `n` are as [`reserve_own`] gave them, and nothing uses the bytes any longer.
+pub unsafe fn unreserve_own(p: *mut u8, n: usize) {
+    #[cfg(windows)]
+    lazy::release(p);
+    // SAFETY: as the caller tells (a reservation is released whole, as a mapping)
+    unsafe { unmap_own(p, n) }
+}
+
+/// Reservations of [`reserve_own`] on Windows, committed as they are touched: a vectored handler
+/// of access violations commits the 64 KiB about the address faulted at where it is in one of
+/// them, and the instruction is run again.
+#[cfg(windows)]
+mod lazy {
+    use super::win;
+    use std::sync::Once;
+    use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+
+    /// The reservations at most at once (a hole of an archive salvaged takes one).
+    const SLOTS: usize = 64;
+
+    /// Bytes committed on a fault at once.
+    const STEP: usize = 64 << 10;
+
+    /// Each reservation's start and end (0, 0 where free): set at its start first, so that a
+    /// slot whose end is not yet set is taken but no one's.
+    static STARTS: [AtomicUsize; SLOTS] = [const { AtomicUsize::new(0) }; SLOTS];
+    static ENDS: [AtomicUsize; SLOTS] = [const { AtomicUsize::new(0) }; SLOTS];
+
+    static HANDLER: Once = Once::new();
+
+    const EXCEPTION_ACCESS_VIOLATION: u32 = 0xc000_0005;
+    const EXCEPTION_CONTINUE_EXECUTION: i32 = -1;
+    const EXCEPTION_CONTINUE_SEARCH: i32 = 0;
+
+    #[repr(C)]
+    struct ExceptionRecord {
+        code: u32,
+        flags: u32,
+        record: *mut ExceptionRecord,
+        address: *mut core::ffi::c_void,
+        parameters: u32,
+        information: [usize; 15],
+    }
+
+    #[repr(C)]
+    struct ExceptionPointers {
+        record: *mut ExceptionRecord,
+        context: *mut core::ffi::c_void,
+    }
+
+    unsafe extern "system" {
+        fn AddVectoredExceptionHandler(
+            first: u32,
+            handler: unsafe extern "system" fn(*mut ExceptionPointers) -> i32,
+        ) -> *mut core::ffi::c_void;
+    }
+
+    /// Commits the [`STEP`] about the address of an access violation within a reservation.
+    unsafe extern "system" fn handler(info: *mut ExceptionPointers) -> i32 {
+        // SAFETY: as the system gives an exception's records
+        let r = unsafe { &*(*info).record };
+        if r.code != EXCEPTION_ACCESS_VIOLATION || r.parameters < 2 {
+            return EXCEPTION_CONTINUE_SEARCH;
+        }
+        let at = r.information[1];
+        for (s, e) in STARTS.iter().zip(&ENDS) {
+            let (start, end) = (s.load(SeqCst), e.load(SeqCst));
+            if start <= at && at < end {
+                let from = start + (at - start) / STEP * STEP;
+                let n = STEP.min(end - from);
+                // SAFETY: within a reservation of the process's own
+                let p = unsafe { win::VirtualAlloc(from as *mut _, n, win::MEM_COMMIT, win::RW) };
+                return if p.is_null() { EXCEPTION_CONTINUE_SEARCH } else { EXCEPTION_CONTINUE_EXECUTION };
+            }
+        }
+        EXCEPTION_CONTINUE_SEARCH
+    }
+
+    pub(super) fn reserve(n: usize) -> std::io::Result<*mut u8> {
+        // SAFETY: of no preconditions
+        HANDLER.call_once(|| unsafe {
+            AddVectoredExceptionHandler(1, handler);
+        });
+        // SAFETY: new pages reserved, at no address given
+        let p = unsafe { win::VirtualAlloc(std::ptr::null_mut(), n, win::MEM_RESERVE, win::RW) };
+        if p.is_null() {
+            return Err(std::io::Error::last_os_error());
+        }
+        let start = p as usize;
+        for (s, e) in STARTS.iter().zip(&ENDS) {
+            if s.compare_exchange(0, start, SeqCst, SeqCst).is_ok() {
+                e.store(start + n, SeqCst);
+                return Ok(p.cast());
+            }
+        }
+        // SAFETY: the reservation just made, of no use
+        unsafe { win::VirtualFree(p, 0, win::MEM_RELEASE) };
+        Err(std::io::Error::other("too many reservations of pages committed as touched"))
+    }
+
+    pub(super) fn release(p: *mut u8) {
+        let start = p as usize;
+        for (s, e) in STARTS.iter().zip(&ENDS) {
+            if s.load(SeqCst) == start {
+                e.store(0, SeqCst);
+                s.store(0, SeqCst);
+                return;
+            }
+        }
     }
 }
 
@@ -278,6 +432,24 @@ mod tests {
         assert_eq!(within(1, 3 * p), (p, 2 * p));
         assert_eq!(within(p - 1, 2 * p + 1), (p, 2 * p));
         assert_eq!(within(5, 10), (p, 0));
+    }
+
+    /// Pages reserved are read as zeros and written where touched, however far apart, and those
+    /// committed at once alike; many more bytes than are ever touched (64 GiB) take no memory.
+    #[cfg(target_pointer_width = "64")]
+    #[test]
+    fn reserved_pages_touched() {
+        let n = 1usize << 36;
+        let p = reserve_own(n).unwrap();
+        // SAFETY: the pages reserved, used by nothing else
+        unsafe {
+            commit_own(p, 4096);
+            p.write_bytes(1, 4096);
+            assert_eq!(*p.add(n / 2), 0);
+            *p.add(n - 1) = 7;
+            assert_eq!((*p, *p.add(4095), *p.add(4096), *p.add(n - 1)), (1, 1, 0, 7));
+            unreserve_own(p, n);
+        }
     }
 
     /// Pages of its own given back are written and read again as any.
