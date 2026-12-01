@@ -379,6 +379,9 @@ pub(crate) fn parse(d: &[u8], base: usize, size_hint: u64, metadata: bool, seale
     let mut pointed = std::collections::HashSet::new();
     for (start, ty, data, size) in framed {
         let at = base + start + HEADER_MAGIC.len();
+        if critical(ty) {
+            capped(ty, data)?;
+        }
         // (a dictionary of the segment's, by its index in it)
         let dicts = (first.dictionaries, b.dictionaries.len());
         let dictionary_of = |d, has| dictionary_of(d, has, dicts.0, dicts.1);
@@ -402,7 +405,6 @@ pub(crate) fn parse(d: &[u8], base: usize, size_hint: u64, metadata: bool, seale
             }
             0x40..=0x4b => {
                 let (data, dict) = dictionary_of(data, ty & 0x08 != 0)?;
-                non_leaf_len_holds(data, ty & 0x0c != 0)?;
                 b.non_leaf.push(NonLeaf::data(data, ty & 0x0c != 0, dict));
                 b.non_leaf_at.push(at);
                 b.sizes.non_leaf.push(size);
@@ -561,21 +563,52 @@ pub(crate) fn critical(ty: u64) -> bool {
 
 /// Whether critical block type `ty` is defined by the spec, block-like structures included.
 pub(crate) fn defined(ty: u64) -> bool {
-    matches!(
-        ty,
-        0x00..=0x04
-            | 0x10..=0x17
-            | 0x20..=0x37
-            | 0x40..=0x4b
-            | 0x50..=0x5f
-            | 0x60..=0x68
-            | 0x70..=0x77
-            | HEADER_TYPE
-            | OVERLAY_HEADER_TYPE
-            | FOOTER_TYPE
-            | OVERLAY_FOOTER_TYPE
-            | ENCRYPTED_HEADER_TYPE
-    )
+    match ty {
+        0x00..=0x04 | 0x20..=0x37 | 0x50 | 0x60 | DATA_POINTER => true,
+        // (the types of a u64 size field of the kinds S80 bounds are reserved)
+        0x10..=0x17 | 0x40..=0x4b | 0x51..=0x5f | 0x61..=0x67 | 0x70..=0x77 => ty % 4 != 3,
+        _ => {
+            matches!(ty, HEADER_TYPE | OVERLAY_HEADER_TYPE | FOOTER_TYPE | OVERLAY_FOOTER_TYPE | ENCRYPTED_HEADER_TYPE)
+        }
+    }
+}
+
+/// The most bytes the data of a block has, but of a spacer block and a leaf data block (spec,
+/// S80).
+pub(crate) const DATA_MAX: u64 = 1 << 28;
+
+/// Whether the data `d` of a block of defined critical type `ty` is within what the spec allows
+/// a block of its kind: [`DATA_MAX`] bytes, and [`NON_LEAF_MAX`] bytes decoded as it declares it
+/// (S79, D39), nothing decoded.
+pub(crate) fn capped(ty: u64, d: &[u8]) -> Decoded<()> {
+    if matches!(ty, 0x00..=0x03 | 0x20..=0x37) {
+        return Ok(());
+    }
+    if d.len() as u64 > DATA_MAX {
+        return invalid("a block of more than 256 MiB of data");
+    }
+    // the decoded data, past a dictionary index (and the outputs of a formula block)
+    let past = |d: &[u8], fields: usize| -> Decoded<usize> {
+        let mut at = 0;
+        for _ in 0..fields {
+            leb(d, &mut at)?;
+        }
+        Ok(at)
+    };
+    let (kind, zstd, at) = match ty {
+        0x10..=0x17 => ("metadata", ty & 0x04 != 0, 0),
+        0x40..=0x4b => ("non-leaf data", ty & 0x0c != 0, past(d, (ty & 0x08 != 0) as usize)?),
+        0x51..=0x57 => ("dictionary", true, 0),
+        0x58..=0x5f => ("import", true, 0),
+        0x61..=0x63 => ("module", true, 0),
+        0x64..=0x67 => ("resource", true, 0),
+        0x70..=0x77 => ("formula", true, past(d, 1 + (ty & 0x04 != 0) as usize)?),
+        _ => return Ok(()),
+    };
+    if decoded_len(&d[at..], zstd)? > NON_LEAF_MAX {
+        return invalid(format!("a {kind} block of more than 128 MiB decoded"));
+    }
+    Ok(())
 }
 
 /// The data of a block's data `d` past its dictionary index where it has one (`has`), and the
@@ -644,17 +677,9 @@ pub(crate) fn decoded_len(d: &[u8], zstd: bool) -> Decoded<u64> {
     if zstd { Ok(zstd_fields(d, end)?.2) } else { Ok(end as u64) }
 }
 
-/// The most bytes the stored content of a non-leaf data block has (spec, D39).
+/// The most bytes the decoded data of a block of the kinds S79 names has, and the stored content
+/// of a non-leaf data block (spec, S79, D39).
 pub(crate) const NON_LEAF_MAX: u64 = 1 << 27;
-
-/// Whether `d`, the data of a non-leaf data block (Zstandard data where `zstd`), is of
-/// [`NON_LEAF_MAX`] bytes of content at most, as it declares it.
-pub(crate) fn non_leaf_len_holds(d: &[u8], zstd: bool) -> Decoded<()> {
-    if decoded_len(d, zstd)? > NON_LEAF_MAX {
-        return invalid("a non-leaf data block of more than 128 MiB");
-    }
-    Ok(())
-}
 
 /// [`decoded_with`] of the first `want` bytes alone, where the data is longer: decompressed only
 /// as far as those, its checksum (of all of it) not checked then (spec, "Partial access").

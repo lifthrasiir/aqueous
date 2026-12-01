@@ -1414,31 +1414,31 @@ and a document registering a type describes it likewise ([[#block-types-registry
     <tr>
       <td>[[#metadata-block|Metadata block]]
       <td>[=Decoded data=]
-      <td>10<sub>16</sub>&nbsp;—&nbsp;17<sub>16</sub> ([[#metadata-block-types]])
+      <td>10<sub>16</sub>&nbsp;—&nbsp;12<sub>16</sub> and 14<sub>16</sub>&nbsp;—&nbsp;16<sub>16</sub> ([[#metadata-block-types]])
     <tr>
       <td>[[#data-block|Data block]]
       <td>Whether it is a [=leaf block=], [=checksum_method=], the dictionary it uses if any, [=stored content=]
-      <td>20<sub>16</sub>&nbsp;—&nbsp;37<sub>16</sub> and 40<sub>16</sub>&nbsp;—&nbsp;4B<sub>16</sub> ([[#data-block-types]]), 68<sub>16</sub> ([[#data-pointer-block]])
+      <td>20<sub>16</sub>&nbsp;—&nbsp;37<sub>16</sub>, 40<sub>16</sub>&nbsp;—&nbsp;42<sub>16</sub>, 44<sub>16</sub>&nbsp;—&nbsp;46<sub>16</sub> and 48<sub>16</sub>&nbsp;—&nbsp;4A<sub>16</sub> ([[#data-block-types]]), 68<sub>16</sub> ([[#data-pointer-block]])
     <tr>
       <td>[[#dictionary-block|Dictionary block]]
       <td>[=dict/has_entropy_tables=], [=decoded data=]
-      <td>51<sub>16</sub>&nbsp;—&nbsp;57<sub>16</sub> ([[#dictionary-block-types]])
+      <td>51<sub>16</sub>&nbsp;—&nbsp;52<sub>16</sub> and 54<sub>16</sub>&nbsp;—&nbsp;56<sub>16</sub> ([[#dictionary-block-types]])
     <tr>
       <td>[[#import-block|Import block]]
       <td>[=import/external=], [=decoded data=]
-      <td>58<sub>16</sub>&nbsp;—&nbsp;5F<sub>16</sub> ([[#import-block-types]])
+      <td>58<sub>16</sub>&nbsp;—&nbsp;5A<sub>16</sub> and 5C<sub>16</sub>&nbsp;—&nbsp;5E<sub>16</sub> ([[#import-block-types]])
     <tr>
       <td>[[#module-block|Module block]]
       <td>[=Decoded data=]
-      <td>61<sub>16</sub>&nbsp;—&nbsp;63<sub>16</sub> ([[#module-block-types]])
+      <td>61<sub>16</sub>&nbsp;—&nbsp;62<sub>16</sub> ([[#module-block-types]])
     <tr>
       <td>[[#resource-block|Resource block]]
       <td>[=Decoded data=]
-      <td>64<sub>16</sub>&nbsp;—&nbsp;67<sub>16</sub> ([[#resource-block-types]])
+      <td>64<sub>16</sub>&nbsp;—&nbsp;66<sub>16</sub> ([[#resource-block-types]])
     <tr>
       <td>[[#formula-block|Formula block]]
       <td>The dictionary it uses if any, [=formula/num_outputs=], the [=decoded data=] of [=formula/formula_data=]
-      <td>70<sub>16</sub>&nbsp;—&nbsp;77<sub>16</sub> ([[#formula-block-types]])
+      <td>70<sub>16</sub>&nbsp;—&nbsp;72<sub>16</sub> and 74<sub>16</sub>&nbsp;—&nbsp;76<sub>16</sub> ([[#formula-block-types]])
   </tbody>
 </table>
 
@@ -1454,6 +1454,26 @@ e.g. by referring to another block ([[#data-pointer-block]]) or to bytes known b
   A decompressor not implementing the type fails with an [=unsupported failure=] as for any [=critical=] type it doesn't implement
   ([[#reserved-blocks]]), rather than misreading the archive.
   A new kind of block, unlike a new type, changes the archive model and is left to future versions of this specification.
+</div>
+
+<a class=req id=S79 href=#S79>S79</a>The [=decoded data=] of a metadata, dictionary, import, module or resource block,
+and that of the [=formula/formula_data=] of a formula block, MUST be at most 2<sup>27</sup> bytes (128 MiB) long,
+as the [=stored content=] of a non-leaf data block is ([[#data-block-types]]);
+otherwise an [=invalid archive=] failure occurs.
+Its length, the [=cdata/original_size=] of [=block/compressed_data=] or the length of [=block/uncompressed_data=],
+is known before anything is decoded ([[#shared-external-structure]]).
+<a class=req id=S80 href=#S80>S80</a>The [=block/data=] of a block of any kind other than a spacer block and a [=leaf block|leaf data block=]
+MUST be at most 2<sup>28</sup> bytes (256 MiB) long, or an [=invalid archive=] failure occurs.
+
+<div class=note>
+  Since such a block always fits a [=u32le=] [=block/size=],
+  the types of these kinds with a [=u64le=] [=block/size=] (|ss| = 3 in [[#block-types]]) are reserved, not defined;
+  a block of one results in an [=unsupported failure=] as for any other reserved [=critical=] type.
+  2<sup>28</sup> bytes leave room for the Zstandard frame of 2<sup>27</sup> bytes that don't compress,
+  and for a [=mirror block=] of the block [[AQUEOUS-RECOVERY]], within a [=u32le=] size as well.
+  A decompressor thus holds at most 128 MiB for any of these blocks, however a formula refers to it,
+  and an archive of more than a metadata block holds is split into [=segments=] ([[#limits]]).
+  A spacer block and a leaf data block are never decoded as a whole, and have no such limit.
 </div>
 
 <h3 id=content-blocks>
@@ -4027,10 +4047,15 @@ Block types of 2 hexadecimal digits are as follows:
       <td>
       <td>Reserved
     <tr>
-      <td>10<sub>16</sub>&nbsp;—&nbsp;17<sub>16</sub>
+      <td>10<sub>16</sub>&nbsp;—&nbsp;12<sub>16</sub>, 14<sub>16</sub>&nbsp;—&nbsp;16<sub>16</sub>
       <td>Yes
       <td>[[#metadata-block|Metadata block]]
       <td>[[#metadata-block-types]]
+    <tr>
+      <td>13<sub>16</sub>, 17<sub>16</sub>
+      <td>Yes
+      <td>
+      <td>Reserved ([[#block-kinds]])
     <tr>
       <td>18<sub>16</sub>&nbsp;—&nbsp;1F<sub>16</sub>
       <td>Yes
@@ -4047,10 +4072,15 @@ Block types of 2 hexadecimal digits are as follows:
       <td>
       <td>Reserved
     <tr>
-      <td>40<sub>16</sub>&nbsp;—&nbsp;4B<sub>16</sub>
+      <td>40<sub>16</sub>&nbsp;—&nbsp;42<sub>16</sub>, 44<sub>16</sub>&nbsp;—&nbsp;46<sub>16</sub>, 48<sub>16</sub>&nbsp;—&nbsp;4A<sub>16</sub>
       <td>Yes
       <td>[[#data-block|Data block]]
       <td>[[#data-block-types]]
+    <tr>
+      <td>43<sub>16</sub>, 47<sub>16</sub>, 4B<sub>16</sub>
+      <td>Yes
+      <td>
+      <td>Reserved ([[#block-kinds]])
     <tr>
       <td>4C<sub>16</sub>&nbsp;—&nbsp;4F<sub>16</sub>
       <td>Yes
@@ -4062,30 +4092,50 @@ Block types of 2 hexadecimal digits are as follows:
       <td>[[#dictionary-block|Dictionary block]]
       <td>[=Shorthand block=] ([[AQUEOUS-SHORTHAND]])
     <tr>
-      <td>51<sub>16</sub>&nbsp;—&nbsp;57<sub>16</sub>
+      <td>51<sub>16</sub>&nbsp;—&nbsp;52<sub>16</sub>, 54<sub>16</sub>&nbsp;—&nbsp;56<sub>16</sub>
       <td>Yes
       <td>[[#dictionary-block|Dictionary block]]
       <td>[[#dictionary-block-types]]
     <tr>
-      <td>58<sub>16</sub>&nbsp;—&nbsp;5F<sub>16</sub>
+      <td>53<sub>16</sub>, 57<sub>16</sub>
+      <td>Yes
+      <td>
+      <td>Reserved ([[#block-kinds]])
+    <tr>
+      <td>58<sub>16</sub>&nbsp;—&nbsp;5A<sub>16</sub>, 5C<sub>16</sub>&nbsp;—&nbsp;5E<sub>16</sub>
       <td>Yes
       <td>[[#import-block|Import block]]
       <td>[[#import-block-types]]
+    <tr>
+      <td>5B<sub>16</sub>, 5F<sub>16</sub>
+      <td>Yes
+      <td>
+      <td>Reserved ([[#block-kinds]])
     <tr>
       <td>60<sub>16</sub>
       <td>Yes
       <td>[[#module-block|Module block]]
       <td>[=Shorthand block=] ([[AQUEOUS-SHORTHAND]])
     <tr>
-      <td>61<sub>16</sub>&nbsp;—&nbsp;63<sub>16</sub>
+      <td>61<sub>16</sub>&nbsp;—&nbsp;62<sub>16</sub>
       <td>Yes
       <td>[[#module-block|Module block]]
       <td>[[#module-block-types]]
     <tr>
-      <td>64<sub>16</sub>&nbsp;—&nbsp;67<sub>16</sub>
+      <td>63<sub>16</sub>
+      <td>Yes
+      <td>
+      <td>Reserved ([[#block-kinds]])
+    <tr>
+      <td>64<sub>16</sub>&nbsp;—&nbsp;66<sub>16</sub>
       <td>Yes
       <td>[[#resource-block|Resource block]]
       <td>[[#resource-block-types]]
+    <tr>
+      <td>67<sub>16</sub>
+      <td>Yes
+      <td>
+      <td>Reserved ([[#block-kinds]])
     <tr>
       <td>68<sub>16</sub>
       <td>Yes
@@ -4102,10 +4152,15 @@ Block types of 2 hexadecimal digits are as follows:
       <td>
       <td>Reserved
     <tr>
-      <td>70<sub>16</sub>&nbsp;—&nbsp;77<sub>16</sub>
+      <td>70<sub>16</sub>&nbsp;—&nbsp;72<sub>16</sub>, 74<sub>16</sub>&nbsp;—&nbsp;76<sub>16</sub>
       <td>Yes
       <td>[[#formula-block|Formula block]]
       <td>[[#formula-block-types]]
+    <tr>
+      <td>73<sub>16</sub>, 77<sub>16</sub>
+      <td>Yes
+      <td>
+      <td>Reserved ([[#block-kinds]])
     <tr>
       <td>78<sub>16</sub>&nbsp;—&nbsp;9F<sub>16</sub>
       <td>Yes
@@ -4122,10 +4177,15 @@ Block types of 2 hexadecimal digits are as follows:
       <td>
       <td>Reserved ([[AQUEOUS-RECOVERY]])
     <tr>
-      <td>C1<sub>16</sub>&nbsp;—&nbsp;C3<sub>16</sub>
+      <td>C1<sub>16</sub>&nbsp;—&nbsp;C2<sub>16</sub>
       <td>No
       <td>None
       <td>[=Parity block=] ([[AQUEOUS-RECOVERY]])
+    <tr>
+      <td>C3<sub>16</sub>
+      <td>No
+      <td>
+      <td>Reserved ([[AQUEOUS-RECOVERY]])
     <tr>
       <td>C4<sub>16</sub>&nbsp;—&nbsp;C7<sub>16</sub>
       <td>No
@@ -4181,45 +4241,75 @@ Block types of 3 or more hexadecimal digits are as follows:
       <td>
       <td>Reserved for [=mirror blocks=] ([[AQUEOUS-RECOVERY]])
     <tr>
-      <td>C10<sub>16</sub>&nbsp;—&nbsp;C17<sub>16</sub>
+      <td>C10<sub>16</sub>&nbsp;—&nbsp;C12<sub>16</sub>, C14<sub>16</sub>&nbsp;—&nbsp;C16<sub>16</sub>
       <td>No
       <td>None
       <td>[=Mirror block=] for [[#metadata-block]] ([[AQUEOUS-RECOVERY]])
+    <tr>
+      <td>C13<sub>16</sub>, C17<sub>16</sub>
+      <td>No
+      <td>
+      <td>Reserved for [=mirror blocks=] ([[AQUEOUS-RECOVERY]])
     <tr>
       <td>C18<sub>16</sub>&nbsp;—&nbsp;C4F<sub>16</sub>
       <td>No
       <td>
       <td>Reserved for [=mirror blocks=] ([[AQUEOUS-RECOVERY]])
     <tr>
-      <td>C50<sub>16</sub>&nbsp;—&nbsp;C57<sub>16</sub>
+      <td>C50<sub>16</sub>&nbsp;—&nbsp;C52<sub>16</sub>, C54<sub>16</sub>&nbsp;—&nbsp;C56<sub>16</sub>
       <td>No
       <td>None
       <td>[=Mirror block=] for [[#dictionary-block]] ([[AQUEOUS-RECOVERY]])
     <tr>
-      <td>C58<sub>16</sub>&nbsp;—&nbsp;C5F<sub>16</sub>
+      <td>C53<sub>16</sub>, C57<sub>16</sub>
+      <td>No
+      <td>
+      <td>Reserved for [=mirror blocks=] ([[AQUEOUS-RECOVERY]])
+    <tr>
+      <td>C58<sub>16</sub>&nbsp;—&nbsp;C5A<sub>16</sub>, C5C<sub>16</sub>&nbsp;—&nbsp;C5E<sub>16</sub>
       <td>No
       <td>None
       <td>[=Mirror block=] for [[#import-block]] ([[AQUEOUS-RECOVERY]])
     <tr>
-      <td>C60<sub>16</sub>&nbsp;—&nbsp;C63<sub>16</sub>
+      <td>C5B<sub>16</sub>, C5F<sub>16</sub>
+      <td>No
+      <td>
+      <td>Reserved for [=mirror blocks=] ([[AQUEOUS-RECOVERY]])
+    <tr>
+      <td>C60<sub>16</sub>&nbsp;—&nbsp;C62<sub>16</sub>
       <td>No
       <td>None
       <td>[=Mirror block=] for [[#module-block]] ([[AQUEOUS-RECOVERY]])
     <tr>
-      <td>C64<sub>16</sub>&nbsp;—&nbsp;C67<sub>16</sub>
+      <td>C63<sub>16</sub>
+      <td>No
+      <td>
+      <td>Reserved for [=mirror blocks=] ([[AQUEOUS-RECOVERY]])
+    <tr>
+      <td>C64<sub>16</sub>&nbsp;—&nbsp;C66<sub>16</sub>
       <td>No
       <td>None
       <td>[=Mirror block=] for [[#resource-block]] ([[AQUEOUS-RECOVERY]])
+    <tr>
+      <td>C67<sub>16</sub>
+      <td>No
+      <td>
+      <td>Reserved for [=mirror blocks=] ([[AQUEOUS-RECOVERY]])
     <tr>
       <td>C68<sub>16</sub>&nbsp;—&nbsp;C6F<sub>16</sub>
       <td>No
       <td>
       <td>Reserved for [=mirror blocks=] ([[AQUEOUS-RECOVERY]])
     <tr>
-      <td>C70<sub>16</sub>&nbsp;—&nbsp;C77<sub>16</sub>
+      <td>C70<sub>16</sub>&nbsp;—&nbsp;C72<sub>16</sub>, C74<sub>16</sub>&nbsp;—&nbsp;C76<sub>16</sub>
       <td>No
       <td>None
       <td>[=Mirror block=] for [[#formula-block]] ([[AQUEOUS-RECOVERY]])
+    <tr>
+      <td>C73<sub>16</sub>, C77<sub>16</sub>
+      <td>No
+      <td>
+      <td>Reserved for [=mirror blocks=] ([[AQUEOUS-RECOVERY]])
     <tr>
       <td>C78<sub>16</sub>&nbsp;—&nbsp;C9F<sub>16</sub>
       <td>No
@@ -4251,8 +4341,8 @@ Block types of 3 or more hexadecimal digits are as follows:
 <h3 id=metadata-block-types>
 Metadata block types</h3>
 
-Blocks 10<sub>16</sub> through 17<sub>16</sub> are [[#metadata-block|metadata blocks]],
-whose [=block/type=] is <code>0001&thinsp;0|m||ss|</code> in binary.
+Blocks 10<sub>16</sub> through 17<sub>16</sub> other than 13<sub>16</sub> and 17<sub>16</sub> are [[#metadata-block|metadata blocks]],
+whose [=block/type=] is <code>0001&thinsp;0|m||ss|</code> in binary with |ss| other than 3 ([[#block-kinds]]).
 Their data uses the shared external structure ([[#shared-external-structure]]),
 with [[#xxh64-checksum-method|XXH64]] as [=checksum_method=]
 <a class=req id=S25 href=#S25>S25</a>and [=compression_method=] given by |m|: None if |m| is 0, and [[#zstandard-compression-method|Zstandard]] if |m| is 1.
@@ -4260,7 +4350,7 @@ with [[#xxh64-checksum-method|XXH64]] as [=checksum_method=]
 <h3 id=data-block-types>
 Data block types</h3>
 
-Blocks 20<sub>16</sub> through 37<sub>16</sub> and 40<sub>16</sub> through 4B<sub>16</sub> are [[#data-block|data blocks]]
+Blocks 20<sub>16</sub> through 37<sub>16</sub> and 40<sub>16</sub> through 4B<sub>16</sub> other than 43<sub>16</sub>, 47<sub>16</sub> and 4B<sub>16</sub> are [[#data-block|data blocks]]
 storing their content in their own data.
 A data block of these types is a **compressed block** if its [=compression_method=] is not None,
 and an **uncompressed block** otherwise.
@@ -4268,7 +4358,7 @@ and an **uncompressed block** otherwise.
 <div dfn-for=dblock>
 
 The [=block/type=] of a data block is <code>001|kk|&thinsp;|c||ss|</code> in binary for a [=leaf block=],
-and <code>0100&thinsp;|kk||ss|</code> for a [=non-leaf block=], where:
+and <code>0100&thinsp;|kk||ss|</code> with |ss| other than 3 for a [=non-leaf block=] ([[#block-kinds]]), where:
 
 * <a class=req id=D1 href=#D1>D1</a>|kk| determines [=compression_method=] and whether a dictionary is used (<dfn>has_dictionary</dfn>):
     0 for None without dictionary, 1 for [[#zstandard-compression-method|Zstandard]] without dictionary,
@@ -4445,8 +4535,8 @@ The data block it points to remains subject to the rules of its own segment,
 <h3 id=dictionary-block-types>
 Dictionary block types</h3>
 
-Blocks 51<sub>16</sub> through 57<sub>16</sub> are [[#dictionary-block|dictionary blocks]],
-whose [=block/type=] is <code>0101&thinsp;0|t||ss|</code> in binary,
+Blocks 51<sub>16</sub> through 57<sub>16</sub> other than 53<sub>16</sub> and 57<sub>16</sub> are [[#dictionary-block|dictionary blocks]],
+whose [=block/type=] is <code>0101&thinsp;0|t||ss|</code> in binary with |ss| other than 3,
 and whose data is [=checksummed Zstandard data=] ([[#shared-external-structure]]).
 Block 50<sub>16</sub> is registered by [[AQUEOUS-SHORTHAND]].
 <a class=req id=D6 href=#D6>D6</a>|t| determines [=dict/has_entropy_tables=]: false if 0, and true if 1.
@@ -4454,31 +4544,31 @@ Block 50<sub>16</sub> is registered by [[AQUEOUS-SHORTHAND]].
 <h3 id=import-block-types>
 Import block types</h3>
 
-Blocks 58<sub>16</sub> through 5F<sub>16</sub> are [[#import-block|import blocks]],
-whose [=block/type=] is <code>0101&thinsp;1|e||ss|</code> in binary,
+Blocks 58<sub>16</sub> through 5F<sub>16</sub> other than 5B<sub>16</sub> and 5F<sub>16</sub> are [[#import-block|import blocks]],
+whose [=block/type=] is <code>0101&thinsp;1|e||ss|</code> in binary with |ss| other than 3,
 and whose data is [=checksummed Zstandard data=] ([[#shared-external-structure]]).
 <a class=req id=O1 href=#O1>O1</a>|e| determines [=import/external=]: false if 0, and true if 1.
 
 <h3 id=module-block-types>
 Module block types</h3>
 
-Blocks 61<sub>16</sub> through 63<sub>16</sub> are [[#module-block|module blocks]],
-whose [=block/type=] is <code>0110&thinsp;00|ss|</code> in binary,
+Blocks 61<sub>16</sub> and 62<sub>16</sub> are [[#module-block|module blocks]],
+whose [=block/type=] is <code>0110&thinsp;00|ss|</code> in binary with |ss| 1 or 2,
 and whose data is [=checksummed Zstandard data=] ([[#shared-external-structure]]).
 Block 60<sub>16</sub> is registered by [[AQUEOUS-SHORTHAND]].
 
 <h3 id=resource-block-types>
 Resource block types</h3>
 
-Blocks 64<sub>16</sub> through 67<sub>16</sub> are [[#resource-block|resource blocks]],
-whose [=block/type=] is <code>0110&thinsp;01|ss|</code> in binary.
+Blocks 64<sub>16</sub> through 66<sub>16</sub> are [[#resource-block|resource blocks]],
+whose [=block/type=] is <code>0110&thinsp;01|ss|</code> in binary with |ss| other than 3.
 Their data is [=checksummed Zstandard data=] ([[#shared-external-structure]]).
 
 <h3 id=formula-block-types>
 Formula block types</h3>
 
-Blocks 70<sub>16</sub> through 77<sub>16</sub> are [[#formula-block|formula blocks]],
-whose [=block/type=] is <code>0111&thinsp;0|d||ss|</code> in binary.
+Blocks 70<sub>16</sub> through 77<sub>16</sub> other than 73<sub>16</sub> and 77<sub>16</sub> are [[#formula-block|formula blocks]],
+whose [=block/type=] is <code>0111&thinsp;0|d||ss|</code> in binary with |ss| other than 3.
 
 <div dfn-for=formula>
 
@@ -4728,6 +4818,7 @@ A decompressor extracting a [=link node=] is subject to the following additional
     or if resolving it from the parent directory of the link,
     following any [=link nodes=] in the [=archive value=] on the way,
     reaches a parent of the destination directory.
+    <a class=req id=X18 href=#X18>X18</a>A target whose resolution follows more than 40 link nodes, e.g. through a cycle of links, also escapes it.
     A link not created for this reason MUST be reported to the user.
 
     <div class=note>
@@ -4736,6 +4827,8 @@ A decompressor extracting a [=link node=] is subject to the following additional
       Resolving a target lexically is not enough:
       when `d/e/l` is a link to `../../q`, a link to `d/e/l/../..` lexically resolves to `d`
       but actually reaches the parent of the destination directory.
+      Counting the links followed bounds the work of resolving a target,
+      however the links of an archive nest or loop; 40 is the most that Linux follows.
     </div>
 * <a class=req id=X11 href=#X11 title="/ as \">X11</a><a class=req id=X12 href=#X12 title="the kind of link">X12</a>On Windows, it SHOULD replace every `/` in the [=link target=] with `\`.
     It SHOULD create the kind of link given by the extra of the node, if any (`win-link-type` [[AQUEOUS-OPTIONAL-METADATA]]).
@@ -4814,6 +4907,64 @@ e.g. a decompressor at [=level 0=] still reads formula blocks without [[#insn-ap
   See [[#module-block]] for how each level can apply its modules.
 </div>
 
+<h3 id=limits>
+Guaranteed limits</h3>
+
+A decompressor MAY fail with a [=resource failure=] where an archive exceeds an implementation-defined limit,
+but <a class=req id=G9 href=#G9>G9</a>it MUST NOT do so where the archive is within every one of the following,
+including those given elsewhere in this specification:
+
+<table class=data>
+  <thead>
+    <tr>
+      <th>What
+      <th>Supported up to
+  </thead>
+  <tbody>
+    <tr>
+      <td>`Window_Size` of a Zstandard frame ([[#zstandard-compression-method]])
+      <td>2<sup>27</sup> bytes (128 MiB, <a href=#C18>C18</a>)
+    <tr>
+      <td>[=Minimal bound=] of an application ([[#module-execution]])
+      <td>2<sup>29</sup> bytes (512 MiB, <a href=#M96>M96</a>)
+    <tr>
+      <td>[=Formula work=] of a formula block ([[#formula-data]])
+      <td>32 × its [=formula basis=] + 65,536 bytes (<a href=#F57>F57</a>)
+    <tr>
+      <td>[=module/wasm_module=] of a module block ([[#module-block]])
+      <td>2<sup>24</sup> bytes (16 MiB)
+    <tr>
+      <td>Entries of a metadata block, [=meta/num_directories=] + [=meta/num_files=] + [=meta/num_specials=] ([[#metadata-block]])
+      <td>2<sup>20</sup> (1,048,576)
+    <tr>
+      <td>Depth of a node in the [=archive value=], the number of [=entry names=] from the root directory to it
+      <td>1024
+    <tr>
+      <td>Length of the path of a node, the bytes of its [=entry names=] as encoded with a `/` between each two,
+          and of a [=link target=]
+      <td>32,768 bytes
+    <tr>
+      <td>Nesting of arrays, maps and tags in the [[#extensible-metadata|extensible metadata]]
+      <td>64 levels
+    <tr>
+      <td>[=envelope/lg_work_factor=] of an encrypted archive ([[#encrypted-archive]])
+      <td>22
+  </tbody>
+</table>
+
+<a class=req id=G10 href=#G10>G10</a>A compressor SHOULD NOT write an archive beyond any of these limits,
+so that every conforming decompressor can read it;
+e.g. it splits more entries than a metadata block takes into several [=segments=].
+
+<div class=note>
+  These are not limits of the format, which the decoded sizes of blocks ([[#block-kinds]]) and the requirements of each structure give:
+  an archive beyond them is still valid, and a decompressor with more resources reads it.
+  Most limits are well beyond what an honest archive needs, e.g. Linux allows paths of 4096 bytes at most,
+  while a decompressor holding a metadata block of 2<sup>20</sup> entries and a module of 16 MiB at once needs only some hundreds of MiB.
+  The [=envelope/lg_work_factor=] of 22 is the most that the reference implementation of [[AGE]] accepts by default,
+  for which scrypt takes 4 GiB of memory.
+</div>
+
 <h3 id=partial-access>
 Partial access</h3>
 
@@ -4855,7 +5006,7 @@ Formula blocks and modules can produce outputs far larger than the archive itsel
 and some fields (e.g. [=envelope/lg_work_factor=]) directly control the amount of computation.
 A decompressor is expected to enforce implementation-defined limits and fail with a [=resource failure=] when they are exceeded.
 The format itself bounds the work that a few bytes of an archive can make a decompressor do where it can:
-a non-leaf data block holds at most 128 MiB ([[#data-block]]),
+a block other than a spacer block or a leaf data block holds at most 128 MiB as decoded ([[#block-kinds]]),
 a range is imported and a block pointed to at most once in a segment ([[#import-block]], [[#data-pointer-block]]),
 a data pointer block declares the length of what it points to,
 a patch is taken from uncompressed blocks as they are stored, never computed ([[#insn-patch-slice]]),

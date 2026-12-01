@@ -1,0 +1,32 @@
+# A resource block of 2^27 + 131072 bytes decoded (1025 RLE blocks of zeros), referenced by no
+# formula: over 128 MiB.
+{
+  "title": "A resource block over 128 MiB",
+  "spec": ["#S79"],
+  "archive": {
+    "header_magic": "HEADER_MAGIC",
+    "blocks": [
+      # u16: 0110 01 01
+      {"type": 0x65, "data": {"compressed_data": {
+        "original_size_delta": 134344700,
+        "compression_params": {"window_descriptor": 0x50},
+        "data": 80003("data/zeros-rle-1025-blocks.bin"),
+        "checksum": h'1e17097aecdb94e0',
+      }}},
+      80001(["@f", {"type": 0x70, "data": {"formula_data": {
+        "compression_params": {"window_descriptor": 0},
+        "data": {"decoded": {
+          "block_ordinal_deltas": [],
+          "instructions": [{"opcode": "Literal", "literal_data": 'abc'}],
+        }},
+      }}}]),
+      80001(["@meta", {"type": 0x10, "data": {"uncompressed_data": {"data": {
+        "entry_parents": [],
+        "file_params": [{"file_offset": ["@f", "@meta"]}],
+        "entries": [{"entry_name": "a", "original_size": 3}],
+      }}}}]),
+    ],
+    "footer_magic": "FOOTER_MAGIC",
+  },
+  "interpreted": "invalid",
+}

@@ -1,4 +1,5 @@
-# The size field of every width, for data and metadata blocks.
+# The size field of every width, for data blocks, and a u32 one for a metadata block (whose u64
+# type is reserved).
 {
   "title": "Size fields of every width",
   "spec": ["#C1"],
@@ -10,8 +11,8 @@
       80001(["@b16", {"type": 0x21, "data": {"uncompressed_data": {"data": 'u16'}}}]),
       80001(["@b32", {"type": 0x22, "data": {"uncompressed_data": {"data": 'u32'}}}]),
       80001(["@b64", {"type": 0x23, "data": {"uncompressed_data": {"data": 'u64'}}}]),
-      # uncompressed, u64le: 0001 0 0 11
-      80001(["@meta", {"type": 0x13, "data": {"uncompressed_data": {"data": {
+      # uncompressed, u32le: 0001 0 0 10
+      80001(["@meta", {"type": 0x12, "data": {"uncompressed_data": {"data": {
         "entry_parents": [0, 0, 0],
         "file_params": [
           {"file_offset": ["@b8", "@meta"]}, {"file_offset": ["@b16", "@meta"]},

@@ -8,6 +8,11 @@ Maps keep their order and may have keys of any kind (`Map`, a list of pairs).
 
 import math
 import struct
+import sys
+
+# (items are read and written recursively: a case of a tree 1024 directories deep nests maps
+# twice as deep)
+sys.setrecursionlimit(max(sys.getrecursionlimit(), 20_000))
 
 
 class Undefined:

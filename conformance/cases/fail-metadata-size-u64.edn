@@ -1,0 +1,20 @@
+# A metadata block of type 13 (uncompressed, a u64le size): reserved, as a metadata block always
+# fits a u32le size.
+{
+  "title": "A metadata block of a u64 size field",
+  "spec": ["#S80", "#C5"],
+  "archive": {
+    "header_magic": "HEADER_MAGIC",
+    "blocks": [
+      80001(["@b", {"type": 0x20, "data": {"uncompressed_data": {"data": 'abc'}}}]),
+      # uncompressed, u64le: 0001 0 0 11
+      80001(["@meta", {"type": 0x13, "data": {"uncompressed_data": {"data": {
+        "entry_parents": [],
+        "file_params": [{"file_offset": ["@b", "@meta"]}],
+        "entries": [{"entry_name": "a", "original_size": undefined}],
+      }}}}]),
+    ],
+    "footer_magic": "FOOTER_MAGIC",
+  },
+  "interpreted": "unsupported",
+}

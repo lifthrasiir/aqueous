@@ -273,9 +273,13 @@ pub fn edn(d: &[u8]) -> String {
 /// The width an array or map is put on one line within.
 const LINE: usize = 100;
 
+/// The deepest [`edn`] goes: an archive value of a tree as deep as the spec's guaranteed limit
+/// (1024 entry names, G9) nests its maps twice as deep, its extras' items 64 deeper.
+const EDN_DEPTH: usize = 4096;
+
 fn edn_item(d: &[u8], at: &mut usize, depth: usize) -> Decoded<String> {
     use std::fmt::Write;
-    if depth > 256 {
+    if depth > EDN_DEPTH {
         return super::resource("CBOR nested too deep");
     }
     let (major, ai, arg) = head_of(d, at)?;

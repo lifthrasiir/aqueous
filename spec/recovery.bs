@@ -139,23 +139,23 @@ or that name what they stand for by a hash, as [=shorthand blocks=] do [[AQUEOUS
   </thead>
   <tbody>
     <tr>
-      <td>C10<sub>16</sub>&nbsp;—&nbsp;C17<sub>16</sub>
-      <td>10<sub>16</sub>&nbsp;—&nbsp;17<sub>16</sub> (<a href="../index.html#metadata-block">Metadata block</a>)
+      <td>C10<sub>16</sub>&nbsp;—&nbsp;C12<sub>16</sub>, C14<sub>16</sub>&nbsp;—&nbsp;C16<sub>16</sub>
+      <td>10<sub>16</sub>&nbsp;—&nbsp;12<sub>16</sub>, 14<sub>16</sub>&nbsp;—&nbsp;16<sub>16</sub> (<a href="../index.html#metadata-block">Metadata block</a>)
     <tr>
-      <td>C50<sub>16</sub>&nbsp;—&nbsp;C57<sub>16</sub>
-      <td>50<sub>16</sub>&nbsp;—&nbsp;57<sub>16</sub> (<a href="../index.html#dictionary-block">Dictionary block</a>, including the [=shorthand block=] 50<sub>16</sub>)
+      <td>C50<sub>16</sub>&nbsp;—&nbsp;C52<sub>16</sub>, C54<sub>16</sub>&nbsp;—&nbsp;C56<sub>16</sub>
+      <td>50<sub>16</sub>&nbsp;—&nbsp;52<sub>16</sub>, 54<sub>16</sub>&nbsp;—&nbsp;56<sub>16</sub> (<a href="../index.html#dictionary-block">Dictionary block</a>, including the [=shorthand block=] 50<sub>16</sub>)
     <tr>
-      <td>C58<sub>16</sub>&nbsp;—&nbsp;C5F<sub>16</sub>
-      <td>58<sub>16</sub>&nbsp;—&nbsp;5F<sub>16</sub> (<a href="../index.html#import-block">Import block</a>)
+      <td>C58<sub>16</sub>&nbsp;—&nbsp;C5A<sub>16</sub>, C5C<sub>16</sub>&nbsp;—&nbsp;C5E<sub>16</sub>
+      <td>58<sub>16</sub>&nbsp;—&nbsp;5A<sub>16</sub>, 5C<sub>16</sub>&nbsp;—&nbsp;5E<sub>16</sub> (<a href="../index.html#import-block">Import block</a>)
     <tr>
-      <td>C60<sub>16</sub>&nbsp;—&nbsp;C63<sub>16</sub>
-      <td>60<sub>16</sub>&nbsp;—&nbsp;63<sub>16</sub> (<a href="../index.html#module-block">Module block</a>, including the [=shorthand block=] 60<sub>16</sub>)
+      <td>C60<sub>16</sub>&nbsp;—&nbsp;C62<sub>16</sub>
+      <td>60<sub>16</sub>&nbsp;—&nbsp;62<sub>16</sub> (<a href="../index.html#module-block">Module block</a>, including the [=shorthand block=] 60<sub>16</sub>)
     <tr>
-      <td>C64<sub>16</sub>&nbsp;—&nbsp;C67<sub>16</sub>
-      <td>64<sub>16</sub>&nbsp;—&nbsp;67<sub>16</sub> (<a href="../index.html#resource-block">Resource block</a>)
+      <td>C64<sub>16</sub>&nbsp;—&nbsp;C66<sub>16</sub>
+      <td>64<sub>16</sub>&nbsp;—&nbsp;66<sub>16</sub> (<a href="../index.html#resource-block">Resource block</a>)
     <tr>
-      <td>C70<sub>16</sub>&nbsp;—&nbsp;C77<sub>16</sub>
-      <td>70<sub>16</sub>&nbsp;—&nbsp;77<sub>16</sub> (<a href="../index.html#formula-block">Formula block</a>)
+      <td>C70<sub>16</sub>&nbsp;—&nbsp;C72<sub>16</sub>, C74<sub>16</sub>&nbsp;—&nbsp;C76<sub>16</sub>
+      <td>70<sub>16</sub>&nbsp;—&nbsp;72<sub>16</sub>, 74<sub>16</sub>&nbsp;—&nbsp;76<sub>16</sub> (<a href="../index.html#formula-block">Formula block</a>)
   </tbody>
 </table>
 
@@ -170,6 +170,11 @@ Therefore a mirror block is either:
     and its [=mirror/target type=] is its [=block/type=] minus C01<sub>16</sub>.
     Its [=block/type=] % 4 MUST NOT be 0.
 
+<a class=req id=R99 href=#R99>R99</a>The [=block/type=] % 4 of a mirror block MUST NOT be 3,
+and the types C13<sub>16</sub>, C17<sub>16</sub>, …, C9F<sub>16</sub> of that kind are reserved:
+a block that a mirror block can target is at most 2<sup>28</sup> bytes long (<a href="../index.html#block-kinds">Block kinds</a>),
+so its mirror block always fits a [=u32le=] [=block/size=], unwidened if its target block's does.
+
 <a class=req id=R11 href=#R11>R11</a>The [=mirror/target block=] MUST be of the <dfn for=mirror>target type</dfn>,
 which MUST be a block type listed above for the mirror block's [=block/type=].
 Whether a mirror block is widened is signalled by [=mirror/archive_offset=].
@@ -182,9 +187,9 @@ until then a decompressor ignores them as any other [=non-critical=] type it doe
 (<a href="../index.html#reserved-blocks">Critical and reserved block types</a>).
 
 <div class=note>
-  For example, a mirror block of type C13<sub>16</sub> mirrors a metadata block of type 13<sub>16</sub>,
-  which is uncompressed and has a [=u64le=] [=block/size=] field, if unwidened,
-  or a metadata block of type 12<sub>16</sub> with a [=u32le=] [=block/size=] field if widened.
+  For example, a mirror block of type C12<sub>16</sub> mirrors a metadata block of type 12<sub>16</sub>,
+  which is uncompressed and has a [=u32le=] [=block/size=] field, if unwidened,
+  or a metadata block of type 11<sub>16</sub> with a [=u16le=] [=block/size=] field if widened.
   Since C00<sub>16</sub> % 4 = 0, both stay in the same row of the table above.
 </div>
 
@@ -304,15 +309,8 @@ A mirror block SHOULD be [=mirror/unwidened=] unless its [=block/data=] doesn't 
 </div>
 
 <div class=note>
-  A block with a [=u64le=] [=block/size=] field can't be mirrored when its data is too close to 2<sup>64</sup> bytes,
-  since its mirror block can't be widened.
-  This is not a practical concern, because such a block is far larger than 2<sup>63</sup> bytes,
-  which is beyond what most systems with signed 64-bit file offsets can store in a single file.
-</div>
-
-<div class=note>
   To find mirror blocks by scanning, a decoder can look for [=const/MIRROR_MAGIC=]
-  and try each of four possible widths of the [=block/size=] field preceding it.
+  and try each of the three possible widths of the [=block/size=] field preceding it.
   The candidate is correct when the 2 bytes before the [=block/size=] field encode a mirror block type with the matching width
   and [=mirror/header_checksum=] and every chunk checksum verify, which are checked in that order.
   The candidate is then discarded unless the start of the archive it implies,
@@ -442,7 +440,7 @@ A recovery set consists of the following blocks, called <dfn>recovery blocks</df
   </thead>
   <tbody>
     <tr>
-      <td>C1<sub>16</sub>&nbsp;—&nbsp;C3<sub>16</sub>
+      <td>C1<sub>16</sub>&nbsp;—&nbsp;C2<sub>16</sub>
       <td><dfn>Parity block</dfn>, holding a single [=parity shard=]
     <tr>
       <td>C4<sub>16</sub>&nbsp;—&nbsp;C7<sub>16</sub>
@@ -450,8 +448,9 @@ A recovery set consists of the following blocks, called <dfn>recovery blocks</df
   </tbody>
 </table>
 
-<a class=req id=R24 href=#R24>R24</a>Block type C0<sub>16</sub> is reserved, as a [=parity block=] is always longer than 255 bytes:
-its [=recovery/shard=] alone takes a [=recovery/slice size=] of at least 4096 bytes.
+<a class=req id=R24 href=#R24>R24</a>Block types C0<sub>16</sub> and C3<sub>16</sub> are reserved, as a [=parity block=] is always longer than 255 bytes
+and shorter than 2<sup>32</sup> bytes:
+its [=recovery/shard=] takes a [=recovery/slice size=] of 4096 bytes to 128 MiB.
 
 A recovery set without any parity shard consists of index blocks only,
 which locate damage to the range without restoring it.
@@ -486,7 +485,7 @@ Its data consists of the following:
       <td>
     <tr>
       <td><dfn>lg_slice_size</dfn>
-      <td><a class=req id=R26 href=#R26 title="lg_slice_size in 12..63">R26</a>[=u8=], 12 ≤ [=recovery/lg_slice_size=] ≤ 63
+      <td><a class=req id=R26 href=#R26 title="lg_slice_size in 12..27">R26</a>[=u8=], 12 ≤ [=recovery/lg_slice_size=] ≤ 27
       <td>
     <tr>
       <td><dfn>parity_count</dfn>
@@ -1115,11 +1114,11 @@ This document registers the following entries in the Aqueous Block Types Registr
   </thead>
   <tbody>
     <tr>
-      <td>C0<sub>16</sub>
+      <td>C0<sub>16</sub>, C3<sub>16</sub>
       <td>None
       <td>Reserved ([[#recovery-sets]])
     <tr>
-      <td>C1<sub>16</sub>&nbsp;—&nbsp;C3<sub>16</sub>
+      <td>C1<sub>16</sub>&nbsp;—&nbsp;C2<sub>16</sub>
       <td>None
       <td>[=Parity block=] ([[#recovery-sets]])
     <tr>
@@ -1129,6 +1128,6 @@ This document registers the following entries in the Aqueous Block Types Registr
     <tr>
       <td>C00<sub>16</sub>&nbsp;—&nbsp;C9F<sub>16</sub>
       <td>None
-      <td>[=Mirror block=] ([[#mirror-block]]), reserved where no target type is listed there
+      <td>[=Mirror block=] ([[#mirror-block]]), reserved where no target type is listed there and where the type % 4 is 3
   </tbody>
 </table>

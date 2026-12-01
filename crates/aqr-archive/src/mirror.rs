@@ -61,7 +61,8 @@ pub fn mirrorable(ty: u64) -> bool {
 
 /// Whether blocks of type `ty` are mirror blocks.
 pub(super) fn is_mirror(ty: u64) -> bool {
-    (MIRROR + 0x10..=MIRROR + 0x78).contains(&ty)
+    // (those of a u64 size field reserved, R99)
+    (MIRROR + 0x10..=MIRROR + 0x78).contains(&ty) && ty % 4 != 3
 }
 
 /// Where the later of a block and its mirror block has to start at least, the earlier ending at

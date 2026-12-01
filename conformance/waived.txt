@@ -12,7 +12,7 @@ O17-O23 reading a base from a file system and applying in place: outside interpr
 E10 the mirrored fields of a mirrored header not intact: used in repairing alone, never in interpreting
 G5 a partial result equal to the full one: partial access is left out of the suite
 G7 checksums verified in a partial result: partial access is left out of the suite
-X1-X17 writing an archive value to a file system: outside interpreting, for a suite of extraction
+X1-X18 writing an archive value to a file system: outside interpreting, for a suite of extraction
 # Recovery: what a tool reports, the requirements on mirror and recovery blocks (on compressors:
 # a block violating them is not intact, never invalid), and repairing and salvaging, processes
 # apart from interpreting; for a suite of repair (none yet).
@@ -26,5 +26,7 @@ R48-R90 recovery: decrypting a damaged encrypted archive, repairing, salvaging
 R91-R92 recovery: recovery sets of ranges apart, and a repair ignoring one overlapping a set before it
 R93 recovery: no memory for a hole of salvaging
 R94-R98 recovery: the header and chunk checksums of mirror and recovery blocks
+R99 recovery: no mirror block of a u64 size field
 D36 the block pointed to referenced in its own segment: S17 there already, whatever points to it
 F58 a requirement on compressors (the formula blocks they write): for a suite of compressors
+G10 a requirement on compressors (the archives they write within the guaranteed limits): for a suite of compressors

@@ -273,6 +273,10 @@ pub(crate) fn content_block(out: &mut impl Out, leaf: bool, data: &[&[u8]], c: O
 /// blocks are longer than `data`: for blocks that are always compressed. At level [`STORED`],
 /// raw Zstandard blocks.
 pub(crate) fn always_compressed(c: &mut CCtx, data: &[&[u8]], level: i32, threads: usize) -> Result<Vec<u8>> {
+    let len: usize = data.iter().map(|d| d.len()).sum();
+    if len as u64 > crate::parse::NON_LEAF_MAX {
+        return Err(Error::new(format!("a block of {len} bytes decoded, more than the spec allows (128 MiB, S79)")));
+    }
     match level {
         STORED => Ok(stored_external(data)),
         _ => Ok(external(c, data, level, threads, usize::MAX)?.0),

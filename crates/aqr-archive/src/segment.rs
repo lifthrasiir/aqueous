@@ -1092,6 +1092,12 @@ impl SegmentWriter {
             &dictionaries,
             &params,
         );
+        if meta.len() as u64 > crate::parse::NON_LEAF_MAX {
+            return Err(Error::new(format!(
+                "a metadata block of {} bytes, more than the spec allows (128 MiB, S79): too many entries for a segment",
+                meta.len()
+            )));
+        }
         let mut out = Vec::new();
         match enc.base_level() {
             STORED => {
