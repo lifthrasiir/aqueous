@@ -337,6 +337,104 @@ fn takes_output(n: &Node) -> bool {
     }
 }
 
+/// The formula work and the formula basis (spec, F57) of formula `f`, its root's parts the
+/// outputs of a formula block, at most as the instructions written of it make them (a slice
+/// over several blocks as a concatenation of their slices, the concatenations of parts taking an
+/// outputs of several as folded, every output checked): for an encoder to give up a formula
+/// whose formula block would be past the floor ([`formula_over`]).
+pub fn formula_work(f: &Formula) -> (u64, u64) {
+    fn work(n: &Node, w: &mut u64, spans: &mut Vec<(usize, u64, u64)>, own: &mut u64) {
+        let add = |w: &mut u64, n: u64| *w = w.saturating_add(n);
+        match n {
+            &Node::Slice { stream, start, len } => {
+                add(w, if slice_blocks(start, len).len() > 1 { len.saturating_mul(2) } else { len });
+                spans.push((stream, start, start.saturating_add(len)));
+            }
+            Node::Concat(ns) => {
+                ns.iter().for_each(|n| work(n, w, spans, own));
+                let levels = match ns.iter().any(takes_output) {
+                    true => 1 + (ns.len().max(1) as f64).log(FOLD as f64).ceil() as u64,
+                    false => 1,
+                };
+                add(w, n.len().saturating_mul(levels));
+            }
+            Node::Pack(ns) => {
+                ns.iter().for_each(|n| work(n, w, spans, own));
+                add(w, n.len());
+            }
+            Node::Apply(a) => {
+                a.inputs.iter().for_each(|n| work(n, w, spans, own));
+                add(w, a.inputs.iter().map(Node::len).fold(0, u64::saturating_add).saturating_add(a.len));
+            }
+            Node::Output { .. } => {}
+            Node::Patch(p) => {
+                work(&p.source, w, spans, own);
+                let mut patch = 0;
+                work(&p.patch, &mut patch, spans, own);
+                add(w, p.patch.len().saturating_add(p.source.len()).saturating_add(p.len));
+            }
+            Node::Drop(d) => work(d, w, spans, own),
+            Node::ModuleBytes(..) | Node::ResourceBytes(_) => {
+                add(w, n.len());
+                add(own, n.len());
+            }
+            // (not resolved: the larger)
+            Node::Either(e) => {
+                let (mut a, mut b) = (0, 0);
+                work(&e.kept, &mut a, spans, own);
+                work(&e.made, &mut b, spans, own);
+                add(w, a.max(b));
+            }
+        }
+    }
+    let (mut w, mut spans, mut own) = (0u64, Vec::new(), 0u64);
+    for s in &f.shared {
+        match &s.of {
+            aqr_formula::Of::Patch { inputs: [source, patch], len } => {
+                work(source, &mut w, &mut spans, &mut own);
+                let mut ignored = 0;
+                work(patch, &mut ignored, &mut spans, &mut own);
+                w = w.saturating_add(patch.len().saturating_add(source.len()).saturating_add(*len));
+            }
+            aqr_formula::Of::Apply(a) => {
+                a.inputs.iter().for_each(|n| work(n, &mut w, &mut spans, &mut own));
+                let ins = a.inputs.iter().map(Node::len).fold(0, u64::saturating_add);
+                w = w.saturating_add(ins).saturating_add(a.len);
+            }
+            aqr_formula::Of::Node(n) => work(n, &mut w, &mut spans, &mut own),
+        }
+        // (a Split of all of it, but of an application of several outputs)
+        if s.split || s.apply().is_none() {
+            w = w.saturating_add(s.bytes());
+        }
+    }
+    work(&f.root, &mut w, &mut spans, &mut own);
+    // (every output checked)
+    let out = f.root.len();
+    w = w.saturating_add(out);
+    spans.sort_unstable();
+    let mut distinct = 0u64;
+    let mut last: Option<(usize, u64, u64)> = None;
+    for (st, a, b) in spans {
+        match &mut last {
+            Some(l) if l.0 == st && a <= l.2 => l.2 = l.2.max(b),
+            _ => {
+                distinct = distinct.saturating_add(last.map_or(0, |l| l.2 - l.1));
+                last = Some((st, a, b));
+            }
+        }
+    }
+    distinct = distinct.saturating_add(last.map_or(0, |l| l.2 - l.1));
+    (w, out.saturating_add(distinct).saturating_add(own))
+}
+
+/// Whether formula `f` may be past the spec's floor of formula work (F57) once written
+/// ([`formula_work`]).
+pub fn formula_over(f: &Formula) -> bool {
+    let (w, b) = formula_work(f);
+    w > b.saturating_mul(crate::WORK_PER_BASIS).saturating_add(crate::WORK_FREE)
+}
+
 /// The classes of tasks that [`description_bound`] allows an application's module, of task limits
 /// not yet declared (each as large as a memory limit): no module has more (checked as
 /// instructions are written).

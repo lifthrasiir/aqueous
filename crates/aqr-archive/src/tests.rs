@@ -2964,6 +2964,29 @@ fn formula_work_bounded() {
     assert!(data_over(&program(33)));
 }
 
+/// [`formula_work`] of a formula of the same bytes sliced again and again, put together and
+/// split, all but a byte dropped: over the floor of formula work where the formula block
+/// written of it is (33 slices), not where it is not (32), though it may be over before it is.
+#[test]
+fn formula_work_of_nodes() {
+    let formula = |k: usize| {
+        let mut f = Formula::default();
+        f.push("x", vec![b'x'; 1000]);
+        let all = Node::Concat((0..k).map(|_| Node::slice(0, 0, 1000)).collect());
+        let [one, rest] = <[Node; 2]>::try_from(f.split_node(all, vec![1, 1000 * k as u64 - 1])).unwrap();
+        f.root = Node::concat([one, Node::drop(rest)]);
+        f
+    };
+    for k in [1, 8, 30] {
+        let f = formula(k);
+        assert!(!formula_over(&f), "{k}: {:?}", formula_work(&f));
+        assert_eq!(decode(&encode(&f, None, Level::Zstd(3)).unwrap(), &natives()).unwrap(), b"x");
+    }
+    let f = formula(33);
+    assert!(formula_over(&f), "{:?}", formula_work(&f));
+    assert!(encode(&f, None, Level::Zstd(3)).is_err());
+}
+
 /// read/6: sizes a formula declares past what its bytes can hold (a Patch's length, an
 /// application's output sizes, a Split's, a Slice's): refused as invalid or as a resource the
 /// decoder lacks, with no allocation of them (the testkit's allocator refuses 1 GiB).

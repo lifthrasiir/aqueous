@@ -259,7 +259,8 @@ pub(crate) fn pure(format: Format, d: &[u8], p: &Pure) -> Option<Option<Formula>
 /// What `make`, the recompressor of `format` on `d`, makes, within the heap one recompression
 /// may take ([`aqr_common::allowance::attempt`] of [`aqr_common::budget::attempt_limit`], which
 /// those it makes of the contents share): `None` where it gave up past it, or panicked
-/// ([`caught`]), which is told ([`fallbacks`]), as if it did not take the data.
+/// ([`caught`]), or made a formula past the spec's floor of formula work
+/// ([`aqr_archive::formula_over`]), which is told ([`fallbacks`]), as if it did not take the data.
 pub(crate) fn attempted(format: Format, d: &[u8], make: impl FnOnce() -> Option<Formula>) -> Option<Formula> {
     let limit = aqr_common::budget::attempt_limit();
     #[cfg(test)]
@@ -282,6 +283,10 @@ pub(crate) fn attempted(format: Format, d: &[u8], make: impl FnOnce() -> Option<
         make()
     };
     match caught(format.name(), d.len(), || aqr_common::allowance::attempt(limit, make)) {
+        Some(Ok(Some(f))) if aqr_archive::formula_over(&f) => {
+            memory::gave_up_work(format.name(), aqr_archive::formula_work(&f).0, d.len() as u64);
+            None
+        }
         Some(Ok(f)) => f,
         Some(Err(e)) => {
             memory::gave_up_heap(format.name(), e.used, d.len() as u64);

@@ -134,6 +134,10 @@ pub struct Fallback {
     /// The recompression panicked (a bug of the recompressor), its `module` the format, `needed`
     /// 0; the data was kept as it is.
     pub panicked: bool,
+    /// The recompression was given up as its formula would make a decoder do more than the
+    /// spec's floor of formula work (F57), its `module` the format, `needed` the formula work;
+    /// the data was kept as it is.
+    pub work: bool,
     /// The panic's message; empty unless `panicked`.
     pub message: String,
 }
@@ -186,6 +190,7 @@ pub(crate) fn gave_up(module: Module, needed: u64, bytes: u64) {
         kept: false,
         heap: false,
         panicked: false,
+        work: false,
         message: String::new(),
     });
 }
@@ -200,6 +205,7 @@ pub(crate) fn gave_up_heap(format: &'static str, used: u64, bytes: u64) {
         kept: false,
         heap: true,
         panicked: false,
+        work: false,
         message: String::new(),
     });
 }
@@ -214,7 +220,23 @@ pub(crate) fn panicked(format: &'static str, message: String, bytes: u64) {
         kept: false,
         heap: false,
         panicked: true,
+        work: false,
         message,
+    });
+}
+
+/// Records a recompression as `format` (its name) given up for its formula work of `work` bytes
+/// (past the spec's floor, F57), for the data of `bytes` bytes.
+pub(crate) fn gave_up_work(format: &'static str, work: u64, bytes: u64) {
+    FALLBACKS.lock().unwrap().push(Fallback {
+        module: format,
+        needed: work,
+        bytes,
+        kept: false,
+        heap: false,
+        panicked: false,
+        work: true,
+        message: String::new(),
     });
 }
 
@@ -232,6 +254,7 @@ pub(crate) fn note_kept(f: &Formula, bound: Option<u64>, bytes: u64) {
                 kept: true,
                 heap: false,
                 panicked: false,
+                work: false,
                 message: String::new(),
             });
         }

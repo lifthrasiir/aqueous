@@ -156,6 +156,30 @@ fn panic_falls_back() {
     assert!(!told[0].heap && !told[0].kept);
 }
 
+/// A recompression whose formula would make a decoder do more than the spec's floor of formula
+/// work (F57) is given up, as if it did not take the data, which is told ([`fallbacks`]); one
+/// within it is kept.
+#[test]
+fn formula_work_falls_back() {
+    let _seen = FALLBACKS_SEEN.lock().unwrap_or_else(|e| e.into_inner());
+    let d = vec![b'x'; 1000];
+    // the data put together `k` times over and cut back to itself
+    let made = |k: usize| {
+        let mut f = Formula::default();
+        f.push("x", d.clone());
+        let all = Node::Concat((0..k).map(|_| Node::slice(0, 0, 1000)).collect());
+        let [one, rest] = <[Node; 2]>::try_from(f.split_node(all, vec![1000, 1000 * (k as u64 - 1)])).unwrap();
+        f.root = Node::concat([one, Node::drop(rest)]);
+        f
+    };
+    let _ = fallbacks();
+    assert!(crate::recompressors::attempted(Format::Gzip, &d, || Some(made(2))).is_some());
+    assert!(crate::recompressors::attempted(Format::Gzip, &d, || Some(made(100))).is_none());
+    let told = fallbacks();
+    assert!(told.len() == 1 && told[0].work && told[0].module == "gzip" && told[0].bytes == 1000, "{told:?}");
+    assert!(!told[0].heap && !told[0].kept && !told[0].panicked);
+}
+
 /// A recompression that takes more heap than one may gives up, and the data is kept as it
 /// is (the archive giving it back), what gave up told ([`fallbacks`]); a recompression
 /// within it (of its contents) that does so gives up alone.

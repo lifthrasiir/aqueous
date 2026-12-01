@@ -40,7 +40,8 @@
 //!   as it was), else `class` and `reason`;
 //! - `fallbacks` (compressing only): the recompressions not used or given up, and the applications
 //!   kept over the bound, each `module` (of a recompression given up for its heap or for a panic,
-//!   the format), `needed` and `bytes`, `kept`, `heap` and `panicked` (whether a recompression
+//!   the format), `needed` and `bytes`, `kept`, `heap`, `work` (given up for its formula work,
+//!   `needed` that work; none in JSON of aqr before it) and `panicked` (whether a recompression
 //!   panicked: its `message` follows, and its `needed` is 0; none in JSON of aqr before it);
 //! - `hints` (compressing only): what came of the hints of the attributes, as lines
 //!   (`aqr_compress::Hints::report`; none in JSON of aqr before it);
@@ -679,13 +680,25 @@ fn outliers(run: &Run) -> String {
     }
     // the applications over the bound of --application-bound: their recompressions given up
     // (and the recompressions given up for their heap, and those that panicked)
-    type Tally<'a> = std::collections::BTreeMap<(&'a str, bool, bool, Option<&'a str>), (u64, u64, u64)>;
+    type Tally<'a> = std::collections::BTreeMap<(&'a str, bool, bool, bool, Option<&'a str>), (u64, u64, u64)>;
     let mut by_module = Tally::default();
     for f in &run.fallbacks {
-        let e = by_module.entry((f.module, f.kept, f.heap, f.panicked.then_some(&f.message[..]))).or_default();
+        let key = (f.module, f.kept, f.heap, f.work, f.panicked.then_some(&f.message[..]));
+        let e = by_module.entry(key).or_default();
         (e.0, e.1, e.2) = (e.0 + 1, e.1 + f.bytes, e.2.max(f.needed));
     }
-    for ((module, kept, heap, message), (n, bytes, most)) in by_module {
+    for ((module, kept, heap, work, message), (n, bytes, most)) in by_module {
+        if work {
+            say(
+                &mut out,
+                format!(
+                    "{module}: {n} recompressions given up for their formula work ({} of data kept as they are, up to {} of work)",
+                    size(bytes as f64),
+                    size(most as f64)
+                ),
+            );
+            continue;
+        }
         if let Some(message) = message {
             say(
                 &mut out,
@@ -901,8 +914,8 @@ fn json(run: &Run, partial: bool) -> String {
             string(o, f.module);
             _ = write!(
                 o,
-                ",\"needed\":{},\"bytes\":{},\"kept\":{},\"heap\":{},\"panicked\":{}",
-                f.needed, f.bytes, f.kept, f.heap, f.panicked
+                ",\"needed\":{},\"bytes\":{},\"kept\":{},\"heap\":{},\"panicked\":{},\"work\":{}",
+                f.needed, f.bytes, f.kept, f.heap, f.panicked, f.work
             );
             if f.panicked {
                 *o += ",\"message\":";
@@ -1063,6 +1076,7 @@ mod tests {
                     kept: i == 0,
                     heap: i == 2,
                     panicked: i == 3,
+                    work: false,
                     message: if i == 3 { "boom".into() } else { String::new() },
                 })
                 .collect(),
