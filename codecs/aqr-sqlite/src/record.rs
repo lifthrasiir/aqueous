@@ -570,6 +570,14 @@ pub struct RefCtx {
     pub perm: Vec<u32>,
 }
 
+// SAFETY: its keys and its vector
+unsafe impl aqr_api::region::Region for RefCtx {
+    fn indirect(&self, r: &mut aqr_api::region::Regions) {
+        self.keys.indirect(r);
+        r.of(&self.perm);
+    }
+}
+
 impl<'a> GroupDec<'a> {
     /// Takes the group's directory entry and streams from the cursors.
     pub fn new(dir: &mut Rd<'a>, s: &mut [Rd<'a>; GROUP_STREAMS]) -> Result<Self> {

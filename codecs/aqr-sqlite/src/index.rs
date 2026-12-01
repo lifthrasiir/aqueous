@@ -113,6 +113,28 @@ pub struct Keys<'a> {
     bounded: bool,
 }
 
+// SAFETY: its vectors, the rows it borrows and the rowids (borrowed or its own), and the
+// elements of those hold no pointers
+unsafe impl aqr_api::region::Region for Keys<'_> {
+    fn indirect(&self, r: &mut aqr_api::region::Regions) {
+        r.of(&self.map);
+        r.of(&self.vals);
+        r.of(self.rows);
+        r.of(&self.bytes);
+        r.of(&self.rb);
+        r.of(&self.ok);
+        r.of(&*self.rowids);
+    }
+}
+
+// SAFETY: its vectors
+unsafe impl aqr_api::region::Region for Key {
+    fn indirect(&self, r: &mut aqr_api::region::Regions) {
+        r.of(&self.cols);
+        r.of(&self.flags);
+    }
+}
+
 /// (Freed in the reverse of the order [`Keys::with_capacity`] takes them, for a stack.)
 impl Drop for Keys<'_> {
     fn drop(&mut self) {

@@ -564,7 +564,7 @@ pub static KNOWN: &[Known] = &[
     Known {
         name: "sqlite-recons",
         version: 2,
-        sha512_256: hex("311483534ed1289f5d277f9b985708b0447c2e527199b30d4c62853fe1b5525b"),
+        sha512_256: hex("d979a022e452ba2e3e3c314e7ba7b3a7d67030e5fd7bd014c3ff0a1ae9f94104"),
         block: include_bytes!("../wasm/sqlite-recons.block"),
     },
     Known {

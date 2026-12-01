@@ -758,6 +758,31 @@ struct Meta {
     from: Option<(usize, index::Key)>,
 }
 
+/// What the tasks of the indexes' orders read: the indexes' groups, the keys of their tables'
+/// rows (the groups' contexts) and the indexes' keys (their entries).
+struct Orders<'a> {
+    idxs: &'a [usize],
+    ctxs: &'a [Option<RefCtx>],
+    meta: &'a [Meta],
+}
+
+// SAFETY: the groups' contexts and keys of the indexes, which are the ones read
+unsafe impl aqr_api::region::Region for Orders<'_> {
+    fn indirect(&self, r: &mut aqr_api::region::Regions) {
+        r.of(self.idxs);
+        r.add(self.ctxs.as_ptr() as *const u8, size_of_val(self.ctxs));
+        r.add(self.meta.as_ptr() as *const u8, size_of_val(self.meta));
+        for &i in self.idxs {
+            if let Some(c) = &self.ctxs[i] {
+                c.indirect(r);
+            }
+            if let Some((_, key)) = &self.meta[i].from {
+                key.indirect(r);
+            }
+        }
+    }
+}
+
 /// The `ng` groups of the directory `dir` (after their count) over the streams `rd`: their
 /// decoders and entries, the decoders' parts covering their streams exactly.
 fn read_groups<'a>(dir: &mut Rd<'a>, rd: &[Rd<'a>], ng: usize) -> Result<(Vec<GroupDec<'a>>, Vec<Meta>)> {
@@ -1073,17 +1098,20 @@ fn rebuild<S: Sink>(
         idxs.extend((0..ng).filter(|&i| ctxs[i].is_some()));
         let ctxs_ref = &ctxs;
         let perms_c = std::cell::RefCell::new(Vec::<Vec<u32>>::new());
-        aqr_common::pool::par_each_apart(
+        // (what an index's task reads: its table's keys and its key)
+        let q = Orders { idxs: &idxs, ctxs: ctxs_ref, meta: &meta };
+        aqr_common::pool::par_each_apart_with(
             idxs.len(),
             threads,
             1,
-            |k| {
-                let i = idxs[k];
-                let keys = &ctxs_ref[i].as_ref().unwrap().keys;
+            &q,
+            |q, k| {
+                let i = q.idxs[k];
+                let keys = &q.ctxs[i].as_ref().unwrap().keys;
                 let mut d = Vec::with_capacity(4 * keys.len());
                 let mut bufs = index::OrderBufs::with_capacity(keys.len());
                 let mut perm = Vec::with_capacity(keys.len());
-                index::order_in(keys, &meta[i].from.as_ref().unwrap().1, &mut bufs, &mut perm);
+                index::order_in(keys, &q.meta[i].from.as_ref().unwrap().1, &mut bufs, &mut perm);
                 perm.iter().for_each(|r| d.extend_from_slice(&r.to_le_bytes()));
                 d
             },
