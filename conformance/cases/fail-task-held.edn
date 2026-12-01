@@ -1,4 +1,4 @@
-# A task done but not taken holds its slot: another of its class of 1 slot can't start
+# A task done but not taken holds its slot: the next of its class of 1 slot can't start
 # (data/fail-task-held.wat).
 {
   "title": "A slot held by a task not taken",

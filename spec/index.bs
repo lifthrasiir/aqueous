@@ -3462,6 +3462,8 @@ where |arg|, |n|, |h|, |i|, |ptr|, |dst| and |len| are of type `i32`, unsigned:
     <a class=req id=M125 href=#M125 title="a gang takes the channels">M125</a><a class=req id=M126 href=#M126 title="otherwise none to give">M126</a>If |class| is a [=gang class=], the channels in the list of |I| of those not yet [=channel/given=] are given to the gang of this spawn:
     set their [=channel/owner=] to it, and empty the list.
     Otherwise that list MUST be empty.
+    <a class=req id=M156 href=#M156>M156</a>If |n| is not 0, the spawns of class |class| by |I| of tasks not all [=task/taken=]
+    MUST be fewer than the [=task slots=] of the class.
     <a class=req id=M127 href=#M127>M127</a>Append to the handles of |I| a [=list=] of |n| new pending tasks of class |class|,
     the |i|-th (from 0) of which is to [=run a task=] given the regions, |arg| and |i| once it is started (as the [=concurrency=] of the class allows),
     and return the index of that list among the handles of |I|.
@@ -3518,6 +3520,10 @@ A task of a class that is not a [=gang class=] therefore takes no end of a chann
   Implementations MAY run a task at any time from its start and on any thread,
   as long as an instance waiting does not keep the others from running.
   A pending unit holds no memory under any limit (what implementations keep of its regions is their own),
+  but the regions of a spawn are read when it is spawned, so an implementation keeps them until its units start;
+  since an instance has at most as many spawns of a class not all taken as its [=task slots=] ([=aqr_spawn=]),
+  each sharing its regions between its tasks, what it keeps of an instance is at most the task slots of each class
+  times the memory of the instance, however many tasks it spawns, rather than a copy for each of them;
   and the [=concurrency=] of a class, which an implementation picks between 1 and its [=task slots=] to fit the memory it has,
   bounds the units of the class running at once.
   A unit stays [=unit/held=] after it stops running, until its results are taken,
@@ -4827,6 +4833,7 @@ a data pointer block declares the length of what it points to,
 a patch is taken from uncompressed blocks as they are stored, never computed ([[#insn-patch-slice]]),
 mirror and recovery blocks are verified a chunk at a time, so that scanning for them costs no more than a bounded multiple of the archive's length (<a href="recovery/index.html#mirror-block">Mirror block</a>),
 recovery sets cover ranges apart (<a href="recovery/index.html#recovery-sets">Recovery sets</a>),
+an instance has few spawns of tasks not all taken, each of whose regions a decompressor keeps until its tasks start ([[#tasks]]),
 and a module block need not be validated unless it is applied ([[#module-block]]).
 What remains, such as a formula referencing the same block many times or a module running long, is left to those limits.
 A decompressor writing an archive to a file system is subject to the requirements in [[#extraction]],

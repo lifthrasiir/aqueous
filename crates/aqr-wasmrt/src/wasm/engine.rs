@@ -576,7 +576,13 @@ impl Unit {
 
 /// A task, as the instance that spawned it sees it, and the hold of its unit on a slot of its
 /// class (with task limits).
-struct Cell(Mutex<Spawned>, Option<Arc<Held>>);
+struct Cell(Mutex<Spawned>, Option<Arc<Held>>, Option<Arc<Spawn>>);
+
+/// A spawn of tasks with task limits: its class, and its tasks not taken yet.
+struct Spawn {
+    class: usize,
+    left: AtomicU64,
+}
 
 /// A unit's hold on a task slot of its class (spec, "Tasks"): from its start until all of its
 /// tasks are taken. Its class, its place among the units of the class in the order spawned; the
@@ -761,6 +767,19 @@ fn spawn(c: &mut Caller<'_, State>, class: usize, start: Start, arg: u32, n: u32
     let hold = |k: u64| (!earlier).then(|| slots.hold(class, k));
     if s.own.len() < classes {
         s.own.resize_with(classes, Default::default);
+        s.spawns.resize(classes, 0);
+    }
+    // (as many spawns of a class not all taken as its task slots at most, each a snapshot)
+    let this = (!earlier && n > 0).then(|| Arc::new(Spawn { class, left: AtomicU64::new(n as u64) }));
+    if this.is_some() {
+        let most = s.c.0.slots[class];
+        if s.spawns[class] >= most {
+            return violation(format!(
+                "a spawn of tasks of class {class} with {} spawns of it not all taken, of {most} task slots",
+                s.spawns[class]
+            ));
+        }
+        s.spawns[class] += 1;
     }
     let gang_held = owner.as_ref().and_then(|_| hold(n as u64));
     let (mut cells, mut units) = (Vec::new(), Vec::new());
@@ -771,7 +790,7 @@ fn spawn(c: &mut Caller<'_, State>, class: usize, start: Start, arg: u32, n: u32
         {
             s.own[class].insert(h.seq);
         }
-        let cell = Arc::new(Cell(Mutex::default(), held));
+        let cell = Arc::new(Cell(Mutex::default(), held, this.clone()));
         // (a unit of its own for a task that is no gang's; none with the earlier Apply)
         let unit = match (&owner, earlier) {
             (Some(o), _) => Some(o.unit.clone()),
@@ -933,6 +952,8 @@ struct State {
     slots: Vec<Arc<Slots>>,
     /// Of each class, the places of the units it spawned whose tasks are not all taken.
     own: Vec<std::collections::BTreeSet<u64>>,
+    /// Of each class, its spawns whose tasks are not all taken.
+    spawns: Vec<usize>,
 }
 
 /// What a task is: its class, the unit it counts toward and its gang.
@@ -968,6 +989,7 @@ impl State {
             spawned: Vec::new(),
             slots: Vec::new(),
             own: Vec::new(),
+            spawns: Vec::new(),
         }
     }
 
@@ -1002,6 +1024,11 @@ impl State {
 
     /// Task `cell` taken: its unit's slot given back once all of its tasks are.
     fn taken(&mut self, cell: &Cell) {
+        if let Some(sp) = &cell.2
+            && sp.left.fetch_sub(1, Ordering::AcqRel) == 1
+        {
+            self.spawns[sp.class] -= 1;
+        }
         if let Some(h) = &cell.1
             && h.left.fetch_sub(1, Ordering::AcqRel) == 1
         {

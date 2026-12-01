@@ -60,7 +60,9 @@ file is what a change to a module's code must keep in mind. CLAUDE.md has the sh
   fit `-M` when one is given). A unit (a task, or a gang) holds a slot of its class until all of
   its tasks are taken, not only while it runs (spec, "Tasks"): take the tasks of a class in the
   order they were spawned (`Tasks::join` in order, as `par_map_apart` does), or a join may wait
-  for a unit that can't start, which the decoder fails at once.
+  for a unit that can't start, which the decoder fails at once. An instance has as many spawns of
+  a class whose tasks are not all taken as its slots at most (each is a snapshot the decoder keeps
+  until its units start): take a spawn's tasks before spawning again past that.
 - What a task starts from: `task::spawn` gives it the memory taken up to the top of the stack of
   blocks (one region from 0), `task::spawn_with(n, &data, f)` only what `data` takes and points
   to (`aqr_api::region::Region`: `flat!` for types of no pointers; `f` a function, borrowing
