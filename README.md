@@ -25,7 +25,8 @@ with stronger models, and rebuilds the original files bit for bit on extraction.
   as changes to another.
 
 The format is specified in [`spec/index.bs`](spec/index.bs), with recovery from damage in
-[`spec/recovery.bs`](spec/recovery.bs) (Editor's Drafts, not yet fixed). Aqueous is dedicated to the public domain, or under MIT-0 where that is not possible
+[`spec/recovery.bs`](spec/recovery.bs) and the metadata a decompressor may ignore in
+[`spec/optional-metadata.bs`](spec/optional-metadata.bs) (Editor's Drafts, not yet fixed). Aqueous is dedicated to the public domain, or under MIT-0 where that is not possible
 ([`LICENSE.txt`](LICENSE.txt)); see [`CREDITS.md`](CREDITS.md) for the projects its ideas
 come from.
 

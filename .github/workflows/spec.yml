@@ -42,7 +42,7 @@ jobs:
       # The documents extending the core (spec/NAME.bs as spec/NAME/), linking to its terms through
       # anchors made of its build (spec/Makefile, EXTENSIONS).
       - run: python spec/anchors.py _site/spec/index.html ../index.html spec/core-anchors.include
-      - run: for d in recovery; do mkdir -p _site/spec/$d && bikeshed spec spec/$d.bs _site/spec/$d/index.html; done
+      - run: for d in recovery optional-metadata; do mkdir -p _site/spec/$d && bikeshed spec spec/$d.bs _site/spec/$d/index.html; done
       # The site's root page (site/), with the icon it uses.
       - run: cp -R site/. _site/ && cp droplet.svg _site/
       # The manual pages (man/) as pages of the site, between its header and footer.

@@ -1,0 +1,1148 @@
+<h1>Aqueous Archive Format: Optional Metadata</h1>
+<pre class=metadata>
+Shortname: aqueous-optional-metadata
+Status: LD
+Text Macro: LONGSTATUS Editor's Draft
+Boilerplate: omit conformance
+Editor: Kang Seonghoon, https://mearie.org/
+Repository: https://github.com/lifthrasiir/aqueous/
+!Repository: <a href="https://github.com/lifthrasiir/aqueous/tree/main/spec">github.com/lifthrasiir/aqueous/tree/main/spec</a>
+Abstract: This specification defines members of the extensible metadata of the Aqueous archive format that a decompressor may ignore: timestamps, comments, extended attributes, platform-specific metadata and the extra fields of ZIP, and how they are converted from ZIP.
+Markup Shorthands: markdown yes
+</pre>
+
+<pre class=include>
+path: common.include
+macros: yes; site: ../../
+</pre>
+
+<pre class=link-defaults>
+spec:infra; type:dfn; text:list
+</pre>
+
+<pre class=include>
+path: core-anchors.include
+</pre>
+
+<pre class=anchors>
+urlPrefix: https://www.rfc-editor.org/rfc/rfc9581.html; spec: RFC9581; type: cddl-type
+    text: etime; url: #section-6
+    text: duration; url: #section-6
+    text: $$ETIME-ELECTIVE; url: #section-3
+</pre>
+
+<h2 id=introduction>
+Introduction</h2>
+
+This specification defines members of the extensible metadata of the Aqueous archive format [[!AQUEOUS]]
+(<a href="../index.html#extensible-metadata">Extensible metadata</a>)
+that a decompressor may ignore and still read every file of an archive:
+timestamps, comments, extended attributes, platform-specific metadata and the extra fields of ZIP.
+The terms, notations and conventions of [[AQUEOUS]] apply,
+including its numbering of requirements (<a href="../index.html#conformance">Conformance</a>).
+
+<h2 id=members>
+Members</h2>
+
+<a class=req id=A50 href=#A50>A50</a>The members defined here extend the extensible metadata as follows:
+
+<pre>
+$$aqr-ext-metadata-member //= (
+  aqr-archive-comment
+  aqr-archive-label
+)
+
+$$aqr-entry-extra-member //= (
+  aqr-entry-timestamps
+  aqr-entry-comment
+  aqr-entry-xattrs
+  aqr-entry-windows
+  aqr-entry-unix
+  aqr-entry-macos
+  aqr-entry-zip
+)
+</pre>
+
+<a class=req id=A5 href=#A5 title="archive-comment, archive-label, comment: an aqr-text">A5</a><a class=req id=A9 href=#A9 title="crtime, ctime, mtime, atime, arctime: an aqr-time">A9</a><a class=req id=A11 href=#A11 title="xattrs: a map of aqr-name to bstr">A11</a><a class=req id=A13 href=#A13 title="win-link-type: 0, 1 or 2">A13</a><a class=req id=A14 href=#A14 title="win-attrs: a uint">A14</a><a class=req id=A15 href=#A15 title="unix-mode: a uint up to 4095">A15</a><a class=req id=A16 href=#A16 title="unix-uid, unix-gid: a uint">A16</a><a class=req id=A17 href=#A17 title="unix-uname, unix-gname: an aqr-text">A17</a><a class=req id=A18 href=#A18 title="mac-flags: a uint">A18</a><a class=req id=A19 href=#A19 title="zip-extras: keys of -65536..65535, values of 0..65531 bytes">A19</a>The value of every key defined by this specification MUST match its definition,
+which a decompressor implementing [[AQUEOUS]] also checks
+(<a href="../index.html#extensible-metadata">Extensible metadata</a>).
+
+<h2 id=timestamps>Timestamps</h2>
+
+The keys `crtime`, `ctime`, `mtime`, `atime` and `arctime` of `aqr-entry-extra`
+record the timestamps that file systems and archive formats associate with a file, a directory or a link.
+Each is an `aqr-time` described below, and is absent if the source doesn't have the corresponding timestamp.
+
+<pre class=cddl>
+aqr-entry-timestamps = (
+  ? &(crtime: -1) => aqr-time
+  ? &(ctime: -2) => aqr-time
+  ? &(mtime: -3) => aqr-time
+  ? &(atime: -4) => aqr-time
+  ? &(arctime: -5) => aqr-time
+)
+</pre>
+
+: `crtime`
+:: The creation time, also known as the birth time: when the file was created at its location.
+    It is not updated afterwards, but copying a file usually creates a new one with the time of copying.
+    Examples include the creation time of NTFS and FAT, the create date of HFS+ and APFS,
+    `i_crtime` of ext4 and `otime` of Btrfs,
+    which are exposed as `st_birthtime` on BSD and macOS and as `stx_btime` of `statx` on Linux.
+: `ctime`
+:: The status change time:
+    when the file's metadata (e.g. permissions, ownership or link count) or its content was last changed.
+    It is the POSIX `st_ctime`, and the change time of NTFS and the attribute modification date of HFS+ are similar.
+    POSIX doesn't allow it to be set to an arbitrary time,
+    so an extracting decompressor usually can't restore it.
+: `mtime`
+:: The modification time: when the file's content was last changed.
+    For a directory, it is when an entry was last added, removed or renamed in it.
+    This is the timestamp that virtually all file systems and archive formats have.
+: `atime`
+:: The access time: when the file's content was last read.
+    Many systems update it lazily or not at all for performance
+    (e.g. `relatime` and `noatime` on Linux, and the access time updates of NTFS that can be disabled),
+    and FAT only keeps the date.
+    Reading a file for archiving can itself update it.
+: `arctime`
+:: The backup time: when the file was last backed up, as recorded by backup software.
+    File systems don't update it by themselves.
+    An example is the backup date of HFS and HFS+, exposed as `ATTR_CMN_BKUPTIME` of `getattrlist` on macOS.
+    It is the time stored by the source, not the time when the archive itself was made.
+
+<div class=note>
+  The name "ctime" is ambiguous.
+  Windows and formats originating from it use "C" for the creation time:
+  `st_ctime` in the Microsoft C runtime, the `Ctime` of ZIP extra field 0x000a,
+  and the `CTime` of 7z and RAR all go to `crtime`, not `ctime`.
+  POSIX formats such as pax use it for the status change time, which goes to `ctime`.
+</div>
+
+`aqr-time` represents a point in time or a local date and time,
+together with a [=quantization interval=] and optional time zone information.
+It is described by the following CDDL definitions,
+where `etime` is the CDDL type name for the extended time defined in [[!RFC9581]]:
+
+<pre class=cddl>
+aqr-time =
+  $aqr-base-time /                          ; UTC timestamp, scaled and quantized
+  [$aqr-base-time] /                        ; Local time in unknown time zone, encoded like UTC (*)
+  [$aqr-instant, offset: aqr-tz-offset] /   ; UTC timestamp with time zone offset ($)
+  etime /                                   ; Extended time defined in [[!RFC9581]]
+  [etime]                                   ; Local time in unknown time zone, encoded like UTC
+
+aqr-tz-offset = -48..56  ; In 15 minutes, positive east of UTC as in ISO 9660
+
+$aqr-base-time  = #6.100(int)    ; 1d (FAT atime*), date as in [[!RFC8943]]
+$aqr-base-time /= $aqr-instant  ; Can be given a time zone offset
+
+$aqr-instant  = #6.121(int)  ; 2s (FAT mtime*, exFAT atime$, ZIP*, CAB*)
+$aqr-instant /= int          ; 1s (~ext3, HFS/HFS+, tar, ISO 9660$)
+$aqr-instant /= #6.122(int)  ; 10ms (FAT ctime*, ISO 9660$, exFAT$)
+$aqr-instant /= #6.123(int)  ; 1ms
+$aqr-instant /= #6.124(int)  ; 1us (UDF)
+$aqr-instant /= #6.125(int)  ; 100ns (NTFS, RAR*, 7z)
+$aqr-instant /= #6.126(int)  ; 1ns (ext4, ZFS, Btrfs, APFS)
+</pre>
+
+<a class=req id=A22 href=#A22 title="an integer">A22</a><a class=req id=A23 href=#A23 title="untagged or of a tag of the table">A23</a>A base time value `$aqr-base-time` is an integer, either untagged or tagged as follows.
+The integer multiplied by the scale is the number of seconds since 1970-01-01T00:00:00Z,
+not counting leap seconds as in the CBOR tag 1 [[!RFC8949]];
+negative values denote the time before that epoch.
+The tag also determines the quantization interval,
+which is relative to the time value and specified in [[#etime-quantization-interval]].
+`#6.100` is the number of days since 1970-01-01 [[!RFC8943]],
+<a class=req id=A24 href=#A24>A24</a>and is the only base time value that is not an `$aqr-instant`, i.e. it can't be given a time zone offset.
+<table class=data>
+<thead>
+<tr>
+  <th>Encoding</th>
+  <th>Quantization Interval (<abbr title="seconds">s</abbr>)</th>
+  <th>Scale (<abbr title="seconds">s</abbr>)</th>
+  <th>Examples</th>
+</tr>
+<tbody>
+<tr>
+  <td><code>#6.100(int)</code></td>
+  <td>[0, 86400]</td>
+  <td>86400</td>
+  <td>FAT atime*</td>
+</tr>
+<tr>
+  <td><code>#6.121(int)</code></td>
+  <td>[0, 2]</td>
+  <td>2</td>
+  <td>FAT mtime*, exFAT atime$, ZIP*, CAB*</td>
+</tr>
+<tr>
+  <td><code>int</code></td>
+  <td>[0, 1]</td>
+  <td>1</td>
+  <td>ext3 and earlier, HFS/HFS+, tar, ISO 9660$ (directory records)</td>
+</tr>
+<tr>
+  <td><code>#6.122(int)</code></td>
+  <td>[0, 10<sup>-2</sup>]</td>
+  <td>10<sup>-2</sup></td>
+  <td>FAT ctime*, ISO 9660$ (volume descriptors), exFAT$</td>
+</tr>
+<tr>
+  <td><code>#6.123(int)</code></td>
+  <td>[0, 10<sup>-3</sup>]</td>
+  <td>10<sup>-3</sup></td>
+  <td>-</td>
+</tr>
+<tr>
+  <td><code>#6.124(int)</code></td>
+  <td>[0, 10<sup>-6</sup>]</td>
+  <td>10<sup>-6</sup></td>
+  <td>UDF</td>
+</tr>
+<tr>
+  <td><code>#6.125(int)</code></td>
+  <td>[0, 10<sup>-7</sup>]</td>
+  <td>10<sup>-7</sup></td>
+  <td>NTFS, RAR*, 7z</td>
+</tr>
+<tr>
+  <td><code>#6.126(int)</code></td>
+  <td>[0, 10<sup>-9</sup>]</td>
+  <td>10<sup>-9</sup></td>
+  <td>ext4, ZFS, Btrfs, APFS</td>
+</tr>
+</table>
+
+In the Examples column, formats marked with * store (or can store) a local time in an unknown time zone,
+and formats marked with $ store a local time with its offset from UTC.
+
+<div class=note>
+  Tags 121 to 126 are the tags for enumerated alternatives 0 to 5 [[CBOR-NOTABLE-TAGS]],
+  whose meanings are given by the schema in use rather than by the tags themselves.
+  They are therefore meaningful only as `$aqr-instant`,
+  and are not shortcuts for the extended time in general.
+</div>
+
+<div class=note>
+  Since a time zone offset is a multiple of 15 minutes, converting a local time to UTC keeps it a multiple of 2 seconds.
+  A local date, however, doesn't stay a multiple of 1 day unless the offset is zero,
+  so a date with a known time zone offset can only be given as an extended time
+  (e.g. `1001({1: 1697641200, -14: 86400, -10: "+09:00"})` for 2023-10-19 in UTC+9).
+</div>
+
+Each alternative of `aqr-time` has the following meaning:
+
+: `$aqr-base-time`
+:: A point in time without any time zone information.
+: `[$aqr-base-time]`
+:: A local date and time in an unknown time zone, encoded as if it were UTC.
+    It does not identify a single point in time.
+: `[$aqr-instant, aqr-tz-offset]`
+:: <a class=req id=A25 href=#A25 title="an offset in -48..56">A25</a>A point in time, as in the bare `$aqr-base-time`,
+    with the offset of the time zone where it was recorded, in 15-minute increments as in ISO 9660.
+    The offset is positive east of UTC: UTC+<var>x</var> hours is 4<var>x</var> and UTC&minus;<var>x</var> hours is &minus;4<var>x</var>.
+    The local time is the base time value plus 900 times the offset in seconds.
+: `etime`
+:: <a class=req id=A26 href=#A26>A26</a>An extended time [[RFC9581]] (tag 1001), for any value which doesn't fit the other alternatives.
+    The time zone information, if any, is given as a Time Zone Hint (key -10 or 10),
+    and the quantization interval is given as a key described in [[#etime-quantization-interval]].
+: `[etime]`
+:: A local date and time in an unknown time zone, encoded as if it were UTC.
+    <a class=req id=A27 href=#A27 title="no Time Zone Hint">A27</a><a class=req id=A28 href=#A28 title="timescale 0">A28</a>The extended time MUST NOT contain a Time Zone Hint (key -10 or 10),
+    and its timescale (key -1, -13 or 13), if present, MUST be 0 (UTC).
+
+<a class=req id=A29 href=#A29>A29</a>`etime` or `[etime]` MUST NOT be used
+if another alternative of `aqr-time` represents the same time value,
+the same quantization interval and the same time zone information.
+A Time Zone Hint is the same as an `aqr-tz-offset`
+only when it is a numeric offset (e.g. `"+09:00"`) equal to that offset;
+an extended time without any quantization interval is never the same as other alternatives.
+
+<div class=note>
+  As a consequence, timestamps from common file systems and archive formats never need the extended time,
+  and an implementation without full support for [[RFC9581]] can still handle them.
+  Such an implementation can ignore an `aqr-time` using the extended time,
+  as an extracting decompressor is allowed to ignore any extra metadata (<a href="../index.html#extraction">Extraction</a>).
+</div>
+
+<div class=note>
+  Some precisions found in the wild are only representable with the extended time,
+  e.g. minutes in ASN.1 `UTCTime`, 2<sup>-32</sup> s in NTP and 1/300 s in SQL Server `DATETIME`,
+  and so are time zone offsets that are not multiples of 15 minutes as in UDF.
+  They are rare enough in file metadata not to deserve their own encodings.
+</div>
+
+<a class=req id=A30 href=#A30>A30</a>Two `aqr-time` values in different encodings are different even when they denote the same point in time.
+For example, `1` and `122(100)` differ in their quantization intervals.
+A compressor converting a timestamp from a file system or another archive format
+SHOULD preserve its precision, i.e. use an encoding whose quantization interval matches the source.
+
+<div class=note>
+  Comparing timestamps from file systems of different precisions is a common source of problems,
+  e.g. an unchanged file copied from ext4 to FAT appears to be modified.
+  Recording the quantization interval for each timestamp, rather than for each archive,
+  lets any consumer tell whether two timestamps can denote the same time,
+  even after an archive mixes multiple sources by editing.
+</div>
+
+<div class=example>
+  The following are possible encodings of 2023-10-19T14:12:34.87Z, or 23:12:34.87 in UTC+9,
+  depending on the source:
+
+    * ZIP with a DOS date and time, a local time in an unknown time zone: `[121(848878577)]`
+    * ZIP with an extended timestamp extra field (0x5455) in UTC: `1697724754`
+    * git, which records a time zone offset in minutes: `[1697724754, 36]`
+    * exFAT modification time with a UTC offset: `[122(169772475487), 36]`
+    * NTFS: `125(16977247548700000)`
+    * ext4: `126(1697724754870000000)`
+    * FAT access date, a local date in an unknown time zone: `[100(19649)]`
+    * A source rounding to the nearest second: `1001({1: 1697724755, -14: [0.5, 0.5]})`
+</div>
+
+Timestamps from ZIP are discussed in [[#timestamps-from-zip]].
+
+<h2 id=comments>Comments</h2>
+
+`archive-comment` of `aqr-ext-metadata` and `comment` of `aqr-entry-extra`
+are free-form comments attached to the whole archive and to each entry respectively,
+e.g. an archive comment and a file comment of ZIP or RAR.
+`archive-label` of `aqr-ext-metadata` is a label naming the whole archive,
+e.g. the volume label of a tar archive ([[#labels-from-tar]]).
+All of them are an `aqr-text` (<a href="../index.html#extensible-metadata">Extensible metadata</a>):
+
+<pre class=cddl>
+aqr-archive-comment = (
+  ? &(archive-comment: -1) => aqr-text
+)
+
+aqr-archive-label = (
+  ? &(archive-label: -5) => aqr-text
+)
+
+aqr-entry-comment = (
+  ? &(comment: -6) => aqr-text
+)
+</pre>
+
+Comments from ZIP are discussed in [[#comments-from-zip]].
+
+Like any other top-level member, `archive-comment` and `archive-label` of a later segment
+replace those of earlier segments (<a href="../index.html#segment-interpretation">Interpreting a segment</a>).
+A program that writes an archive again from another, merging its segments,
+SHOULD keep them in the segment that ends up with the members of the last segment merged.
+
+<div class=note>
+  A label is not a comment: it is a short name of the archive as a whole,
+  which a decompressor can show with the archive (as tar shows a volume label first),
+  while a comment can be long and is often not meant to be shown at all.
+</div>
+
+<h2 id=xattrs><code>xattrs</code>: Extended attributes</h2>
+
+<pre class=cddl>
+aqr-entry-xattrs = (
+  ? &(xattrs: -10) => { * aqr-name => bstr }
+)
+</pre>
+
+`xattrs` records the extended attributes of a node, i.e. named values that the file system attaches to it:
+extended attributes of Linux, macOS and BSDs, and extended attributes (EAs) of NTFS.
+Each key is the name of an attribute as the platform gives it, including any namespace prefix
+(e.g. `user.` and `security.` on Linux), <a class=req id=A39 href=#A39>A39</a>and MUST NOT be empty.
+Each value is the value of the attribute.
+
+A compressor MUST NOT put the following attributes into `xattrs`:
+
+* The resource fork of macOS (`com.apple.ResourceFork` there), which goes to `forks` instead (<a href="../index.html#fork-streams">forks: Resource forks and alternate data streams</a>).
+* An attribute only telling how the file system stores the node,
+    e.g. `com.apple.decmpfs` of the transparent compression of macOS.
+
+These names are only special on macOS.
+An attribute of the same name from another platform, e.g. an EA of NTFS, is put into `xattrs` as any other,
+though it may not be written on macOS (<a href="../index.html#extraction">Extraction</a>).
+
+<div class=note>
+  Extended attributes are small on most platforms:
+  Linux limits a value to 64 KiB, and NTFS limits all EAs of a file to 64 KiB.
+  macOS has no such limit, but its large attributes are mostly resource forks,
+  which are stored as [=forks=] in leaf blocks rather than in the metadata block.
+
+  POSIX access control lists of Linux appear as the attributes `system.posix_acl_access` and `system.posix_acl_default`,
+  and can be put into `xattrs` as is.
+  Key -8 is reserved for access control lists that are not extended attributes, e.g. those of macOS and NTFS;
+  a future version defining it will also decide which takes precedence when both describe the same node.
+</div>
+
+<h2 id=windows-extras>Windows-specific metadata</h2>
+
+<pre class=cddl>
+aqr-entry-windows = (
+  ? &(win-link-type: -60) => &(file: 0, directory: 1, junction: 2)  ; Link nodes only
+  ? &(win-attrs: -61) => uint
+)
+</pre>
+
+<a class=req id=A42 href=#A42>A42</a>`win-link-type` determines the kind of a link to be created on Windows (<a href="../index.html#extraction">Extraction</a>).
+It has no effect on nodes other than [=link nodes=], and a compressor SHOULD NOT give it to them.
+"`file`" and "`directory`" denote a symbolic link to a file and to a directory respectively,
+and "`junction`" denotes a junction (a mount point reparse point).
+
+`win-attrs` holds the file attributes of Windows (`FILE_ATTRIBUTE_*`),
+<a class=req id=A43 href=#A43>A43</a>limited to the following bits; any other bit MUST be zero.
+
+<table class=data>
+  <thead>
+    <tr>
+      <th>Bit
+      <th>Attribute
+  </thead>
+  <tbody>
+    <tr><td>0x1<td>`FILE_ATTRIBUTE_READONLY`
+    <tr><td>0x2<td>`FILE_ATTRIBUTE_HIDDEN`
+    <tr><td>0x4<td>`FILE_ATTRIBUTE_SYSTEM`
+    <tr><td>0x20<td>`FILE_ATTRIBUTE_ARCHIVE`
+    <tr><td>0x100<td>`FILE_ATTRIBUTE_TEMPORARY`
+    <tr><td>0x2000<td>`FILE_ATTRIBUTE_NOT_CONTENT_INDEXED`
+  </tbody>
+</table>
+
+<div class=note>
+  The other attributes are either given by the archive model,
+  e.g. `FILE_ATTRIBUTE_DIRECTORY`, `FILE_ATTRIBUTE_REPARSE_POINT` and `FILE_ATTRIBUTE_NORMAL` (the absence of any other),
+  or tell how the file system stores the file rather than anything about the file,
+  e.g. `FILE_ATTRIBUTE_SPARSE_FILE`, `FILE_ATTRIBUTE_COMPRESSED`, `FILE_ATTRIBUTE_ENCRYPTED`
+  and `FILE_ATTRIBUTE_INTEGRITY_STREAM`, and the states of cloud files such as `FILE_ATTRIBUTE_OFFLINE`,
+  `FILE_ATTRIBUTE_PINNED` and `FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS`.
+  The file attributes in the external file attributes of ZIP [[APPNOTE]] map to `win-attrs` in the same way.
+</div>
+
+<h2 id=unix-extras>Unix-specific metadata</h2>
+
+<pre class=cddl>
+aqr-entry-unix = (
+  ? &(unix-mode: -70) => uint .le 4095  ; Permission bits only (0o7777), without S_IFMT
+  ? &(unix-uid: -71) => uint
+  ? &(unix-gid: -72) => uint
+  ? &(unix-uname: -73) => aqr-text
+  ? &(unix-gname: -74) => aqr-text
+)
+</pre>
+
+<a class=req id=A44 href=#A44>A44</a>`unix-mode` only holds the permission bits, including the set-user-ID, set-group-ID and sticky bits.
+The kind of an entry is solely determined by its node (<a href="../index.html#archive-model">Archive values</a>), so `unix-mode` never includes the file type bits (`S_IFMT`).
+
+`unix-uid` and `unix-gid` are the numeric user and group IDs of the owner,
+and `unix-uname` and `unix-gname` are the names of that user and group, as `uname` and `gname` of tar.
+<a class=req id=A45 href=#A45>A45</a>An entry MAY have a name without the ID, and vice versa.
+
+Unix metadata from ZIP is discussed in [[#unix-extras-from-zip]].
+
+<h2 id=macos-extras>macOS-specific metadata</h2>
+
+<pre class=cddl>
+aqr-entry-macos = (
+  ? &(mac-flags: -80) => uint
+)
+</pre>
+
+`mac-flags` holds the file flags of macOS (`st_flags`, as set by `chflags`),
+<a class=req id=A46 href=#A46>A46</a>limited to the following bits; any other bit MUST be zero.
+
+<table class=data>
+  <thead>
+    <tr>
+      <th>Bit
+      <th>Flag
+  </thead>
+  <tbody>
+    <tr><td>0x1<td>`UF_NODUMP`
+    <tr><td>0x2<td>`UF_IMMUTABLE`
+    <tr><td>0x4<td>`UF_APPEND`
+    <tr><td>0x8<td>`UF_OPAQUE`
+    <tr><td>0x8000<td>`UF_HIDDEN`
+    <tr><td>0x10000<td>`SF_ARCHIVED`
+    <tr><td>0x20000<td>`SF_IMMUTABLE`
+    <tr><td>0x40000<td>`SF_APPEND`
+    <tr><td>0x100000<td>`SF_NOUNLINK`
+  </tbody>
+</table>
+
+<div class=note>
+  The other flags tell how the file system stores the file (`UF_COMPRESSED`, `SF_DATALESS`),
+  its state on the volume (`UF_TRACKED`),
+  or the protection that the system itself sets (`UF_DATAVAULT`, `SF_RESTRICTED`, `SF_FIRMLINK`).
+  Flags beginning with `SF_` can only be changed by the superuser.
+</div>
+
+<h2 id=zip-extras><code>zip-extras</code>: ZIP extra fields</h2>
+
+`zip-extras` preserves extra fields [[APPNOTE]] of the ZIP entry that the entry was converted from,
+when they carry information about the file that has no other representation in this specification.
+
+<pre class=cddl>
+aqr-entry-zip = (
+  ? &(zip-extras: -100) => aqr-zip-extras
+)
+
+aqr-zip-extras = { * aqr-zip-extra-key => bstr .size (0..65531) }
+aqr-zip-extra-key =
+  0..65535 /   ; Header ID n in the local header
+  -65536..-1   ; Header ID n in the central header, as -1 - n
+; TODO: multiple extra fields with the same header ID
+</pre>
+
+<a class=req id=A47 href=#A47>A47</a>A key |n| from 0 to 65535 denotes the extra field with the header ID |n| in the local header,
+and a key &minus;1 &minus; |n| from &minus;65536 to &minus;1 denotes the extra field with the header ID |n| in the central header.
+The value is the data of the extra field, excluding its 4-byte header of the header ID and the data size.
+Therefore a value with a non-negative key is always in the format for the local header,
+and a value with a negative key is always in the format for the central header.
+
+A compressor converting a ZIP archive MAY put any extra field of an entry into `zip-extras`, subject to the following requirements:
+
+* It MUST NOT put the central header version of an extra field
+    if the local header version with the same header ID is identical byte by byte.
+    The central header version without the local header version is only put with a negative key.
+* It MUST NOT put an extra field whose information is fully represented elsewhere,
+    i.e. in the entry name, the archive model (<a href="../index.html#archive-model">Archive values</a>) or any other key of `aqr-entry-extra`.
+* It MUST NOT put an extra field which is only meaningful to the ZIP container itself,
+    e.g. sizes, offsets, padding, alignment, encryption and signatures over the ZIP archive.
+* It SHOULD NOT give `zip-extras` to the root directory, which has no counterpart in ZIP.
+
+Extra fields known to be subject to these requirements are listed in [[#zip-extras-to-remove]].
+Any other extra field, including one with an unregistered header ID, can be put into `zip-extras` as is.
+
+<a class=req id=A48 href=#A48>A48</a>`zip-extras` is never authoritative.
+If information in a preserved extra field disagrees with the archive model or any other key of `aqr-entry-extra`,
+the latter MUST be used.
+A decompressor finding an extra field that a compressor is not allowed to put SHOULD ignore that field only,
+and SHOULD NOT treat the whole archive as invalid.
+
+<div class=note>
+  `zip-extras` is designed for a one-way conversion from ZIP;
+  reconstructing the original ZIP archive from the converted archive is not a goal.
+  Extra fields are preserved so that information without its own key yet,
+  e.g. platform-specific attributes, access control lists and resource forks,
+  can be recovered from already converted archives once a dedicated key is defined.
+  Unknown extra fields are preserved for the same reason,
+  even though some of them might be only meaningful to the ZIP container.
+  The local and central header versions of the same header ID often differ in their formats,
+  e.g. the central header version of 0x5455 only has the modification time,
+  and that of many Info-ZIP attribute blocks only has a summary.
+  Distinguishing them by keys lets a consumer interpret each value in the correct format.
+  The key for the central header version is &minus;1 &minus; |n| instead of &minus;|n|,
+  so that header ID 0 doesn't collide with the local header version,
+  and both versions have the same encoded length in CBOR.
+</div>
+
+<h2 id=metadata-extraction>
+Extraction</h2>
+
+A decompressor writing an [=archive value=] to a file system (<a href="../index.html#extraction">Extraction</a>)
+and applying the members defined here is subject to the requirements there, some of which name these members,
+and to the following one:
+
+* <a class=req id=X7 href=#X7>X7</a>When applying the ownership, it SHOULD use `unix-uname` and `unix-gname` where they name a user and a group on the platform,
+    and `unix-uid` and `unix-gid` otherwise.
+
+<div class=note>
+  The order of applying the metadata of a node matters on common platforms.
+  Changing the owner can clear the set-user-ID and set-group-ID bits, so the owner goes before `unix-mode`.
+  Forks and extended attributes can't be written once the permissions forbid writing, so they also go before `unix-mode`.
+  Writing the content or the children of a directory changes its modification time,
+  so the timestamps of a directory go after all its children.
+  Immutable and append-only flags forbid all of the above, so they go last.
+  Setting `mtime` earlier than `crtime` moves `crtime` back on macOS, so `crtime` goes after `mtime`.
+</div>
+
+<h2 id=iana-considerations>
+IANA Considerations</h2>
+
+<h3 id=etime-quantization-interval>
+Quantization Interval</h3>
+
+<p>This document requests the registration of a new key for the Time Tag Map Keys Registry ([[!RFC9581]], section 7.3) as follows:</p>
+
+<dl>
+<dt>Key Name</dt>
+<dd><dfn>Quantization Interval</dfn></dd>
+<dt>Key Value</dt>
+<dd>-14 (tentative)</dd>
+<dt>Reference</dt>
+<dd>The [=Quantization Interval=] section in this document.</dd>
+<dt>Semantics</dt>
+<dd>
+  <p>A quantization interval specifies the interval in which the true time lies, relative to the time value given.
+  That is, if the time value is |t| and the quantization interval is from |a| to |b|,
+  the true time lies between |t| + |a| and |t| + |b| inclusive.
+  The quantization is any means to truncate or round the true time value to a discrete representation,
+  and notably, is not related to the accuracy of the underlying clock.
+  For example, it is possible that the clock has a high precision but the time values are truncated to the last second,
+  in which case the quantization interval would be [0, 1 second].</p>
+  <p>The interval is always closed.
+  It may be slightly wider than the exact set of possible true times
+  (e.g. [0, 1 second] for truncation, where the true time can never be exactly 1 second later),
+  but it never excludes any possible true time, including ties in rounding.</p>
+  <p>A quantization interval can be given in terms of:</p>
+  <ul>
+    <li>A numeric value in seconds or a duration |y|, indicating the interval of [0, |y|];</li>
+    <li>An array of two elements `[x, y]` each of which is either a numeric value in seconds or a duration,
+    indicating the interval of [&minus;|x|, |y|].
+    That is, |x| is the extent before the time value and |y| is the extent after the time value.</li>
+  </ul>
+  <p>Every numeric value MUST be finite and non-negative, and every duration MUST have a non-negative key 1,
+  so that the time value given is always contained in the interval.
+  The interval MUST NOT be a single point.
+  Therefore a single numeric value or duration MUST NOT be zero,
+  and an array `[x, y]` MUST NOT have both |x| and |y| zero.
+  If |x| is zero, the array MUST NOT be used and |y| MUST be given alone instead.</p>
+  <p>If an extended time doesn't contain this key, its quantization interval is unknown;
+  in particular, the time value is not implied to be exact.</p>
+  <p>For example, the first two of the following represent a time value truncated to 10 milliseconds,
+  and the last one represents a time value rounded to the nearest second:</p>
+<pre>
+1001({1: 1697724754, -3: 870, -14: 0.01}),
+1001({1: 1697724754, -3: 870, -14: {1: 0, -3: 10}}),
+1001({1: 1697724754, -14: [0.5, 0.5]})
+</pre>
+</dd>
+
+</dl>
+
+<p>The following CDDL declarations can be used to represent the Quantization Interval key:</p>
+
+<pre class=cddl>
+quantization-interval = ~time / ~duration / [ 2*2 ~time/~duration ]
+$$ETIME-ELECTIVE //= (-14: quantization-interval)
+</pre>
+
+<h3 id=metadata-keys>
+Metadata keys</h3>
+
+This document registers the following entries in the Aqueous Metadata Keys Registry
+(<a href="../index.html#metadata-keys-registry">Aqueous Metadata Keys Registry</a>):
+
+<table class=data>
+  <thead>
+    <tr>
+      <th>Key
+      <th>Map
+      <th>Name
+      <th>Reference
+  </thead>
+  <tbody>
+    <tr>
+      <td>-1
+      <td>`aqr-entry-extra`
+      <td>`crtime`
+      <td>This document
+    <tr>
+      <td>-1
+      <td>`aqr-ext-metadata`
+      <td>`archive-comment`
+      <td>This document
+    <tr>
+      <td>-2
+      <td>`aqr-entry-extra`
+      <td>`ctime`
+      <td>This document
+    <tr>
+      <td>-3
+      <td>`aqr-entry-extra`
+      <td>`mtime`
+      <td>This document
+    <tr>
+      <td>-4
+      <td>`aqr-entry-extra`
+      <td>`atime`
+      <td>This document
+    <tr>
+      <td>-5
+      <td>`aqr-ext-metadata`
+      <td>`archive-label`
+      <td>This document
+    <tr>
+      <td>-5
+      <td>`aqr-entry-extra`
+      <td>`arctime`
+      <td>This document
+    <tr>
+      <td>-6
+      <td>`aqr-entry-extra`
+      <td>`comment`
+      <td>This document
+    <tr>
+      <td>-10
+      <td>`aqr-entry-extra`
+      <td>`xattrs`
+      <td>This document
+    <tr>
+      <td>-60
+      <td>`aqr-entry-extra`
+      <td>`win-link-type`
+      <td>This document
+    <tr>
+      <td>-61
+      <td>`aqr-entry-extra`
+      <td>`win-attrs`
+      <td>This document
+    <tr>
+      <td>-70
+      <td>`aqr-entry-extra`
+      <td>`unix-mode`
+      <td>This document
+    <tr>
+      <td>-71
+      <td>`aqr-entry-extra`
+      <td>`unix-uid`
+      <td>This document
+    <tr>
+      <td>-72
+      <td>`aqr-entry-extra`
+      <td>`unix-gid`
+      <td>This document
+    <tr>
+      <td>-73
+      <td>`aqr-entry-extra`
+      <td>`unix-uname`
+      <td>This document
+    <tr>
+      <td>-74
+      <td>`aqr-entry-extra`
+      <td>`unix-gname`
+      <td>This document
+    <tr>
+      <td>-80
+      <td>`aqr-entry-extra`
+      <td>`mac-flags`
+      <td>This document
+    <tr>
+      <td>-100
+      <td>`aqr-entry-extra`
+      <td>`zip-extras`
+      <td>This document
+  </tbody>
+</table>
+
+<h2 id=zip-conversion>
+Converting from ZIP</h2>
+
+<em>This section is non-normative.</em>
+
+This section describes how a compressor can convert entries of a ZIP archive [[APPNOTE]]
+into an [=archive value=] without losing information,
+where ZIP offers multiple sources or encodings for the same information.
+
+<h3 id=entry-names-from-zip>Entry names from ZIP</h3>
+
+A ZIP archive [[APPNOTE]] stores the path of each entry as a byte sequence in the local and central headers,
+with components separated by `/`.
+Its encoding is not always known from the header alone,
+and several extra fields carry the Unicode version of the same path.
+A compressor converting a ZIP archive can determine the encoding of each component from the following sources,
+where earlier sources are preferred:
+
+1. Extra field 0x7075 (Info-ZIP Unicode Path) of version 1 [[INFOZIP-EXTRAFLD]],
+    whose `NameCRC32` matches the CRC-32 of the path in the header.
+    The field holds the path in UTF-8.
+    A field with a mismatching CRC-32 is ignored as specified by [[APPNOTE]],
+    as it may have been left over by a tool that changed the path without updating the field.
+2. The path in the header, if bit 11 (language encoding flag) of the general purpose bit flag is set.
+    The path is in UTF-8.
+3. Extra field 0x554e (Xceed Unicode), which holds the path in UTF-16LE.
+    It is converted to WTF-8, which preserves any lone surrogate.
+4. Extra field 0x5a4c (ZipArchive code page),
+    which holds the path encoded in the code page given in the same field.
+    If the field only has the code page, the path in the header is decoded with it instead.
+5. Extra field 0xe57a (ALZip code page), which gives the code page of the path in the header.
+6. Otherwise, the encoding of the path in the header is not specified.
+    It is traditionally IBM code page 437, but often the system code page of the machine that made the archive,
+    so the compressor has to guess the encoding.
+    If it can't, the raw byte sequence (prefixed with C1<sub>16</sub>) is used for each component.
+
+<div class=note>
+  When the name comes from any source other than the last one,
+  the original bytes of a path not in UTF-8 are not preserved.
+  They only reflect how the ZIP container encodes the name,
+  while the name of the file itself is the decoded Unicode string.
+</div>
+
+<h3 id=timestamps-from-zip>Timestamps from ZIP</h3>
+
+A ZIP archive [[APPNOTE]] can carry the same timestamp in multiple places:
+the DOS date and time in the local and central headers,
+and extra fields 0x000a (NTFS), 0x5455 (extended timestamp), 0x5855 (Info-ZIP UNIX type 1) and 0x000d (UNIX)
+[[INFOZIP-EXTRAFLD]].
+A compressor converting a ZIP archive can choose the source of each key as follows,
+where earlier sources are preferred.
+The order prefers more precise sources first, and then more recent specifications for the same precision.
+
+<table class=data>
+<thead>
+<tr>
+  <th>Key</th>
+  <th>Sources</th>
+</tr>
+<tbody>
+<tr>
+  <td>`crtime`</td>
+  <td>0x000a `Ctime`; 0x5455 `CrTime` (local header only)</td>
+</tr>
+<tr>
+  <td>`ctime`</td>
+  <td>-</td>
+</tr>
+<tr>
+  <td>`mtime`</td>
+  <td>0x000a `Mtime`; 0x5455 `ModTime`; 0x5855 or 0x000d `ModTime`; DOS date and time</td>
+</tr>
+<tr>
+  <td>`atime`</td>
+  <td>0x000a `Atime`; 0x5455 `AcTime` (local header only); 0x5855 or 0x000d `AcTime`</td>
+</tr>
+<tr>
+  <td>`arctime`</td>
+  <td>-</td>
+</tr>
+</table>
+
+Each source is encoded as follows:
+
+* 0x000a stores a Windows `FILETIME` |t|, the number of 100 ns intervals since 1601-01-01T00:00:00Z,
+    which is encoded as `125(`|t| &minus; 116444736000000000`)`.
+    A zero value means that the timestamp is absent.
+* 0x5455, 0x5855 and 0x000d store the number of seconds since 1970-01-01T00:00:00Z,
+    which is encoded as an untagged `int`.
+    It is a signed 32-bit integer according to [[INFOZIP-EXTRAFLD]],
+    though some implementations write times after 2038 as unsigned.
+    The central header version of 0x5455 only has `ModTime` even when its flags indicate others,
+    so the local header version is preferred when available.
+* The DOS date and time is a local time in an unknown time zone with the precision of 2 seconds,
+    which is encoded as `[121(`|n|`)]` where 2|n| is the local time as if it were UTC.
+
+When both the DOS date and time and a UTC source are present for `mtime`,
+their difference reveals the time zone offset where the archive was made.
+If the DOS time minus the UTC time differs from 900|k| seconds by less than 2 seconds,
+where |k| is an integer in the range of `aqr-tz-offset`,
+`mtime` can be encoded as `[`|u|`, `|k|`]` where |u| is the encoding of the UTC source.
+Otherwise, e.g. due to a clock error or a daylight saving time transition, the DOS date and time is simply discarded.
+
+If two sources for the same key disagree by more than their quantization intervals,
+a compressor can warn about it, and still uses the preferred source.
+
+<h3 id=labels-from-tar>Labels from tar</h3>
+
+A tar archive [[POSIX-PAX]] made by GNU tar with `--label` starts with a header of type `V` [[GNU-TAR]],
+whose name field holds the volume label and which has no content.
+A compressor converting a tar archive puts the name field of that header,
+up to its first NUL byte, into `archive-label`,
+and does not make an entry of it.
+If there are several such headers, e.g. after archives are concatenated, the last one is used.
+The encoding of the label is not specified by the archive,
+and the compressor can decode it as it decodes entry names of the same archive.
+
+<h3 id=comments-from-zip>Comments from ZIP</h3>
+
+A ZIP archive [[APPNOTE]] stores a comment for each entry in the central header only,
+and a comment for the whole archive in the end of central directory record.
+Both are byte sequences, and an empty comment is no different from the absence of one,
+so the compressor can omit `comment` or `archive-comment` for an empty comment.
+
+A compressor converting a ZIP archive can determine the encoding of each entry comment
+from the following sources, where earlier sources are preferred:
+
+1. Extra field 0x6375 (Info-ZIP Unicode Comment) of version 1 in the central header [[INFOZIP-EXTRAFLD]],
+    whose `ComCRC32` matches the CRC-32 of the comment in the header.
+    The field holds the comment in UTF-8.
+    A field with a mismatching CRC-32 is ignored, as for 0x7075 in [[#entry-names-from-zip]].
+2. The comment in the header, if bit 11 (language encoding flag) of the general purpose bit flag is set.
+    The comment is in UTF-8.
+3. Extra field 0x554e (Xceed Unicode) in the central header, which holds the comment in UTF-16LE.
+    It is converted to WTF-8, which preserves any lone surrogate.
+4. Otherwise, the encoding of the comment is not specified.
+    The compressor can decode it with the encoding guessed for entry names in the same archive.
+    If it can't, the raw byte sequence is used as a `bstr`.
+
+The archive comment has neither the language encoding flag nor an extra field,
+so its encoding is never specified by the archive itself.
+The compressor can decode it as in the last source above, and puts the result into `archive-comment`.
+
+<div class=note>
+  Archive comments are often used for purposes other than human-readable text,
+  e.g. a self-extracting archive may store its configuration there,
+  so decoding one with a guessed encoding can be lossy.
+  A compressor unsure about the encoding can keep the raw byte sequence instead.
+</div>
+
+<h3 id=unix-extras-from-zip>Unix metadata from ZIP</h3>
+
+A ZIP archive [[APPNOTE]] can carry the Unix metadata of an entry in the external file attributes of the central header
+and in extra fields 0x7875 (Info-ZIP UNIX type 3), 0x7855 (Info-ZIP UNIX type 2), 0x756e (ASi UNIX),
+0x5855 (Info-ZIP UNIX type 1) and 0x000d (UNIX) [[INFOZIP-EXTRAFLD]].
+A compressor converting a ZIP archive can choose the source of each key as follows,
+where earlier sources are preferred and sources in the same item have the same precedence.
+
+<table class=data>
+<thead>
+<tr>
+  <th>Key</th>
+  <th>Sources</th>
+</tr>
+<tbody>
+<tr>
+  <td>`unix-mode`</td>
+  <td>External file attributes; 0x756e `Mode`</td>
+</tr>
+<tr>
+  <td>`unix-uid`</td>
+  <td>0x7875 `UID`; 0x7855 `UID` (local header only); 0x756e, 0x5855 (local header only) or 0x000d `UID`</td>
+</tr>
+<tr>
+  <td>`unix-gid`</td>
+  <td>0x7875 `GID`; 0x7855 `GID` (local header only); 0x756e, 0x5855 (local header only) or 0x000d `GID`</td>
+</tr>
+</table>
+
+Each source is encoded as follows:
+
+* The upper 16 bits of the external file attributes hold the Unix `st_mode`
+    if the upper byte of "version made by" is 3 (UNIX).
+    Only its permission bits (`0o7777`) go to `unix-mode`, and its file type bits (`S_IFMT`) are not stored there.
+* 0x7875 of version 1 stores the user and group IDs as little-endian unsigned integers of variable sizes.
+    [[INFOZIP-EXTRAFLD]] specifies that it takes precedence over 0x7855.
+    Other versions are not used as a source.
+* 0x7855, 0x756e, 0x5855 and 0x000d store the user and group IDs as 16-bit unsigned integers.
+    The central header version of 0x7855 is empty and only indicates that the local header version exists,
+    and the central header version of 0x5855 doesn't have the user and group IDs.
+
+If two sources for the same key disagree,
+a compressor can warn about it, and still uses the preferred source.
+
+<h3 id=zip-extras-to-remove>Extra fields not to be preserved</h3>
+
+The following extra fields [[APPNOTE]] [[INFOZIP-EXTRAFLD]] are not put into `zip-extras`,
+because their information is either absorbed into the archive model and other keys,
+or discarded as only meaningful to the ZIP container.
+
+<table class=data>
+<thead>
+<tr>
+  <th>Header ID</th>
+  <th>Name</th>
+  <th>Treatment</th>
+</tr>
+<tbody>
+<tr>
+  <td>0x0001</td>
+  <td>Zip64 extended information</td>
+  <td>Discarded: sizes and offsets</td>
+</tr>
+<tr>
+  <td>0x0007</td>
+  <td>AV Info</td>
+  <td>Discarded: signature</td>
+</tr>
+<tr>
+  <td>0x000a</td>
+  <td>NTFS</td>
+  <td>Absorbed: timestamps ([[#timestamps-from-zip]])</td>
+</tr>
+<tr>
+  <td>0x000d</td>
+  <td>UNIX (PKWARE)</td>
+  <td>Absorbed: timestamps ([[#timestamps-from-zip]]), `unix-uid` and `unix-gid` ([[#unix-extras-from-zip]]), the target of a [=link node=], `link-group` for a hard link, and the device number of a [=special node=]</td>
+</tr>
+<tr>
+  <td>0x0014</td>
+  <td>PKCS#7 Store for X.509 Certificates</td>
+  <td>Discarded: signature</td>
+</tr>
+<tr>
+  <td>0x0015</td>
+  <td>X.509 Certificate ID and Signature for individual file</td>
+  <td>Discarded: signature</td>
+</tr>
+<tr>
+  <td>0x0016</td>
+  <td>X.509 Certificate ID for Central Directory</td>
+  <td>Discarded: signature</td>
+</tr>
+<tr>
+  <td>0x0017</td>
+  <td>Strong Encryption Header</td>
+  <td>Discarded: encryption</td>
+</tr>
+<tr>
+  <td>0x0019</td>
+  <td>PKCS#7 Encryption Recipient Certificate List</td>
+  <td>Discarded: encryption</td>
+</tr>
+<tr>
+  <td>0x0021</td>
+  <td>Policy Decryption Key Record</td>
+  <td>Discarded: encryption</td>
+</tr>
+<tr>
+  <td>0x0022</td>
+  <td>Smartcrypt Key Provider Record</td>
+  <td>Discarded: encryption</td>
+</tr>
+<tr>
+  <td>0x0023</td>
+  <td>Smartcrypt Policy Key Data Record</td>
+  <td>Discarded: encryption</td>
+</tr>
+<tr>
+  <td>0x10c5</td>
+  <td>minizip CMS signature</td>
+  <td>Discarded: signature</td>
+</tr>
+<tr>
+  <td>0x1986</td>
+  <td>Pixar USD header ID</td>
+  <td>Discarded: padding for alignment</td>
+</tr>
+<tr>
+  <td>0x5455</td>
+  <td>Extended timestamp</td>
+  <td>Absorbed: timestamps ([[#timestamps-from-zip]])</td>
+</tr>
+<tr>
+  <td>0x554e</td>
+  <td>Xceed Unicode</td>
+  <td>Absorbed: entry name ([[#entry-names-from-zip]]) and comment ([[#comments-from-zip]])</td>
+</tr>
+<tr>
+  <td>0x5855</td>
+  <td>Info-ZIP UNIX type 1</td>
+  <td>Absorbed: timestamps ([[#timestamps-from-zip]]), `unix-uid` and `unix-gid` ([[#unix-extras-from-zip]])</td>
+</tr>
+<tr>
+  <td>0x5a4c</td>
+  <td>ZipArchive code page</td>
+  <td>Absorbed: entry name ([[#entry-names-from-zip]])</td>
+</tr>
+<tr>
+  <td>0x5a4d</td>
+  <td>ZipArchive offsets array</td>
+  <td>Discarded: offsets</td>
+</tr>
+<tr>
+  <td>0x6375</td>
+  <td>Info-ZIP Unicode Comment</td>
+  <td>Absorbed: comment ([[#comments-from-zip]])</td>
+</tr>
+<tr>
+  <td>0x6c78</td>
+  <td>libarchive "xl"</td>
+  <td>Absorbed: a copy of the central header fields</td>
+</tr>
+<tr>
+  <td>0x7075</td>
+  <td>Info-ZIP Unicode Path</td>
+  <td>Absorbed: entry name ([[#entry-names-from-zip]])</td>
+</tr>
+<tr>
+  <td>0x7855</td>
+  <td>Info-ZIP UNIX type 2</td>
+  <td>Absorbed: `unix-uid` and `unix-gid` ([[#unix-extras-from-zip]])</td>
+</tr>
+<tr>
+  <td>0x7875</td>
+  <td>Info-ZIP UNIX type 3</td>
+  <td>Absorbed: `unix-uid` and `unix-gid` ([[#unix-extras-from-zip]]), for version 1 only</td>
+</tr>
+<tr>
+  <td>0x9901</td>
+  <td>AE-x (WinZip AES)</td>
+  <td>Discarded: encryption</td>
+</tr>
+<tr>
+  <td>0x9903</td>
+  <td>WinZip Reference</td>
+  <td>Discarded: reference to another entry, resolved by conversion</td>
+</tr>
+<tr>
+  <td>0xa11e</td>
+  <td>Data Stream Alignment (Apache Commons Compress)</td>
+  <td>Discarded: padding for alignment</td>
+</tr>
+<tr>
+  <td>0xa220</td>
+  <td>Microsoft Open Packaging Growth Hint</td>
+  <td>Discarded: padding for in-place editing</td>
+</tr>
+<tr>
+  <td>0xcafe</td>
+  <td>Java JAR marker</td>
+  <td>Discarded: information about the ZIP file itself</td>
+</tr>
+<tr>
+  <td>0xcdcd</td>
+  <td>minizip Central Directory</td>
+  <td>Discarded: encryption and signature of the central directory</td>
+</tr>
+<tr>
+  <td>0xd935</td>
+  <td>Android ZIP Alignment</td>
+  <td>Discarded: padding for alignment</td>
+</tr>
+<tr>
+  <td>0xe57a</td>
+  <td>ALZip code page</td>
+  <td>Absorbed: entry name ([[#entry-names-from-zip]]), if decoded with that code page</td>
+</tr>
+</table>
+
+<div class=note>
+  Some extra fields are preserved only in particular cases.
+  The local and central header versions are considered separately.
+
+    * 0x756e (ASi UNIX) is absorbed like 0x000d:
+        the permission bits of its mode go to `unix-mode`, the user and group IDs go to `unix-uid` and `unix-gid`,
+        and the symbolic link target goes to a [=link node=].
+        Its device number, however, is a raw `st_rdev` value whose bit layout differs among platforms,
+        and can't be split into the major and minor numbers of a [=special node=].
+        A device file is therefore converted to an empty [=file node=] with the original extra field preserved.
+    * 0x4b46 (FWKCS MD5) and 0x1a51 (minizip hash) hold digests of the uncompressed content.
+        They are only preserved when they match the actual content.
+</div>
+
+
+<pre class=biblio>
+{
+  "AQUEOUS": {
+    "title": "Aqueous Archive Format",
+    "href": "../index.html",
+    "status": "ED"
+  },
+  "APPNOTE": {
+    "title": ".ZIP File Format Specification",
+    "publisher": "PKWARE Inc.",
+    "status": "Version 6.3.10",
+    "href": "https://pkware.cachefly.net/webdocs/casestudies/APPNOTE.TXT"
+  },
+  "CBOR-NOTABLE-TAGS": {
+    "title": "Notable CBOR Tags",
+    "authors": ["Carsten Bormann"],
+    "status": "Internet-Draft",
+    "publisher": "IETF",
+    "href": "https://datatracker.ietf.org/doc/draft-bormann-cbor-notable-tags/"
+  },
+  "GNU-TAR": {
+    "title": "GNU tar: Basic Tar Format",
+    "publisher": "Free Software Foundation",
+    "href": "https://www.gnu.org/software/tar/manual/html_node/Standard.html"
+  },
+  "INFOZIP-EXTRAFLD": {
+    "title": "Info-ZIP Extra Field Descriptions (proginfo/extrafld.txt in UnZip 6.0)",
+    "publisher": "Info-ZIP",
+    "href": "https://infozip.sourceforge.net/"
+  },
+  "POSIX-PAX": {
+    "title": "pax - portable archive interchange",
+    "publisher": "IEEE and The Open Group",
+    "status": "IEEE Std 1003.1-2017",
+    "href": "https://pubs.opengroup.org/onlinepubs/9699919799/utilities/pax.html"
+  }
+}
+</pre>

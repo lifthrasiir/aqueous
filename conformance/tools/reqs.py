@@ -37,8 +37,9 @@ PARTS = {
     "O": ("overlays", "import-block-types"),
     "E": ("encrypted-archive",),
     "R": ("integrity", "mirror-block", "mirrored-archives", "recovery-sets", "repair", "salvage"),  # recovery.bs
-    "A": ("extensible-metadata",),
-    "X": ("extraction",),
+    "A": ("extensible-metadata",  # and optional-metadata.bs:
+          "members", "timestamps", "comments", "xattrs", "windows-extras", "unix-extras", "macos-extras", "zip-extras"),
+    "X": ("extraction", "metadata-extraction"),
     "G": ("conformance",),
 }
 PART_OF = {section: letter for letter, sections in PARTS.items() for section in sections}

@@ -1,7 +1,7 @@
 # Aqueous `aqr-zip-extras` 설계
 
 ZIP을 Aqueous로 변환할 때 ZIP extra field를 어떻게 다룰지 정한 근거 문서: 어떤 것을 모델로 흡수하고, 어떤 것을 금지하며,
-어떤 것을 `zip-extras`에 그대로 남길지. 구조와 규칙, 흡수(M)와 폐기(X)한 ID의 표는 `spec/index.bs`에 반영했다
+어떤 것을 `zip-extras`에 그대로 남길지. 구조와 규칙, 흡수(M)와 폐기(X)한 ID의 표는 `spec/optional-metadata.bs`에 반영했다
 (§`zip-extras`, §Extra fields not to be preserved, §Entry names from ZIP, §Timestamps from ZIP, §Comments from ZIP,
 §Unix metadata from ZIP). 이 문서에는 명세에 없는 근거와 O/D 항목의 판단, 아직 안 한 것만 남겼다. 끝낸 일의 경과는 git
 이력에 있다.

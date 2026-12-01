@@ -9,7 +9,8 @@ recompressors' code; native decoding is an optimization picked by hash.
 - `spec/index.bs` — the format specification (Bikeshed; `make -C spec`, figures `figures/*.pik`
   with their SVGs committed). Normative: where a document disagrees, the spec is newer. The
   documents extending it are `spec/NAME.bs` (built as `NAME/index.html`, linking to the core's
-  terms through `spec/anchors.py`): `recovery.bs` (mirror blocks, recovery sets, repair).
+  terms through `spec/anchors.py`): `recovery.bs` (mirror blocks, recovery sets, repair) and
+  `optional-metadata.bs` (timestamps, comments, platform metadata, conversion from ZIP).
 - `docs/crates.md` — what each crate holds, the self-extracting programs, Windows builds and the
   release, notes by codec. Read the section of the crate you change.
 - `docs/modules.md` — the rules for code that a Wasm module links (building, threads, memory

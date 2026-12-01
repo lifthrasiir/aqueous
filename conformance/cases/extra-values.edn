@@ -1,7 +1,7 @@
 # Members of an entry extra of every kind, kept as they are, extension keys too.
 {
   "title": "An entry extra of every group",
-  "spec": ["#A5", "#A9", "#A11", "#A13", "#A14", "#A16", "#A17", "#A18", "#A19", "#A21", "#A30"],
+  "spec": ["#A5", "#A9", "#A11", "#A13", "#A14", "#A16", "#A17", "#A18", "#A19", "#A21", "#A30", "#A50"],
   "level": 0,
   "archive": {
     "header_magic": "HEADER_MAGIC",
