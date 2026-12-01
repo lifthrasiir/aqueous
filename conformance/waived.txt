@@ -5,6 +5,7 @@ K4 the notation's rule for fields of [*], which every structure read follows: no
 K5 the notation's rule for fields of If, which every structure read follows: no case of its own
 S43 an lg_work_factor over a limit of the implementation: the limit is its own
 A48 which of zip-extras and the rest a consumer believes: interpreting keeps both as they are
+A51 how a recognized member is read: beyond the archive value, which carries it as it is (A52, A53 are tested)
 C10 FOOTER_TYPE as a block: its shortest leb128 is FOOTER_MAGIC itself, so such a block is a footer (as fail-locate-stray-footer)
 C47 a critical type read as a block of its kind: what every case reads, with C5 (unsupported-critical) for a type not implemented
 O17-O23 reading a base from a file system and applying in place: outside interpreting, for a suite of extraction

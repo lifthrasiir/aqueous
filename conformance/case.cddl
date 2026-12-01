@@ -55,8 +55,9 @@ aqr-case = {
 ; exceeds a limit the archive declares.
 ;
 ; `partial` is the result of a decompressor that doesn't read what is at fault, which no part of
-; the archive value depends on (a block no file refers to, a module block no formula applies): it
-; need not detect a failure there (spec, "Partial access"), and either result conforms.
+; the archive value depends on (a block no file refers to, a module block no formula applies), or
+; that doesn't recognize the key of the extensible metadata at fault (#A53), whose member it carries
+; as it is: it need not detect a failure there (spec, "Partial access"), and either result conforms.
 failure = "invalid" / "unsupported" / "decryption" / "base" / "resource"
 
 known-hash = bstr .size 32  ; SHA-512/256 (#registered-blocks)

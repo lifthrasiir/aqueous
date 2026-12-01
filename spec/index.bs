@@ -298,7 +298,9 @@ The result of [=interpret an archive|interpreting an archive=] is either an [=ar
 which is one of the following:
 
 * An <dfn>invalid archive</dfn> failure occurs when the input violates any requirement of this specification.
-    It is a property of the input alone, and all conforming decompressors agree on it.
+    It is a property of the input alone, and all conforming decompressors agree on it,
+    except that a decompressor isn't required to detect it in a part it doesn't read ([[#partial-access]])
+    or in a member of the extensible metadata it doesn't recognize ([[#extensible-metadata]]).
 * A <dfn>resource failure</dfn> occurs when the evaluation exceeds a declared or implementation-defined limit.
     It is not a property of the input, and conforming decompressors MAY disagree on it.
 * A <dfn>decryption failure</dfn> occurs when an [[#encrypted-archive|encrypted archive]] can't be decrypted
@@ -1853,11 +1855,23 @@ aqr-name = (tstr .ne "") / #6.273(bstr .ne '') / (bstr .ne '')  ; Not empty
 <a class=req id=A2 href=#A2 title="well-formed CBOR">A2</a><a class=req id=A3 href=#A3 title="no bytes after it">A3</a><a class=req id=A4 href=#A4 title="no duplicate keys">A4</a>It MUST be a single well-formed CBOR data item [[!RFC8949]] without any following bytes,
 and no map in it can have duplicate keys.
 <a class=req id=A6 href=#A6 title="entry-extras: an array of extras or null">A6</a><a class=req id=A7 href=#A7 title="segment-status: true or a map of files and bytes">A7</a><a class=req id=A8 href=#A8 title="journal: a map of uint to aqr-text">A8</a><a class=req id=A10 href=#A10 title="link-group: an int">A10</a><a class=req id=A12 href=#A12 title="forks: a map of aqr-name to [offset, output, size]">A12</a>The value of every key defined by this specification MUST match its definition.
-<a class=req id=A49 href=#A49>A49</a>So MUST the value of every key registered by another document ([[#metadata-keys-registry]]) match its definition there.
 <a class=req id=A20 href=#A20>A20</a>If [=meta/extensible_metadata_size=] is 0, the extensible metadata is an empty map `{}`.
 
-Issue: A decompressor has to know the definitions of the registered keys to tell every [=invalid archive=] failure.
-The core may instead carry a registered key as any other member of an extra, leaving its validity to the document defining it.
+The member of a key registered by another document ([[#metadata-keys-registry]]) is carried as any other member of an extra
+([[#segment-interpretation]]), and only that document gives it a meaning:
+
+* <a class=req id=A51 href=#A51>A51</a>A decompressor that recognizes the key MUST interpret the member only as that document defines it.
+* <a class=req id=A52 href=#A52>A52</a>Such a decompressor MUST return an [=invalid archive=] failure if its value doesn't match the definition there.
+* <a class=req id=A53 href=#A53>A53</a>A decompressor that doesn't recognize the key carries the member as it is, as it does an [=extension key=],
+    and isn't required to detect such a failure.
+
+<div class=note>
+  Whether an archive with a member not matching its definition is an [=invalid archive=] failure
+  thus depends on whether the decompressor recognizes the key, as with a part of an archive a decompressor doesn't read
+  ([[#partial-access]]), and either result conforms.
+  A member still has at most one meaning: a decompressor never reads it otherwise than as defined,
+  so that a decompressor recognizing more keys fails on more archives but never reads one differently.
+</div>
 
 An `aqr-text` is a Unicode string, a WTF-8 [[!WTF-8]] string with lone surrogates, or a byte sequence in an unknown encoding.
 <a class=req id=A31 href=#A31 title="a tstr where it can be">A31</a>An `aqr-text` MUST be a `tstr` if it can be represented as one,

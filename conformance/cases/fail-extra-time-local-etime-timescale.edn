@@ -1,7 +1,7 @@
 # The timescale of a local extended time is 0 (UTC) if given: 1 is not.
 {
   "title": "A local extended time of another timescale",
-  "spec": ["#A28"],
+  "spec": ["#A28", "#A52", "#A53"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [
@@ -15,5 +15,6 @@
     ],
     "footer_magic": "FOOTER_MAGIC",
   },
+  "partial": {"root": {"children": {"a": {"content": 'x', "extra": {-3: [1001({1: 1697724754, -1: 1, -14: [0.5, 0.5]})]}}}}},
   "interpreted": "invalid",
 }

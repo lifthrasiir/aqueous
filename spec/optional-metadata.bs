@@ -65,8 +65,8 @@ $$aqr-entry-extra-member //= (
 )
 </pre>
 
-<a class=req id=A5 href=#A5 title="archive-comment, archive-label, comment: an aqr-text">A5</a><a class=req id=A9 href=#A9 title="crtime, ctime, mtime, atime, arctime: an aqr-time">A9</a><a class=req id=A11 href=#A11 title="xattrs: a map of aqr-name to bstr">A11</a><a class=req id=A13 href=#A13 title="win-link-type: 0, 1 or 2">A13</a><a class=req id=A14 href=#A14 title="win-attrs: a uint">A14</a><a class=req id=A15 href=#A15 title="unix-mode: a uint up to 4095">A15</a><a class=req id=A16 href=#A16 title="unix-uid, unix-gid: a uint">A16</a><a class=req id=A17 href=#A17 title="unix-uname, unix-gname: an aqr-text">A17</a><a class=req id=A18 href=#A18 title="mac-flags: a uint">A18</a><a class=req id=A19 href=#A19 title="zip-extras: keys of -65536..65535, values of 0..65531 bytes">A19</a>The value of every key defined by this specification MUST match its definition,
-which a decompressor implementing [[AQUEOUS]] also checks
+<a class=req id=A5 href=#A5 title="archive-comment, archive-label, comment: an aqr-text">A5</a><a class=req id=A9 href=#A9 title="crtime, ctime, mtime, atime, arctime: an aqr-time">A9</a><a class=req id=A11 href=#A11 title="xattrs: a map of aqr-name to bstr">A11</a><a class=req id=A13 href=#A13 title="win-link-type: 0, 1 or 2">A13</a><a class=req id=A14 href=#A14 title="win-attrs: a uint">A14</a><a class=req id=A15 href=#A15 title="unix-mode: a uint up to 4095">A15</a><a class=req id=A16 href=#A16 title="unix-uid, unix-gid: a uint">A16</a><a class=req id=A17 href=#A17 title="unix-uname, unix-gname: an aqr-text">A17</a><a class=req id=A18 href=#A18 title="mac-flags: a uint">A18</a><a class=req id=A19 href=#A19 title="zip-extras: keys of -65536..65535, values of 0..65531 bytes">A19</a>The value of every key defined by this specification MUST match its definition.
+A decompressor recognizing a key fails on a value that doesn't, and one not recognizing it carries the member as it is
 (<a href="../index.html#extensible-metadata">Extensible metadata</a>).
 
 <h2 id=timestamps>Timestamps</h2>

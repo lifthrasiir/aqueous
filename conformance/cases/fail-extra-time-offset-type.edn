@@ -1,7 +1,7 @@
 # The offset of a time is an integer.
 {
   "title": "A time zone offset of text",
-  "spec": ["#A25"],
+  "spec": ["#A25", "#A52", "#A53"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [
@@ -15,5 +15,6 @@
     ],
     "footer_magic": "FOOTER_MAGIC",
   },
+  "partial": {"root": {"children": {"a": {"content": 'x', "extra": {-3: [1697724754, "+09:00"]}}}}},
   "interpreted": "invalid",
 }

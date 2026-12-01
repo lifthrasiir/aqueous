@@ -1,7 +1,7 @@
 # win-attrs holds the listed bits; 0x10 (DIRECTORY) is the archive model's.
 {
   "title": "A Windows attribute outside the list",
-  "spec": ["#A43"],
+  "spec": ["#A43", "#A52", "#A53"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [
@@ -15,5 +15,6 @@
     ],
     "footer_magic": "FOOTER_MAGIC",
   },
+  "partial": {"root": {"children": {"a": {"content": 'x', "extra": {-61: 0x10}}}}},
   "interpreted": "invalid",
 }

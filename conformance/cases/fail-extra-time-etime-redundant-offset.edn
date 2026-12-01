@@ -1,7 +1,7 @@
 # A numeric hint equal to an offset is the same zone: [T, 36] is the time.
 {
   "title": "An extended time that a time with offset represents",
-  "spec": ["#A29"],
+  "spec": ["#A29", "#A52", "#A53"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [
@@ -15,5 +15,6 @@
     ],
     "footer_magic": "FOOTER_MAGIC",
   },
+  "partial": {"root": {"children": {"a": {"content": 'x', "extra": {-3: 1001({1: 1697724754, -14: 1, -10: "+09:00"})}}}}},
   "interpreted": "invalid",
 }

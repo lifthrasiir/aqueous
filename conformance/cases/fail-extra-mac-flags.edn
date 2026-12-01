@@ -1,7 +1,7 @@
 # mac-flags is unsigned.
 {
   "title": "macOS flags of text",
-  "spec": ["#A18"],
+  "spec": ["#A18", "#A52", "#A53"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [
@@ -15,5 +15,6 @@
     ],
     "footer_magic": "FOOTER_MAGIC",
   },
+  "partial": {"root": {"children": {"a": {"content": 'x', "extra": {-80: "uchg"}}}}},
   "interpreted": "invalid",
 }

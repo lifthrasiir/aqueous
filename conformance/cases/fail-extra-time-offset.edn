@@ -1,7 +1,7 @@
 # A time zone offset is in -48..56 (15 minutes each).
 {
   "title": "A time zone offset out of range",
-  "spec": ["#A25"],
+  "spec": ["#A25", "#A52", "#A53"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [
@@ -15,5 +15,6 @@
     ],
     "footer_magic": "FOOTER_MAGIC",
   },
+  "partial": {"root": {"children": {"a": {"content": 'x', "extra": {-3: [1700000000, 57]}}}}},
   "interpreted": "invalid",
 }

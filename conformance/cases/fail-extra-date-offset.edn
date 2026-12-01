@@ -1,7 +1,7 @@
 # A date (tag 100) is a base time but no instant: it takes no time zone offset.
 {
   "title": "A date with a time zone offset",
-  "spec": ["#A24"],
+  "spec": ["#A24", "#A52", "#A53"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [
@@ -15,5 +15,6 @@
     ],
     "footer_magic": "FOOTER_MAGIC",
   },
+  "partial": {"root": {"children": {"a": {"content": 'x', "extra": {-3: [100(19675), 36]}}}}},
   "interpreted": "invalid",
 }

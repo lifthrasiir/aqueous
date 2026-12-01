@@ -1,7 +1,7 @@
 # zip-extras is a map.
 {
   "title": "ZIP extra fields of an array",
-  "spec": ["#A19"],
+  "spec": ["#A19", "#A52", "#A53"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [
@@ -15,5 +15,6 @@
     ],
     "footer_magic": "FOOTER_MAGIC",
   },
+  "partial": {"root": {"children": {"a": {"content": 'x', "extra": {-100: [h'01']}}}}},
   "interpreted": "invalid",
 }

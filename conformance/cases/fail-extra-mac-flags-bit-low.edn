@@ -1,7 +1,7 @@
 # mac-flags: 0x20 (UF_COMPRESSED-like) tells how the file is stored, and is not listed.
 {
   "title": "A macOS flag of storage",
-  "spec": ["#A46"],
+  "spec": ["#A46", "#A52", "#A53"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [
@@ -15,5 +15,6 @@
     ],
     "footer_magic": "FOOTER_MAGIC",
   },
+  "partial": {"root": {"children": {"a": {"content": 'x', "extra": {-80: 0x20}}}}},
   "interpreted": "invalid",
 }
