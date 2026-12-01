@@ -279,9 +279,13 @@ fn rebuild(m: &mut Mem, st: &Stream, how: How) {
         let hi = if s1 < k { st.segs[s1].pos as usize } else { n };
         (lo as u64, hi.saturating_add(crate::AHEAD).min(n) as u64)
     };
+    // where the data held starts (the tasks start from the data they read of it, and what is
+    // taken before it)
+    let mut held_at = 0;
     if let How::Pulled(_) = how {
         // the writer, the data held
         m.take(crate::writer_room(st.largest as usize, st.blocks as usize, st.trailing as usize) as u64);
+        held_at = m.top;
         m.take(crate::pull_room(n, k, |i| st.segs[i].pos as usize, batch) as u64);
     }
     m.take(wasm::SCOPE);
@@ -308,12 +312,16 @@ fn rebuild(m: &mut Mem, st: &Stream, how: How) {
             }
         };
         if threads > 1 {
-            // each segment a task: its tokens, and its decoder or its result (the tokens in 5
+            // each segment a task, from the regions it is given, which end where the data it
+            // reads does (`Pending`): its tokens, and its decoder or its result (the tokens in 5
             // bytes each); the tasks' handles, the pending tokens (the first time), a result at a
             // time as it is taken
             let tasks = segs
                 .iter()
-                .map(|s| m.task(block(wasm::TOKEN * s.count) + decoder(st, s, off, len).max(block(9 + 5 * s.count))))
+                .map(|s| {
+                    let own = block(wasm::TOKEN * s.count) + decoder(st, s, off, len).max(block(9 + 5 * s.count));
+                    Mem::task_at(held_at + len, own)
+                })
                 .collect();
             let t = m.top;
             m.take(segs.len() as u64);

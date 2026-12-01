@@ -294,7 +294,7 @@ pub static KNOWN: &[Known] = &[
     Known {
         name: "flate-set",
         version: 5,
-        sha512_256: hex("9e643ba0358c391d32909c29e84dbf30a7c73c6b48bd08136ae1a6f8db60f178"),
+        sha512_256: hex("963c93fb67d09eedae0db8bc9f4c76abfc21c1ff3709f747693904a18e478c2f"),
         block: include_bytes!("../wasm/flate-set.block"),
     },
     Known {

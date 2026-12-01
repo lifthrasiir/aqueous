@@ -86,6 +86,14 @@ pub struct Priors {
     pub n: Vec<u8>,
 }
 
+// SAFETY: its vectors, of no pointers
+unsafe impl aqr_api::region::Region for Priors {
+    fn indirect(&self, r: &mut aqr_api::region::Regions) {
+        r.of(&self.p1);
+        r.of(&self.n);
+    }
+}
+
 /// Adaptive probability per context.
 #[derive(Clone)]
 struct Model {

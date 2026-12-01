@@ -219,6 +219,26 @@ pub struct ModelData<'a> {
     pub coding: Coding<'a>,
 }
 
+// SAFETY: its rules, and the coding's
+unsafe impl aqr_api::region::Region for ModelData<'_> {
+    fn indirect(&self, r: &mut aqr_api::region::Regions) {
+        r.of(self.rules);
+        self.coding.indirect(r);
+    }
+}
+
+// SAFETY: the models or the priors, which it points to
+unsafe impl aqr_api::region::Region for Coding<'_> {
+    fn indirect(&self, r: &mut aqr_api::region::Regions) {
+        match self {
+            Coding::Static(m) => r.of(*m),
+            Coding::Adaptive(p) => r.of(*p),
+        }
+    }
+}
+
+aqr_api::flat!(Rule, code::Model);
+
 /// A segment to decode, as [`rebuild`] reads it: its tokens appended (of `data`, as `range` has
 /// them) by [`segment`], which gives the position after them.
 struct Job<'a> {
@@ -2276,6 +2296,106 @@ struct Seg<'a> {
     cp: Option<Checkpoint>,
 }
 
+/// What decodes the segments of a record ([`rebuild`]): where they are, what the tokens are
+/// coded with.
+struct Decoder<'a> {
+    segs: &'a [Seg<'a>],
+    skips: &'a [(usize, usize)],
+    n: usize,
+    rule: Rule,
+    models: Option<&'a [code::Model; FIELDS]>,
+    priors: Option<&'a Priors>,
+    zlib: Option<zlib::Params>,
+    exact: bool,
+}
+
+impl Decoder<'_> {
+    /// Segment `i` decoded of `data`, the data from position `off` on (its positions so many
+    /// less), its tokens appended to `out`: where it ends.
+    fn decode_into(&self, i: usize, data: &[u8], off: usize, out: &mut Vec<Token>) -> Result<usize> {
+        let Seg { first, count, misses, pos, body, cp } = self.segs[i];
+        let end = self.segs.get(i + 1).map_or(self.n, |s| s.pos);
+        let range =
+            Range { first, count, pos: pos.checked_sub(off).ok_or(Error::Corrupt)?, end: end - off, skips: self.skips };
+        let cp = match cp {
+            Some(cp) => Some(cp.shifted(off).ok_or(Error::Corrupt)?),
+            None => None,
+        };
+        let job = Job {
+            data,
+            rule: self.rule,
+            range: &range,
+            body,
+            misses,
+            models: self.models,
+            priors: self.priors,
+            zlib: self.zlib,
+            cp,
+            first: i == 0,
+            exact: self.exact,
+        };
+        Ok(segment(&job, out)? + off)
+    }
+}
+
+// SAFETY: what it points to besides the segments, which [`Batch`] tells (their bodies, those of
+// a batch alone)
+unsafe impl aqr_api::region::Region for Decoder<'_> {
+    fn indirect(&self, r: &mut aqr_api::region::Regions) {
+        r.of(self.skips);
+        self.models.indirect(r);
+        self.priors.indirect(r);
+    }
+}
+
+/// What the tasks of a batch of segments `s0..s1` read ([`rebuild`] on WebAssembly): the
+/// decoder, the segments (their bodies of the batch) and the data from `lo` to `hi`, of which the
+/// data position `off` is the first.
+#[cfg(target_family = "wasm")]
+struct Pending<'a> {
+    dec: &'a Decoder<'a>,
+    data: &'a [u8],
+    off: usize,
+    s0: usize,
+    s1: usize,
+    lo: usize,
+    hi: usize,
+}
+
+#[cfg(target_family = "wasm")]
+impl Pending<'_> {
+    /// The result of segment `s0 + j`: a byte, 0, its end (8 bytes) and its tokens (5 bytes each); or 1.
+    fn task(&self, j: usize) -> Vec<u8> {
+        let mut t = Vec::with_capacity(self.dec.segs[self.s0 + j].count);
+        match self.dec.decode_into(self.s0 + j, self.data, self.off, &mut t) {
+            Ok(p) => {
+                let mut b = Vec::with_capacity(9 + 5 * t.len());
+                b.push(0);
+                b.extend_from_slice(&(p as u64).to_le_bytes());
+                t.iter().for_each(|t| b.extend_from_slice(&deflate::token_bytes(*t)));
+                b
+            }
+            Err(_) => vec![1],
+        }
+    }
+}
+
+// SAFETY: the decoder, the segments' own bytes and bodies of the batch, and the data it reads
+#[cfg(target_family = "wasm")]
+unsafe impl aqr_api::region::Region for Pending<'_> {
+    fn indirect(&self, r: &mut aqr_api::region::Regions) {
+        r.of(self.dec);
+        let segs = self.dec.segs;
+        r.add(segs.as_ptr() as *const u8, core::mem::size_of_val(segs));
+        for s in &segs[self.s0..self.s1] {
+            r.of(s.body);
+        }
+        // (the data the tasks read, within what there is)
+        let hi = self.hi.min(self.data.len());
+        r.add(self.data[self.lo.min(hi)..].as_ptr(), hi - self.lo.min(hi));
+    }
+}
+
 /// Where [`reconstruct_into`] gives the stream it rebuilds, a piece at a time.
 type Pieces<'a> = &'a mut dyn FnMut(&[u8]);
 
@@ -2394,32 +2514,8 @@ fn rebuild(
         return Err(Error::Corrupt);
     }
 
-    // segment `i` decoded of `data`, the data from position `off` on (its positions so many
-    // less), its tokens appended to `out`: where it ends
-    let decode_into = |i: usize, data: &[u8], off: usize, out: &mut Vec<Token>| -> Result<usize> {
-        let Seg { first, count, misses, pos, body, cp } = segs[i];
-        let end = segs.get(i + 1).map_or(n, |s| s.pos);
-        let range =
-            Range { first, count, pos: pos.checked_sub(off).ok_or(Error::Corrupt)?, end: end - off, skips: &skips };
-        let cp = match cp {
-            Some(cp) => Some(cp.shifted(off).ok_or(Error::Corrupt)?),
-            None => None,
-        };
-        let job = Job {
-            data,
-            rule,
-            range: &range,
-            body,
-            misses,
-            models: models.as_ref(),
-            priors,
-            zlib,
-            cp,
-            first: i == 0,
-            exact,
-        };
-        Ok(segment(&job, out)? + off)
-    };
+    let dec = Decoder { segs: &segs, skips: &skips, n, rule, models: models.as_ref(), priors, zlib, exact };
+    let decode_into = |i: usize, data: &[u8], off: usize, out: &mut Vec<Token>| dec.decode_into(i, data, off, out);
     #[cfg(not(target_family = "wasm"))]
     let decode = |i: usize, data: &[u8], off: usize| -> Result<(Vec<Token>, usize)> {
         let mut out = Vec::with_capacity(segs[i].count);
@@ -2466,6 +2562,13 @@ fn rebuild(
     };
     #[cfg(target_family = "wasm")]
     let decode_batch = |s0: usize, _: &[u8], _: usize| s0;
+    // the data the batch from segment `s0` reads: from before its first segment to after its
+    // last one (see BACK)
+    let reads = |s0: usize| {
+        let s1 = (s0 + batch).min(segs.len());
+        let lo = segs[s0].pos.saturating_sub(BACK) / ALIGN * ALIGN;
+        (lo, segs.get(s1).map_or(n, |s| s.pos).saturating_add(AHEAD).min(n))
+    };
     // the batch from segment `s0` decoded (of `data`, from position `off` on) into the
     // pending tokens (reserved for the most at once at the first, once its tasks are spawned):
     // its segments as tasks, each giving its end and its tokens, 5 bytes each; or one after
@@ -2487,19 +2590,9 @@ fn rebuild(
             }
             return Ok((s1, end));
         }
-        let task = |j: usize| {
-            let mut t = Vec::with_capacity(segs[s0 + j].count);
-            match decode_into(s0 + j, data, off, &mut t) {
-                Ok(p) => {
-                    let mut b = Vec::with_capacity(9 + 5 * t.len());
-                    b.push(0);
-                    b.extend_from_slice(&(p as u64).to_le_bytes());
-                    t.iter().for_each(|t| b.extend_from_slice(&deflate::token_bytes(*t)));
-                    b
-                }
-                Err(_) => vec![1],
-            }
-        };
+        // (the data the batch reads alone, see `reads`)
+        let (lo, hi) = reads(s0);
+        let q = Pending { dec: &dec, data, off, s0, s1, lo: lo.saturating_sub(off), hi: hi.saturating_sub(off) };
         let pend = std::cell::RefCell::new(pending);
         let reserve = || {
             let mut p = pend.borrow_mut();
@@ -2507,7 +2600,7 @@ fn rebuild(
                 p.reserve_exact(round);
             }
         };
-        aqr_common::pool::par_each_apart(s1 - s0, threads, 1, task, reserve, |j, b| {
+        aqr_common::pool::par_each_apart_with(s1 - s0, threads, 1, &q, Pending::task, reserve, |j, b| {
             let (&[0], rest) = b.split_at_checked(1).ok_or(Error::Corrupt)? else {
                 return Err(Error::Corrupt);
             };
@@ -2520,13 +2613,6 @@ fn rebuild(
             Ok(())
         })?;
         Ok((s1, end))
-    };
-    // the data the batch from segment `s0` reads: from before its first segment to after its
-    // last one (see BACK)
-    let reads = |s0: usize| {
-        let s1 = (s0 + batch).min(segs.len());
-        let lo = segs[s0].pos.saturating_sub(BACK) / ALIGN * ALIGN;
-        (lo, segs.get(s1).map_or(n, |s| s.pos).saturating_add(AHEAD).min(n))
     };
     let whole = match &src {
         Source::Whole(d) => Some(*d),

@@ -322,10 +322,11 @@ pub(crate) const LARGE: usize = 2 << 20;
 /// fill the threads a large one leaves idle. On WebAssembly they run as tasks
 /// (`aqr_common::pool::par_map_apart`): those of at least [`LARGE`] a task each, the others
 /// together, a task for each [`LARGE`] of them or so (a task costs an instance).
-fn par_jobs<R: Send + aqr_common::wire::Wire>(
+fn par_jobs<D: aqr_api::region::Region + Sync, R: Send + aqr_common::wire::Wire>(
     sizes: &[usize],
     threads: usize,
-    f: impl Fn(usize, usize) -> R + Sync,
+    data: &D,
+    f: fn(&D, usize, usize) -> R,
 ) -> Vec<R> {
     // (the largest first natively; on WebAssembly no sort, whose code is large in the module)
     let large = |i: &usize| sizes[*i] >= LARGE;
@@ -333,7 +334,6 @@ fn par_jobs<R: Send + aqr_common::wire::Wire>(
     if !cfg!(target_family = "wasm") {
         order.sort_by_key(|&i| std::cmp::Reverse(sizes[i]));
     }
-    let per = |i: usize| if sizes[i] >= LARGE { threads } else { 1 };
     let mut groups = Vec::new();
     let mut k = 0;
     while k < order.len() {
@@ -345,14 +345,51 @@ fn par_jobs<R: Send + aqr_common::wire::Wire>(
         }
         groups.push(start..k);
     }
-    let done = aqr_common::pool::par_map_apart(groups.len(), threads, |g| {
-        order[groups[g].clone()].iter().map(|&i| f(i, per(i))).collect::<Vec<R>>()
+    let jobs = Jobs { data, f, sizes, order: &order, groups: &groups, threads };
+    let done = aqr_common::pool::par_map_apart_with(groups.len(), threads, &jobs, |j, g| {
+        let per = |i: usize| if j.sizes[i] >= LARGE { j.threads } else { 1 };
+        j.order[j.groups[g].clone()].iter().map(|&i| (j.f)(j.data, i, per(i))).collect::<Vec<R>>()
     });
     let mut out: Vec<Option<R>> = (0..sizes.len()).map(|_| None).collect();
     for (&i, r) in order.iter().zip(done.into_iter().flatten()) {
         out[i] = Some(r);
     }
     out.into_iter().map(Option::unwrap).collect()
+}
+
+/// What a task of [`par_jobs`] reads: the data of the jobs and the function of it, the sizes, the
+/// order of the jobs, the groups of it and the threads.
+struct Jobs<'a, D, R> {
+    data: &'a D,
+    f: fn(&D, usize, usize) -> R,
+    sizes: &'a [usize],
+    order: &'a [usize],
+    groups: &'a [std::ops::Range<usize>],
+    threads: usize,
+}
+
+// SAFETY: its data and slices of no pointers (the function is no pointer into the memory)
+unsafe impl<D: aqr_api::region::Region, R> aqr_api::region::Region for Jobs<'_, D, R> {
+    fn indirect(&self, r: &mut aqr_api::region::Regions) {
+        r.of(self.data);
+        r.of(self.sizes);
+        r.of(self.order);
+        r.of(self.groups);
+    }
+}
+
+/// What a task of [`decode`] reads: the streams' data, records and lengths, and the model data.
+struct Rebuild<'a> {
+    items: &'a [Item<'a>],
+    model: ModelData<'a>,
+}
+
+// SAFETY: its slices of what they point to, and the model data
+unsafe impl aqr_api::region::Region for Rebuild<'_> {
+    fn indirect(&self, r: &mut aqr_api::region::Regions) {
+        r.of(self.items);
+        self.model.indirect(r);
+    }
 }
 
 /// [`crate::reconstruct_sized`], called once in the code (the module's tasks and the module
@@ -389,12 +426,13 @@ pub fn decode(params: &[u8], resources: &[&[u8]], inputs: &[&[u8]], len: u64, th
         ModelData { rules: &rules, coding: Coding::Static(&models) }
     };
     let sizes: Vec<usize> = items.iter().map(|i| i.0.len()).collect();
-    // (each stream of the length the index gives, but no more than its data and record could
-    // make, a token of 6 bytes at most taking one of data at least, for a corrupt length)
-    let cap = |i: usize| items[i].2.min(8 * (sizes[i] + items[i].1.len()) + 64);
     // (which failure it was is not kept: less code in the module's tasks)
-    let mut streams = par_jobs(&sizes, threads, |i, per| {
-        rebuild(items[i].0, items[i].1, model, per, cap(i)).ok().filter(|s| s.len() == items[i].2)
+    let mut streams = par_jobs(&sizes, threads, &Rebuild { items: &items, model }, |q, i, per| {
+        let (data, record, len) = q.items[i];
+        // (each stream of the length the index gives, but no more than its data and record could
+        // make, a token of 6 bytes at most taking one of data at least, for a corrupt length)
+        let cap = len.min(8 * (data.len() + record.len()) + 64);
+        rebuild(data, record, q.model, per, cap).ok().filter(|s| s.len() == len)
     })
     .into_iter()
     .collect::<Option<Vec<Vec<u8>>>>()
@@ -671,12 +709,13 @@ fn set_part(params_len: u64, resources: [u64; 2], inputs: [u64; 3], size: u64) -
         let m = model.data();
         // each group of streams a task, giving their streams one after another (a byte first, 0
         // where they were all rebuilt), written in turn
-        let task = |g: usize| run.group(g, &data, &records, m);
-        aqr_common::pool::par_each_apart(
+        let q = Group { run: &run, data: &data, records: &records, model: m };
+        aqr_common::pool::par_each_apart_with(
             run.groups(),
             threads,
             1,
-            task,
+            &q,
+            |q, g| q.run.group(g, q.data, q.records, q.model),
             || {},
             |g, b| {
                 let (&[0], mut b) = b.split_at_checked(1).ok_or(Error::Corrupt)? else {
@@ -733,6 +772,34 @@ struct Run {
     /// Where each group starts (and the run's end).
     starts: Vec<usize>,
 }
+
+/// What a task of a run reads: the run, its data and records, and the model data.
+struct Group<'a> {
+    run: &'a Run,
+    data: &'a [u8],
+    records: &'a [u8],
+    model: ModelData<'a>,
+}
+
+// SAFETY: its slices, the run's vectors of no pointers, and the model data
+unsafe impl aqr_api::region::Region for Group<'_> {
+    fn indirect(&self, r: &mut aqr_api::region::Regions) {
+        r.of(self.run);
+        r.of(self.data);
+        r.of(self.records);
+        self.model.indirect(r);
+    }
+}
+
+// SAFETY: its vectors, of no pointers
+unsafe impl aqr_api::region::Region for Run {
+    fn indirect(&self, r: &mut aqr_api::region::Regions) {
+        r.of(&self.lens);
+        r.of(&self.starts);
+    }
+}
+
+aqr_api::flat!(RunStream);
 
 /// A stream of a [`Run`]: the lengths of its data, record and stream, as `usize`, and where its data and
 /// record start.
