@@ -766,6 +766,9 @@ impl Encoder {
             data.push(CHECKSUM);
             data.extend_from_slice(&c.to_le_bytes());
         }
+        if data_over(&data) {
+            return Err(Error::new("a formula of more work than the spec allows"));
+        }
         Ok((data, modules, resources))
     }
 

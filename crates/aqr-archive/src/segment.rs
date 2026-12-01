@@ -920,6 +920,9 @@ impl SegmentWriter {
                     None => {
                         let data =
                             enc.leaf_formula(f, &leaves[i], &uses[i], non_leaf, &ordinals, &lit, &modules, &refs);
+                        if super::data_over(&data) {
+                            return Err(Error::new(format!("leaf #{i}: a formula of more work than the spec allows")));
+                        }
                         let n = leaves[i].outputs.len() as u64;
                         formula_block(out, n, &always_compressed(&mut enc.cctx(), &[&data], level, enc.threads)?);
                         b.layout.push((Placed::Formula(i), out.len() - at));

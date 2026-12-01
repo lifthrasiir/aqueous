@@ -27,3 +27,4 @@ R91-R92 recovery: recovery sets of ranges apart, and a repair ignoring one overl
 R93 recovery: no memory for a hole of salvaging
 R94-R98 recovery: the header and chunk checksums of mirror and recovery blocks
 D36 the block pointed to referenced in its own segment: S17 there already, whatever points to it
+F58 a requirement on compressors (the formula blocks they write): for a suite of compressors

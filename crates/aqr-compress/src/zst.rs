@@ -35,11 +35,16 @@ pub(crate) fn content(d: &[u8], bound: u64) -> Option<Vec<u8>> {
     frames(d, bound).and_then(|fr| aqr_zstd::decode(d, &fr, CONTENT_MAX.get() as u64)).map(|(c, _)| c)
 }
 
+/// The bytes of frames' content a formula taking files from them may make for each byte it
+/// outputs and reads of their blocks (see [`share`]).
+const WORK_MADE: u64 = 8;
+
 /// Takes the files of `f` (its root's parts, each all of a stream of its own; of `files`' sizes
 /// and XXH3-128) that are the content of another's frames, or one of its members
 /// ([`crate::archive::member_spans`]), from those frames: from frames of `bound` bytes of
 /// content at most, as a decoder makes a patch's output whole. A file of frames gives to none,
-/// and takes from none; a file is taken once, by the longest piece it is (of those apart).
+/// and takes from none; a file is taken once, by the longest piece it is (of those apart). Not
+/// from frames whose content made is more than [`WORK_MADE`] times the files and their blocks.
 pub(crate) fn share(f: &mut Formula, files: &[(usize, u128)], bound: u64) {
     let Node::Concat(parts) = &f.root else { return };
     // (of each part, its stream where it is all of it)
@@ -106,6 +111,21 @@ pub(crate) fn share(f: &mut Formula, files: &[(usize, u128)], bound: u64) {
         kept.sort_by_key(|(r, _)| r.start);
         let blocks: Vec<(Range<u64>, u64)> =
             fr.frames().map(|f| f.blocks.start as u64..f.blocks.end as u64).zip(lens).collect();
+        // (the frames' content made and cut, of a formula block doing so little more than what
+        // it outputs and the frames' blocks it reads as the spec's floor of formula work allows,
+        // F57: a frame's content is made, split and put together about three times its bytes,
+        // within 32 times the basis with room)
+        let (mut at, mut made, mut read) = (0u64, 0u64, 0u64);
+        for (b, n) in &blocks {
+            if kept.iter().any(|(r, _)| r.start < at + n && at < r.end) {
+                (made, read) = (made + n, read + (b.end - b.start));
+            }
+            at += n;
+        }
+        let out: u64 = kept.iter().map(|(r, _)| r.end - r.start).sum();
+        if made > WORK_MADE * (out + read) {
+            continue;
+        }
         let ranges: Vec<Range<u64>> = kept.iter().map(|(r, _)| r.clone()).collect();
         let nodes = aqr_zstd::formula::take(f, s, &blocks, &ranges);
         let Node::Concat(parts) = &mut f.root else { unreachable!("parts") };
@@ -164,6 +184,40 @@ mod tests {
         let (mut f, files) = batch(&[b"", &z]);
         share(&mut f, &files, u64::MAX);
         assert_eq!(taken(&f), [false, false]);
+    }
+
+    /// A file of a frame of much more content than it and the frame's blocks is not taken: the
+    /// formula would make that content to give the file alone, past the spec's floor of formula
+    /// work (F57), which the encoder refuses (F58). The frame of the file alone, it is taken.
+    #[test]
+    fn content_of_too_much_work() {
+        let small = text(10, 5);
+        // (a tar of 4 MiB of zeros and the small file, whose frame is some KB)
+        let mut tar = Vec::new();
+        for (name, d) in [("zeros", vec![0u8; 4 << 20]), ("small", small.clone())] {
+            let mut h = [0u8; 512];
+            h[..name.len()].copy_from_slice(name.as_bytes());
+            h[100..107].copy_from_slice(b"0000644");
+            h[124..135].copy_from_slice(format!("{:011o}", d.len()).as_bytes());
+            h[156] = b'0';
+            h[257..262].copy_from_slice(b"ustar");
+            h[148..156].fill(b' ');
+            let sum: u32 = h.iter().map(|&b| b as u32).sum();
+            h[148..154].copy_from_slice(format!("{sum:06o}").as_bytes());
+            tar.extend_from_slice(&h);
+            tar.extend_from_slice(&d);
+            tar.resize(tar.len().next_multiple_of(512), 0);
+        }
+        tar.resize(tar.len() + 1024, 0);
+        let z = frames(&[&tar]);
+        assert!(z.len() < 64 << 10, "{}", z.len());
+        let (mut f, files) = batch(&[&small, &z]);
+        share(&mut f, &files, u64::MAX);
+        assert_eq!(taken(&f), [false, false]);
+        let z = frames(&[&small]);
+        let (mut f, files) = batch(&[&small, &z]);
+        share(&mut f, &files, u64::MAX);
+        assert_eq!(taken(&f), [true, false]);
     }
 
     /// Frames of more content than the bound give nothing; of frames some within it, a file is

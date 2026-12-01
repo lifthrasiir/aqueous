@@ -2417,6 +2417,34 @@ and an item of an import block by decoding that block.
   The decompression of the whole [=formula/formula_data=] is a one-time cost per file.
 </div>
 
+The same pass determines what evaluating the formula costs.
+The <dfn>formula work</dfn> of a formula block is the sum, over its [=formula/instructions=], of the lengths of
+the byte sequences each pushes (Literal, ModuleBytes, ResourceBytes, Slice, Concatenate, Pack and Apply instructions),
+of the byte sequence each Split instruction pops,
+of those each PatchSlice instruction pops and pushes and its patch,
+of those each Apply instruction pops,
+and of the byte sequence on the top of the stack at each Checksum instruction;
+a Drop, Nop or Swap instruction adds nothing.
+Its <dfn>formula basis</dfn> is the sum of the lengths of its outputs,
+of the [=formula/literal_data=] of its Literal instructions, the byte sequences of its ModuleBytes and ResourceBytes instructions,
+and of the bytes of the [=referenced items=] that its Slice instructions and patch slices take,
+each byte of an item counted once however many of them take it.
+
+<a class=req id=F57 href=#F57>F57</a>A decompressor MUST NOT fail with a [=resource failure=] for a formula block
+because of its [=formula work=] where that is at most 32 times its [=formula basis=] plus 65,536,
+and MAY fail with a resource failure, as for any implementation-defined limit, where it is more.
+<a class=req id=F58 href=#F58>F58</a>Conforming compressors MUST NOT write a formula block whose [=formula work=] is more than that.
+
+<div class=note>
+  The formula work counts what a straightforward decompressor copies and computes,
+  so that a formula can't make it do much more than what the formula outputs and reads:
+  repeating the instructions of a short formula, e.g. slicing the same bytes over and over and dropping them,
+  adds to the work but not to the basis.
+  Taking the bytes of the referenced items into the basis admits a formula rebuilding a file of a high compression ratio,
+  e.g. a `.tar.lzma` of the files it holds, whose work is many times its output.
+  The time a module takes to run within an Apply instruction is not counted, and is bounded otherwise.
+</div>
+
 To <dfn>execute an instruction</dfn> on a stack, which is a [=list=] of [=byte sequences=] whose last item is the top,
 perform the steps described for its [=formula/opcode=] in the following sections.
 <a class=req id=F15 href=#F15>F15</a>To pop |n| items, the stack MUST have at least |n| items,
@@ -4834,7 +4862,8 @@ a patch is taken from uncompressed blocks as they are stored, never computed ([[
 mirror and recovery blocks are verified a chunk at a time, so that scanning for them costs no more than a bounded multiple of the archive's length (<a href="recovery/index.html#mirror-block">Mirror block</a>),
 recovery sets cover ranges apart (<a href="recovery/index.html#recovery-sets">Recovery sets</a>),
 an instance has few spawns of tasks not all taken, each of whose regions a decompressor keeps until its tasks start ([[#tasks]]),
-and a module block need not be validated unless it is applied ([[#module-block]]).
+a module block need not be validated unless it is applied ([[#module-block]]),
+and a formula block does at most a bounded multiple of the work its outputs and the bytes it reads take ([[#formula-data]]).
 What remains, such as a formula referencing the same block many times or a module running long, is left to those limits.
 A decompressor writing an archive to a file system is subject to the requirements in [[#extraction]],
 in particular to prevent writing outside the destination directory.

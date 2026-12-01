@@ -99,6 +99,9 @@ impl<'a> Reader<'a> {
 /// segment).
 pub(crate) struct Program<'a> {
     pub(crate) insns: Vec<Insn<'a>>,
+    /// The instructions a PatchSlice instruction is read as but its patching (its patch slices
+    /// and their concatenation), in order.
+    pub(crate) patching: Vec<usize>,
     pub(crate) blocks: Vec<usize>,
     pub(crate) resources: Vec<usize>,
     pub(crate) modules: Vec<usize>,
@@ -141,63 +144,113 @@ pub struct FormulaCost {
     pub peak: u64,
 }
 
+/// The most formula work a decoder takes of a formula block, by its formula basis (spec, F57).
+pub const WORK_PER_BASIS: u64 = 32;
+pub const WORK_FREE: u64 = 65_536;
+
+impl FormulaCost {
+    /// The spec's formula work: the bytes its instructions take and make (a patch's slices
+    /// once, as the patch).
+    pub fn work(&self) -> u64 {
+        [self.sliced, self.literal, self.moved, self.patched, self.applied_in, self.applied_out, self.checked]
+            .into_iter()
+            .fold(0, u64::saturating_add)
+    }
+
+    /// The spec's formula basis: its outputs, its literals and the bytes of items it slices.
+    pub fn basis(&self) -> u64 {
+        self.outputs.saturating_add(self.literal).saturating_add(self.distinct)
+    }
+
+    /// Whether its work is past what a decoder has to take (spec, F57).
+    pub fn over(&self) -> bool {
+        self.work() > self.basis().saturating_mul(WORK_PER_BASIS).saturating_add(WORK_FREE)
+    }
+}
+
 impl Program<'_> {
     /// What it costs ([`FormulaCost`], but for the bytes of the block), its items' contents of
     /// `item_len(o)` bytes (by ordinal among all).
     pub(crate) fn cost(&self, item_len: &dyn Fn(usize) -> u64) -> FormulaCost {
         let mut c =
             FormulaCost { insns: self.insns.len() as u64, items: self.blocks.len() as u64, ..Default::default() };
-        c.item_bytes = self.blocks.iter().map(|&o| item_len(o)).sum();
-        let mut st: Vec<u64> = Vec::new();
-        let pop = |st: &mut Vec<u64>, n: usize| -> u64 { st.drain(st.len().saturating_sub(n)..).sum() };
+        c.item_bytes = self.blocks.iter().fold(0u64, |t, &o| t.saturating_add(item_len(o)));
+        // (the lengths on the stack and their sum; any sum saturating, as the lengths are declared)
+        let (mut st, mut on): (Vec<u64>, u64) = (Vec::new(), 0);
+        let add = |t: &mut u64, n: u64| *t = t.saturating_add(n);
+        let pop = |st: &mut Vec<u64>, on: &mut u64, n: usize| -> u64 {
+            let t = st.drain(st.len().saturating_sub(n)..).fold(0u64, u64::saturating_add);
+            *on = on.saturating_sub(t);
+            t
+        };
+        let push = |st: &mut Vec<u64>, on: &mut u64, n: u64| {
+            st.push(n);
+            *on = on.saturating_add(n);
+        };
         // (the ranges sliced of each item, merged)
         let mut ranges: Vec<(usize, u64, u64)> = Vec::new();
-        for insn in &self.insns {
+        let mut patching = self.patching.iter().peekable();
+        for (k, insn) in self.insns.iter().enumerate() {
+            // (a PatchSlice's patch slices and their concatenation, read as instructions of their
+            // own: their bytes are the patch's, counted with it)
+            let of_patch = patching.next_if_eq(&&k).is_some();
             match insn {
                 Insn::Nop => {}
                 Insn::Literal(l) => {
-                    c.literal += l.len() as u64;
-                    st.push(l.len() as u64);
+                    add(&mut c.literal, l.len() as u64);
+                    push(&mut st, &mut on, l.len() as u64);
                 }
                 &Insn::Slice { block, start, len } => {
-                    c.sliced += len;
+                    if !of_patch {
+                        add(&mut c.sliced, len);
+                    }
                     ranges.push((block, start, start.saturating_add(len)));
-                    st.push(len);
+                    push(&mut st, &mut on, len);
                 }
                 &Insn::Swap(d) => {
                     let top = st.len() - 1;
                     st.swap(top, top - d);
                 }
-                Insn::Drop => c.dropped += pop(&mut st, 1),
+                Insn::Drop => {
+                    let t = pop(&mut st, &mut on, 1);
+                    add(&mut c.dropped, t);
+                }
                 Insn::Apply(a) => {
                     c.applies += 1;
-                    c.applied_in += pop(&mut st, a.num_inputs);
-                    c.applied_out += a.output_sizes.iter().sum::<u64>();
-                    st.extend(&a.output_sizes);
+                    let t = pop(&mut st, &mut on, a.num_inputs);
+                    add(&mut c.applied_in, t);
+                    for &n in &a.output_sizes {
+                        add(&mut c.applied_out, n);
+                        push(&mut st, &mut on, n);
+                    }
                 }
                 &Insn::Concat(n) => {
-                    let t = pop(&mut st, n);
-                    c.moved += t;
-                    st.push(t);
+                    let t = pop(&mut st, &mut on, n);
+                    if !of_patch {
+                        add(&mut c.moved, t);
+                    }
+                    push(&mut st, &mut on, t);
                 }
                 &Insn::Pack(n) => {
-                    let t = pop(&mut st, n) + aqr_formula::packed::header_len(n);
-                    c.moved += t;
-                    st.push(t);
+                    let t = pop(&mut st, &mut on, n).saturating_add(aqr_formula::packed::header_len(n));
+                    add(&mut c.moved, t);
+                    push(&mut st, &mut on, t);
                 }
                 Insn::Split(sizes) => {
-                    c.moved += pop(&mut st, 1);
-                    st.extend(sizes);
+                    let t = pop(&mut st, &mut on, 1);
+                    add(&mut c.moved, t);
+                    sizes.iter().for_each(|&n| push(&mut st, &mut on, n));
                 }
                 &Insn::Patch(len) => {
-                    c.patched += pop(&mut st, 2) + len;
-                    st.push(len);
+                    let t = pop(&mut st, &mut on, 2);
+                    add(&mut c.patched, t.saturating_add(len));
+                    push(&mut st, &mut on, len);
                 }
-                Insn::Checksum(_) => c.checked += st.last().copied().unwrap_or(0),
+                Insn::Checksum(_) => add(&mut c.checked, st.last().copied().unwrap_or(0)),
             }
-            c.peak = c.peak.max(st.iter().sum());
+            c.peak = c.peak.max(on);
         }
-        c.outputs = st.iter().sum();
+        c.outputs = on;
         ranges.sort_unstable();
         let mut last: Option<(usize, u64, u64)> = None;
         for (b, s, e) in ranges {
@@ -205,13 +258,13 @@ impl Program<'_> {
                 Some(l) if l.0 == b && s <= l.2 => l.2 = l.2.max(e),
                 _ => {
                     if let Some(l) = last {
-                        c.distinct += l.2 - l.1;
+                        add(&mut c.distinct, l.2 - l.1);
                     }
                     last = Some((b, s, e));
                 }
             }
         }
-        c.distinct += last.map_or(0, |l| l.2 - l.1);
+        add(&mut c.distinct, last.map_or(0, |l| l.2 - l.1));
         c
     }
 
@@ -483,7 +536,7 @@ pub(crate) fn read<'a>(
     let modules = (0..n).map(|_| r.index(env.modules.len())).collect::<Decoded<Vec<_>>>()?;
 
     // a pass checking the stack and the lists
-    let (mut insns, mut depth) = (Vec::new(), 0usize);
+    let (mut insns, mut depth, mut patching) = (Vec::new(), 0usize, Vec::new());
     let (mut b_used, mut r_used, mut m_used) =
         (vec![false; blocks.len()], vec![false; resources.len()], vec![false; modules.len()]);
     let pop = |depth: &mut usize, n: usize| match depth.checked_sub(n) {
@@ -577,10 +630,12 @@ pub(crate) fn read<'a>(
                     if item.zstd {
                         return invalid("a patch slice of a compressed block");
                     }
+                    patching.push(insns.len());
                     insns.push(Insn::Slice { block, start: r.num()?, len: r.num()? });
                 }
                 depth += n;
                 if n > 1 {
+                    patching.push(insns.len());
                     insns.push(Insn::Concat(n));
                     depth -= n - 1;
                 }
@@ -625,7 +680,103 @@ pub(crate) fn read<'a>(
         return invalid(format!("{depth} outputs, not {outputs}"));
     }
     blocks.iter().for_each(|&o| used[o] = true);
-    Ok(Program { insns, blocks, resources, modules })
+    let p = Program { insns, patching, blocks, resources, modules };
+    if p.cost(&|_| 0).over() {
+        return resource("a formula of more work than a decoder takes (spec, F57)");
+    }
+    Ok(p)
+}
+
+/// Whether formula data `d` (decoded) does more work than a decoder takes (spec, F57), read for
+/// its instructions alone (the lists and indices not checked: the decoder does): what an encoder
+/// is not to write (F58). Data it can't read is not.
+pub(crate) fn data_over(d: &[u8]) -> bool {
+    let index = |n: u64| usize::try_from(n).unwrap_or(usize::MAX);
+    let read = || -> Decoded<bool> {
+        let mut r = Reader { d, at: 0 };
+        for _ in 0..3 {
+            r.nums()?;
+        }
+        let (mut insns, mut patching) = (Vec::new(), Vec::new());
+        // (a ModuleBytes or ResourceBytes instruction a slice of an item of its own, of its size:
+        // its bytes pushed and counted in the basis once, as the decoder's literal)
+        let mut own = usize::MAX;
+        while r.at < d.len() {
+            let op = d[r.at];
+            r.at += 1;
+            let insn = match op {
+                NOP => Insn::Nop,
+                LITERAL => Insn::Literal(r.bytes()?),
+                MODULE_BYTES | RESOURCE_BYTES => {
+                    r.num()?;
+                    own -= 1;
+                    Insn::Slice { block: own, start: 0, len: r.num()? }
+                }
+                SWAP => Insn::Swap(index(r.num()?)),
+                DROP => Insn::Drop,
+                SLICE => Insn::Slice { block: index(r.num()?), start: r.num()?, len: r.num()? },
+                APPLY | APPLY_OLD => {
+                    r.num()?;
+                    r.nums()?;
+                    let params = r.bytes()?;
+                    let memory_limit = r.num()?;
+                    let task_limits = if op == APPLY { r.nums()? } else { Vec::new() };
+                    let num_inputs = usize::try_from(r.num()?).unwrap_or(usize::MAX);
+                    let output_sizes = r.nums()?;
+                    Insn::Apply(Apply {
+                        module: 0,
+                        resources: Vec::new(),
+                        params,
+                        memory_limit,
+                        task_limits,
+                        old: op == APPLY_OLD,
+                        num_inputs,
+                        output_sizes,
+                    })
+                }
+                CONCAT => Insn::Concat(index(r.num()?)),
+                PACK => Insn::Pack(index(r.num()?)),
+                SPLIT => Insn::Split(r.nums()?),
+                PATCH => {
+                    let n = r.count()?;
+                    for _ in 0..n {
+                        patching.push(insns.len());
+                        insns.push(Insn::Slice { block: index(r.num()?), start: r.num()?, len: r.num()? });
+                    }
+                    if n > 1 {
+                        patching.push(insns.len());
+                        insns.push(Insn::Concat(n));
+                    }
+                    Insn::Patch(r.num()?)
+                }
+                CHECKSUM if r.at + 8 <= d.len() => {
+                    r.at += 8;
+                    Insn::Checksum(0)
+                }
+                _ => return Ok(false),
+            };
+            insns.push(insn);
+        }
+        // (a stack too shallow for an instruction: not over, the decoder tells it)
+        let mut depth = 0usize;
+        for insn in &insns {
+            let (pops, pushes) = match insn {
+                Insn::Nop | Insn::Checksum(_) => (0, 0),
+                &Insn::Swap(k) => (k.saturating_add(1), k.saturating_add(1)),
+                Insn::Literal(_) | Insn::Slice { .. } => (0, 1),
+                Insn::Drop => (1, 0),
+                Insn::Apply(a) => (a.num_inputs, a.output_sizes.len()),
+                &Insn::Concat(n) | &Insn::Pack(n) => (n, 1),
+                Insn::Split(sizes) => (1, sizes.len()),
+                Insn::Patch(_) => (2, 1),
+            };
+            let Some(d) = depth.checked_sub(pops) else { return Ok(false) };
+            depth = d + pushes;
+        }
+        let p = Program { insns, patching, blocks: Vec::new(), resources: Vec::new(), modules: Vec::new() };
+        Ok(p.cost(&|_| 0).over())
+    };
+    read().unwrap_or(false)
 }
 
 /// A ModuleBytes or ResourceBytes instruction pushing `data`, the data of a block as stored,

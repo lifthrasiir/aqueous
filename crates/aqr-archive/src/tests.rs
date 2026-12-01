@@ -2935,6 +2935,35 @@ fn intermediate_checksums() {
     assert_eq!(run(&input), invalid("output checksum mismatch"));
 }
 
+/// A formula of the same bytes sliced again and again, put together and dropped but a byte: of
+/// formula work (the bytes its instructions take and make) within 32 times its basis (its output
+/// and the 1000 bytes it slices, once) and 64 KiB, decoded; past it, a resource failure (spec,
+/// F57), and the encoder's reading of formula data tells the same (F58).
+#[test]
+fn formula_work_bounded() {
+    let n = natives();
+    let block = [b'x'; 1000];
+    let program = |k: u64| {
+        let mut d = vec![1, 0, 0, 0];
+        for _ in 0..k {
+            d.extend_from_slice(&[SLICE, 0, 0]);
+            varint::put(&mut d, 1000);
+        }
+        d.push(CONCAT);
+        varint::put(&mut d, k);
+        d.extend_from_slice(&[SPLIT, 2, 1]);
+        varint::put(&mut d, 1000 * k - 1);
+        d.push(DROP);
+        d
+    };
+    // (work 3000 bytes a slice: 32 slices are 96,000, within 32 * 1001 + 65,536; 33 past it)
+    assert_eq!(decode(&formula(&program(32), &[&block]), &n).unwrap(), b"x");
+    assert!(!data_over(&program(32)));
+    let r = decode(&formula(&program(33), &[&block]), &n);
+    assert!(matches!(&r, Err(Failure::Resource(e)) if e.contains("F57")), "{r:?}");
+    assert!(data_over(&program(33)));
+}
+
 /// read/6: sizes a formula declares past what its bytes can hold (a Patch's length, an
 /// application's output sizes, a Split's, a Slice's): refused as invalid or as a resource the
 /// decoder lacks, with no allocation of them (the testkit's allocator refuses 1 GiB).
