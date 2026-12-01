@@ -1,4 +1,4 @@
-//! The metadata of files on the system, as the optional metadata of an archive has it
+//! The metadata of files on the system, as the extensible metadata of an archive has it
 //! ([`Extra`]): read of the files archived ([`Reader`]), and applied to those extracted
 //! ([`Applier`]).
 //!

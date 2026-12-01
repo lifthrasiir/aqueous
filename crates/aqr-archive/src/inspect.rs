@@ -81,7 +81,7 @@ pub struct Segment {
     pub non_leaf: Vec<usize>,
     /// The entries by number, the root first (none without a metadata block).
     pub entries: Vec<Entry>,
-    /// The members of the top-level map of the optional metadata but `entry-extras`.
+    /// The members of the top-level map of the extensible metadata but `entry-extras`.
     pub archive_extra: Vec<Member>,
     /// What does not hold of the references between its blocks.
     pub problems: Vec<String>,
@@ -100,7 +100,7 @@ pub struct Metadata {
     pub prev_at: Option<usize>,
     /// Directories, files and special entries (tombstones among them).
     pub counts: [usize; 3],
-    /// The bytes of the optional metadata.
+    /// The bytes of the extensible metadata.
     pub optional: usize,
 }
 

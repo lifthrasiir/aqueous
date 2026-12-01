@@ -107,11 +107,11 @@ To decide, in the spec:
   for one computing the full result too (a block no part of the value depends on). The cases
   give that result as `partial`; the spec's wording (and "Semantics and failures", the step 2
   of interpreting) still asks every decompressor to detect them.
-- Integer keys of the optional metadata not known: meant to be an error where positive and
+- Integer keys of the extensible metadata not known: meant to be an error where positive and
   skipped where negative; neither is what the metadata now does for negative ones.
 - A passphrase: a byte sequence (age takes bytes; rage takes UTF-8)? Then aqr takes standard
   input's line as bytes.
-- A text string of bad UTF-8 in the optional metadata: well-formed CBOR, not valid; the spec
+- A text string of bad UTF-8 in the extensible metadata: well-formed CBOR, not valid; the spec
   asks for well-formed only.
 
 ### Housekeeping

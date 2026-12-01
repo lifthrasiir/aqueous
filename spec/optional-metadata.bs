@@ -9,6 +9,7 @@ Repository: https://github.com/lifthrasiir/aqueous/
 !Repository: <a href="https://github.com/lifthrasiir/aqueous/tree/main/spec">github.com/lifthrasiir/aqueous/tree/main/spec</a>
 Abstract: This specification defines members of the extensible metadata of the Aqueous archive format that a decompressor may ignore: timestamps, comments, extended attributes, platform-specific metadata and the extra fields of ZIP, and how they are converted from ZIP.
 Markup Shorthands: markdown yes
+Informative Classes: cddl-extends
 </pre>
 
 <pre class=include>
@@ -46,7 +47,8 @@ Members</h2>
 
 <a class=req id=A50 href=#A50>A50</a>The members defined here extend the extensible metadata as follows:
 
-<pre>
+<!-- (cddl-extends: Bikeshed takes a socket not defined here for a type, so this block is not checked.) -->
+<pre class="cddl cddl-extends">
 $$aqr-ext-metadata-member //= (
   aqr-archive-comment
   aqr-archive-label

@@ -5,7 +5,7 @@
 //! - `-I ARCHIVE`: the archive itself: its encryption (where it is encrypted), its kind and
 //!   footer, every block (where it is, its type and bytes, its segment), and each segment: its
 //!   metadata block, its module, resource and dictionary blocks, how many entries of each kind it
-//!   has, the archive-wide members of its optional metadata, the root directory's extra, and
+//!   has, the archive-wide members of its extensible metadata, the root directory's extra, and
 //!   what does not hold of its references. The last segment is the archive as it is now
 //!   (`[current]`). An archive of a single file (of no metadata block) has its file told too:
 //!   the formula of each output of each leaf block, the file all of them one after another.
@@ -162,7 +162,7 @@ fn archive(s: &mut String, i: &Inspection, verbose: bool) -> aqr_archive::Decode
             let how = if m.zstd { "Zstandard data" } else { "stored" };
             let _ = writeln!(
                 s,
-                "  metadata block at {}: {} B decoded ({how}), of optional metadata {} B",
+                "  metadata block at {}: {} B decoded ({how}), of extensible metadata {} B",
                 m.at, m.data, m.optional
             );
             let to = match (m.prev_at, k) {
@@ -507,7 +507,7 @@ fn member(m: &Member, x: &Extra) -> Vec<String> {
     vec![line]
 }
 
-/// A member of the top-level map of the optional metadata.
+/// A member of the top-level map of the extensible metadata.
 fn archive_member(m: &Member) -> String {
     match (m.key.and_then(aqr_archive::archive_key_name), &m.text) {
         (Some(name), Some(t)) if name == "archive-comment" || name == "archive-label" => {

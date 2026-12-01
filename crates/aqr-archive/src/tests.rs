@@ -2981,7 +2981,7 @@ fn declared_sizes_past_the_bytes() {
 /// A metadata block's data as `tree::read` takes it, made by hand: `prev`, the offsets of
 /// modules, resources and dictionaries, then entries (directories, files, specials in this order;
 /// each its parent's number and name; a file its dictionary, offset, output and size; a special
-/// its kind and what follows it) and the optional metadata.
+/// its kind and what follows it) and the extensible metadata.
 #[derive(Clone, Default)]
 struct Meta {
     prev: u64,
@@ -3129,7 +3129,7 @@ fn malformed_metadata() {
     bad(&m, "an unended link target");
     m.specials[0].3 = vec![];
     bad(&m, "an unended link target");
-    // bytes after an entry, after the entries, after the optional metadata, truncations
+    // bytes after an entry, after the entries, after the extensible metadata, truncations
     let mut m = base.clone();
     m.specials[1].3 = vec![9];
     bad(&m, "bytes after an entry");
@@ -3493,7 +3493,7 @@ fn output_counts_and_long_numbers() {
     assert!(matches!(decode(&typed, &n), Err(Failure::Invalid(_))));
 }
 
-/// read/8: `journal` and `segment-status` of the optional metadata, at their ranges: times of
+/// read/8: `journal` and `segment-status` of the extensible metadata, at their ranges: times of
 /// an unsigned 64-bit integer (any, but not repeated or negative), labels of text, counts of
 /// the unsigned.
 #[test]

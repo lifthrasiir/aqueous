@@ -1,9 +1,9 @@
 //! The entries of an archive of several files (spec, "Archive model" and "Metadata block"): a
-//! [`Tree`] of directories, files, links and special nodes, with the optional metadata that this
+//! [`Tree`] of directories, files, links and special nodes, with the extensible metadata that this
 //! crate knows of each ([`Extra`]: timestamps, ownership, permissions, flags, extended
 //! attributes and forks), and its metadata block.
 //!
-//! The optional metadata is CBOR: this module writes the little it needs of it, and reads any
+//! The extensible metadata is CBOR: this module writes the little it needs of it, and reads any
 //! well-formed CBOR, taking what it knows and leaving the rest.
 
 use std::borrow::Cow;
@@ -77,7 +77,7 @@ pub type Xattr = (Arc<[u8]>, Arc<[u8]>);
 /// CBOR data item).
 pub type Extension = (Arc<[u8]>, Arc<[u8]>);
 
-/// What the top-level map of a segment's optional metadata has but its entries' extras,
+/// What the top-level map of a segment's extensible metadata has but its entries' extras,
 /// `segment-status` and `journal`, as far as this crate knows it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ArchiveExtra {
@@ -116,7 +116,7 @@ impl ArchiveExtra {
     }
 }
 
-/// What an entry has of the optional metadata, as far as this crate knows it.
+/// What an entry has of the extensible metadata, as far as this crate knows it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Extra {
     pub crtime: Option<Time>,
@@ -809,7 +809,7 @@ fn put_u(out: &mut Vec<u8>, n: u64, v: u64) {
     out.extend_from_slice(&v.to_le_bytes()[..width(n)]);
 }
 
-/// The optional metadata of `t`, its entries in `order`, its forks' contents where `fork_at`
+/// The extensible metadata of `t`, its entries in `order`, its forks' contents where `fork_at`
 /// tells (`aqr-fork`: offset, output and size): `entry-extras` where any entry has an extra, and
 /// `segment-status` where `status` is not [`Status::None`]; else nothing (an empty map).
 fn optional(
@@ -1214,7 +1214,7 @@ const FEW_KEYS: usize = 16;
 /// failure, found here while [`FEW_KEYS`] at most, else by [`no_duplicates`] once all are added.
 fn add_key<'a>(keys: &mut Vec<Cbor<'a>>, k: Cbor<'a>) -> Decoded<()> {
     if keys.len() < FEW_KEYS && keys.contains(&k) {
-        return invalid("duplicate keys in the optional metadata");
+        return invalid("duplicate keys in the extensible metadata");
     }
     keys.push(k);
     Ok(())
@@ -1226,7 +1226,7 @@ fn no_duplicates(keys: &mut [Cbor]) -> Decoded<()> {
     if keys.len() > FEW_KEYS {
         keys.sort_unstable_by(|a, b| a.order(b));
         if keys.windows(2).any(|w| w[0] == w[1]) {
-            return invalid("duplicate keys in the optional metadata");
+            return invalid("duplicate keys in the extensible metadata");
         }
     }
     Ok(())
@@ -1238,7 +1238,7 @@ const CBOR_DEPTH: usize = 64;
 /// The head of a CBOR data item at `*at` of `d`, read: its major type, additional information
 /// and argument (`None` for an indefinite length).
 pub(crate) fn head_of(d: &[u8], at: &mut usize) -> Decoded<(u8, u8, Option<u64>)> {
-    let bad = || invalid("bad CBOR in the optional metadata");
+    let bad = || invalid("bad CBOR in the extensible metadata");
     let Some(&b) = d.get(*at) else { return bad() };
     *at += 1;
     let (major, ai) = (b >> 5, b & 0x1f);
@@ -1287,9 +1287,9 @@ pub(crate) fn ended(d: &[u8], at: &mut usize, n: Option<usize>, k: usize) -> boo
 /// keys checked.
 pub(crate) fn skip(d: &[u8], at: &mut usize, depth: usize) -> Decoded<()> {
     if depth > CBOR_DEPTH {
-        return super::resource("optional metadata nested too deep");
+        return super::resource("extensible metadata nested too deep");
     }
-    let bad = || invalid("bad CBOR in the optional metadata");
+    let bad = || invalid("bad CBOR in the extensible metadata");
     let (major, ai, arg) = head_of(d, at)?;
     match (major, arg) {
         (0 | 1, Some(_)) => {}
@@ -1332,7 +1332,7 @@ pub(crate) fn skip(d: &[u8], at: &mut usize, depth: usize) -> Decoded<()> {
     Ok(())
 }
 
-/// The CBOR data item that is the whole of `d`, as the optional metadata's are read (what else
+/// The CBOR data item that is the whole of `d`, as the extensible metadata's are read (what else
 /// is of CBOR reads it so: a self-extracting program's settings, aqr-sfx's `config`).
 pub fn whole_item(d: &[u8]) -> Decoded<Cbor<'_>> {
     let mut at = 0;
@@ -1346,9 +1346,9 @@ pub fn whole_item(d: &[u8]) -> Decoded<Cbor<'_>> {
 /// Reads a CBOR data item at `*at` of `d`.
 fn item<'a>(d: &'a [u8], at: &mut usize, depth: usize) -> Decoded<Cbor<'a>> {
     if depth > CBOR_DEPTH {
-        return super::resource("optional metadata nested too deep");
+        return super::resource("extensible metadata nested too deep");
     }
-    let bad = || invalid::<Cbor>("bad CBOR in the optional metadata");
+    let bad = || invalid::<Cbor>("bad CBOR in the extensible metadata");
     let (major, ai, arg) = head_of(d, at)?;
     let len = |n: u64, at: usize| usize::try_from(n).ok().filter(|&n| n <= d.len() - at.min(d.len()));
     let string = |b: Cow<'a, [u8]>| if major == 2 { Cbor::Bytes(b) } else { Cbor::Text(b) };
@@ -1398,7 +1398,7 @@ fn item<'a>(d: &'a [u8], at: &mut usize, depth: usize) -> Decoded<Cbor<'a>> {
                     let (key, _) = pair(d, at, depth, n)?;
                     if k < FEW_KEYS {
                         if few[..k].iter().any(|&q| checked_item(d, &mut { q }, depth + 1) == key) {
-                            return invalid("duplicate keys in the optional metadata");
+                            return invalid("duplicate keys in the extensible metadata");
                         }
                         few[k] = key_at;
                     } else {
@@ -1505,7 +1505,7 @@ fn pair_at<'a>(
 ) -> Decoded<(Cbor<'a>, Cbor<'a>, std::ops::Range<usize>)> {
     let k = item(d, at, depth + 1)?;
     if n.is_none() && d.get(*at) == Some(&0xff) {
-        return invalid("bad CBOR in the optional metadata");
+        return invalid("bad CBOR in the extensible metadata");
     }
     let start = *at;
     let v = item(d, at, depth + 1)?;
@@ -1516,7 +1516,7 @@ fn pair_at<'a>(
 /// size.
 pub(crate) type ForkRef = (u64, u64, u64);
 
-/// The texts and bytes of the optional metadata taken last, each shared by the entries taking
+/// The texts and bytes of the extensible metadata taken last, each shared by the entries taking
 /// the same (most entries of an archive have the same owner and group names, and often the
 /// same extended attributes).
 struct Shared<'a> {
@@ -1552,7 +1552,7 @@ impl<'a> Shared<'a> {
     }
 }
 
-/// The extras of the entries (from the root, by number) in optional metadata `d`, of `n`
+/// The extras of the entries (from the root, by number) in extensible metadata `d`, of `n`
 /// entries besides the root; their forks apart, as they refer to them (their extras' `forks`
 /// left empty).
 #[cfg(test)]
@@ -1585,7 +1585,7 @@ fn extras_given(d: &[u8], n: usize, wanted: Option<&[bool]>) -> Decoded<Extras> 
     let mut at = 0;
     let (major, _, arg) = head_of(d, &mut at)?;
     if major != 5 {
-        return invalid("optional metadata not a map");
+        return invalid("extensible metadata not a map");
     }
     let top = count(d, at, arg)?;
     // the keys of the map read (`keys`), and of an entry extra (`members`, made once)
@@ -1594,7 +1594,7 @@ fn extras_given(d: &[u8], n: usize, wanted: Option<&[bool]>) -> Decoded<Extras> 
     while !ended(d, &mut at, top, keys.len()) {
         let k = item(d, &mut at, 1)?;
         if top.is_none() && d.get(at) == Some(&0xff) {
-            return invalid("bad CBOR in the optional metadata");
+            return invalid("bad CBOR in the extensible metadata");
         }
         let entry_extras = k == Cbor::Int(ENTRY_EXTRAS);
         let told = k == Cbor::Int(SEGMENT_STATUS);
@@ -1669,7 +1669,7 @@ fn extras_given(d: &[u8], n: usize, wanted: Option<&[bool]>) -> Decoded<Extras> 
     }
     no_duplicates(&mut keys)?;
     if at != d.len() {
-        return invalid("bytes after the optional metadata");
+        return invalid("bytes after the extensible metadata");
     }
     Ok((out, forks, given, status, journal, archive))
 }
@@ -1869,7 +1869,7 @@ fn time(t: &Cbor) -> Option<Time> {
     Some(Time { secs, nanos: ns.rem_euclid(1_000_000_000) as u32, zone, unit: unit as u64 })
 }
 
-/// A member of a map of the optional metadata, as `members` gives it: its key where it is an
+/// A member of a map of the extensible metadata, as `members` gives it: its key where it is an
 /// integer, and its key and value in CBOR's diagnostic notation (RFC 8949, section 8).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Member {
@@ -1887,7 +1887,7 @@ pub struct Member {
     pub fields: Option<Vec<(i128, Vec<u8>)>>,
 }
 
-/// The members of optional metadata `d` (well-formed, as [`extras_given`] read it): those of its
+/// The members of extensible metadata `d` (well-formed, as [`extras_given`] read it): those of its
 /// top-level map but `entry-extras`, and by entry (from the root, `n` besides it) those of its
 /// entry extra (`None`: null, or none given), each as it is encoded. Byte and text strings
 /// over `cut` bytes are cut there (`None`: none cut).
@@ -1897,7 +1897,7 @@ pub(crate) fn members(d: &[u8], n: usize, cut: Option<usize>) -> Decoded<(Vec<Me
     if d.is_empty() {
         return Ok((top, entries));
     }
-    let bad = || super::Failure::Invalid("bad CBOR in the optional metadata".into());
+    let bad = || super::Failure::Invalid("bad CBOR in the extensible metadata".into());
     // a member at `*at` of a map, and the key read as an item
     let member = |at: &mut usize| -> Decoded<(Member, Cbor<'_>)> {
         let k0 = *at;
@@ -1925,7 +1925,7 @@ pub(crate) fn members(d: &[u8], n: usize, cut: Option<usize>) -> Decoded<(Vec<Me
     let mut at = 0;
     let (major, _, arg) = head_of(d, &mut at)?;
     if major != 5 {
-        return invalid("optional metadata not a map");
+        return invalid("extensible metadata not a map");
     }
     let top_n = count(d, at, arg)?;
     let mut k = 0;
@@ -1989,7 +1989,7 @@ pub fn entry_key_name(k: i128) -> Option<&'static str> {
     })
 }
 
-/// The name of member `k` of the top-level map of the optional metadata.
+/// The name of member `k` of the top-level map of the extensible metadata.
 pub fn archive_key_name(k: i128) -> Option<&'static str> {
     match k {
         ARCHIVE_COMMENT => Some("archive-comment"),
@@ -2142,7 +2142,7 @@ pub(crate) struct Metadata {
     pub journal: Journal,
     /// The rest of its top-level members, as far as they are known.
     pub archive: ArchiveExtra,
-    /// Where the optional metadata is in the block's data.
+    /// Where the extensible metadata is in the block's data.
     pub opt: std::ops::Range<usize>,
 }
 
@@ -2223,9 +2223,10 @@ pub(crate) fn read_with(d: &[u8], wanted: &mut dyn FnMut(&Entries) -> Option<Vec
     let offsets = (2..=n).map(|_| get_u(&mut at, entries_size as u64)).collect::<Decoded<Vec<_>>>()?;
     let entries = d.get(at..at + entries_size).ok_or_else(|| super::Failure::Invalid("truncated entries".into()))?;
     at += entries_size;
-    let opt = d.get(at..at + opt_size).ok_or_else(|| super::Failure::Invalid("truncated optional metadata".into()))?;
+    let opt =
+        d.get(at..at + opt_size).ok_or_else(|| super::Failure::Invalid("truncated extensible metadata".into()))?;
     if at + opt_size != d.len() {
-        return invalid("bytes after the optional metadata");
+        return invalid("bytes after the extensible metadata");
     }
 
     let mut out = Vec::with_capacity(n);
@@ -2499,7 +2500,7 @@ mod tests {
     }
 
     #[test]
-    fn optional_metadata() {
+    fn extensible_metadata() {
         let mut t = Tree::default();
         let x = Extra { mtime: Some(Time::new(-5, 7)), mode: Some(0o755), ..Extra::default() };
         let y = Extra { mtime: Some(Time::new(1 << 40, 0)), forks: vec![(b"f".to_vec(), 2)], ..x.clone() };
@@ -2604,7 +2605,7 @@ mod tests {
     }
 
     #[test]
-    fn optional_metadata_keys() {
+    fn extensible_metadata_keys() {
         // keys of maps and arrays, and tagged ones, the same as items (of either length)
         let map = |pairs: &[&[u8]]| [&[0xa1u8, 0x01, 0xa0 + pairs.len() as u8 / 2][..], &pairs.concat()].concat();
         let (one, two, two_) = (&[0x82, 0x01, 0x02][..], &[0x82, 0x01, 0x03][..], &[0x9f, 0x01, 0x03, 0xff][..]);
@@ -2625,7 +2626,7 @@ mod tests {
     /// keys of every kind, nested ones and floats among them, all told apart, and each of them
     /// found where given twice.
     #[test]
-    fn optional_metadata_keys_of_all_kinds() {
+    fn extensible_metadata_keys_of_all_kinds() {
         // (-10 rather than -1, `archive-comment`, whose value is read)
         let keys: Vec<&[u8]> = vec![
             &[0x01],
@@ -2671,7 +2672,7 @@ mod tests {
     }
 
     #[test]
-    fn optional_metadata_big_maps() {
+    fn extensible_metadata_big_maps() {
         // maps of many keys (a map's value, the top map, an entry extra) read in time, their
         // duplicates found
         const N: u32 = 100_000;
@@ -2700,7 +2701,7 @@ mod tests {
     }
 
     #[test]
-    fn optional_metadata_shared() {
+    fn extensible_metadata_shared() {
         // the same texts of several entries taken once
         let mut t = Tree::default();
         let x = Extra {
