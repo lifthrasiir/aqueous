@@ -1,7 +1,24 @@
 PIKCHR ?= pikchr
+PYTHON ?= python3
+BIKESHED ?= pipx run bikeshed
 
-index.html: index.bs figures/segments.svg
-	pipx run bikeshed spec $< $@
+# The documents extending the core (index.bs), each NAME.bs built as NAME/index.html.
+EXTENSIONS = recovery
+
+all: index.html $(EXTENSIONS:%=%/index.html)
+
+index.html: index.bs common.include figures/segments.svg
+	$(BIKESHED) spec $< $@
+
+# The terms of the core as Bikeshed anchors, for the extensions to link to.
+core-anchors.include: index.html anchors.py
+	$(PYTHON) anchors.py $< ../index.html $@
+
+%/index.html: %.bs common.include core-anchors.include
+	mkdir -p $*
+	$(BIKESHED) spec $< $@
+
+.PHONY: all
 
 # Generated SVGs are committed so that building index.html doesn't need pikchr.
 # Colors are made themeable: black follows the text color and fills become CSS properties.

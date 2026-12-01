@@ -2,7 +2,7 @@
 
     python reqs.py [--list] [--strict]
 
-A requirement of spec/index.bs is numbered by `<a class=req id=F12 href=#F12>F12</a>` before the
+A requirement of the specification (spec/*.bs: index.bs and the documents extending it) is numbered by `<a class=req id=F12 href=#F12>F12</a>` before the
 sentence or step stating it (`title="…"` telling it apart from others of the same sentence): a letter for its part of the specification (PARTS, sections of any level) and a number. A
 number is never given again once taken away, and a requirement added takes the next number of
 its part, wherever it is. A case cites what it tests in "spec": requirement numbers ("#F12")
@@ -36,7 +36,7 @@ PARTS = {
     "M": ("modules", "module-block-types", "resource-block-types"),
     "O": ("overlays", "import-block-types"),
     "E": ("encrypted-archive",),
-    "R": ("integrity", "recovery"),
+    "R": ("integrity", "mirror-block", "mirrored-archives", "recovery-sets", "repair", "salvage"),  # recovery.bs
     "A": ("optional-metadata",),
     "X": ("extraction",),
     "G": ("conformance",),
@@ -55,14 +55,22 @@ def plain(s):
     return re.sub(r"\s+", " ", s).strip()
 
 
-def read_spec(path, errors):
-    lines = open(path, encoding="utf-8").read().split("\n")
+def read_spec(paths, errors):
     ids = set()
     sections = {}  # section id -> the letter of its part, or None
-    reqs = {}  # number -> (line, text)
+    reqs = {}  # number -> (file:line, text)
+    for path in paths:
+        read_document(path, ids, sections, reqs, errors)
+    return ids, sections, reqs
+
+
+def read_document(path, ids, sections, reqs, errors):
+    name = os.path.basename(path)
+    lines = open(path, encoding="utf-8").read().split("\n")
     stack = []  # (level, part) of the sections the line is in
     part = None
     for n, line in enumerate(lines, 1):
+        at = f"{name}:{n}"
         h = re.match(r"<h([2-6]) id=([\w-]+)", line)
         if h:
             level = int(h.group(1))
@@ -75,20 +83,19 @@ def read_spec(path, errors):
         for m in REQ.finditer(line):
             num = m.group(1) + m.group(2)
             if m.group(3) != num or m.group(5) != num or m.group(2).startswith("0"):
-                errors.append(f"spec:{n}: malformed number {m.group(0)}")
+                errors.append(f"{at}: malformed number {m.group(0)}")
             if m.group(1) != part:
-                errors.append(f"spec:{n}: {num} is in the part {part}, not {m.group(1)}")
+                errors.append(f"{at}: {num} is in the part {part}, not {m.group(1)}")
             if num in reqs:
-                errors.append(f"spec:{n}: {num} given again (first at line {reqs[num][0]})")
+                errors.append(f"{at}: {num} given again (first at {reqs[num][0]})")
             text = REQ.sub("", line[m.end() :])
             for more in lines[n : n + 3]:
                 if re.search(r"[.:]\s*$", text) or not more.strip() or re.match(r"\s*(<|\*|:|\d+\.)", more):
                     break
                 text += " " + more
-            reqs[num] = (n, (m.group(4) + ": " if m.group(4) else "") + plain(text))
+            reqs[num] = (at, (m.group(4) + ": " if m.group(4) else "") + plain(text))
         if "class=req" in line and len(REQ.findall(line)) != line.count("class=req"):
-            errors.append(f"spec:{n}: malformed number")
-    return ids, sections, reqs
+            errors.append(f"{at}: malformed number")
 
 
 def key(num):
@@ -103,7 +110,7 @@ def main(argv):
     sys.stdout.reconfigure(errors="backslashreplace")
     root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
     errors = []
-    ids, sections, reqs = read_spec(os.path.join(root, "..", "spec", "index.bs"), errors)
+    ids, sections, reqs = read_spec(sorted(glob.glob(os.path.join(root, "..", "spec", "*.bs"))), errors)
     numbered = {num[0] for num in reqs}
 
     cited = collections.defaultdict(list)
@@ -140,11 +147,11 @@ def main(argv):
         for num in sorted(reqs, key=key):
             line, text = reqs[num]
             by = ", ".join(cited.get(num, [])) or (f"waived: {waived[num]}" if num in waived else "UNCOVERED")
-            print(f"{num:5} spec:{line:<5} {text[:100]}\n      {by}")
+            print(f"{num:5} {line:<16} {text[:100]}\n      {by}")
     else:
         for num in sorted(uncovered, key=key):
             line, text = reqs[num]
-            print(f"uncovered {num:5} spec:{line:<5} {text[:100]}")
+            print(f"uncovered {num:5} {line:<16} {text[:100]}")
     for letter in sorted({num[0] for num in reqs}):
         mine = [num for num in reqs if num[0] == letter]
         n_cited = sum(num in cited for num in mine)

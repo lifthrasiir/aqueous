@@ -11,9 +11,9 @@ salvage(§5.6)는 명세와 코드에 있다. slice 해시(§5.3)와 RS parity(�
 
 관련 명세와 코드:
 
-- `spec/index.bs`의 §Integrity(§Checksums, §Archival profile), §Recovery(§Mirror block, §Mirrored archives,
-  §Recovery sets, §Repair, §Salvage), §Encrypted archives(mirrored header), §segment-status, §Critical and
-  reserved block types(non-critical 타입), §Partial access.
+- `spec/recovery.bs`(§Mirror block, §Mirrored archives, §Recovery sets, §Repair, §Salvage).
+- `spec/index.bs`의 §Integrity(§Checksums, §Archival profile), §Encrypted archives(mirrored header),
+  §segment-status, §Critical and reserved block types(non-critical 타입), §Partial access.
 - `crates/aqr-archive/src/mirror.rs`: mirror block의 생성(`Mirroring`), 검사, repair와 salvage.
   `envelope.rs`: mirrored header와 손상된 암호화 아카이브의 복호.
 - `crates/aqr/tests/archival.rs`: `-A`로 만든 아카이브의 손상, truncation, 암호화 아카이브의 복원 시험.

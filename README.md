@@ -24,8 +24,8 @@ with stronger models, and rebuilds the original files bit for bit on extraction.
   formula indexes. Archives can be extended by appending, and overlay archives describe a tree
   as changes to another.
 
-The format is specified in [`spec/index.bs`](spec/index.bs) (an Editor's Draft, not yet
-fixed). Aqueous is dedicated to the public domain, or under MIT-0 where that is not possible
+The format is specified in [`spec/index.bs`](spec/index.bs), with recovery from damage in
+[`spec/recovery.bs`](spec/recovery.bs) (Editor's Drafts, not yet fixed). Aqueous is dedicated to the public domain, or under MIT-0 where that is not possible
 ([`LICENSE.txt`](LICENSE.txt)); see [`CREDITS.md`](CREDITS.md) for the projects its ideas
 come from.
 

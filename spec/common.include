@@ -1,0 +1,105 @@
+<style>
+td:has(+td>a[href$="#type-offset"])>dfn {
+  white-space: nowrap;
+  &::before { content: "("; }
+  &::after { content: ")"; }
+}
+a[href$="#type-offset"] {
+  font-style: italic;
+}
+/* Numbers of requirements (see Conformance), each a link to itself. */
+a.req {
+  font: 0.75em/1 ui-monospace, monospace;
+  color: var(--text, inherit);
+  opacity: 0.6;
+  text-decoration: none;
+  border: none;
+  margin-right: 0.3em;
+  vertical-align: 0.15em;
+  &:hover, &:active { opacity: 1; text-decoration: underline; }
+  /* What a number of several in a sentence stands for, shown above it (also by a tap). */
+  &[title] { position: relative; }
+  &[title]:is(:hover, :active)::after {
+    content: attr(title);
+    position: absolute;
+    left: 0;
+    bottom: calc(100% + 0.4em);
+    z-index: 10;
+    width: max-content;
+    max-width: 20em;
+    padding: 0.3em 0.5em;
+    border-radius: 0.3em;
+    background: var(--text, black);
+    color: var(--bg, white);
+    font: 0.9rem/1.3 system-ui, sans-serif;
+    white-space: normal;
+    pointer-events: none;
+  }
+}
+svg.pikchr {
+  max-width: 100%;
+  height: auto;
+  background: none;
+}
+@media (prefers-color-scheme: dark) {
+  svg.pikchr {
+    --fig-leaf: #2c4a70;
+    --fig-nonleaf: #444;
+    --fig-aux: #2f5229;
+    --fig-meta: #6b4d1f;
+  }
+}
+/* The bar back to the site, hidden while scrolling down; colors from site/index.html. */
+:root {
+  --back-h: 2.25rem;
+  --back-bg: #0086bd;
+  --back-ink: #ffffff;
+  scroll-padding-top: var(--back-h);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --back-bg: #3cbcf0;
+    --back-ink: #04202d;
+  }
+}
+body { padding-top: calc(1.6em + var(--back-h)); }
+body.toc-sidebar #toc { padding-top: var(--back-h); }
+@media screen and (min-width: 78em) { body:not(.toc-inline) #toc { padding-top: var(--back-h); } }
+#back-to-main {
+  position: fixed;
+  top: 0; left: 0; right: 0;
+  z-index: 100;
+  height: var(--back-h);
+  padding: 0 1rem;
+  display: flex;
+  align-items: center;
+  background: var(--back-bg);
+  color: var(--back-ink);
+  font: 600 15px/1 system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+  text-decoration: none;
+  border: none;
+  transition: transform .2s ease;
+}
+#back-to-main:hover, #back-to-main:focus-visible { text-decoration: underline; text-underline-offset: 2px; }
+#back-to-main.hidden:not(:focus-visible) { transform: translateY(-100%); }
+:root.local-file { --back-h: 0px; }
+:root.local-file #back-to-main { display: none; }
+@media print { #back-to-main { display: none; } body { padding-top: 1.6em; } }
+@media (prefers-reduced-motion: reduce) { #back-to-main { transition: none; } }
+</style>
+
+<nav><a id="back-to-main" href="[SITE]">← Back to the main page</a></nav>
+<script>
+{
+  // Opened as a local file (a build of the spec), there is no site to go back to.
+  if (location.protocol === "file:") document.documentElement.classList.add("local-file");
+  const bar = document.getElementById("back-to-main");
+  let last = scrollY;
+  addEventListener("scroll", () => {
+    const y = scrollY;
+    if (Math.abs(y - last) < 4) return;
+    bar.classList.toggle("hidden", y > last && y > bar.offsetHeight);
+    last = y;
+  }, { passive: true });
+}
+</script>
