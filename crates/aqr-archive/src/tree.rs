@@ -1708,7 +1708,8 @@ fn journal_of(v: Cbor) -> Decoded<Journal> {
     Ok(out)
 }
 
-/// The `segment-status` of value `v`: `true`, or an `aqr-incomplete` (other keys let be).
+/// The `segment-status` of value `v`: `true`, or an `aqr-incomplete`, of its two keys alone (a
+/// map of CDDL, of no extension keys: spec, A7).
 fn status_of(v: Cbor) -> Decoded<Status> {
     let m = match v {
         Cbor::Simple(21) => return Ok(Status::Complete),
@@ -1716,15 +1717,11 @@ fn status_of(v: Cbor) -> Decoded<Status> {
         _ => return invalid("segment-status neither true nor a map"),
     };
     let (mut files, mut bytes) = (None, None);
-    let mut keys = Vec::new();
     for (k, v) in m.pairs() {
         let field = match k {
             Cbor::Int(INCOMPLETE_FILES) => &mut files,
             Cbor::Int(INCOMPLETE_BYTES) => &mut bytes,
-            _ => {
-                add_key(&mut keys, k)?;
-                continue;
-            }
+            _ => return invalid("segment-status: a key neither of files nor of bytes"),
         };
         if field.is_some() {
             return invalid("duplicate keys in segment-status");
@@ -2600,9 +2597,8 @@ mod tests {
         let bare = Status::Incomplete { files: None, bytes: None };
         assert_eq!(optional(&none, &[0], &|_| unreachable!(), bare, &[], &ArchiveExtra::default()), [0xa1, 0x22, 0xa0]);
         assert_eq!(extras_given(&[0xa1, 0x22, 0xa0], 1, None).unwrap().3, bare);
-        // (other keys let be; a count of another kind, or the same key twice, not)
-        let other = Status::Incomplete { files: Some(1), bytes: None };
-        assert_eq!(extras_given(&[0xa1, 0x22, 0xa2, 0x00, 0x01, 0x05, 0xf6], 1, None).unwrap().3, other);
+        // (no other key, nor a count of another kind: A7)
+        assert!(extras_given(&[0xa1, 0x22, 0xa2, 0x00, 0x01, 0x05, 0xf6], 1, None).is_err());
         assert!(extras_given(&[0xa1, 0x22, 0xa1, 0x00, 0x20], 1, None).is_err());
         // journal: times to labels, written in the order of the times
         let points = vec![(1_700_000_000_000, "daily".to_string()), (5, String::new())];

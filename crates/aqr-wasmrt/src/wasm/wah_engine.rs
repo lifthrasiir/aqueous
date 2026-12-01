@@ -263,6 +263,15 @@ fn compile(wasm: &[u8], released: bool, hash: [u8; 32]) -> Decoded<Compiled> {
                 }
             }
             wp::Payload::MemorySection(r) if r.count() > 0 => return invalid("a memory defined"),
+            wp::Payload::TableSection(r) => {
+                // (64-bit tables come with 64-bit memories in wasmparser, but are not of the
+                // profile: M58)
+                for t in r {
+                    if t.map_err(bad)?.ty.table64 {
+                        return invalid("a 64-bit table");
+                    }
+                }
+            }
             wp::Payload::StartSection { .. } => return invalid("a start function"),
             wp::Payload::ExportSection(r) => {
                 for e in r {

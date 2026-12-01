@@ -176,7 +176,8 @@ pub(crate) fn import_type(ty: u64) -> Option<bool> {
 
 /// The imports of the decoded data `d` of an internal import block (spec, "Import block"), of a
 /// segment whose preceding one's metadata block is at `prior`. An external one (`external`) is
-/// invalid: no archive read here is an overlay archive.
+/// invalid: no archive read here is an overlay archive (but to tell its base failure, which
+/// reads its external imports as internal ones).
 pub(crate) fn imports_of(d: &[u8], external: bool, prior: Option<usize>) -> Decoded<Vec<Import>> {
     if external {
         return invalid("an external import block in a standalone archive");
@@ -333,7 +334,14 @@ pub(crate) enum LeafBlock<'c> {
 /// The blocks `d` of an archive of `size_hint` with a metadata block or not, the payload of an
 /// encrypted archive where `sealed`; `d` starting `base` bytes after the header magic (a
 /// segment after the first, [`inspect`]), where the blocks are told to be.
-pub(crate) fn parse(d: &[u8], base: usize, size_hint: u64, metadata: bool, sealed: bool) -> Decoded<Blocks<'_>> {
+pub(crate) fn parse(
+    d: &[u8],
+    base: usize,
+    size_hint: u64,
+    metadata: bool,
+    sealed: bool,
+    overlay: bool,
+) -> Decoded<Blocks<'_>> {
     let mut b = Blocks {
         leaves: Vec::new(),
         leaf_at: Vec::new(),
@@ -424,7 +432,7 @@ pub(crate) fn parse(d: &[u8], base: usize, size_hint: u64, metadata: bool, seale
             // import blocks: `0101 1ess`, of an item each import (the block's bytes those of the
             // first)
             0x58..=0x5f => {
-                let imports = imports_of(&decoded(data, true, true)?, ty & 0x04 != 0, prior)?;
+                let imports = imports_of(&decoded(data, true, true)?, ty & 0x04 != 0 && !overlay, prior)?;
                 for (k, i) in imports.into_iter().enumerate() {
                     if !imported.insert((i.path.clone(), i.offset, i.size)) {
                         return invalid("a range imported twice in a segment");
@@ -435,8 +443,13 @@ pub(crate) fn parse(d: &[u8], base: usize, size_hint: u64, metadata: bool, seale
                     b.sizes.non_leaf.push(if k == 0 { size } else { 0 });
                 }
             }
-            // a shorthand block: the hash of a registered dictionary
-            0x50 => return resource("registered dictionaries are not supported yet"),
+            // a shorthand block: the hash of a registered dictionary, none of which is known
+            // (spec, S48)
+            0x50 => {
+                return Err(Failure::Unsupported(
+                    "a shorthand dictionary block of a dictionary not known (none registered yet)".into(),
+                ));
+            }
             // dictionary blocks: `0101 0tss`
             0x51..=0x57 => {
                 b.dictionary_at.push(at);

@@ -70,6 +70,7 @@ pub fn failure_bytes(f: &Failure) -> Vec<u8> {
         Failure::Decryption(m) => (b'D', m),
         Failure::Resource(m) => (b'R', m),
         Failure::Unsupported(m) => (b'U', m),
+        Failure::Base(m) => (b'B', m),
     };
     [&[MARK, kind][..], msg.as_bytes()].concat()
 }
@@ -82,6 +83,7 @@ pub fn failure_of(b: &[u8]) -> Failure {
         [MARK, b'D', m @ ..] => Failure::Decryption(text(m)),
         [MARK, b'R', m @ ..] => Failure::Resource(text(m)),
         [MARK, b'U', m @ ..] => Failure::Unsupported(text(m)),
+        [MARK, b'B', m @ ..] => Failure::Base(text(m)),
         _ => Failure::Invalid(text(b)),
     }
 }

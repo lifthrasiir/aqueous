@@ -362,7 +362,16 @@ fn open_with<'c, 'n>(
 /// blocks end (its footer starts), its size hint and the backward offset of its last metadata
 /// block.
 pub(crate) fn footer_fields(p: Payload) -> Decoded<(usize, usize, u64, u64)> {
-    if p.get(0..HEADER_MAGIC.len().min(p.len()))? != HEADER_MAGIC {
+    footer_fields_as(p, false)
+}
+
+/// [`footer_fields`] of a standalone archive, or of an overlay archive where `overlay`.
+fn footer_fields_as(p: Payload, overlay: bool) -> Decoded<(usize, usize, u64, u64)> {
+    let (header, footer) = match overlay {
+        true => (OVERLAY_HEADER_MAGIC, OVERLAY_FOOTER_MAGIC),
+        false => (HEADER_MAGIC, FOOTER_MAGIC),
+    };
+    if p.get(0..header.len().min(p.len()))? != header {
         return invalid("bad header magic");
     }
     let truncated = || Failure::Invalid("truncated footer".into());
@@ -374,7 +383,7 @@ pub(crate) fn footer_fields(p: Payload) -> Decoded<(usize, usize, u64, u64)> {
         .and_then(|fields| Some((fields, fields.checked_sub(8).filter(|&end| end >= HEADER_MAGIC.len())?)))
         .ok_or_else(truncated)?;
     let c = p.get(archive_end..p.len())?;
-    if c[..6] != FOOTER_MAGIC || u16_of(&c[6..8]) != n {
+    if c[..6] != footer || u16_of(&c[6..8]) != n {
         return invalid("bad footer");
     }
     let fields = &c[8..c.len() - 2];
@@ -407,10 +416,13 @@ pub(crate) fn opened_with<'c>(
     upto: Option<usize>,
     mut segments: Option<&mut Vec<tree::SegmentInfo>>,
 ) -> Decoded<Opened<'c>> {
-    let (fields_start, archive_end, size_hint, metadata) = footer_fields(Payload::Plain(c))?;
+    // (an overlay archive read as far as it is without its base: a base failure then, spec S50)
+    let overlay = c.starts_with(&OVERLAY_HEADER_MAGIC);
+    let (fields_start, archive_end, size_hint, metadata) = footer_fields_as(Payload::Plain(c), overlay)?;
     // (salvaging an encrypted archive's payload, its blocks lost are spacer blocks, its size
     // hint block among them maybe: not required then)
-    let mut blocks = parse(&c[HEADER_MAGIC.len()..archive_end], 0, size_hint, metadata != 0, sealed && !salvaging)?;
+    let d = &c[HEADER_MAGIC.len()..archive_end];
+    let mut blocks = parse(d, 0, size_hint, metadata != 0, sealed && !salvaging, overlay)?;
     if metadata != 0 {
         // (a place before the archive's start is none: not the last segment's none either)
         let at = usize::try_from(metadata).ok().and_then(|b| fields_start.checked_sub(b));
@@ -435,6 +447,12 @@ pub(crate) fn opened_with<'c>(
     let mut journal = Vec::new();
     let mut archive = tree::ArchiveExtra::default();
     let mut ended = upto.is_none();
+    if overlay {
+        for (_, d) in &metas {
+            tree::read(d)?;
+        }
+        return Err(Failure::Base("an overlay archive, and no base given".into()));
+    }
     for (k, (at, d)) in metas.into_iter().enumerate() {
         let m = tree::read(&d)?;
         drop(d);

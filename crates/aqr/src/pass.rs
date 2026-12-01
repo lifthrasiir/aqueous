@@ -303,12 +303,14 @@ fn ask(asker: Asker, path: Option<&Path>, mode: &str, again: bool, confirm: bool
             Err("the passphrases differ".into())
         }
         Asker::Input => {
-            let mut line = String::new();
-            match std::io::stdin().read_line(&mut line) {
+            // (bytes, of any encoding: a passphrase is bytes, spec E4)
+            use std::io::BufRead;
+            let mut line = Vec::new();
+            match std::io::stdin().lock().read_until(b'\n', &mut line) {
                 Ok(0) => Ok(None),
                 Ok(_) => {
-                    let line = line.strip_suffix('\n').unwrap_or(&line);
-                    Ok(Some(line.strip_suffix('\r').unwrap_or(line).as_bytes().to_vec()))
+                    let line = line.strip_suffix(b"\n").unwrap_or(&line);
+                    Ok(Some(line.strip_suffix(b"\r").unwrap_or(line).to_vec()))
                 }
                 Err(e) => Err(format!("passphrase: {e}")),
             }

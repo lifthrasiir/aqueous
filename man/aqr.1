@@ -866,11 +866,15 @@ An archive has a critical extension not known.
 .It 7
 Done but for what was told left out: entries not extracted, inputs not removed
 .Pq Fl -rm .
+.It 8
+An archive is an overlay archive, which needs a base that
+.Nm
+takes none of.
 .It 130
 Stopped (Ctrl-C, a signal, the frontend).
 .El
 .Pp
-Where several apply, the most severe (in the order 7, 3, 4, 5, 6) is the exit status.
+Where several apply, the most severe (in the order 7, 3, 4, 8, 5, 6) is the exit status.
 .Sh EXAMPLES
 Archive a directory into
 .Pa photos.aqr ,

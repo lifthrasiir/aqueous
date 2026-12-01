@@ -20,8 +20,7 @@ use super::tree::{self, Read, Status, Tree};
 use super::{
     BlockSizes, Blocks, ContentRef, Counts, DATA_POINTER, Decoded, Failure, HEADER_MAGIC, Import, LeafBlock, ModuleSrc,
     NonLeaf, Payload, Pointer, Resource, SIZE_HINT, Segmented, critical, decoded, decoded_with, defined, dict,
-    import_type, imports_of, invalid, leb, module_of_decoded, opened, pointed_size_holds, pointer_fields, resource,
-    tree_of,
+    import_type, imports_of, invalid, leb, module_of_decoded, opened, pointed_size_holds, pointer_fields, tree_of,
 };
 
 /// A segment's blocks as its metadata block tells where they are.
@@ -409,7 +408,9 @@ impl<'c> Index<'c> {
         let r = aux.dictionaries.entry(d).or_insert_with(|| {
             let at = seg.dictionary_at[d - seg.first.dictionaries];
             match frame(self.p, at, seg.end)? {
-                (0x50, ..) => resource("registered dictionaries are not supported yet"),
+                (0x50, ..) => Err(Failure::Unsupported(
+                    "a shorthand dictionary block of a dictionary not known (none registered yet)".into(),
+                )),
                 (ty @ 0x51..=0x57, data, _) => dict::Dictionary::read(decoded(data, true, true)?, ty & 0x04 != 0),
                 _ => invalid("module, resource or dictionary offsets not those of the blocks"),
             }

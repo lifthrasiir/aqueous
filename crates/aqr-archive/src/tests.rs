@@ -1836,7 +1836,7 @@ fn shorthand_types() {
     let shorthand = |ty: u8| archive(|out| out.extend([&[ty, 32][..], &[7; 32]].concat()));
     // a module shorthand block is parsed (resolved only when applied, which this one is not)
     assert_eq!(decode(&shorthand(0x60), &natives()), Ok(Vec::new()));
-    assert_eq!(decode(&shorthand(0x50), &natives()), resource("registered dictionaries are not supported yet"));
+    assert!(matches!(decode(&shorthand(0x50), &natives()), Err(Failure::Unsupported(_))));
 }
 
 /// ModuleBytes and ResourceBytes instructions push the data of the blocks as stored, of the
@@ -3624,9 +3624,9 @@ fn journal_and_status_ranges() {
     bad(&status(&[0xa1, 0x00, 0xf5]), "a count not an integer");
     bad(&status(&[0xa1, 0x00, 0x61, b'1']), "a count not an integer");
     bad(&status(&[0xa2, 0x00, 0x01, 0x00, 0x02]), "duplicate");
-    // other keys of the status are let be, repeated ones are not
-    assert!(read(&status(&[0xa1, 0x05, 0x01])).is_ok());
-    bad(&status(&[0xa2, 0x05, 0x01, 0x05, 0x02]), "duplicate");
+    // no other key (a map of CDDL, of no extension keys: A7)
+    bad(&status(&[0xa1, 0x05, 0x01]), "neither of files nor of bytes");
+    bad(&status(&[0xa1, 0x61, b'x', 0x01]), "neither of files nor of bytes");
     // both
     let both = [&[0xa2, 0x22, 0xf5][..], &[0x23, 0xa1, 0x01, 0x61, b'x']].concat();
     let r = read(&both).unwrap();

@@ -24,7 +24,7 @@ import edn
 from edn import Map, Tag, freeze
 
 # aqr's exit codes (crates/aqr/src/exit.rs)
-EXIT = {0: "value", 3: "invalid", 4: "decryption", 5: "resource", 6: "unsupported"}
+EXIT = {0: "value", 3: "invalid", 4: "decryption", 5: "resource", 6: "unsupported", 8: "base"}
 
 
 def lines(v):

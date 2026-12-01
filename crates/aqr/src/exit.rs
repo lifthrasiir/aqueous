@@ -12,9 +12,10 @@
 //! | 5 | an archive needing more than this decoder supports or is let to take (`-M`, `--application-bound`) |
 //! | 6 | an archive of a critical extension not known |
 //! | 7 | done but for what is told left out: entries not extracted, inputs not removed (`--rm`) |
+//! | 8 | an overlay archive, which needs a base this program takes none of |
 //! | 130 | stopped (Ctrl-C, a signal, the frontend) |
 //!
-//! Where several are noted, the most severe (by the order 7, 3, 4, 5, 6) is the run's.
+//! Where several are noted, the most severe (by the order 7, 3, 4, 8, 5, 6) is the run's.
 
 use std::sync::atomic::{AtomicU8, Ordering};
 
@@ -28,6 +29,7 @@ pub enum Code {
     Resource = 5,
     Unsupported = 6,
     Incomplete = 7,
+    Base = 8,
 }
 
 impl Code {
@@ -36,13 +38,14 @@ impl Code {
             Code::Incomplete => 1,
             Code::Invalid => 2,
             Code::Decryption => 3,
-            Code::Resource => 4,
-            Code::Unsupported => 5,
+            Code::Base => 4,
+            Code::Resource => 5,
+            Code::Unsupported => 6,
         }
     }
 
     fn of_rank(r: u8) -> Option<Code> {
-        [Code::Incomplete, Code::Invalid, Code::Decryption, Code::Resource, Code::Unsupported]
+        [Code::Incomplete, Code::Invalid, Code::Decryption, Code::Base, Code::Resource, Code::Unsupported]
             .get(r as usize - 1)
             .copied()
     }
@@ -53,6 +56,7 @@ impl Code {
             Failure::Decryption(_) => Code::Decryption,
             Failure::Resource(_) => Code::Resource,
             Failure::Unsupported(_) => Code::Unsupported,
+            Failure::Base(_) => Code::Base,
         }
     }
 }

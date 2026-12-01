@@ -16,6 +16,8 @@ pub enum Failure {
     /// The archive has a block reserved for critical extensions, which a later version of the
     /// spec may define.
     Unsupported(String),
+    /// The archive is an overlay archive, and no base is given (this crate takes none).
+    Base(String),
 }
 
 impl fmt::Display for Failure {
@@ -25,6 +27,7 @@ impl fmt::Display for Failure {
             Failure::Resource(m) => write!(f, "resource failure: {m}"),
             Failure::Unsupported(m) => write!(f, "unsupported failure: {m}"),
             Failure::Decryption(m) => write!(f, "decryption failure: {m}"),
+            Failure::Base(m) => write!(f, "base failure: {m}"),
         }
     }
 }
