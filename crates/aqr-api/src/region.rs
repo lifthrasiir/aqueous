@@ -53,7 +53,15 @@ impl Regions {
     /// Sorted, and those overlapping or less than [`GAP`] apart put together.
     #[cfg(any(target_family = "wasm", test))]
     pub(crate) fn merged(mut self) -> Vec<(usize, usize)> {
-        self.0.sort_unstable();
+        // (an insertion sort: the ranges are few, and the standard sort's code is large in a module)
+        let v = &mut self.0;
+        for i in 1..v.len() {
+            let mut j = i;
+            while j > 0 && v[j - 1] > v[j] {
+                v.swap(j - 1, j);
+                j -= 1;
+            }
+        }
         let mut out: Vec<(usize, usize)> = Vec::with_capacity(self.0.len());
         for (a, b) in self.0 {
             match out.last_mut() {
