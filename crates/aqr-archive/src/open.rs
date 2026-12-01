@@ -828,14 +828,14 @@ impl<'c, 'n> Archive<'c, 'n> {
                 None => decoded_len(n.data, n.zstd).unwrap_or(0),
             }
         };
-        for leaf in &blocks.leaves {
+        for (l, leaf) in blocks.leaves.iter().enumerate() {
             if let LeafBlock::Formula { outputs, data, .. } = *leaf {
                 let (stored, dict) = blocks.formulas[data];
                 let d = decoded_with(stored, true, true, dict.map(|d| &blocks.dictionaries[d]))?;
                 let (env, end) = blocks.env(leaf, &self.loaded, self.runner);
                 let p = read(&d, outputs, &env, end, &mut used)?;
                 let mut c = p.cost(&item_len);
-                (c.stored, c.data) = (stored.len() as u64, d.len() as u64);
+                (c.leaf, c.stored, c.data) = (l, stored.len() as u64, d.len() as u64);
                 out.push(c);
             }
         }

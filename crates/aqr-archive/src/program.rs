@@ -108,6 +108,8 @@ pub(crate) struct Program<'a> {
 /// bytes each kind of instruction takes and makes): `aqr-decompress-formula-costs`.
 #[derive(Debug, Clone, Default)]
 pub struct FormulaCost {
+    /// The leaf block it is (by index among the leaves).
+    pub leaf: usize,
     /// Bytes of the formula block as stored, and of its formula data decoded.
     pub stored: u64,
     pub data: u64,
@@ -121,6 +123,8 @@ pub struct FormulaCost {
     /// (ModuleBytes and ResourceBytes too).
     pub sliced: u64,
     pub literal: u64,
+    /// Bytes of the items that Slice instructions take, each once however many slices take it.
+    pub distinct: u64,
     /// Bytes put together or cut: of Concatenate and Pack instructions' outputs, of Split
     /// instructions' inputs.
     pub moved: u64,
@@ -146,6 +150,8 @@ impl Program<'_> {
         c.item_bytes = self.blocks.iter().map(|&o| item_len(o)).sum();
         let mut st: Vec<u64> = Vec::new();
         let pop = |st: &mut Vec<u64>, n: usize| -> u64 { st.drain(st.len().saturating_sub(n)..).sum() };
+        // (the ranges sliced of each item, merged)
+        let mut ranges: Vec<(usize, u64, u64)> = Vec::new();
         for insn in &self.insns {
             match insn {
                 Insn::Nop => {}
@@ -153,8 +159,9 @@ impl Program<'_> {
                     c.literal += l.len() as u64;
                     st.push(l.len() as u64);
                 }
-                &Insn::Slice { len, .. } => {
+                &Insn::Slice { block, start, len } => {
                     c.sliced += len;
+                    ranges.push((block, start, start.saturating_add(len)));
                     st.push(len);
                 }
                 &Insn::Swap(d) => {
@@ -191,6 +198,20 @@ impl Program<'_> {
             c.peak = c.peak.max(st.iter().sum());
         }
         c.outputs = st.iter().sum();
+        ranges.sort_unstable();
+        let mut last: Option<(usize, u64, u64)> = None;
+        for (b, s, e) in ranges {
+            match &mut last {
+                Some(l) if l.0 == b && s <= l.2 => l.2 = l.2.max(e),
+                _ => {
+                    if let Some(l) = last {
+                        c.distinct += l.2 - l.1;
+                    }
+                    last = Some((b, s, e));
+                }
+            }
+        }
+        c.distinct += last.map_or(0, |l| l.2 - l.1);
         c
     }
 
