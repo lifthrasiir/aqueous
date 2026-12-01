@@ -1,0 +1,261 @@
+<h1>Aqueous Archive Format: Shorthand Blocks</h1>
+<pre class=metadata>
+Shortname: aqueous-shorthand
+Status: LD
+Text Macro: LONGSTATUS Editor's Draft
+Boilerplate: omit conformance
+Editor: Kang Seonghoon, https://mearie.org/
+Repository: https://github.com/lifthrasiir/aqueous/
+!Repository: <a href="https://github.com/lifthrasiir/aqueous/tree/main/spec">github.com/lifthrasiir/aqueous/tree/main/spec</a>
+Abstract: This specification extends the Aqueous archive format with shorthand blocks, which give a dictionary or a module by its hash in place of its bytes, and with the registries of dictionaries and modules they can name.
+Markup Shorthands: markdown yes
+</pre>
+
+<pre class=include>
+path: common.include
+macros: yes; site: ../../
+</pre>
+
+<pre class=link-defaults>
+spec:infra; type:dfn; text:list
+</pre>
+
+<pre class=include>
+path: core-anchors.include
+</pre>
+
+<pre class=anchors>
+urlPrefix: ../recovery/index.html; spec: AQUEOUS-RECOVERY; type: dfn
+    text: mirror block; url: #mirror-block
+</pre>
+
+<h2 id=introduction>
+Introduction</h2>
+
+This specification extends the Aqueous archive format [[!AQUEOUS]] with shorthand blocks,
+a dictionary block and a module block that give the dictionary or the module by its hash in place of its bytes ([[#registered-blocks]]).
+A decompressor reads a shorthand block only if it knows what the hash names,
+e.g. a self-extracting program that carries the modules of the archive it holds;
+otherwise the archive is unsupported, as for any [=critical=] type a decompressor doesn't implement.
+The terms, notations and conventions of [[AQUEOUS]] apply,
+including its numbering of requirements (<a href="../index.html#conformance">Conformance</a>).
+
+<h2 id=registered-blocks>
+Shorthand blocks</h2>
+
+A decompressor may know dictionaries as it may know modules (<a href="../index.html#module-block">Module block</a>):
+a <dfn>known dictionary</dfn> is the [=decoded data=] of a dictionary block with its [=dict/has_entropy_tables=],
+known by the SHA-512/256 hash [[!FIPS180-4]] of the decoded data.
+Which ones it knows is given by the decompressor and the program it is a part of, as for modules,
+and may include any of the following:
+
+* A <dfn>registered dictionary</dfn>, an entry of the Aqueous Dictionaries Registry ([[#dictionaries-registry]]).
+* A <dfn>registered module</dfn>, an entry of the Aqueous Modules Registry ([[#modules-registry]]).
+
+Each registry entry is identified by its <dfn>registered hash</dfn>,
+the SHA-512/256 hash of its bytes: the decoded data of a dictionary, and [=module/wasm_module=] of a module.
+
+Block 50<sub>16</sub> and block 60<sub>16</sub> are <dfn id=shorthand-block lt="shorthand block">shorthand blocks</dfn>,
+a <a href="../index.html#dictionary-block">dictionary block</a> and a <a href="../index.html#module-block">module block</a> respectively.
+The [=block/data=] of a shorthand block is a SHA-512/256 hash alone, 32 bytes long,
+instead of [=checksummed Zstandard data=],
+and the shorthand block stands for a block of the same kind whose decoded data is the bytes the decompressor knows by that hash:
+
+* <a class=req id=S20 href=#S20>S20</a>[=block/size=] MUST be 32.
+* <a class=req id=S78 href=#S78>S78</a>The hash of block 50<sub>16</sub> names a [=known dictionary=],
+    which also gives [=dict/has_entropy_tables=],
+    and that of block 60<sub>16</sub> a [=known module=].
+* <a class=req id=S22 href=#S22>S22</a>If the decompressor doesn't know a dictionary or a module of the hash, respectively,
+    an [=unsupported failure=] occurs (<a href="../index.html#interpretation">Interpreting an archive</a>).
+* <a class=req id=S23 href=#S23>S23</a>A shorthand block is otherwise the same as the dictionary or module block it stands for,
+    e.g. in indexing, <a href="../index.html#block-order">block order</a> and [=mirror blocks=].
+
+<a class=req id=S24 href=#S24>S24</a>Known dictionaries and modules are apart, though named by the same hash function,
+and a shorthand block names only one of its own kind.
+Knowing a module never makes a decompressor know a dictionary:
+in particular, the hash of a known module in block 50<sub>16</sub> doesn't name a dictionary of the module's bytes,
+unless the decompressor also knows the same bytes as a dictionary, in which case they are unrelated.
+
+A shorthand block has no checksum, and its hash is only looked up and never verified.
+Therefore damage to the hash can't be distinguished from a hash not known,
+and both result in an [=unsupported failure=] rather than an [=invalid archive=] failure.
+
+An archive with a shorthand block can be read only by a decompressor knowing what it names.
+Conforming compressors SHOULD NOT write a shorthand block unless the decompressors meant to read the archive are known to know it,
+e.g. the self-extracting program it is written for.
+
+<div class=note>
+  Registry entries are never modified or removed, so a [=registered hash=] keeps denoting the same bytes,
+  and a decompressor may know only some of the entries.
+  Keeping known dictionaries and modules apart lets a decompressor carry a native implementation of a module
+  (<a href="../index.html#module-block">Module block</a>) instead of its bytes, which it couldn't if the hash could also denote a dictionary.
+  A damaged hash is found as unknown with an overwhelming probability,
+  and a [=mirror block=] of the shorthand block can recover it.
+</div>
+
+<h2 id=shorthand-checksums>
+Checksums</h2>
+
+A shorthand block has no checksum of its own, unlike the blocks of [[AQUEOUS]] (<a href="../index.html#checksums">Checksums</a>):
+
+<table class=data>
+  <thead>
+    <tr>
+      <th>Structure
+      <th>Checksum
+      <th>Computed over
+      <th>Presence
+  </thead>
+  <tbody>
+    <tr>
+      <td><a class=req id=R2 href=#R2 title="shorthand blocks: never">R2</a>[=Shorthand blocks=]
+      <td>None (the [=registered hash=] identifies the entry but is not checked)
+      <td>
+      <td>Never
+  </tbody>
+</table>
+
+<h2 id=iana-considerations>
+IANA Considerations</h2>
+
+<h3 id=shorthand-block-types>
+Block types</h3>
+
+This document registers the following entries in the Aqueous Block Types Registry
+(<a href="../index.html#block-types-registry">Aqueous Block Types Registry</a>):
+
+<table class=data>
+  <thead>
+    <tr>
+      <th>Block types
+      <th>Kind
+      <th>Reference
+  </thead>
+  <tbody>
+    <tr>
+      <td>50<sub>16</sub>
+      <td>Dictionary block
+      <td>[=Shorthand block=] ([[#registered-blocks]])
+    <tr>
+      <td>60<sub>16</sub>
+      <td>Module block
+      <td>[=Shorthand block=] ([[#registered-blocks]])
+  </tbody>
+</table>
+
+<h3 id=dictionaries-registry>
+Aqueous Dictionaries Registry</h3>
+
+<p>This document requests IANA to create a new registry titled "Aqueous Dictionaries",
+listing the [=registered dictionaries=] that a [=shorthand block=] of type 50<sub>16</sub> can refer to ([[#registered-blocks]]).
+New entries are assigned with the Specification Required policy ([[RFC8126]], section 4.6).
+Each entry has the following fields:</p>
+
+<dl>
+<dt>Hash</dt>
+<dd>The [=registered hash=], i.e. the SHA-512/256 hash [[!FIPS180-4]] of the dictionary's bytes,
+written as 64 lowercase hexadecimal digits.</dd>
+<dt>Name</dt>
+<dd>A short name of the dictionary for humans, which has no effect on the format.</dd>
+<dt>Entropy Tables</dt>
+<dd>Whether the dictionary has entropy tables, i.e. the value of [=dict/has_entropy_tables=].</dd>
+<dt>Data</dt>
+<dd>The bytes of the dictionary, being the [=decoded data=] of a dictionary block (<a href="../index.html#dictionary-block">Dictionary block</a>),
+which MUST be valid as such and deposited with the registration.</dd>
+<dt>Reference</dt>
+<dd>The document describing the dictionary and its intended use.</dd>
+</dl>
+
+<p>The designated expert verifies that the hash matches the data and that no entry has the same hash.
+An entry, once registered, MUST NOT be modified or removed,
+since archives refer to it only by its hash.
+An entry is never shared with the Aqueous Modules Registry ([[#modules-registry]]),
+even when both have the same data.</p>
+
+<p>The initial contents of the registry are as follows:</p>
+
+<table class=data>
+  <thead>
+    <tr>
+      <th>Hash
+      <th>Name
+      <th>Entropy Tables
+      <th>Reference
+  </thead>
+  <tbody>
+    <tr>
+      <td><var>TBD</var>
+      <td>text
+      <td><var>TBD</var>
+      <td>This document
+    <tr>
+      <td><var>TBD</var>
+      <td>modules
+      <td><var>TBD</var>
+      <td>This document
+  </tbody>
+</table>
+
+<p>The dictionary "text" is intended for general text,
+and the dictionary "modules" is intended for module blocks given in full (<a href="../index.html#module-block">Module block</a>).</p>
+
+Issue: The data and the hashes of the initial dictionaries are yet to be made.
+
+<h3 id=modules-registry>
+Aqueous Modules Registry</h3>
+
+<p>This document requests IANA to create a new registry titled "Aqueous Modules",
+listing the [=registered modules=] that a [=shorthand block=] of type 60<sub>16</sub> can refer to ([[#registered-blocks]]).
+New entries are assigned with the Specification Required policy ([[RFC8126]], section 4.6).
+Each entry has the following fields:</p>
+
+<dl>
+<dt>Hash</dt>
+<dd>The [=registered hash=], i.e. the [=module hash=] of the module,
+written as 64 lowercase hexadecimal digits.</dd>
+<dt>Name</dt>
+<dd>A short name of the module for humans, which has no effect on the format,
+written as the name of the module and its version joined by `@` (e.g. `flate-set@1`).
+Different versions of a module have the same name before `@` and different hashes.</dd>
+<dt>Data</dt>
+<dd>The bytes of the module, being [=module/wasm_module=] of a module block (<a href="../index.html#module-block">Module block</a>),
+which MUST be valid as such and deposited with the registration.</dd>
+<dt>Reference</dt>
+<dd>The document describing the transformation that the module reverses, its inputs, resources and parameters,
+and preferably the source code from which the module was built.</dd>
+</dl>
+
+<p>The designated expert verifies that the hash matches the data, that no entry has the same hash,
+and that the module conforms to <a href="../index.html#module-execution">Module execution</a>.
+An entry, once registered, MUST NOT be modified or removed,
+since archives refer to it only by its hash.
+An entry is never shared with the Aqueous Dictionaries Registry ([[#dictionaries-registry]]),
+even when both have the same data.</p>
+
+<p>The registry is initially empty.
+A decompressor may still know the modules of an implementation without their being registered ([[#registered-blocks]]),
+e.g. those its program carries.</p>
+
+Issue: The initial entries are not yet fixed.
+Their modules and the documents describing them may still change before the first version of this document,
+and an entry changed until then is replaced in this table, not added as a new version.
+
+
+<pre class=biblio>
+{
+  "AQUEOUS": {
+    "title": "Aqueous Archive Format",
+    "href": "../index.html",
+    "status": "ED"
+  },
+  "FIPS180-4": {
+    "title": "Secure Hash Standard (SHS)",
+    "publisher": "National Institute of Standards and Technology",
+    "status": "FIPS PUB 180-4",
+    "month": "August",
+    "year": 2015,
+    "doi": "10.6028/NIST.FIPS.180-4",
+    "href": "https://csrc.nist.gov/pubs/fips/180-4/upd1/final"
+  }
+}
+</pre>

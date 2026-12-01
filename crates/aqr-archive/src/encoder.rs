@@ -78,8 +78,8 @@ pub enum Wasm {
     /// The data of its module block made beforehand ([`module_block_data`]), written as it is.
     Block(Cow<'static, [u8]>),
     /// Its SHA-512/256, written as a shorthand module block (32 bytes, no module bytes): the
-    /// decompressor reconstructs the module from its own registry (spec, "Registered dictionaries
-    /// and modules"). The module must be registered, or the archive cannot be decoded.
+    /// decompressor reconstructs the module it knows by the hash (spec/shorthand.bs, "Shorthand
+    /// blocks"). A decompressor not knowing the module cannot decode the archive.
     /// `classes` is how many classes of tasks the module has ([`task_classes`] of its bytes, which
     /// the encoder does not have): an Apply declares a task limit for each.
     Registered { hash: [u8; 32], classes: usize },

@@ -3,7 +3,7 @@ PYTHON ?= python3
 BIKESHED ?= pipx run bikeshed
 
 # The documents extending the core (index.bs), each NAME.bs built as NAME/index.html.
-EXTENSIONS = recovery optional-metadata
+EXTENSIONS = recovery optional-metadata shorthand
 
 all: index.html $(EXTENSIONS:%=%/index.html)
 

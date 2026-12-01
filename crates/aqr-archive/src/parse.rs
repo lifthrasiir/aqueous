@@ -6,9 +6,9 @@ pub(crate) fn leb(d: &[u8], at: &mut usize) -> Decoded<u64> {
     varint::get(d, at).map_err(|e| Failure::Invalid(e.0.into()))
 }
 
-/// A module block's module: its Wasm bytes, or a shorthand block's registered hash, whose module
-/// the runner reconstructs from its registry on first use (spec, "Registered dictionaries and
-/// modules"). A shorthand block carries no module bytes, so none are decompressed or hashed.
+/// A module block's module: its Wasm bytes, or a shorthand block's hash, whose module the runner
+/// reconstructs from the modules it knows on first use (spec/shorthand.bs, "Shorthand
+/// blocks"). A shorthand block carries no module bytes, so none are decompressed or hashed.
 pub(crate) enum ModuleSrc {
     Wasm(Vec<u8>),
     Registered([u8; 32], OnceLock<Decoded<Vec<u8>>>),

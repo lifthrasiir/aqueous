@@ -36,7 +36,7 @@ PARTS = {
     "M": ("modules", "module-block-types", "resource-block-types"),
     "O": ("overlays", "import-block-types"),
     "E": ("encrypted-archive",),
-    "R": ("integrity", "mirror-block", "mirrored-archives", "recovery-sets", "repair", "salvage"),  # recovery.bs
+    "R": ("integrity", "shorthand-checksums", "mirror-block", "mirrored-archives", "recovery-sets", "repair", "salvage"),  # recovery.bs
     "A": ("extensible-metadata",  # and optional-metadata.bs:
           "members", "timestamps", "comments", "xattrs", "windows-extras", "unix-extras", "macos-extras", "zip-extras"),
     "X": ("extraction", "metadata-extraction"),

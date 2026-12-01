@@ -110,9 +110,9 @@ pub(crate) fn dictionary_block(out: &mut impl Out, data: &[u8]) {
     block(out, DICTIONARY, data);
 }
 
-/// Appends a shorthand block (`DICTIONARY` or `MODULE`) of a 32-byte registered `hash`: the type
-/// with a 1-byte size, which [`block_of`] never makes for these (spec, "Registered dictionaries
-/// and modules").
+/// Appends a shorthand block (`DICTIONARY` or `MODULE`) of a 32-byte known `hash`: the type
+/// with a 1-byte size, which [`block_of`] never makes for these (spec/shorthand.bs, "Shorthand
+/// blocks").
 pub(crate) fn shorthand_block(out: &mut impl Out, ty: u64, hash: &[u8; 32]) {
     let start = out.len();
     let mut head = Vec::with_capacity(2);
@@ -127,8 +127,8 @@ pub(crate) fn shorthand_block(out: &mut impl Out, ty: u64, hash: &[u8; 32]) {
 
 /// Appends a dictionary block standing in for another, where an archive is to have as many
 /// before its own (as a batch alone has, [`SegmentWriter::standalone`]): raw content of 256
-/// bytes, uncompressed, so that it is no shorthand block (spec, "Registered dictionaries and
-/// modules").
+/// bytes, uncompressed, so that it is no shorthand block (spec/shorthand.bs, "Shorthand
+/// blocks").
 pub(crate) fn dictionary_stand_in(out: &mut impl Out) {
     let data = stored_external(&[&[0; 256]]);
     debug_assert!(data.len() >= 0x100);

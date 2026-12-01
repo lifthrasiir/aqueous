@@ -37,8 +37,18 @@ urlPrefix: recovery/index.html; spec: AQUEOUS-RECOVERY; type: dfn
     text: reconstruct the footer; url: #reconstruct-the-footer
 </pre>
 
+<pre class=anchors>
+urlPrefix: shorthand/index.html; spec: AQUEOUS-SHORTHAND; type: dfn
+    text: shorthand block; url: #shorthand-block
+</pre>
+
 <pre class=biblio>
 {
+  "AQUEOUS-SHORTHAND": {
+    "title": "Aqueous Archive Format: Shorthand Blocks",
+    "href": "shorthand/index.html",
+    "status": "ED"
+  },
   "AQUEOUS-OPTIONAL-METADATA": {
     "title": "Aqueous Archive Format: Optional Metadata",
     "href": "optional-metadata/index.html",
@@ -90,7 +100,7 @@ so that an overlay archive works as an update or a delta of the base.
 
 The whole archive may be encrypted with a passphrase using age [[AGE]] ([[#encrypted-archive]]).
 Checksums cover every block except, optionally, leaf data blocks,
-and except shorthand blocks, which name dictionaries and modules by their hashes ([[#registered-blocks]]).
+and except shorthand blocks, which name dictionaries and modules by their hashes [[AQUEOUS-SHORTHAND]].
 Mirror blocks hold copies of the blocks whose damage would affect many files [[AQUEOUS-RECOVERY]].
 Metadata that is not necessary to read the files, such as timestamps, comments and permissions,
 is encoded in CBOR and may be ignored by a decompressor ([[#extensible-metadata]], [[#extraction]]).
@@ -299,9 +309,10 @@ which is one of the following:
     It is a property of the input and the base, and all conforming decompressors agree on it.
 * An <dfn>unsupported failure</dfn> occurs when the input contains a block of a [=critical=] type
     not defined by this specification ([[#reserved-blocks]]),
-    or a [=shorthand block=] naming a dictionary or a module the decompressor doesn't know ([[#registered-blocks]]).
-    It is a property of the input, the version of this specification and the dictionaries and modules known,
-    and all conforming decompressors implementing the same version and knowing the same ones agree on it.
+    or a block whose type gives its properties by what the decompressor doesn't have,
+    e.g. a [=shorthand block=] naming a dictionary or a module it doesn't know [[AQUEOUS-SHORTHAND]].
+    It is a property of the input, the version of this specification, the types implemented and what they need,
+    and all conforming decompressors implementing the same and having the same agree on it.
 
 <div class=note>
   An unsupported failure tells that a decompressor implementing a newer version may be able to interpret the input,
@@ -1409,7 +1420,7 @@ and a document registering a type describes it likewise ([[#block-types-registry
     <tr>
       <td>[[#dictionary-block|Dictionary block]]
       <td>[=dict/has_entropy_tables=], [=decoded data=]
-      <td>50<sub>16</sub>&nbsp;—&nbsp;57<sub>16</sub> ([[#dictionary-block-types]], [[#registered-blocks]])
+      <td>51<sub>16</sub>&nbsp;—&nbsp;57<sub>16</sub> ([[#dictionary-block-types]])
     <tr>
       <td>[[#import-block|Import block]]
       <td>[=import/external=], [=decoded data=]
@@ -1417,7 +1428,7 @@ and a document registering a type describes it likewise ([[#block-types-registry
     <tr>
       <td>[[#module-block|Module block]]
       <td>[=Decoded data=]
-      <td>60<sub>16</sub>&nbsp;—&nbsp;63<sub>16</sub> ([[#module-block-types]], [[#registered-blocks]])
+      <td>61<sub>16</sub>&nbsp;—&nbsp;63<sub>16</sub> ([[#module-block-types]])
     <tr>
       <td>[[#resource-block|Resource block]]
       <td>[=Decoded data=]
@@ -1433,7 +1444,7 @@ and a document registering a type describes it likewise ([[#block-types-registry
 e.g. in indexing, [[#block-order|block order]], references from other blocks, [=segments=] and [=mirror blocks=],
 and the result of [=interpret an archive|interpreting an archive=] depends on it only through its properties.
 A type may give the properties of its kind by other means than its own bytes,
-e.g. by referring to another block ([[#data-pointer-block]]) or to bytes known by their hash ([[#registered-blocks]]).
+e.g. by referring to another block ([[#data-pointer-block]]) or to bytes known by their hash [[AQUEOUS-SHORTHAND]].
 
 <div class=note>
   A new way of storing a kind of block, e.g. with another compression method, thus needs only a new type of that kind,
@@ -2444,7 +2455,8 @@ Opcode 02<sub>16</sub> denotes a **ModuleBytes instruction**. Its operands consi
 <ol class=algorithm>
     1. <a class=req id=F18 href=#F18>F18</a>[=formula/module_bytes_module=] MUST be less than [=formula/num_modules=].
     2. Let |b| be the module block at [=formula/module_indices=][[=formula/module_bytes_module=]].
-        <a class=req id=F19 href=#F19>F19</a>|b| MUST NOT be a [=shorthand block=].
+        <a class=req id=F19 href=#F19>F19</a>|b| MUST be of a type defined by this specification ([[#module-block-types]]),
+        which stores its data as it is, unlike e.g. a [=shorthand block=].
     3. <a class=req id=F20 href=#F20>F20</a>The length of [=block/data=] of |b| MUST be [=formula/module_bytes_size=].
     4. <a class=req id=F21 href=#F21>F21</a>Push [=block/data=] of |b|.
 </ol>
@@ -2486,7 +2498,7 @@ Opcode 03<sub>16</sub> denotes a **ResourceBytes instruction**. Its operands con
   A compressor can take the stored bytes of the inner block as they are for the outer block,
   as any compressed data decoding to the same bytes is valid.
   A [=shorthand block=] can't be referenced by a ModuleBytes instruction,
-  since its [=block/data=] is a [=registered hash=] while the block it stands for is never stored.
+  since its [=block/data=] is a hash while the block it stands for is never stored.
 
   The instructions neither decode nor apply the block:
   a module referenced only by ModuleBytes instructions isn't applied, so a [=conformance level=] doesn't allow refusing it,
@@ -2874,7 +2886,11 @@ The [=stored form=] adds nothing around the module, so that the decoded data can
 and a [=shorthand block=] stands for one of the [=stored form=].
 
 The <dfn>module hash</dfn> of a module block is the SHA-512/256 hash [[!FIPS180-4]] of its [=module/wasm_module=],
-by which a decompressor knows a module ([[#registered-blocks]]).
+by which a decompressor knows a module.
+A decompressor knows a module, a <dfn>known module</dfn>, if it has its bytes or an implementation of its own (see below).
+Which modules it knows is given by the decompressor and the program it is a part of,
+e.g. a self-extracting program carrying the modules of the archive it holds,
+or a registry of modules it implements [[AQUEOUS-SHORTHAND]].
 Since every application of a module depends only on [=module/wasm_module=] and its arguments ([[#module-execution]]),
 a decompressor MAY apply a module whose [=module hash=] it knows
 with an implementation of its own (e.g. native code) instead of instantiating [=module/wasm_module=],
@@ -3666,11 +3682,11 @@ and an optional [=base=] |base|, which is an [=archive value=]:
         6. <a class=req id=S46 href=#S46>S46</a>Set |input| to the decrypted payload.
             It MUST satisfy the additional constraints in [[#encrypted-archive]],
             or an [=invalid archive=] failure is returned.
-    2. <a class=req id=S47 href=#S47 title="a critical type not defined">S47</a><a class=req id=S48 href=#S48 title="a shorthand block not known">S48</a>If |input| parses as the unencrypted archive structure ([[#unencrypted-archive]]) in its entirety,
+    2. <a class=req id=S47 href=#S47 title="a critical type not defined">S47</a><a class=req id=S48 href=#S48 title="a block needing what isn't there">S48</a>If |input| parses as the unencrypted archive structure ([[#unencrypted-archive]]) in its entirety,
         with [=block/data=] of every block taken as a [=byte sequence=] without parsing,
         and either the type of any of [=archive/blocks=] is [=critical=] and not defined by this specification,
-        or any of [=archive/blocks=] is a [=shorthand block=] of 32 bytes of [=block/data=]
-        naming a dictionary or a module the decompressor doesn't know ([[#registered-blocks]]),
+        or any of [=archive/blocks=] is of a type giving its properties by what the decompressor doesn't have,
+        e.g. a [=shorthand block=] of 32 bytes of [=block/data=] naming a dictionary or a module it doesn't know [[AQUEOUS-SHORTHAND]],
         return an [=unsupported failure=].
     3. <a class=req id=S49 href=#S49>S49</a>Parse |input| as the unencrypted archive structure ([[#unencrypted-archive]]) in its entirety.
         If it fails to parse, return an [=invalid archive=] failure.
@@ -3917,7 +3933,7 @@ Block types of 2 hexadecimal digits are as follows:
       <td>50<sub>16</sub>
       <td>Yes
       <td>[[#dictionary-block|Dictionary block]]
-      <td>[=Shorthand block=] ([[#registered-blocks]])
+      <td>[=Shorthand block=] ([[AQUEOUS-SHORTHAND]])
     <tr>
       <td>51<sub>16</sub>&nbsp;—&nbsp;57<sub>16</sub>
       <td>Yes
@@ -3932,7 +3948,7 @@ Block types of 2 hexadecimal digits are as follows:
       <td>60<sub>16</sub>
       <td>Yes
       <td>[[#module-block|Module block]]
-      <td>[=Shorthand block=] ([[#registered-blocks]])
+      <td>[=Shorthand block=] ([[AQUEOUS-SHORTHAND]])
     <tr>
       <td>61<sub>16</sub>&nbsp;—&nbsp;63<sub>16</sub>
       <td>Yes
@@ -4269,10 +4285,10 @@ The data block it points to remains subject to the rules of its own segment,
 <h3 id=dictionary-block-types>
 Dictionary block types</h3>
 
-Blocks 50<sub>16</sub> through 57<sub>16</sub> are [[#dictionary-block|dictionary blocks]],
-whose [=block/type=] is <code>0101&thinsp;0|t||ss|</code> in binary.
-Their data is [=checksummed Zstandard data=] ([[#shared-external-structure]]),
-except that block 50<sub>16</sub> is a [=shorthand block=] for a [=registered dictionary=] ([[#registered-blocks]]).
+Blocks 51<sub>16</sub> through 57<sub>16</sub> are [[#dictionary-block|dictionary blocks]],
+whose [=block/type=] is <code>0101&thinsp;0|t||ss|</code> in binary,
+and whose data is [=checksummed Zstandard data=] ([[#shared-external-structure]]).
+Block 50<sub>16</sub> is registered by [[AQUEOUS-SHORTHAND]].
 <a class=req id=D6 href=#D6>D6</a>|t| determines [=dict/has_entropy_tables=]: false if 0, and true if 1.
 
 <h3 id=import-block-types>
@@ -4286,10 +4302,10 @@ and whose data is [=checksummed Zstandard data=] ([[#shared-external-structure]]
 <h3 id=module-block-types>
 Module block types</h3>
 
-Blocks 60<sub>16</sub> through 63<sub>16</sub> are [[#module-block|module blocks]],
-whose [=block/type=] is <code>0110&thinsp;00|ss|</code> in binary.
-Their data is [=checksummed Zstandard data=] ([[#shared-external-structure]]),
-<a class=req id=M1 href=#M1>M1</a>except that block 60<sub>16</sub> is a [=shorthand block=] for a [=registered module=] ([[#registered-blocks]]).
+Blocks 61<sub>16</sub> through 63<sub>16</sub> are [[#module-block|module blocks]],
+whose [=block/type=] is <code>0110&thinsp;00|ss|</code> in binary,
+and whose data is [=checksummed Zstandard data=] ([[#shared-external-structure]]).
+Block 60<sub>16</sub> is registered by [[AQUEOUS-SHORTHAND]].
 
 <h3 id=resource-block-types>
 Resource block types</h3>
@@ -4342,59 +4358,6 @@ Its data consists of the following:
 
 </div>
 
-<h3 id=registered-blocks>
-Known dictionaries and modules</h3>
-
-A decompressor may know dictionaries and modules by the SHA-512/256 hash [[!FIPS180-4]] of their bytes:
-the [=decoded data=] of a dictionary block, with its [=dict/has_entropy_tables=], for a <dfn>known dictionary</dfn> ([[#dictionary-block]]),
-and [=module/wasm_module=] for a <dfn>known module</dfn> ([[#module-block]]),
-whose bytes or an implementation of its own it has ([[#module-block]]).
-Which ones it knows is given by the decompressor and the program it is a part of,
-e.g. a self-extracting program carrying the modules of the archive it holds,
-and may include any of the following:
-
-* A <dfn>registered dictionary</dfn>, an entry of the Aqueous Dictionaries Registry ([[#dictionaries-registry]]).
-* A <dfn>registered module</dfn>, an entry of the Aqueous Modules Registry ([[#modules-registry]]).
-
-Each registry entry is identified by its <dfn>registered hash</dfn>, the SHA-512/256 hash of its bytes as above.
-
-Block 50<sub>16</sub> (a dictionary block) and block 60<sub>16</sub> (a module block) are <dfn>shorthand blocks</dfn>.
-The [=block/data=] of a shorthand block is a SHA-512/256 hash alone, 32 bytes long,
-instead of [=checksummed Zstandard data=],
-and the shorthand block stands for a block of the same kind whose decoded data is the bytes the decompressor knows by that hash:
-
-* <a class=req id=S20 href=#S20>S20</a>[=block/size=] MUST be 32.
-* <a class=req id=S78 href=#S78>S78</a>The hash of block 50<sub>16</sub> names a [=known dictionary=],
-    which also gives [=dict/has_entropy_tables=],
-    and that of block 60<sub>16</sub> a [=known module=].
-* <a class=req id=S22 href=#S22>S22</a>If the decompressor doesn't know a dictionary or a module of the hash, respectively,
-    an [=unsupported failure=] occurs ([[#interpretation]]).
-* <a class=req id=S23 href=#S23>S23</a>A shorthand block is otherwise the same as the dictionary or module block it stands for,
-    e.g. in indexing, [[#block-order|block order]] and [=mirror blocks=].
-
-<a class=req id=S24 href=#S24>S24</a>Known dictionaries and modules are apart, though named by the same hash function,
-and a shorthand block names only one of its own kind.
-Knowing a module never makes a decompressor know a dictionary:
-in particular, the hash of a known module in block 50<sub>16</sub> doesn't name a dictionary of the module's bytes,
-unless the decompressor also knows the same bytes as a dictionary, in which case they are unrelated.
-
-A shorthand block has no checksum, and its hash is only looked up and never verified.
-Therefore damage to the hash can't be distinguished from a hash not known,
-and both result in an [=unsupported failure=] rather than an [=invalid archive=] failure.
-
-An archive with a shorthand block can be read only by a decompressor knowing what it names.
-Conforming compressors SHOULD NOT write a shorthand block unless the decompressors meant to read the archive are known to know it,
-e.g. the self-extracting program it is written for.
-
-<div class=note>
-  Registry entries are never modified or removed, so a [=registered hash=] keeps denoting the same bytes,
-  and a decompressor may know only some of the entries.
-  Keeping known dictionaries and modules apart lets a decompressor carry a native implementation of a module
-  ([[#module-block]]) instead of its bytes, which it couldn't if the hash could also denote a dictionary.
-  A damaged hash is found as unknown with an overwhelming probability,
-  and a [=mirror block=] of the shorthand block can recover it.
-</div>
-
 <h2 id=integrity>
 Integrity</h2>
 
@@ -4414,15 +4377,10 @@ The following table summarizes every checksum defined by this specification:
   <tbody>
     <tr>
       <td><a class=req id=R1 href=#R1 title="metadata, dictionary, import, module and resource blocks: always">R1</a>[[#metadata-block|Metadata]], [[#dictionary-block|dictionary]], [[#import-block|import]],
-        [[#module-block|module]] and [[#resource-block|resource blocks]], except [=shorthand blocks=]
+        [[#module-block|module]] and [[#resource-block|resource blocks]] of the types defined by this specification
       <td>XXH64
       <td>[=Decoded data=]
       <td>Always
-    <tr>
-      <td><a class=req id=R2 href=#R2 title="shorthand blocks: never">R2</a>[=Shorthand blocks=]
-      <td>None (the [=registered hash=] identifies the entry but is not checked)
-      <td>
-      <td>Never
     <tr>
       <td><a class=req id=R3 href=#R3 title="non-leaf data blocks: always">R3</a>Non-leaf [[#data-block|data blocks]]
       <td>XXH64
@@ -4462,7 +4420,8 @@ The following table summarizes every checksum defined by this specification:
 </table>
 
 The encrypted chunks of an encrypted archive are also authenticated by [[AGE]].
-The blocks used for recovery have checksums of their own [[AQUEOUS-RECOVERY]].
+The blocks of types defined by other documents have checksums of their own, if any, e.g. none for a [=shorthand block=] [[AQUEOUS-SHORTHAND]].
+So do the blocks used for recovery [[AQUEOUS-RECOVERY]].
 
 Unless explicitly requested otherwise, conforming compressors SHOULD use a [=checksum_method=] other than None
 for every leaf block.
@@ -4537,7 +4496,7 @@ An archive conforms to the <dfn>archival profile</dfn> when the content of every
 * Every [=leaf block|leaf=] [[#data-block|data block]] has a [=checksum_method=] other than None.
 * Every output of every [[#formula-block|formula block]] is [=output/checksummed=].
 * The archive is a [=standalone archive=].
-* No block is a [=shorthand block=] ([[#registered-blocks]]).
+* Every block of a [=critical=] type is of a type defined by this specification, e.g. not a [=shorthand block=] [[AQUEOUS-SHORTHAND]].
 
 A conforming compressor producing an archive for long-term preservation SHOULD conform to the archival profile,
 and SHOULD make it a [=mirrored archive=].
@@ -4548,7 +4507,7 @@ and SHOULD make it a [=mirrored archive=].
   detects any damage to the content of a file by its decompression alone.
   Whether an archive conforms can be determined from block types and formula blocks, without decompressing data blocks.
   An archive conforming to the archival profile depends on nothing outside itself,
-  neither a [=base=] nor the dictionaries and modules a decompressor knows ([[#registered-blocks]]),
+  neither a [=base=] nor the dictionaries and modules a decompressor knows,
   so that it can be read by a decompressor at [=level 2=] ([[#conformance-levels]]) that knows none.
   It may still use modules that a decompressor at a lower level refuses to apply.
 </div>
@@ -4675,8 +4634,8 @@ one of the following according to the modules ([[#modules]]) it applies:
 : <a class=req id=G8 href=#G8 title="the modules of each level">G8</a><dfn>Level 0</dfn>
 :: Applies no module.
 : <dfn>Level 1</dfn>
-:: Applies every [=known module=], i.e. every module whose [=module hash=] the decompressor knows ([[#registered-blocks]]),
-    including every [=registered module=], and no other module.
+:: Applies every [=known module=], i.e. every module whose [=module hash=] the decompressor knows ([[#module-block]]),
+    and no other module.
 : <dfn>Level 2</dfn>
 :: Applies every module.
 
@@ -4689,8 +4648,8 @@ e.g. a decompressor at [=level 0=] still reads formula blocks without [[#insn-ap
 
 <div class=note>
   A decompressor at [=level 0=] or [=level 1=] never runs untrusted code.
-  A module registered after a decompressor at [=level 1=] was made is not known to it unless given otherwise,
-  which results in an [=unsupported failure=] if the module is given by a [=shorthand block=]
+  A module not known to a decompressor at [=level 1=], e.g. one registered after it was made [[AQUEOUS-SHORTHAND]],
+  results in an [=unsupported failure=] if the module is given by a [=shorthand block=]
   and in a [=resource failure=] otherwise, until the decompressor is updated.
   See [[#module-block]] for how each level can apply its modules.
 </div>
@@ -5016,103 +4975,6 @@ together with the keys registered by [[AQUEOUS-OPTIONAL-METADATA]]:</p>
       <td>[[#fork-streams]]
   </tbody>
 </table>
-
-<h3 id=dictionaries-registry>
-Aqueous Dictionaries Registry</h3>
-
-<p>This document requests IANA to create a new registry titled "Aqueous Dictionaries",
-listing the [=registered dictionaries=] that a [=shorthand block=] of type 50<sub>16</sub> can refer to ([[#registered-blocks]]).
-New entries are assigned with the Specification Required policy ([[RFC8126]], section 4.6).
-Each entry has the following fields:</p>
-
-<dl>
-<dt>Hash</dt>
-<dd>The [=registered hash=], i.e. the SHA-512/256 hash [[!FIPS180-4]] of the dictionary's bytes,
-written as 64 lowercase hexadecimal digits.</dd>
-<dt>Name</dt>
-<dd>A short name of the dictionary for humans, which has no effect on the format.</dd>
-<dt>Entropy Tables</dt>
-<dd>Whether the dictionary has entropy tables, i.e. the value of [=dict/has_entropy_tables=].</dd>
-<dt>Data</dt>
-<dd>The bytes of the dictionary, being the [=decoded data=] of a dictionary block ([[#dictionary-block]]),
-which MUST be valid as such and deposited with the registration.</dd>
-<dt>Reference</dt>
-<dd>The document describing the dictionary and its intended use.</dd>
-</dl>
-
-<p>The designated expert verifies that the hash matches the data and that no entry has the same hash.
-An entry, once registered, MUST NOT be modified or removed,
-since archives refer to it only by its hash.
-An entry is never shared with the Aqueous Modules Registry ([[#modules-registry]]),
-even when both have the same data.</p>
-
-<p>The initial contents of the registry are as follows:</p>
-
-<table class=data>
-  <thead>
-    <tr>
-      <th>Hash
-      <th>Name
-      <th>Entropy Tables
-      <th>Reference
-  </thead>
-  <tbody>
-    <tr>
-      <td><var>TBD</var>
-      <td>text
-      <td><var>TBD</var>
-      <td>This document
-    <tr>
-      <td><var>TBD</var>
-      <td>modules
-      <td><var>TBD</var>
-      <td>This document
-  </tbody>
-</table>
-
-<p>The dictionary "text" is intended for general text,
-and the dictionary "modules" is intended for module blocks given in full ([[#module-block]]).</p>
-
-Issue: The data and the hashes of the initial dictionaries are yet to be made.
-
-<h3 id=modules-registry>
-Aqueous Modules Registry</h3>
-
-<p>This document requests IANA to create a new registry titled "Aqueous Modules",
-listing the [=registered modules=] that a [=shorthand block=] of type 60<sub>16</sub> can refer to ([[#registered-blocks]]).
-New entries are assigned with the Specification Required policy ([[RFC8126]], section 4.6).
-Each entry has the following fields:</p>
-
-<dl>
-<dt>Hash</dt>
-<dd>The [=registered hash=], i.e. the [=module hash=] of the module,
-written as 64 lowercase hexadecimal digits.</dd>
-<dt>Name</dt>
-<dd>A short name of the module for humans, which has no effect on the format,
-written as the name of the module and its version joined by `@` (e.g. `flate-set@1`).
-Different versions of a module have the same name before `@` and different hashes.</dd>
-<dt>Data</dt>
-<dd>The bytes of the module, being [=module/wasm_module=] of a module block ([[#module-block]]),
-which MUST be valid as such and deposited with the registration.</dd>
-<dt>Reference</dt>
-<dd>The document describing the transformation that the module reverses, its inputs, resources and parameters,
-and preferably the source code from which the module was built.</dd>
-</dl>
-
-<p>The designated expert verifies that the hash matches the data, that no entry has the same hash,
-and that the module conforms to [[#module-execution]].
-An entry, once registered, MUST NOT be modified or removed,
-since archives refer to it only by its hash.
-An entry is never shared with the Aqueous Dictionaries Registry ([[#dictionaries-registry]]),
-even when both have the same data.</p>
-
-<p>The registry is initially empty.
-A decompressor may still know the modules of an implementation without their being registered ([[#registered-blocks]]),
-e.g. those its program carries.</p>
-
-Issue: The initial entries are not yet fixed.
-Their modules and the documents describing them may still change before the first version of this document,
-and an entry changed until then is replaced in this table, not added as a new version.
 
 <pre class=biblio>
 {

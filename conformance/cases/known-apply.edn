@@ -2,7 +2,7 @@
 # one byte before (the parameter 0, a distance of 1).
 {
   "title": "A known module applied by its shorthand block",
-  "spec": ["#S23", "#M1", "#F34", "#G8"],
+  "spec": ["#S23", "#S78", "#F34", "#G8"],
   "level": 1,
   "requires": [h'2d07cd639eadb1f671367f73a37ef64270dc4e1b324604832ea22cb5194bb9c2'],
   "archive": {
