@@ -879,6 +879,7 @@ dependencies = [
  "aqr-api",
  "aqr-archive",
  "aqr-blob",
+ "aqr-common",
  "aqr-decompress",
  "aqr-formula",
  "aqr-modules",

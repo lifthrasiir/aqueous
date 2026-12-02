@@ -159,8 +159,7 @@ impl NativeLoaded {
             false => Vec::new(),
         };
         let ins: Vec<Slice> = inputs.iter().map(|i| Slice::of(i)).collect();
-        let size = usize::try_from(size).map_err(|_| Failure::Resource("an output too long".into()))?;
-        let mut out = vec![0u8; size];
+        let mut out = zeroed(size)?;
         let mut error = [0u8; 1024];
         let mut len = 0;
         // SAFETY: each pointer is to as many items as its count, the output apart
@@ -213,7 +212,7 @@ impl Loaded for NativeLoaded {
         }
         let res: Vec<Slice> = resources.iter().map(|r| Slice::of(r)).collect();
         let ins: Vec<Slice> = inputs.iter().map(|i| Slice::of(i)).collect();
-        let mut outs: Vec<Vec<u8>> = sizes.iter().map(|&s| vec![0u8; s as usize]).collect();
+        let mut outs: Vec<Vec<u8>> = sizes.iter().map(|&s| zeroed(s)).collect::<Decoded<_>>()?;
         let os: Vec<SliceMut> = outs.iter_mut().map(|o| SliceMut::of(o)).collect();
         let mut error = [0u8; 1024];
         let mut len = 0;
@@ -300,9 +299,26 @@ impl Loaded for NativeLoaded {
     }
 }
 
+/// An output of `n` zero bytes, or a resource failure where the heap does not hold it: an
+/// archive declares the length, and the program aborts where `vec![0; n]` fails.
+fn zeroed(n: u64) -> Decoded<Vec<u8>> {
+    usize::try_from(n)
+        .ok()
+        .and_then(aqr_common::mem::try_zeroed)
+        .ok_or_else(|| Failure::Resource(format!("no memory for an output of {n} bytes")))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// An output longer than the heap holds is a resource failure, not an abort.
+    #[test]
+    fn outputs_beyond_the_heap() {
+        assert_eq!(zeroed(3).unwrap(), [0; 3]);
+        assert!(matches!(zeroed(1 << 62), Err(Failure::Resource(_))));
+        assert!(matches!(zeroed(u64::MAX), Err(Failure::Resource(_))));
+    }
 
     #[test]
     fn names_and_stand_ins() {

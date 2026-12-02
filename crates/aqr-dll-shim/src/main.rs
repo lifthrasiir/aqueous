@@ -26,6 +26,12 @@ use sha2::{Digest, Sha512_256};
 
 type Result<T> = std::result::Result<T, String>;
 
+/// An output of `n` zero bytes, or a failure where the heap does not hold it (where `vec![0; n]`
+/// aborts).
+fn zeroed(n: u64) -> Result<Vec<u8>> {
+    usize::try_from(n).ok().and_then(aqr_common::mem::try_zeroed).ok_or_else(|| format!("no memory for {n} bytes"))
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let r = match args.first().map(String::as_str) {
@@ -193,7 +199,10 @@ impl Lib {
             _ => resources.iter().map(|r| Slice::of(r)).collect(),
         };
         let ins: Vec<Slice> = inputs.iter().map(|i| Slice::of(i)).collect();
-        let mut out = vec![0u8; *size as usize];
+        let mut out = match zeroed(*size) {
+            Ok(out) => out,
+            Err(e) => return Some(Err(e)),
+        };
         let mut error = [0u8; 1024];
         let mut error_len = 0;
         // SAFETY: each pointer is to as many items as its count, the output apart
@@ -741,7 +750,7 @@ fn interp(args: &[String]) -> Result<()> {
             }
         } else {
             let ins: Vec<Slice> = case.inputs.iter().map(|i| Slice::of(i)).collect();
-            let mut bufs: Vec<Vec<u8>> = sizes.iter().map(|&s| vec![0u8; s as usize]).collect();
+            let mut bufs: Vec<Vec<u8>> = sizes.iter().map(|&s| zeroed(s)).collect::<Result<_>>()?;
             let os: Vec<SliceMut> = bufs.iter_mut().map(|o| SliceMut::of(o)).collect();
             let r = unsafe {
                 (it.apply)(

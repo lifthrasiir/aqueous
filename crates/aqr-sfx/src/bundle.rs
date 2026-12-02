@@ -349,14 +349,19 @@ pub fn unpack(d: &[u8]) -> Result<Vec<(String, Vec<u8>)>, String> {
             *p = streams[i].get(st_at[i]..st_at[i].checked_add(n).ok_or_else(bad)?).ok_or_else(bad)?;
             st_at[i] += n;
         }
-        let mut image = room(image_len)?;
-        if code_len > 0 {
-            let origin = image_base.wrapping_add(first.into());
-            let st = x86::DecodedStreams::new(origin, u8::try_from(sentinel).map_err(|_| bad())?, parts);
-            let code = x86::decode_with(&st, true, &x86::Opcodes::BUILTIN, code_len);
-            image = code.filter(|c| c.len() == code_len).ok_or_else(|| format!("{entry}: its code not decoded"))?;
-            image.reserve(image_len.saturating_sub(code_len));
-        }
+        let mut image = match code_len {
+            0 => room(image_len)?,
+            _ => {
+                let origin = image_base.wrapping_add(first.into());
+                let st = x86::DecodedStreams::new(origin, u8::try_from(sentinel).map_err(|_| bad())?, parts);
+                let code = x86::decode_with(&st, true, &x86::Opcodes::BUILTIN, code_len);
+                let mut code =
+                    code.filter(|c| c.len() == code_len).ok_or_else(|| format!("{entry}: its code not decoded"))?;
+                let rest = image_len.saturating_sub(code_len);
+                code.try_reserve_exact(rest).map_err(|_| format!("the bundle of blobs: no memory for {rest} bytes"))?;
+                code
+            }
+        };
         let left = image_len.checked_sub(code_len).ok_or_else(bad)?;
         image.extend_from_slice(rest.get(rest_at..rest_at + left).ok_or_else(bad)?);
         rest_at += left;
