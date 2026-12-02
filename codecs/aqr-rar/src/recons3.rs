@@ -16,7 +16,7 @@ use aqr_common::msb::BitWriter;
 
 use crate::huff;
 use crate::lz3::{self, Block, Decoder3, Encoder3, FilterRec, Prog, Stream, Table, Token, bonus};
-use crate::rec::{Bits, Cat, Dec, Enc, Mf, SCRATCH, bits, db, g32, lb, lcp_up};
+use crate::rec::{Bits, Cat, Enc, Mf, SCRATCH, bits, db, g32, lb, lcp_up};
 use crate::{Error, Result, corrupt};
 
 /// The longest match RAR writes.
@@ -1666,12 +1666,12 @@ pub struct Start {
 
 /// The start of `record` for a stream of `n` bytes of data, with the decoder and the contexts as
 /// they are after it.
-fn start<'a>(record: &'a [u8], n: usize, ctx: &mut Ctx) -> Result<(Start, Dec<'a>)> {
+fn start<'a>(record: &'a [u8], n: usize, ctx: &mut Ctx) -> Result<(Start, ArithDecoder<'a>)> {
     let (&tag, rest) = record.split_first().ok_or_else(corrupt)?;
     if tag != 3 {
         return Err(corrupt());
     }
-    let mut dec = Dec(ArithDecoder::new(rest));
+    let mut dec = ArithDecoder::new(rest);
     let files = dec.gamma(g32(&mut ctx.misc, 1), 0)? as usize + 1;
     if files > n + 1 {
         return Err(corrupt());

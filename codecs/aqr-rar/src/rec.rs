@@ -3,7 +3,7 @@
 //! against (`Mf`).
 
 pub use aqr_common::arith::Coder;
-use aqr_common::arith::{ArithDecoder, Bit, Costed};
+use aqr_common::arith::{Bit, Costed};
 
 use crate::{Result, corrupt};
 
@@ -49,23 +49,6 @@ impl<C: Coder> Bits for C {}
 
 /// The encoder, counting the bits of each [`Cat`].
 pub type Enc = Costed<CATS>;
-
-/// The decoder, its adaptive bits read out of line in the modules: inlined (as they are of
-/// `aqr_common::arith`'s decoder), rar3-recons came to some 6 KB more and rar5-recons 3 KB.
-pub struct Dec<'a>(pub ArithDecoder<'a>);
-
-impl Coder for Dec<'_> {
-    #[cfg_attr(target_family = "wasm", inline(never))]
-    fn bit(&mut self, b: &mut Bit, v: bool) -> bool {
-        self.0.bit(b, v)
-    }
-    fn raw(&mut self, v: bool) -> bool {
-        self.0.raw(v)
-    }
-    fn failed(&self) -> bool {
-        self.0.failed()
-    }
-}
 
 /// `n` adaptive bits.
 pub fn bits(n: usize) -> Vec<Bit> {

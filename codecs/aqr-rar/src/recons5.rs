@@ -13,7 +13,7 @@ use aqr_common::arith::{ArithDecoder, Bit};
 
 use crate::huff;
 use crate::lz5::{self, Block, Decoder5, Encoder5, Filter, Placed, Stream, Tables, Token, bonus};
-use crate::rec::{Bits, CATS, Cat, Dec, Enc, Mf, SCRATCH, bits, db, g32, lb, lcp_up};
+use crate::rec::{Bits, CATS, Cat, Enc, Mf, SCRATCH, bits, db, g32, lb, lcp_up};
 use crate::{Error, Result, corrupt};
 
 /// The longest copy RAR writes.
@@ -805,12 +805,12 @@ pub struct Start {
 
 /// The start of `record` for a stream of `n` bytes of data, with the decoder and the contexts as
 /// they are after it.
-fn start<'a>(record: &'a [u8], n: usize, ctx: &mut Ctx) -> Result<(Start, Dec<'a>)> {
+fn start<'a>(record: &'a [u8], n: usize, ctx: &mut Ctx) -> Result<(Start, ArithDecoder<'a>)> {
     let (&v1, rest) = record.split_first().ok_or_else(corrupt)?;
     if v1 > 1 {
         return Err(corrupt());
     }
-    let mut dec = Dec(ArithDecoder::new(rest));
+    let mut dec = ArithDecoder::new(rest);
     let files = dec.gamma(g32(&mut ctx.misc, 1), 0)? as usize + 1;
     if files > n + 1 {
         return Err(corrupt());

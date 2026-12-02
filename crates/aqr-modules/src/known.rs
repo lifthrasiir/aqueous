@@ -516,13 +516,13 @@ pub static KNOWN: &[Known] = &[
     Known {
         name: "rar3-recons",
         version: 2,
-        sha512_256: hex("85f5b3f4f821885d50515619bf1c420374b60d854b7530e014f47b7f386a5e2b"),
+        sha512_256: hex("2794b3ba4afdc3cbf89831a8c4a1ba375149e289cd47d72375cb379a79d177f0"),
         block: include_bytes!("../wasm/rar3-recons.block"),
     },
     Known {
         name: "rar5-recons",
         version: 2,
-        sha512_256: hex("687841b2199a94fc49d48654690c1261572a7ac844ae3fb86d618d820217d780"),
+        sha512_256: hex("1e87e636a35a18a53c6b055bd03d18e3e5766d9895c8fdaf6e5804f0baa30215"),
         block: include_bytes!("../wasm/rar5-recons.block"),
     },
     Known {
