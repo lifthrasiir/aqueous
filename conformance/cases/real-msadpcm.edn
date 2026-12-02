@@ -1,0 +1,58 @@
+# codecs/aqr-raw/tests/msadpcm/ffmpeg_mono.wav as aqr archived it alone on 2026-12-02, -Z no-smaller: the modules it applied
+# run as they were then. Made by tools/real-cases.py; make it again rather than edit it.
+{
+  "title": "Real modules: msadpcm-recons@1",
+  "spec": ["#F34", "#M50", "#G3"],
+  "level": 2,
+  "archive": {
+    "header_magic": "HEADER_MAGIC",
+    "blocks": [
+      {
+        "type": 0x62,
+        "data": {
+          "compressed_data": {
+            "compression_params": {"window_descriptor": 0x30},
+            "data": {"decoded": 80003("data/modules/msadpcm-recons@1.wasm")},
+          },
+        },
+      },
+      {
+        "type": 0x72,
+        "data": {
+          "formula_data": {
+            "compression_params": {"window_descriptor": 0x0},
+            "data": {
+              "decoded": {
+                "block_ordinal_deltas": [0],
+                "resource_indices": [],
+                "module_indices": [0],
+                "instructions": [
+                  {
+                    "opcode": "Literal",
+                    "literal_data": h'524946467434000057415645666d7420320000000200010044ac0000803e0000000404002000f407070000010000000200ff00000000c0004000f0000000cc0130ff880118ff6661637404000000646700004c4953541a000000494e464f495346540e0000004c61766635382e32392e313030006461746100340000',
+                  },
+                  {"opcode": "Slice", "slice_block": 0, "slice_start": 0, "slice_length": 8450},
+                  {
+                    "opcode": "Apply",
+                    "apply_module": 0,
+                    "apply_resources": [],
+                    "apply_params": h'018008',
+                    "apply_memory_limit": 1703936,
+                    "apply_task_limits": [],
+                    "apply_num_inputs": 1,
+                    "apply_output_sizes": [13312],
+                  },
+                  {"opcode": "Concatenate", "concat_count": 2},
+                  {"opcode": "Checksum", "checksum_value": h'5afea09a453d1921'},
+                ],
+              },
+            },
+          },
+        },
+      },
+      {"type": 0x42, "data": {"uncompressed_data": {"data": 80003("data/real/msadpcm/data0.bin")}}},
+    ],
+    "footer_magic": "FOOTER_MAGIC",
+  },
+  "interpreted": {"root": {"content": 80003("data/real/msadpcm/content.wav")}},
+}

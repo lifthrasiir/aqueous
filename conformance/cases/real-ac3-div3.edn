@@ -1,0 +1,88 @@
+# codecs/aqr-div3/tests/data/divx3-ac3.avi as aqr archived it alone on 2026-12-02, -Z no-smaller: the modules it applied
+# run as they were then. Made by tools/real-cases.py; make it again rather than edit it.
+{
+  "title": "Real modules: ac3-recons@1, div3-recons@3",
+  "spec": ["#F34", "#M50", "#G3"],
+  "level": 2,
+  "archive": {
+    "header_magic": "HEADER_MAGIC",
+    "blocks": [
+      {
+        "type": 0x62,
+        "data": {
+          "compressed_data": {
+            "compression_params": {"window_descriptor": 0x30},
+            "data": {"decoded": 80003("data/modules/div3-recons@3.wasm")},
+          },
+        },
+      },
+      {
+        "type": 0x62,
+        "data": {
+          "compressed_data": {
+            "compression_params": {"window_descriptor": 0x30},
+            "data": {"decoded": 80003("data/modules/ac3-recons@1.wasm")},
+          },
+        },
+      },
+      {
+        "type": 0x72,
+        "data": {
+          "formula_data": {
+            "compression_params": {"window_descriptor": 0x0},
+            "data": {
+              "decoded": {
+                "block_ordinal_deltas": [0, 0, 0],
+                "resource_indices": [],
+                "module_indices": [0, 1],
+                "instructions": [
+                  {"opcode": "Slice", "slice_block": 1, "slice_start": 0, "slice_length": 2733},
+                  {"opcode": "Slice", "slice_block": 2, "slice_start": 0, "slice_length": 10753},
+                  {
+                    "opcode": "Literal",
+                    "literal_data": h'e64dfc1408810208810208810208810208760981020881020881020872098102088102088102083008810208810208810208fc140881020881020881020818088102088102088102083e098102088102088102083c088102088102088102',
+                  },
+                  {"opcode": "Slice", "slice_block": 0, "slice_start": 0, "slice_length": 2594},
+                  {
+                    "opcode": "Apply",
+                    "apply_module": 1,
+                    "apply_resources": [],
+                    "apply_params": h'',
+                    "apply_memory_limit": 9699328,
+                    "apply_task_limits": [],
+                    "apply_num_inputs": 1,
+                    "apply_output_sizes": [3200],
+                  },
+                  {
+                    "opcode": "Apply",
+                    "apply_module": 0,
+                    "apply_resources": [],
+                    "apply_params": h'40003000',
+                    "apply_memory_limit": 22609920,
+                    "apply_task_limits": [],
+                    "apply_num_inputs": 4,
+                    "apply_output_sizes": [16850],
+                  },
+                  {"opcode": "Checksum", "checksum_value": h'd6080d45b9beb97a'},
+                ],
+              },
+            },
+          },
+        },
+      },
+      {"type": 0x42, "data": {"uncompressed_data": {"data": 80003("data/real/ac3-div3/data0.bin")}}},
+      {"type": 0x42, "data": {"uncompressed_data": {"data": 80003("data/real/ac3-div3/data1.bin")}}},
+      {
+        "type": 0x46,
+        "data": {
+          "compressed_data": {
+            "compression_params": {"window_descriptor": 0x20},
+            "data": {"decoded": 80003("data/real/ac3-div3/data2.bin")},
+          },
+        },
+      },
+    ],
+    "footer_magic": "FOOTER_MAGIC",
+  },
+  "interpreted": {"root": {"content": 80003("data/real/ac3-div3/content.avi")}},
+}

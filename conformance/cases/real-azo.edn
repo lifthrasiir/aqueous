@@ -1,0 +1,132 @@
+# codecs/aqr-egg/tests/data/azonumbers.egg as aqr archived it alone on 2026-12-02, -Z no-smaller: the modules it applied
+# run as they were then. Made by tools/real-cases.py; make it again rather than edit it.
+{
+  "title": "Real modules: azo-recons@1, log-recons@1",
+  "spec": ["#F34", "#M50", "#G3"],
+  "level": 2,
+  "archive": {
+    "header_magic": "HEADER_MAGIC",
+    "blocks": [
+      {
+        "type": 0x62,
+        "data": {
+          "compressed_data": {
+            "compression_params": {"window_descriptor": 0x30},
+            "data": {"decoded": 80003("data/modules/azo-recons@1.wasm")},
+          },
+        },
+      },
+      {
+        "type": 0x62,
+        "data": {
+          "compressed_data": {
+            "compression_params": {"window_descriptor": 0x38},
+            "data": {"decoded": 80003("data/modules/log-recons@1.wasm")},
+          },
+        },
+      },
+      {
+        "type": 0x72,
+        "data": {
+          "formula_data": {
+            "compression_params": {"window_descriptor": 0x0},
+            "data": {
+              "decoded": {
+                "block_ordinal_deltas": [0, 0, 0, 0, 0],
+                "resource_indices": [],
+                "module_indices": [0, 1],
+                "instructions": [
+                  {
+                    "opcode": "Literal",
+                    "literal_data": h'454747410001a481c87b000000002282e208e390850a00000000bfcf6a0000000000ac91850a000f006e756d626572735f7478742e7379730b95862c00090080de07de329bdc01002282e208130cb5020301bfcf6a00732d020071a499ac2282e208',
+                  },
+                  {"opcode": "Slice", "slice_block": 1, "slice_start": 0, "slice_length": 1000000},
+                  {"opcode": "Concatenate", "concat_count": 0},
+                  {"opcode": "Literal", "literal_data": h'010a030a'},
+                  {"opcode": "Literal", "literal_data": h'0101a08d060201a0f73603'},
+                  {"opcode": "Concatenate", "concat_count": 0},
+                  {"opcode": "Slice", "slice_block": 2, "slice_start": 0, "slice_length": 1000000},
+                  {"opcode": "Slice", "slice_block": 3, "slice_start": 0, "slice_length": 100000},
+                  {"opcode": "Slice", "slice_block": 4, "slice_start": 0, "slice_length": 900000},
+                  {"opcode": "Literal", "literal_data": h'000000'},
+                  {
+                    "opcode": "Apply",
+                    "apply_module": 1,
+                    "apply_resources": [],
+                    "apply_params": h'01020201',
+                    "apply_memory_limit": 21561344,
+                    "apply_task_limits": [],
+                    "apply_num_inputs": 9,
+                    "apply_output_sizes": [6999999],
+                  },
+                  {"opcode": "Slice", "slice_block": 0, "slice_start": 0, "slice_length": 9979},
+                  {"opcode": "Concatenate", "concat_count": 0},
+                  {
+                    "opcode": "Apply",
+                    "apply_module": 0,
+                    "apply_resources": [],
+                    "apply_params": h'',
+                    "apply_memory_limit": 27721728,
+                    "apply_task_limits": [],
+                    "apply_num_inputs": 3,
+                    "apply_output_sizes": [142707],
+                  },
+                  {"opcode": "Literal", "literal_data": h'2282e208'},
+                  {"opcode": "Concatenate", "concat_count": 3},
+                  {"opcode": "Checksum", "checksum_value": h'99f424fb12f376a6'},
+                ],
+              },
+            },
+          },
+        },
+      },
+      {"type": 0x42, "data": {"uncompressed_data": {"data": 80003("data/real/azo/data0.bin")}}},
+      {
+        "type": 0x46,
+        "data": {
+          "compressed_data": {
+            "original_size_delta": 999955,
+            "compression_params": {"window_descriptor": 0x50},
+            "data": 80003("data/real/azo/data1.zst"),
+            "checksum": h'c188449158fb90fa',
+          },
+        },
+      },
+      {
+        "type": 0x46,
+        "data": {
+          "compressed_data": {
+            "original_size_delta": 999959,
+            "compression_params": {"window_descriptor": 0x50},
+            "data": 80003("data/real/azo/data2.zst"),
+            "checksum": h'1e43dce4f91307d6',
+          },
+        },
+      },
+      {
+        "type": 0x46,
+        "data": {
+          "compressed_data": {
+            "original_size_delta": 99987,
+            "compression_params": {"window_descriptor": 0x38},
+            "data": 80003("data/real/azo/data3.zst"),
+            "checksum": h'44789290d0c8218a',
+          },
+        },
+      },
+      {
+        "type": 0x46,
+        "data": {
+          "compressed_data": {
+            "original_size_delta": 899963,
+            "compression_params": {"window_descriptor": 0x50},
+            "data": 80003("data/real/azo/data4.zst"),
+            "checksum": h'4ea251459227122a',
+          },
+        },
+      },
+    ],
+    "footer_magic": "FOOTER_MAGIC",
+  },
+  "interpreted": {"root": {"content": 80003("data/real/azo/content.egg")}},
+}

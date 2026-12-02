@@ -1,0 +1,236 @@
+# codecs/aqr-7z/tests/data/filter-bcj2.7z as aqr archived it alone on 2026-12-02, -Z no-smaller: the modules it applied
+# run as they were then. Made by tools/real-cases.py; make it again rather than edit it.
+{
+  "title": "Real modules: bcj2@2, exe-recons-x86@6, lzma-recons@4, lzma2-recons@3",
+  "spec": ["#F34", "#M50", "#G3"],
+  "level": 2,
+  "archive": {
+    "header_magic": "HEADER_MAGIC",
+    "blocks": [
+      {
+        "type": 0x62,
+        "data": {
+          "compressed_data": {
+            "compression_params": {"window_descriptor": 0x30},
+            "data": {"decoded": 80003("data/modules/lzma2-recons@3.wasm")},
+          },
+        },
+      },
+      {
+        "type": 0x62,
+        "data": {
+          "compressed_data": {
+            "compression_params": {"window_descriptor": 0x30},
+            "data": {"decoded": 80003("data/modules/lzma-recons@4.wasm")},
+          },
+        },
+      },
+      {
+        "type": 0x62,
+        "data": {
+          "compressed_data": {
+            "compression_params": {"window_descriptor": 0x28},
+            "data": {"decoded": 80003("data/modules/exe-recons-x86@6.wasm")},
+          },
+        },
+      },
+      {
+        "type": 0x62,
+        "data": {
+          "compressed_data": {
+            "compression_params": {"window_descriptor": 0x18},
+            "data": {"decoded": 80003("data/modules/bcj2@2.wasm")},
+          },
+        },
+      },
+      {
+        "type": 0x66,
+        "data": {
+          "compressed_data": {
+            "compression_params": {"window_descriptor": 0x8},
+            "data": {"decoded": 80003("data/real/bcj2/resource4.bin")},
+          },
+        },
+      },
+      {
+        "type": 0x72,
+        "data": {
+          "formula_data": {
+            "compression_params": {"window_descriptor": 0x10},
+            "data": {
+              "decoded": {
+                "block_ordinal_deltas": [0, 0, 0, 0],
+                "resource_indices": [0],
+                "module_indices": [0, 1, 2, 3],
+                "instructions": [
+                  {"opcode": "Slice", "slice_block": 2, "slice_start": 0, "slice_length": 5302},
+                  {
+                    "opcode": "Literal",
+                    "literal_data": h'bcd777eb8ee816bd8982e8e85b1de0745026c829a77800ca0d4ce82b99f7ccf475c4eabc0be8e85b9ce8e86bd81ce8ff4d8b19abf09a13e0e52eaae800e888f6a3e84510',
+                  },
+                  {"opcode": "Literal", "literal_data": 80003("data/real/bcj2/f5.lit1.bin")},
+                  {"opcode": "Literal", "literal_data": h'e890e8'},
+                  {
+                    "opcode": "Literal",
+                    "literal_data": h'b5816ce8e8fe78c85db6a6e836cf7c69feefe8fa66e886',
+                  },
+                  {"opcode": "Literal", "literal_data": 80003("data/real/bcj2/f5.lit4.bin")},
+                  {"opcode": "Literal", "literal_data": h'e89a15c27e2515febee8510782'},
+                  {"opcode": "Literal", "literal_data": 80003("data/real/bcj2/f5.lit6.bin")},
+                  {"opcode": "Literal", "literal_data": 80003("data/real/bcj2/f5.lit7.bin")},
+                  {
+                    "opcode": "Literal",
+                    "literal_data": h'00773de496a7a12b9362e8b2c6fdf0f80b00004a87f0388461e577df0017909050e0079d3b5584e839ea5c35feeeffff0f1d76e8e659eadbd76a2e9740b065e8',
+                  },
+                  {"opcode": "Literal", "literal_data": 80003("data/real/bcj2/f5.lit9.bin")},
+                  {"opcode": "Literal", "literal_data": 80003("data/real/bcj2/f5.lit10.bin")},
+                  {"opcode": "Slice", "slice_block": 3, "slice_start": 0, "slice_length": 1056},
+                  {"opcode": "Literal", "literal_data": h'8080808080808080'},
+                  {
+                    "opcode": "Apply",
+                    "apply_module": 2,
+                    "apply_resources": [0],
+                    "apply_params": h'00100000000000000300',
+                    "apply_memory_limit": 2424832,
+                    "apply_task_limits": [],
+                    "apply_num_inputs": 14,
+                    "apply_output_sizes": [8192, 0],
+                  },
+                  {"opcode": "Literal", "literal_data": 80003("data/real/bcj2/f5.lit12.bin")},
+                  {"opcode": "Swap", "swap_depth": 1},
+                  {"opcode": "Swap", "swap_depth": 2},
+                  {"opcode": "Swap", "swap_depth": 1},
+                  {"opcode": "Swap", "swap_depth": 2},
+                  {"opcode": "Slice", "slice_block": 0, "slice_start": 0, "slice_length": 32768},
+                  {"opcode": "Concatenate", "concat_count": 4},
+                  {
+                    "opcode": "Literal",
+                    "literal_data": h'00b4ccfffec0a29aaa215c45a035a73bb83a24cf0755fc04e81d6de89a874c865c75cdba51f73f9b834e5cef8dd6c63544eb4a0b34230efd17d9d687b3753e66d83d2789d2222ef155ac01067524adda2817a8ab90ba7d80e19105d5572e92ec',
+                  },
+                  {
+                    "opcode": "Apply",
+                    "apply_module": 3,
+                    "apply_resources": [],
+                    "apply_params": h'',
+                    "apply_memory_limit": 1376256,
+                    "apply_task_limits": [],
+                    "apply_num_inputs": 2,
+                    "apply_output_sizes": [39408, 2064, 0],
+                  },
+                  {
+                    "opcode": "Literal",
+                    "literal_data": h'377abcaf271c0004a17e13243c4100000000000024000000000000000bad67a9',
+                  },
+                  {"opcode": "Swap", "swap_depth": 1},
+                  {"opcode": "Swap", "swap_depth": 3},
+                  {"opcode": "Slice", "slice_block": 1, "slice_start": 0, "slice_length": 1354},
+                  {"opcode": "Concatenate", "concat_count": 0},
+                  {
+                    "opcode": "Apply",
+                    "apply_module": 0,
+                    "apply_resources": [],
+                    "apply_params": h'',
+                    "apply_memory_limit": 15138816,
+                    "apply_task_limits": [],
+                    "apply_num_inputs": 3,
+                    "apply_output_sizes": [15508],
+                  },
+                  {
+                    "opcode": "Literal",
+                    "literal_data": h'00b4ccfffec0a29aaa215c45a035a73bb83a24cf0755fc04e81d6de89a874c865c75cdba51f73f9b834e5cef8dd6c63544eb4a0b34230efd17d9d687b3753e66d83d2789d2222ef155ac01067524adda2817a8ab90ba7d80e19105d5572e92ec',
+                  },
+                  {"opcode": "Swap", "swap_depth": 1},
+                  {"opcode": "Swap", "swap_depth": 2},
+                  {"opcode": "Swap", "swap_depth": 3},
+                  {
+                    "opcode": "Literal",
+                    "literal_data": h'6c00c0000000009efb93278303a33f1b31325724dec752255d56fbfd',
+                  },
+                  {"opcode": "Concatenate", "concat_count": 0},
+                  {
+                    "opcode": "Apply",
+                    "apply_module": 1,
+                    "apply_resources": [],
+                    "apply_params": h'',
+                    "apply_memory_limit": 14548992,
+                    "apply_task_limits": [],
+                    "apply_num_inputs": 3,
+                    "apply_output_sizes": [935],
+                  },
+                  {"opcode": "Swap", "swap_depth": 1},
+                  {"opcode": "Swap", "swap_depth": 2},
+                  {"opcode": "Swap", "swap_depth": 3},
+                  {"opcode": "Swap", "swap_depth": 4},
+                  {"opcode": "Literal", "literal_data": h'6c00c00000000001'},
+                  {"opcode": "Concatenate", "concat_count": 0},
+                  {
+                    "opcode": "Apply",
+                    "apply_module": 1,
+                    "apply_resources": [],
+                    "apply_params": h'',
+                    "apply_memory_limit": 14483456,
+                    "apply_task_limits": [],
+                    "apply_num_inputs": 3,
+                    "apply_output_sizes": [5],
+                  },
+                  {"opcode": "Literal", "literal_data": 80003("data/real/bcj2/f5.lit18.bin")},
+                  {
+                    "opcode": "Literal",
+                    "literal_data": h'5d001000000000e02208a3234f428190cb7ca30648',
+                  },
+                  {"opcode": "Concatenate", "concat_count": 0},
+                  {
+                    "opcode": "Apply",
+                    "apply_module": 1,
+                    "apply_resources": [],
+                    "apply_params": h'',
+                    "apply_memory_limit": 14548992,
+                    "apply_task_limits": [],
+                    "apply_num_inputs": 3,
+                    "apply_output_sizes": [156],
+                  },
+                  {
+                    "opcode": "Literal",
+                    "literal_data": h'1706c0a0400109809c00070b01000123030101055d001000000c80be0a013698f5260000',
+                  },
+                  {"opcode": "Concatenate", "concat_count": 7},
+                  {"opcode": "Checksum", "checksum_value": h'28cc8564a68c251f'},
+                ],
+              },
+            },
+          },
+        },
+      },
+      {
+        "type": 0x46,
+        "data": {
+          "compressed_data": {
+            "compression_params": {"window_descriptor": 0x28},
+            "data": {"decoded": 80003("data/real/bcj2/data0.bin")},
+          },
+        },
+      },
+      {"type": 0x42, "data": {"uncompressed_data": {"data": 80003("data/real/bcj2/data1.bin")}}},
+      {
+        "type": 0x46,
+        "data": {
+          "compressed_data": {
+            "compression_params": {"window_descriptor": 0x18},
+            "data": {"decoded": 80003("data/real/bcj2/data2.bin")},
+          },
+        },
+      },
+      {
+        "type": 0x46,
+        "data": {
+          "compressed_data": {
+            "compression_params": {"window_descriptor": 0x8},
+            "data": {"decoded": 80003("data/real/bcj2/data3.bin")},
+          },
+        },
+      },
+    ],
+    "footer_magic": "FOOTER_MAGIC",
+  },
+  "interpreted": {"root": {"content": 80003("data/real/bcj2/content.7z")}},
+}

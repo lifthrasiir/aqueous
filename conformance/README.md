@@ -8,6 +8,14 @@ archive written field by field in EDN, and the archive value or failure they int
 - `cases/data/` — contents too long to write in a case (`80003(path)`), and the modules of the
   cases: each `NAME.wat` with its `NAME.wasm`, made by `cargo run -r -p aqr-decompress --example
   aqr-decompress-wat2wasm -- cases/data/*.wat` (committed, so that the tools need no Rust).
+- `cases/real-*.edn` — real modules: files of the repository as aqr archives them (`-Z
+  no-smaller`), each module aqr applies run on the inputs, parameters and limits aqr gave it, the
+  modules in `cases/data/modules/` (`NAME@VERSION.wasm`, the stored form, as they were when the case
+  was made) and the rest in `cases/data/real/NAME/`. A decompressor not knowing a module runs it as
+  WebAssembly: `check.py --aqr "cargo aqr -Z wasm"` has aqr do so with every module.
+- `tools/real-cases.py [NAME...]` — makes the cases of real modules again (all, or those NAMEs),
+  from its table of files; `tools/disassemble.py ARCHIVE --data DIR` — what it takes them apart
+  with: an archive of a single file as the `archive` of a case (Python 3.14).
 - `tools/wasmsplit.py` — the split form of a module: a splitter, and the join as the spec has it.
 - `tools/age.py` — what an encrypted archive takes of age v1. ChaCha20-Poly1305 is the
   package `cryptography`'s where it is installed (`.venv/Scripts/python tools/check.py`, the

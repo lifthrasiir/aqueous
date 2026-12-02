@@ -1,0 +1,74 @@
+# codecs/aqr-mp3/tests/data/lsf8.mp3 as aqr archived it alone on 2026-12-02, -Z no-smaller: the modules it applied
+# run as they were then. Made by tools/real-cases.py; make it again rather than edit it.
+{
+  "title": "Real modules: mp3-recons@6",
+  "spec": ["#F34", "#M50", "#G3"],
+  "level": 2,
+  "archive": {
+    "header_magic": "HEADER_MAGIC",
+    "blocks": [
+      {
+        "type": 0x62,
+        "data": {
+          "compressed_data": {
+            "compression_params": {"window_descriptor": 0x38},
+            "data": {"decoded": 80003("data/modules/mp3-recons@6.wasm")},
+          },
+        },
+      },
+      {
+        "type": 0x66,
+        "data": {
+          "compressed_data": {
+            "compression_params": {"window_descriptor": 0x38},
+            "data": {"decoded": 80003("data/real/mp3/resource1.bin")},
+          },
+        },
+      },
+      {
+        "type": 0x72,
+        "data": {
+          "formula_data": {
+            "compression_params": {"window_descriptor": 0x8},
+            "data": {
+              "decoded": {
+                "block_ordinal_deltas": [0],
+                "resource_indices": [0],
+                "module_indices": [0],
+                "instructions": [
+                  {"opcode": "Literal", "literal_data": h'002c0000'},
+                  {"opcode": "Concatenate", "concat_count": 0},
+                  {"opcode": "Literal", "literal_data": 80003("data/real/mp3/f2.lit1.bin")},
+                  {"opcode": "Concatenate", "concat_count": 0},
+                  {"opcode": "Concatenate", "concat_count": 0},
+                  {"opcode": "Concatenate", "concat_count": 0},
+                  {
+                    "opcode": "Literal",
+                    "literal_data": 'UUUUUUUUUUUUUUUUUUUUUULAME3.100UUUUUUUUUUUUUUUUUUUUUUUUUUUUUUU',
+                  },
+                  {"opcode": "Literal", "literal_data": 80003("data/real/mp3/f2.lit3.bin")},
+                  {"opcode": "Slice", "slice_block": 0, "slice_start": 0, "slice_length": 3768},
+                  {"opcode": "Literal", "literal_data": 80003("data/real/mp3/f2.lit4.bin")},
+                  {
+                    "opcode": "Apply",
+                    "apply_module": 0,
+                    "apply_resources": [0],
+                    "apply_params": h'',
+                    "apply_memory_limit": 10551296,
+                    "apply_task_limits": [],
+                    "apply_num_inputs": 10,
+                    "apply_output_sizes": [6336],
+                  },
+                  {"opcode": "Checksum", "checksum_value": h'e6549edac039bfba'},
+                ],
+              },
+            },
+          },
+        },
+      },
+      {"type": 0x42, "data": {"uncompressed_data": {"data": 80003("data/real/mp3/data0.bin")}}},
+    ],
+    "footer_magic": "FOOTER_MAGIC",
+  },
+  "interpreted": {"root": {"content": 80003("data/real/mp3/content.mp3")}},
+}

@@ -1,0 +1,89 @@
+# codecs/aqr-rar/tests/data/r4_rgb.rar as aqr archived it alone on 2026-12-02, -Z no-smaller: the modules it applied
+# run as they were then. Made by tools/real-cases.py; make it again rather than edit it.
+{
+  "title": "Real modules: rar3-recons@2, raster-recons@1",
+  "spec": ["#F34", "#M50", "#G3"],
+  "level": 2,
+  "archive": {
+    "header_magic": "HEADER_MAGIC",
+    "blocks": [
+      {
+        "type": 0x62,
+        "data": {
+          "compressed_data": {
+            "compression_params": {"window_descriptor": 0x38},
+            "data": {"decoded": 80003("data/modules/rar3-recons@2.wasm")},
+          },
+        },
+      },
+      {
+        "type": 0x62,
+        "data": {
+          "compressed_data": {
+            "compression_params": {"window_descriptor": 0x28},
+            "data": {"decoded": 80003("data/modules/raster-recons@1.wasm")},
+          },
+        },
+      },
+      {
+        "type": 0x72,
+        "data": {
+          "formula_data": {
+            "compression_params": {"window_descriptor": 0x0},
+            "data": {
+              "decoded": {
+                "block_ordinal_deltas": [0],
+                "resource_indices": [],
+                "module_indices": [0, 1],
+                "instructions": [
+                  {
+                    "opcode": "Literal",
+                    "literal_data": h'526172211a0700cf907300000d0000000000000058e37420902e00831600005e2300000354bbbfe091a1735d1d350900a4810000696d6167652e626d7000f0893c47',
+                  },
+                  {
+                    "opcode": "Literal",
+                    "literal_data": h'424d5e2300000000000036000000280000003c00000032000000010018000000000028230000130b0000130b00000000000000000000',
+                  },
+                  {"opcode": "Slice", "slice_block": 0, "slice_start": 0, "slice_length": 5135},
+                  {"opcode": "Concatenate", "concat_count": 0},
+                  {
+                    "opcode": "Apply",
+                    "apply_module": 1,
+                    "apply_resources": [],
+                    "apply_params": h'3c320003',
+                    "apply_memory_limit": 1638400,
+                    "apply_task_limits": [],
+                    "apply_num_inputs": 2,
+                    "apply_output_sizes": [9000],
+                  },
+                  {"opcode": "Concatenate", "concat_count": 2},
+                  {
+                    "opcode": "Literal",
+                    "literal_data": h'038001435b8742fa2660f6aa433ad79911576d7486d2f8ed0059954e6cec3822d1',
+                  },
+                  {"opcode": "Concatenate", "concat_count": 0},
+                  {
+                    "opcode": "Apply",
+                    "apply_module": 0,
+                    "apply_resources": [],
+                    "apply_params": h'00',
+                    "apply_memory_limit": 2162688,
+                    "apply_task_limits": [],
+                    "apply_num_inputs": 3,
+                    "apply_output_sizes": [5763],
+                  },
+                  {"opcode": "Literal", "literal_data": h'c43d7b00400700'},
+                  {"opcode": "Concatenate", "concat_count": 3},
+                  {"opcode": "Checksum", "checksum_value": h'2fd7aa896d2f9a47'},
+                ],
+              },
+            },
+          },
+        },
+      },
+      {"type": 0x42, "data": {"uncompressed_data": {"data": 80003("data/real/rar3/data0.bin")}}},
+    ],
+    "footer_magic": "FOOTER_MAGIC",
+  },
+  "interpreted": {"root": {"content": 80003("data/real/rar3/content.rar")}},
+}

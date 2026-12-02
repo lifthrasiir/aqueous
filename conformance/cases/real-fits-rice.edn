@@ -1,0 +1,85 @@
+# codecs/aqr-fits/tests/data/u8.fits.fz as aqr archived it alone on 2026-12-02, -Z no-smaller: the modules it applied
+# run as they were then. Made by tools/real-cases.py; make it again rather than edit it.
+{
+  "title": "Real modules: fits-recons-rice@1",
+  "spec": ["#F34", "#M50", "#G3"],
+  "level": 2,
+  "archive": {
+    "header_magic": "HEADER_MAGIC",
+    "blocks": [
+      {
+        "type": 0x62,
+        "data": {
+          "compressed_data": {
+            "compression_params": {"window_descriptor": 0x30},
+            "data": {"decoded": 80003("data/modules/fits-recons-rice@1.wasm")},
+          },
+        },
+      },
+      {
+        "type": 0x72,
+        "data": {
+          "formula_data": {
+            "compression_params": {"window_descriptor": 0x0},
+            "data": {
+              "decoded": {
+                "block_ordinal_deltas": [0, 0, 0],
+                "resource_indices": [],
+                "module_indices": [0],
+                "instructions": [
+                  {"opcode": "Slice", "slice_block": 0, "slice_start": 0, "slice_length": 5760},
+                  {"opcode": "Slice", "slice_block": 1, "slice_start": 0, "slice_length": 1200},
+                  {"opcode": "Concatenate", "concat_count": 0},
+                  {"opcode": "Literal", "literal_data": h'ffffffffffffffffffffffffffffffffffff3f'},
+                  {
+                    "opcode": "Literal",
+                    "literal_data": h'ef370ed3007b0beb59b8b3dabd4babc87c63d123254293e8083a29562a9338aadd3836ca42dfd3e312cf1f05a1db9b7ab582885e3cdcdefaf4b8c3868b970627848ac80a7cac9f4269ec2e9459b940654bd3491e509a958b8c523c3c53',
+                  },
+                  {"opcode": "Slice", "slice_block": 2, "slice_start": 0, "slice_length": 10596},
+                  {"opcode": "Concatenate", "concat_count": 0},
+                  {
+                    "opcode": "Apply",
+                    "apply_module": 0,
+                    "apply_resources": [],
+                    "apply_params": h'012002aa01aa019601010896010000b009e86a01',
+                    "apply_memory_limit": 4784128,
+                    "apply_task_limits": [],
+                    "apply_num_inputs": 6,
+                    "apply_output_sizes": [13672],
+                  },
+                  {"opcode": "Literal", "literal_data": 80003("data/real/fits-rice/f1.lit2.bin")},
+                  {"opcode": "Concatenate", "concat_count": 3},
+                  {"opcode": "Checksum", "checksum_value": h'8d54cd16c2514af0'},
+                ],
+              },
+            },
+          },
+        },
+      },
+      {
+        "type": 0x46,
+        "data": {
+          "compressed_data": {
+            "compression_params": {"window_descriptor": 0x18},
+            "data": {"decoded": 80003("data/real/fits-rice/data0.bin")},
+          },
+        },
+      },
+      {
+        "type": 0x46,
+        "data": {
+          "compressed_data": {
+            "compression_params": {"window_descriptor": 0x8},
+            "data": {"decoded": 80003("data/real/fits-rice/data1.bin")},
+          },
+        },
+      },
+      {
+        "type": 0x42,
+        "data": {"uncompressed_data": {"data": 80003("data/real/fits-rice/data2.bin")}},
+      },
+    ],
+    "footer_magic": "FOOTER_MAGIC",
+  },
+  "interpreted": {"root": {"content": 80003("data/real/fits-rice/content.fz")}},
+}

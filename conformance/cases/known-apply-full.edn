@@ -10,7 +10,7 @@
     "blocks": [
       {"type": 0x62, "data": {"compressed_data": {
         "compression_params": {"window_descriptor": 0x10},
-        "data": {"decoded": 80003("../../crates/aqr-modules/wasm/bcj-delta.wasm")},
+        "data": {"decoded": 80003("data/modules/bcj-delta@1.wasm")},
       }}},
       80001(["@f", {"type": 0x70, "data": {"formula_data": {
         "compression_params": {"window_descriptor": 0},

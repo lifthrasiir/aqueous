@@ -1,0 +1,56 @@
+# codecs/aqr-gif/tests/data/dup-box2.gif as aqr archived it alone on 2026-12-02, -Z no-smaller: the modules it applied
+# run as they were then. Made by tools/real-cases.py; make it again rather than edit it.
+{
+  "title": "Real modules: gif-recons@2",
+  "spec": ["#F34", "#M50", "#G3"],
+  "level": 2,
+  "archive": {
+    "header_magic": "HEADER_MAGIC",
+    "blocks": [
+      {
+        "type": 0x62,
+        "data": {
+          "compressed_data": {
+            "compression_params": {"window_descriptor": 0x30},
+            "data": {"decoded": 80003("data/modules/gif-recons@2.wasm")},
+          },
+        },
+      },
+      {
+        "type": 0x72,
+        "data": {
+          "formula_data": {
+            "compression_params": {"window_descriptor": 0x0},
+            "data": {
+              "decoded": {
+                "block_ordinal_deltas": [],
+                "resource_indices": [],
+                "module_indices": [0],
+                "instructions": [
+                  {"opcode": "Literal", "literal_data": 80003("data/real/gif/f1.lit0.bin")},
+                  {
+                    "opcode": "Literal",
+                    "literal_data": h'602371f8bce7437f51bc4204b05741fa797b7b0bae9ed63b45fb9813f2bbf464476eb7163aabf594a6f0bcf4e1cb613bac3140fd89f38f7c2f9c76985a8c506f123a73ce5de91334d348403054def4915253162f4a',
+                  },
+                  {
+                    "opcode": "Apply",
+                    "apply_module": 0,
+                    "apply_resources": [],
+                    "apply_params": h'b803',
+                    "apply_memory_limit": 1835008,
+                    "apply_task_limits": [],
+                    "apply_num_inputs": 2,
+                    "apply_output_sizes": [268],
+                  },
+                  {"opcode": "Checksum", "checksum_value": h'3b1ae70edc91986f'},
+                ],
+              },
+            },
+          },
+        },
+      },
+    ],
+    "footer_magic": "FOOTER_MAGIC",
+  },
+  "interpreted": {"root": {"content": 80003("data/real/gif/content.gif")}},
+}

@@ -1,0 +1,110 @@
+# codecs/aqr-ogg/tests/data/grouped.ogg as aqr archived it alone on 2026-12-02, -Z no-smaller: the modules it applied
+# run as they were then. Made by tools/real-cases.py; make it again rather than edit it.
+{
+  "title": "Real modules: ogg-recons@1, vorbis-recons@3",
+  "spec": ["#F34", "#M50", "#G3"],
+  "level": 2,
+  "archive": {
+    "header_magic": "HEADER_MAGIC",
+    "blocks": [
+      {
+        "type": 0x62,
+        "data": {
+          "compressed_data": {
+            "compression_params": {"window_descriptor": 0x20},
+            "data": {"decoded": 80003("data/modules/ogg-recons@1.wasm")},
+          },
+        },
+      },
+      {
+        "type": 0x62,
+        "data": {
+          "compressed_data": {
+            "compression_params": {"window_descriptor": 0x38},
+            "data": {"decoded": 80003("data/modules/vorbis-recons@3.wasm")},
+          },
+        },
+      },
+      {
+        "type": 0x72,
+        "data": {
+          "formula_data": {
+            "compression_params": {"window_descriptor": 0x0},
+            "data": {
+              "decoded": {
+                "block_ordinal_deltas": [0, 0, 0],
+                "resource_indices": [],
+                "module_indices": [0, 1],
+                "instructions": [
+                  {
+                    "opcode": "Literal",
+                    "literal_data": h'0223605e98c5770202027287e4b5b23f0201000800010001010000010101100e2c2e151600000000000000000000000000000000000000000000b3019903',
+                  },
+                  {
+                    "opcode": "Literal",
+                    "literal_data": h'1e0001766f72626973000000000244ac00000000000000fa000000000000b8013f0003766f726269730c0000004c61766636322e332e313030010000001f000000656e636f6465723d4c61766336322e31312e313030206c6962766f7262697301b30e',
+                  },
+                  {"opcode": "Slice", "slice_block": 0, "slice_start": 0, "slice_length": 3763},
+                  {"opcode": "Slice", "slice_block": 0, "slice_start": 0, "slice_length": 3763},
+                  {"opcode": "Slice", "slice_block": 1, "slice_start": 0, "slice_length": 9950},
+                  {
+                    "opcode": "Apply",
+                    "apply_module": 1,
+                    "apply_resources": [],
+                    "apply_params": h'02b8',
+                    "apply_memory_limit": 1769472,
+                    "apply_task_limits": [],
+                    "apply_num_inputs": 2,
+                    "apply_output_sizes": [11439],
+                  },
+                  {
+                    "opcode": "Literal",
+                    "literal_data": h'1e0001766f7262697300000000012256000000000000c05d000000000000aa013f0003766f726269730c0000004c61766636322e332e313030010000001f000000656e636f6465723d4c61766336322e31312e313030206c6962766f72626973018e0c',
+                  },
+                  {"opcode": "Slice", "slice_block": 0, "slice_start": 3763, "slice_length": 3214},
+                  {"opcode": "Slice", "slice_block": 0, "slice_start": 3763, "slice_length": 3214},
+                  {"opcode": "Slice", "slice_block": 2, "slice_start": 0, "slice_length": 4539},
+                  {
+                    "opcode": "Apply",
+                    "apply_module": 1,
+                    "apply_resources": [],
+                    "apply_params": h'01aa',
+                    "apply_memory_limit": 1703936,
+                    "apply_task_limits": [],
+                    "apply_num_inputs": 2,
+                    "apply_output_sizes": [4801],
+                  },
+                  {"opcode": "Concatenate", "concat_count": 6},
+                  {
+                    "opcode": "Apply",
+                    "apply_module": 0,
+                    "apply_resources": [],
+                    "apply_params": h'',
+                    "apply_memory_limit": 1441792,
+                    "apply_task_limits": [],
+                    "apply_num_inputs": 2,
+                    "apply_output_sizes": [23518],
+                  },
+                  {"opcode": "Checksum", "checksum_value": h'93b8b27c85e5c924'},
+                ],
+              },
+            },
+          },
+        },
+      },
+      {
+        "type": 0x46,
+        "data": {
+          "compressed_data": {
+            "compression_params": {"window_descriptor": 0x18},
+            "data": {"decoded": 80003("data/real/ogg/data0.bin")},
+          },
+        },
+      },
+      {"type": 0x42, "data": {"uncompressed_data": {"data": 80003("data/real/ogg/data1.bin")}}},
+      {"type": 0x42, "data": {"uncompressed_data": {"data": 80003("data/real/ogg/data2.bin")}}},
+    ],
+    "footer_magic": "FOOTER_MAGIC",
+  },
+  "interpreted": {"root": {"content": 80003("data/real/ogg/content.ogg")}},
+}
