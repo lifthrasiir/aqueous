@@ -737,29 +737,29 @@ fn undoes(coded: usize, record: usize, data: &[u8], within: &[u8], opt: &Options
 /// Puts the application below `n` that takes a slice of `stream` among its inputs beside `kept`
 /// ([`Node::Either`]), of the `sizes` told. Whether there was one.
 fn wrap_apply(n: &mut Node, stream: usize, kept: &Node, sizes: (usize, usize)) -> bool {
-    match n {
-        Node::Apply(a) if a.inputs.iter().any(|i| matches!(i, &Node::Slice { stream: s, .. } if s == stream)) => {
-            let len = a.len;
-            let made = std::mem::replace(n, Node::Concat(Vec::new()));
-            *n = Node::Either(Box::new(aqr_formula::Either { kept: kept.clone(), made, len, sizes }));
-            true
-        }
-        Node::Apply(a) => a.inputs.iter_mut().any(|i| wrap_apply(i, stream, kept, sizes)),
-        Node::Concat(ns) | Node::Pack(ns) => ns.iter_mut().any(|n| wrap_apply(n, stream, kept, sizes)),
-        _ => false,
-    }
+    let wrap = |made: Node| {
+        let len = made.len();
+        Node::Either(Box::new(aqr_formula::Either { kept: kept.clone(), made, len, sizes }))
+    };
+    apply_with(n, stream, &wrap)
 }
 
 /// Puts `with` in place of the application below `n` that takes a slice of `stream` among its
 /// inputs. Whether there was one.
 fn replace_apply(n: &mut Node, stream: usize, with: &Node) -> bool {
+    apply_with(n, stream, &|_| with.clone())
+}
+
+/// Puts what `put` makes of the application below `n` that takes a slice of `stream` among its
+/// inputs in its place (the first in order, not those within it). Whether there was one.
+fn apply_with(n: &mut Node, stream: usize, put: &dyn Fn(Node) -> Node) -> bool {
     match n {
         Node::Apply(a) if a.inputs.iter().any(|i| matches!(i, &Node::Slice { stream: s, .. } if s == stream)) => {
-            *n = with.clone();
+            *n = put(std::mem::replace(n, Node::Concat(Vec::new())));
             true
         }
-        Node::Apply(a) => a.inputs.iter_mut().any(|i| replace_apply(i, stream, with)),
-        Node::Concat(ns) | Node::Pack(ns) => ns.iter_mut().any(|n| replace_apply(n, stream, with)),
+        Node::Apply(a) => a.inputs.iter_mut().any(|i| apply_with(i, stream, put)),
+        Node::Concat(ns) | Node::Pack(ns) => ns.iter_mut().any(|n| apply_with(n, stream, put)),
         _ => false,
     }
 }

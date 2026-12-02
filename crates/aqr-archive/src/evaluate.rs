@@ -58,32 +58,21 @@ impl Evaluate for Formula {
     }
 
     fn declare_memory<M: Modules + Sync>(&mut self, m: &M, limit: &Limit<'_>) -> Result<()> {
+        // (the applications of a node, parents first)
         fn visit<'f>(n: &'f Node, out: &mut Vec<&'f Apply>) {
-            match n {
-                Node::Concat(ns) | Node::Pack(ns) => ns.iter().for_each(|n| visit(n, out)),
-                Node::Patch(p) => [&p.source, &p.patch].into_iter().for_each(|n| visit(n, out)),
-                Node::Drop(n) => visit(n, out),
-                Node::Either(e) => [&e.kept, &e.made].into_iter().for_each(|n| visit(n, out)),
-                Node::Apply(a) => {
+            n.visit(&mut |n| {
+                if let Node::Apply(a) = n {
                     out.push(a);
-                    a.inputs.iter().for_each(|n| visit(n, out));
                 }
-                Node::Slice { .. } | Node::Output { .. } | Node::ModuleBytes(..) | Node::ResourceBytes(_) => {}
-            }
+            });
         }
         fn visit_mut(n: &mut Node, limits: &mut impl Iterator<Item = Plan>) {
-            match n {
-                Node::Concat(ns) | Node::Pack(ns) => ns.iter_mut().for_each(|n| visit_mut(n, limits)),
-                Node::Patch(p) => [&mut p.source, &mut p.patch].into_iter().for_each(|n| visit_mut(n, limits)),
-                Node::Drop(n) => visit_mut(n, limits),
-                Node::Either(e) => [&mut e.kept, &mut e.made].into_iter().for_each(|n| visit_mut(n, limits)),
-                Node::Apply(a) => {
+            n.visit_mut(&mut |n| {
+                if let Node::Apply(a) = n {
                     let l = limits.next().expect("a limit for each application");
                     (a.memory_limit, a.task_limits) = (l.instance, l.tasks);
-                    a.inputs.iter_mut().for_each(|n| visit_mut(n, limits));
                 }
-                Node::Slice { .. } | Node::Output { .. } | Node::ModuleBytes(..) | Node::ResourceBytes(_) => {}
-            }
+            });
         }
         let limits = {
             let mut applies = Vec::new();

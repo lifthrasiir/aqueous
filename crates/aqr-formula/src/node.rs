@@ -394,17 +394,37 @@ impl Node {
         self.len() == 0
     }
 
+    /// Calls `f` on each node directly below this one (its parts, inputs, source and patch, the
+    /// dropped node, both sides of an `Either`), in order.
+    #[inline]
+    pub fn for_each_child<'a>(&'a self, f: &mut impl FnMut(&'a Node)) {
+        match self {
+            Node::Slice { .. } | Node::Output { .. } | Node::ModuleBytes(..) | Node::ResourceBytes(_) => {}
+            Node::Concat(ns) | Node::Pack(ns) => ns.iter().for_each(f),
+            Node::Apply(a) => a.inputs.iter().for_each(f),
+            Node::Patch(p) => [&p.source, &p.patch].into_iter().for_each(f),
+            Node::Drop(n) => f(n),
+            Node::Either(e) => [&e.kept, &e.made].into_iter().for_each(f),
+        }
+    }
+
+    /// [`Node::for_each_child`] by mutable reference.
+    #[inline]
+    pub fn for_each_child_mut(&mut self, f: &mut impl FnMut(&mut Node)) {
+        match self {
+            Node::Slice { .. } | Node::Output { .. } | Node::ModuleBytes(..) | Node::ResourceBytes(_) => {}
+            Node::Concat(ns) | Node::Pack(ns) => ns.iter_mut().for_each(f),
+            Node::Apply(a) => a.inputs.iter_mut().for_each(f),
+            Node::Patch(p) => [&mut p.source, &mut p.patch].into_iter().for_each(f),
+            Node::Drop(n) => f(n),
+            Node::Either(e) => [&mut e.kept, &mut e.made].into_iter().for_each(f),
+        }
+    }
+
     /// Calls `f` on this node and every node below it, parents first.
     pub fn visit<'a>(&'a self, f: &mut impl FnMut(&'a Node)) {
         f(self);
-        match self {
-            Node::Slice { .. } | Node::Output { .. } | Node::ModuleBytes(..) | Node::ResourceBytes(_) => {}
-            Node::Concat(ns) | Node::Pack(ns) => ns.iter().for_each(|n| n.visit(f)),
-            Node::Apply(a) => a.inputs.iter().for_each(|n| n.visit(f)),
-            Node::Patch(p) => [&p.source, &p.patch].into_iter().for_each(|n| n.visit(f)),
-            Node::Drop(n) => n.visit(f),
-            Node::Either(e) => [&e.kept, &e.made].into_iter().for_each(|n| n.visit(f)),
-        }
+        self.for_each_child(&mut |n| n.visit(f));
     }
 
     /// Calls `f` on every slice below this node, as `(stream, start, len)`.
@@ -421,26 +441,14 @@ impl Node {
     pub(crate) fn map_slices(&mut self, f: &mut impl FnMut(usize, u64, u64) -> Node) {
         match self {
             &mut Node::Slice { stream, start, len } => *self = f(stream, start, len),
-            Node::Output { .. } | Node::ModuleBytes(..) | Node::ResourceBytes(_) => {}
-            Node::Concat(ns) | Node::Pack(ns) => ns.iter_mut().for_each(|n| n.map_slices(f)),
-            Node::Apply(a) => a.inputs.iter_mut().for_each(|n| n.map_slices(f)),
-            Node::Patch(p) => [&mut p.source, &mut p.patch].into_iter().for_each(|n| n.map_slices(f)),
-            Node::Drop(n) => n.map_slices(f),
-            Node::Either(e) => [&mut e.kept, &mut e.made].into_iter().for_each(|n| n.map_slices(f)),
+            _ => self.for_each_child_mut(&mut |n| n.map_slices(f)),
         }
     }
 
     /// Calls `f` on this node and every node below it, parents first.
     pub fn visit_mut(&mut self, f: &mut impl FnMut(&mut Node)) {
         f(self);
-        match self {
-            Node::Slice { .. } | Node::Output { .. } | Node::ModuleBytes(..) | Node::ResourceBytes(_) => {}
-            Node::Concat(ns) | Node::Pack(ns) => ns.iter_mut().for_each(|n| n.visit_mut(f)),
-            Node::Apply(a) => a.inputs.iter_mut().for_each(|n| n.visit_mut(f)),
-            Node::Patch(p) => [&mut p.source, &mut p.patch].into_iter().for_each(|n| n.visit_mut(f)),
-            Node::Drop(n) => n.visit_mut(f),
-            Node::Either(e) => [&mut e.kept, &mut e.made].into_iter().for_each(|n| n.visit_mut(f)),
-        }
+        self.for_each_child_mut(&mut |n| n.visit_mut(f));
     }
 
     /// Moves the streams the slices below take by `streams`, and the applications of several

@@ -280,11 +280,7 @@ fn parents(f: &Formula, index: &HashMap<*const Either, usize>) -> Vec<Option<(us
                 walk(&e.kept, Some((i, false)), index, out);
                 walk(&e.made, Some((i, true)), index, out);
             }
-            Node::Concat(ns) | Node::Pack(ns) => ns.iter().for_each(|n| walk(n, at, index, out)),
-            Node::Apply(a) => a.inputs.iter().for_each(|n| walk(n, at, index, out)),
-            Node::Patch(p) => [&p.source, &p.patch].into_iter().for_each(|n| walk(n, at, index, out)),
-            Node::Drop(n) => walk(n, at, index, out),
-            Node::Slice { .. } | Node::Output { .. } | Node::ModuleBytes(..) | Node::ResourceBytes(_) => {}
+            n => n.for_each_child(&mut |n| walk(n, at, index, out)),
         }
     }
     let mut out = vec![None; index.len()];
@@ -320,10 +316,7 @@ fn blocks_of(f: &Formula, n: &Node, out: &mut Vec<Block>) {
                 }
             }
             Node::Either(e) => walk(f, &e.kept, seen, out),
-            Node::Concat(ns) | Node::Pack(ns) => ns.iter().for_each(|n| walk(f, n, seen, out)),
-            Node::Patch(p) => [&p.source, &p.patch].into_iter().for_each(|n| walk(f, n, seen, out)),
-            Node::Drop(n) => walk(f, n, seen, out),
-            Node::Slice { .. } | Node::ModuleBytes(..) | Node::ResourceBytes(_) => {}
+            n => n.for_each_child(&mut |n| walk(f, n, seen, out)),
         }
     }
     walk(f, n, &mut vec![false; f.shared.len()], out);
@@ -406,15 +399,11 @@ fn live_streams(f: &Formula, index: &HashMap<*const Either, usize>, made: &[bool
                     *l = true;
                 }
             }
-            Node::Concat(ns) | Node::Pack(ns) => ns.iter().for_each(|n| walk(n, index, made, live)),
-            Node::Apply(a) => a.inputs.iter().for_each(|n| walk(n, index, made, live)),
-            Node::Patch(p) => [&p.source, &p.patch].into_iter().for_each(|n| walk(n, index, made, live)),
-            Node::Drop(n) => walk(n, index, made, live),
             Node::Either(e) => {
                 let take = index.get(&(&**e as *const Either)).is_some_and(|&i| made[i]);
                 walk(if take { &e.made } else { &e.kept }, index, made, live)
             }
-            Node::Output { .. } | Node::ModuleBytes(..) | Node::ResourceBytes(_) => {}
+            n => n.for_each_child(&mut |n| walk(n, index, made, live)),
         }
     }
     let mut live = vec![false; f.streams.len()];

@@ -525,15 +525,13 @@ impl Encoder {
     /// archive holds them as they are either way, typically shared with the archive around them.
     pub(crate) fn module_bytes_len(&self, f: &Formula) -> Result<usize> {
         let mut modules: Vec<Module> = Vec::new();
-        for n in f.shared.iter().flat_map(|s| s.inputs()).chain([&f.root]) {
-            n.visit(&mut |n| {
-                if let &Node::ModuleBytes(m, _) = n
-                    && !modules.contains(&m)
-                {
-                    modules.push(m);
-                }
-            });
-        }
+        f.visit(&mut |n| {
+            if let &Node::ModuleBytes(m, _) = n
+                && !modules.contains(&m)
+            {
+                modules.push(m);
+            }
+        });
         let mut n = Count(0);
         for m in modules {
             self.write_module(&mut n, m, self.base_level())?;
@@ -726,16 +724,12 @@ impl Encoder {
     ) -> Result<(Vec<u8>, Vec<Module>, Vec<&'f Resource>)> {
         let (modules, resources) = f.blocks();
         let mut checked = Ok(());
-        for n in f.shared.iter().flat_map(|s| s.inputs()).chain([&f.root]) {
-            n.visit(&mut |n| match n {
-                Node::ModuleBytes(m, d) if checked.is_ok() => {
-                    checked = self.check_module_bytes(*m, d, self.base_level())
-                }
-                // (chosen before the formula is archived: [`Formula::resolve`])
-                Node::Either(_) => checked = Err(Error::new("an alternative not resolved")),
-                _ => {}
-            });
-        }
+        f.visit(&mut |n| match n {
+            Node::ModuleBytes(m, d) if checked.is_ok() => checked = self.check_module_bytes(*m, d, self.base_level()),
+            // (chosen before the formula is archived: [`Formula::resolve`])
+            Node::Either(_) => checked = Err(Error::new("an alternative not resolved")),
+            _ => {}
+        });
         checked?;
 
         let mut data = Vec::new();

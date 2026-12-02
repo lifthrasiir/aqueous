@@ -128,8 +128,7 @@ impl Formula {
                 *shared = to[*shared];
             }
         };
-        self.shared.iter_mut().flat_map(|s| s.inputs_mut()).for_each(|n| n.visit_mut(&mut remap));
-        self.root.visit_mut(&mut remap);
+        self.visit_mut(&mut remap);
     }
 
     /// Makes [`Stream::content`] every stream sliced in an input of an application that its
@@ -176,6 +175,12 @@ impl Formula {
         self.root.visit(f);
     }
 
+    /// [`Formula::visit`] by mutable reference.
+    pub fn visit_mut(&mut self, f: &mut impl FnMut(&mut Node)) {
+        self.shared.iter_mut().flat_map(|s| s.inputs_mut()).for_each(|n| n.visit_mut(f));
+        self.root.visit_mut(f);
+    }
+
     /// Replaces every slice of the inputs of the applications of several outputs and of the
     /// root with what `f` makes of it, of `(stream, start, len)`; what it makes is not visited.
     pub fn map_slices(&mut self, f: &mut impl FnMut(usize, u64, u64) -> Node) {
@@ -200,11 +205,7 @@ impl Formula {
                     [&e.kept, &e.made].into_iter().for_each(|n| walk(n, depth + 1, out));
                     out.push((depth, e));
                 }
-                Node::Concat(ns) | Node::Pack(ns) => ns.iter().for_each(|n| walk(n, depth, out)),
-                Node::Apply(a) => a.inputs.iter().for_each(|n| walk(n, depth, out)),
-                Node::Patch(p) => [&p.source, &p.patch].into_iter().for_each(|n| walk(n, depth, out)),
-                Node::Drop(n) => walk(n, depth, out),
-                Node::Slice { .. } | Node::Output { .. } | Node::ModuleBytes(..) | Node::ResourceBytes(_) => {}
+                n => n.for_each_child(&mut |n| walk(n, depth, out)),
             }
         }
         let mut out = Vec::new();
@@ -290,11 +291,7 @@ impl Formula {
                         *n = Node::concat(std::mem::take(ns));
                     }
                 }
-                Node::Pack(ns) => ns.iter_mut().for_each(|n| walk(n, made)),
-                Node::Apply(a) => a.inputs.iter_mut().for_each(|n| walk(n, made)),
-                Node::Patch(p) => [&mut p.source, &mut p.patch].into_iter().for_each(|n| walk(n, made)),
-                Node::Drop(n) => walk(n, made),
-                Node::Slice { .. } | Node::Output { .. } | Node::ModuleBytes(..) | Node::ResourceBytes(_) => {}
+                n => n.for_each_child_mut(&mut |n| walk(n, made)),
             }
         }
         let mut it = made.iter();
@@ -341,8 +338,7 @@ impl Formula {
                 *shared = to[*shared];
             }
         };
-        self.shared.iter_mut().flat_map(|s| s.inputs_mut()).for_each(|n| n.visit_mut(&mut remap));
-        self.root.visit_mut(&mut remap);
+        self.visit_mut(&mut remap);
     }
 
     /// Drops what no slice points to: the bytes of a stream outside every slice of it, and
@@ -814,13 +810,11 @@ impl Formula {
             module(a.module);
             a.resources.iter().for_each(&mut resource);
         }
-        for n in self.shared.iter().flat_map(|s| s.inputs()).chain([&self.root]) {
-            n.visit(&mut |n| match n {
-                &Node::ModuleBytes(m, _) => module(m),
-                Node::ResourceBytes(r) => resource(r),
-                _ => {}
-            });
-        }
+        self.visit(&mut |n| match n {
+            &Node::ModuleBytes(m, _) => module(m),
+            Node::ResourceBytes(r) => resource(r),
+            _ => {}
+        });
         (modules, resources)
     }
 
