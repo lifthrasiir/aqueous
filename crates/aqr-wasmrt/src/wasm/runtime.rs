@@ -226,7 +226,7 @@ pub(crate) fn compiled<B: Backend>(wasm: &[u8], hash: [u8; 32]) -> Decoded<Share
 
 /// The host function `name`, of its parameters and results.
 #[allow(clippy::type_complexity)]
-fn func_of(name: &str, released: bool) -> Option<(HostFn, &'static [wp::ValType], &'static [wp::ValType])> {
+pub(crate) fn func_of(name: &str, released: bool) -> Option<(HostFn, &'static [wp::ValType], &'static [wp::ValType])> {
     use wp::ValType::{I32, I64};
     Some(match name {
         "aqr_request" => (HostFn::Request, &[I32, I64], &[]),

@@ -102,7 +102,10 @@ more there.
   native codecs linked. Shared by aqr-decompress (for modules it does not know natively) and the
   self-extracting interpreter blob. `Sandboxed` (native where known, else a worker) stays in
   aqr-decompress, which has the native modules. An engine is linked only with the feature `wah`
-  (`wasm/wah_engine.rs`, WAH from crates.io) or `wasmtime` (`wasm/engine.rs`), or both
+  (`wasm/wah_engine.rs`, WAH from crates.io) or `wasmtime` (`wasm/engine.rs`), each only the glue of
+  a `Backend` (its engine and store, the host functions registered, instantiating and calling) for
+  the code both share, `wasm/runtime.rs` (the host functions, the tasks and channels, the limits,
+  `Shared::apply`), or both
   (`wasm/both.rs`: `-Z wasm:engine`, Wasmtime by default as the faster linked; the feature
   `engine` is either); WAH always but on Windows x86-64 — aqr-decompress enabling it there, and in
   the tests' dev-dependencies (`--features wasmtime` for both). Else `wasm/interp.rs` runs the

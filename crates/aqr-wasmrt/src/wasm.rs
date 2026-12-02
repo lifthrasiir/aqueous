@@ -1,7 +1,8 @@
 //! Modules run as WebAssembly, as the spec's "Module execution" defines (with the feature
 //! `wasm`): by an engine linked (feature `engine`: always where the system is not Windows) — WAH
-//! ([`wah_engine`], feature `wah`), Wasmtime ([`engine`], feature `wasmtime`), or both, which
-//! [`both`] picks between — or by the interpreter blob, an engine built of this same crate, that
+//! ([`wah_engine`], feature `wah`), Wasmtime ([`engine`], feature `wasmtime`), each only the glue
+//! of a [`runtime::Backend`] to the code both share ([`runtime`]), or both, which [`both`] picks
+//! between — or by the interpreter blob, an engine built of this same crate, that
 //! the program places at run time ([`interp`], Windows x86-64: aqr carries the blob, and links no
 //! engine of its own). What reads a module's bytes alone, and the bound of the applications' memories, is
 //! here for both.
@@ -16,7 +17,7 @@ use wasmparser as wp;
 mod both;
 #[cfg(feature = "wasmtime")]
 mod engine;
-#[cfg(feature = "wasmtime")]
+#[cfg(any(feature = "wasmtime", feature = "wah"))]
 mod runtime;
 #[cfg(feature = "wah")]
 mod wah_engine;
@@ -63,6 +64,20 @@ pub(crate) enum Mem {
     Resource(u32),
     Input(u32),
     Output(u32),
+}
+
+impl Mem {
+    /// The name the module imports the memory by: what [`memory_of`] reads.
+    #[cfg(feature = "wah")]
+    pub(crate) fn name(self) -> String {
+        match self {
+            Mem::Working => "aqr_memory".into(),
+            Mem::Params => "aqr_params".into(),
+            Mem::Resource(i) => format!("aqr_resource{i}"),
+            Mem::Input(k) => format!("aqr_input{k}"),
+            Mem::Output(j) => format!("aqr_output{j}"),
+        }
+    }
 }
 
 /// `name` as `prefix` and an index without leading zeros.
