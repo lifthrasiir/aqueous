@@ -209,9 +209,11 @@ struct Host {
     committed: Vec<Committed>,
     sizes: Vec<u64>,
     last_log: Option<Vec<u8>>,
-    /// The channels it made.
+    /// The number of channels it made, and the ids of those of the application (shared with its tasks).
     #[cfg(feature = "alloc")]
     chans: usize,
+    #[cfg(feature = "alloc")]
+    made: Made,
     /// How deep within tasks the code runs, and the empty memory they see.
     task: u32,
     empty: Vec<u8>,
@@ -249,6 +251,13 @@ fn zeros(len: usize, window: Option<u64>) -> Vec<u8> {
 #[doc(hidden)]
 pub fn test_spawn_fails_at(task: usize) {
     SPAWN_FAILS_AT.set(task);
+}
+
+/// For tests: how many channels the process holds (made and not reclaimed).
+#[cfg(feature = "alloc")]
+#[doc(hidden)]
+pub fn test_channels_held() -> usize {
+    CHANS.read().unwrap_or_else(|e| e.into_inner()).iter().flatten().count()
 }
 
 #[cfg(feature = "alloc")]
@@ -373,6 +382,8 @@ fn run(
         last_log: None,
         #[cfg(feature = "alloc")]
         chans: 0,
+        #[cfg(feature = "alloc")]
+        made: Made::default(),
         task: 0,
         empty: Vec::new(),
     };
@@ -401,6 +412,8 @@ fn run(
         })
     };
     HOST.set(outer);
+    #[cfg(feature = "alloc")]
+    reclaim(&host.made);
     let pending = PENDING.with_borrow_mut(|p| std::mem::replace(p, pending_outer));
     let result = result.and_then(|()| {
         // (no spawn gave the channels made last to a gang)
@@ -425,7 +438,7 @@ fn exceeded(msg: String) -> ! {
 
 /// The host of a task of an application of `kind`.
 #[cfg(feature = "alloc")]
-fn task_host(kind: Kind) -> Host {
+fn task_host(kind: Kind, made: Made) -> Host {
     Host {
         kind,
         params: Vec::new(),
@@ -437,8 +450,8 @@ fn task_host(kind: Kind) -> Host {
         committed: Vec::new(),
         sizes: Vec::new(),
         last_log: None,
-        #[cfg(feature = "alloc")]
         chans: 0,
+        made,
         task: 1,
         empty: Vec::new(),
     }
@@ -481,9 +494,23 @@ enum Op {
     Close,
 }
 
-/// The channels of the process (read for each use, written as one is made).
+/// The channels of the process (read for each use, written as one is made or reclaimed): a slot is
+/// empty once the application that made its channel has ended, and made again for another.
 #[cfg(feature = "alloc")]
-static CHANS: std::sync::RwLock<Vec<std::sync::Arc<Shared>>> = std::sync::RwLock::new(Vec::new());
+static CHANS: std::sync::RwLock<Vec<Option<std::sync::Arc<Shared>>>> = std::sync::RwLock::new(Vec::new());
+
+/// The channels of an application (its tasks' too), which are reclaimed as it ends.
+#[cfg(feature = "alloc")]
+type Made = std::sync::Arc<std::sync::Mutex<Vec<u32>>>;
+
+/// Frees the channels of `made`.
+#[cfg(feature = "alloc")]
+fn reclaim(made: &Made) {
+    let mut chans = CHANS.write().unwrap_or_else(|e| e.into_inner());
+    for c in std::mem::take(&mut *made.lock().unwrap_or_else(|e| e.into_inner())) {
+        chans[c as usize] = None;
+    }
+}
 
 #[cfg(feature = "alloc")]
 std::thread_local! {
@@ -495,7 +522,7 @@ std::thread_local! {
 /// again) as `op`.
 #[cfg(feature = "alloc")]
 fn with_chan<R>(c: u32, op: Op, mut f: impl FnMut(&mut Chan) -> Result<Option<R>, String>) -> R {
-    let shared = CHANS.read().unwrap_or_else(|e| e.into_inner()).get(c as usize).cloned();
+    let shared = CHANS.read().unwrap_or_else(|e| e.into_inner()).get(c as usize).cloned().flatten();
     let Some(shared) = shared else { trap(format!("channel {c} not made")) };
     let mut ch = shared.state.lock().unwrap_or_else(|e| e.into_inner());
     loop {
@@ -744,7 +771,7 @@ pub(crate) mod sys {
         struct Send(crate::task::Record);
         // SAFETY: the closure `rec` refers to is `Sync`, and outlives the threads
         unsafe impl std::marker::Send for Send {}
-        let kind = super::current(|h| h.kind);
+        let (kind, made) = super::current(|h| (h.kind, h.made.clone())).unzip();
         // (the channels made so far are given to this gang, or there are none to give)
         let pending = super::PENDING.with_borrow_mut(std::mem::take);
         let id = super::GANGS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -752,7 +779,8 @@ pub(crate) mod sys {
             let me = std::thread::current().id();
             let chans = super::CHANS.read().unwrap_or_else(|e| e.into_inner());
             for &c in &pending {
-                chans[c as usize].state.lock().unwrap_or_else(|e| e.into_inner()).owner = Some((id, me));
+                chans[c as usize].as_ref().unwrap().state.lock().unwrap_or_else(|e| e.into_inner()).owner =
+                    Some((id, me));
             }
         } else if !pending.is_empty() {
             super::trap("a spawn of tasks that are no gang, with channels made and not given".into());
@@ -764,6 +792,7 @@ pub(crate) mod sys {
         for i in 0..n {
             let rec = Send(rec.clone());
             let inherit = inherit[i].take();
+            let made = made.clone();
             let fails = super::SPAWN_FAILS_AT.get() == i;
             let builder = std::thread::Builder::new();
             let spawned = if fails {
@@ -773,7 +802,7 @@ pub(crate) mod sys {
                     let rec = rec;
                     let _traced = inherit.map(|f| f());
                     // (the task's host, this thread's while it runs)
-                    let mut host = kind.map(|k| Box::new(super::task_host(k)));
+                    let mut host = kind.map(|k| Box::new(super::task_host(k, made.unwrap())));
                     super::HOST.set(host.as_deref_mut().map_or(std::ptr::null_mut(), |h| h as *mut _));
                     struct Unset;
                     impl Drop for Unset {
@@ -808,7 +837,7 @@ pub(crate) mod sys {
                 Err(e) => {
                     let chans = super::CHANS.read().unwrap_or_else(|e| e.into_inner());
                     for &c in &pending {
-                        let s = &chans[c as usize];
+                        let s = chans[c as usize].as_ref().unwrap();
                         s.state.lock().unwrap_or_else(|e| e.into_inner()).closed = true;
                         s.readable.notify_all();
                         s.writable.notify_all();
@@ -834,7 +863,7 @@ pub(crate) mod sys {
             super::exceeded(format!("more than {} channels made", crate::MAX_CHANNELS));
         }
         let mut chans = super::CHANS.write().unwrap_or_else(|e| e.into_inner());
-        chans.push(std::sync::Arc::new(super::Shared {
+        let shared = Some(std::sync::Arc::new(super::Shared {
             state: std::sync::Mutex::new(super::Chan {
                 cap: cap as usize,
                 msgs: Default::default(),
@@ -846,7 +875,17 @@ pub(crate) mod sys {
             readable: Default::default(),
             writable: Default::default(),
         }));
-        let c = (chans.len() - 1) as u32;
+        let c = match chans.iter().position(Option::is_none) {
+            Some(c) => {
+                chans[c] = shared;
+                c
+            }
+            None => {
+                chans.push(shared);
+                chans.len() - 1
+            }
+        } as u32;
+        super::current(|h| h.made.lock().unwrap_or_else(|e| e.into_inner()).push(c));
         super::PENDING.with_borrow_mut(|p| p.push(c));
         c
     }
