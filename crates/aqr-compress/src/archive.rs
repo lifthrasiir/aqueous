@@ -441,11 +441,11 @@ fn compress_tree_noting<S: Source + ?Sized>(
     }
     let mut out = match (opt.mirrors, opt.recovery) {
         (false, None) => Out::Plain(out),
-        (_, None) => Out::Mirrored(aqr_archive::Mirroring::new(out, opt.size_hint)),
+        (_, None) => Out::Mirrored(Box::new(aqr_archive::Mirroring::new(out, opt.size_hint))),
         (mirrors, Some(r)) => {
             // (ranges of a segment's bytes, or of 1 GiB in an archive of one segment)
             let range = if opt.segment > 0 { opt.segment as u64 } else { 1 << 30 };
-            Out::Mirrored(aqr_archive::Mirroring::new(out, opt.size_hint).protecting(r, range, mirrors))
+            Out::Mirrored(Box::new(aqr_archive::Mirroring::new(out, opt.size_hint).protecting(r, range, mirrors)))
         }
     };
     let n = src.len();
@@ -1115,7 +1115,8 @@ fn bad_tree(e: aqr_formula::Error) -> io::Error {
 /// Where the archive is written: as it is, or with mirror blocks ([`Options::mirrors`]).
 enum Out<'a> {
     Plain(&'a mut dyn Output),
-    Mirrored(aqr_archive::Mirroring<&'a mut dyn Output>),
+    // (boxed: far larger than the other)
+    Mirrored(Box<aqr_archive::Mirroring<&'a mut dyn Output>>),
 }
 
 impl Out<'_> {

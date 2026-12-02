@@ -160,7 +160,8 @@ pub struct Layers {
 /// Where [`rewrite_layered`] writes: as it is, or through [`Mirroring`].
 enum Sink<'a> {
     Plain(&'a mut dyn Write),
-    Mirrored(Mirroring<&'a mut dyn Write>),
+    // (boxed: far larger than the other)
+    Mirrored(Box<Mirroring<&'a mut dyn Write>>),
 }
 
 impl Write for Sink<'_> {
@@ -481,7 +482,7 @@ pub fn rewrite_payload(
     let mut w = SegmentWriter::with_size_hint(layers.size_hint);
     let io = |e: std::io::Error| Error::new(e.to_string());
     let mut out = match layers.mirrors {
-        true => Sink::Mirrored(Mirroring::new(out, layers.size_hint)),
+        true => Sink::Mirrored(Box::new(Mirroring::new(out, layers.size_hint))),
         false => Sink::Plain(out),
     };
     out.write_all(w.head()).map_err(io)?;

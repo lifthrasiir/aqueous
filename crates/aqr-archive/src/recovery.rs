@@ -486,6 +486,9 @@ pub struct Recovered {
     pub restored: usize,
 }
 
+/// The bytes of an archive restored ([`recover`]), and the ranges of them left untrusted.
+pub type Restored = (Vec<u8>, Vec<Range<usize>>);
+
 /// Archive `a` (from its header magic) restored from its recovery sets (spec, "restore from a
 /// recovery set"), the intact recovery blocks `found` of it (those of an archive starting where
 /// it does), its bytes `untrusted` (sorted, apart): the bytes, and those left untrusted, where any
@@ -494,11 +497,7 @@ pub struct Recovered {
 /// data shard is erased where a byte of it is untrusted or past the end of `a`, or its hash is
 /// not the first index block's (R67); restored as [`restore`] does from the first parity block
 /// of each parity shard (R68, R69), the archive made longer where a range runs past its end.
-pub fn recover(
-    a: &[u8],
-    found: &[Found],
-    untrusted: &[Range<usize>],
-) -> (Option<(Vec<u8>, Vec<Range<usize>>)>, Recovered) {
+pub fn recover(a: &[u8], found: &[Found], untrusted: &[Range<usize>]) -> (Option<Restored>, Recovered) {
     let mut sets: Vec<(Set, usize)> = Vec::new();
     for f in found {
         if !sets.contains(&(f.set, f.archive_start)) {
@@ -600,9 +599,9 @@ mod tests {
         fn new() -> Field {
             let mut element = vec![0u16; 1 << 16];
             let mut symbol = vec![0u16; 1 << 16];
-            for v in 0..1usize << 16 {
+            for (v, el) in element.iter_mut().enumerate() {
                 let e = (0..16).filter(|b| v >> b & 1 == 1).fold(0, |e, b| e ^ BASIS[b]);
-                element[v] = e;
+                *el = e;
                 symbol[e as usize] = v as u16;
             }
             Field { element, symbol }

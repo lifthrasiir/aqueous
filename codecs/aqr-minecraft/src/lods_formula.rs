@@ -657,9 +657,7 @@ mod tests {
         roles[0] = Role::Derived { sources: [Some(1), Some(2), Some(3), Some(4)], child: true };
         roles[5] = Role::Derived { sources: [Some(0), None, None, None], child: false };
         let mut parent_of = vec![None; rows.len()];
-        for c in 1..=4 {
-            parent_of[c] = Some(0);
-        }
+        parent_of[1..=4].fill(Some(0));
         parent_of[0] = Some(5);
         (rows, facts, roles, parent_of)
     }
@@ -729,7 +727,7 @@ mod tests {
         for budget in [all - 1, all * 3 / 4, all / 2, all / 4, 400, 100, 0] {
             let mut r = roles.clone();
             settle(&rows, &facts, &mut r, &parent_of, budget);
-            assert!(most_held(&rows, &facts, &r, &parent_of) <= budget.max(0), "budget {budget}: {r:?}");
+            assert!(most_held(&rows, &facts, &r, &parent_of) <= budget, "budget {budget}: {r:?}");
             let d = derived(&r);
             assert!(d <= last, "budget {budget}");
             last = d;
