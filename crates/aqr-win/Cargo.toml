@@ -12,6 +12,8 @@ aqr-win-common.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]
+# (the levels of its formats, compared with options.rs's)
+aqr-pack.workspace = true
 serde_json.workspace = true
 
 [target.'cfg(windows)'.dev-dependencies]

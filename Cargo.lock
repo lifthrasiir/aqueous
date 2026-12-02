@@ -1972,6 +1972,7 @@ version = "0.1.0"
 dependencies = [
  "aqr-ipc",
  "aqr-l10n",
+ "aqr-pack",
  "aqr-version",
  "aqr-win-common",
  "embed-resource",

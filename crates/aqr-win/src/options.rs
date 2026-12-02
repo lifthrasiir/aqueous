@@ -106,7 +106,9 @@ fn presets() -> [&'static str; PRESET_COUNT] {
     ]
 }
 
-/// The levels of a format: lowest, highest and default; none where it has no level (tar).
+/// The levels of a format: lowest, highest and default; none where it has no level (tar). The
+/// other formats' are aqr-pack's (`Format::levels`, which a test compares: aqr-win does not
+/// take aqr-pack and its codecs).
 fn levels(format: &str) -> Option<(i32, i32, i32)> {
     match format {
         "aqr" | "sfx" => Some((0, 9, 5)),
@@ -1545,5 +1547,15 @@ mod tests {
         // the same settings in an archive alone
         o.format = "aqr";
         assert_eq!(o.args("a.aqr", &["x".into()]), ["-c", "-B", BATCH[4], "-o", "a.aqr", "--", "x"]);
+    }
+
+    /// The levels offered of the other formats than Aqueous's are those aqr takes of them.
+    #[test]
+    fn levels_of_aqr_pack() {
+        for (f, _) in &FORMATS[2..] {
+            let (range, default) = aqr_pack::Format::by_format_name(f).unwrap().levels();
+            let want = (*range.end() > 0).then(|| (*range.start() as i32, *range.end() as i32, default as i32));
+            assert_eq!(levels(f), want, "{f}");
+        }
     }
 }
