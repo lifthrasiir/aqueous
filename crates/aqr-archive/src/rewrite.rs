@@ -427,7 +427,6 @@ pub fn rewrite_payload(
             }
         }
     }
-    let segment_of = |leaf: usize| blocks.segments.iter().position(|s| (s.first.leaves..s.end.leaves).contains(&leaf));
     let kept: Vec<usize> = (0..base_n)
         .filter(|&s| {
             let seg = &blocks.segments[s];
@@ -438,7 +437,7 @@ pub fn rewrite_payload(
     let last = kept.len().saturating_sub(1);
     // (the segment each entry, and the root, goes in: that of its contents, else the last)
     let home = |cs: &[usize]| -> Result<usize> {
-        let mut segs = cs.iter().map(|&k| new_segment[&segment_of(refs[k].0).expect("a leaf of a segment")]);
+        let mut segs = cs.iter().map(|&k| new_segment[&segment_of_leaf(refs[k].0).expect("a leaf of a segment")]);
         let first = segs.next().unwrap_or(last);
         match segs.all(|s| s == first) {
             true => Ok(first),
