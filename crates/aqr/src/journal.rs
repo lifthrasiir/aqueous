@@ -235,7 +235,7 @@ pub fn upto(input: &Path, bytes: &[u8], at: &At, quiet: bool) -> Result<usize, S
 /// `--tag LABEL ARCHIVE`: the state the archive is in named as a journal point, by a segment of no
 /// entries appended (the file is not otherwise changed).
 pub fn tag_all(a: &crate::Args) -> Result<(), String> {
-    let label = a.tag.as_deref().ok_or("--tag takes a label")?;
+    let crate::Mode::Tag(label) = &a.mode else { unreachable!("tag_all is of --tag") };
     let [path] = &a.inputs[..] else { return Err("--tag takes a label and one archive".into()) };
     let point = point(label, now_ms()?)?;
     let start = std::time::Instant::now();
@@ -409,14 +409,14 @@ pub fn diff_all(a: &crate::Args) -> Result<(), String> {
         return compare(a, &whole, bytes, &mut out);
     }
     // the later state, and the earlier (none: nothing)
-    let (later, to) = match &a.at {
+    let (later, to) = match a.at() {
         Some(at) => {
             let p = find(at)?;
             (Some(p), named(p))
         }
         None => (None, "the archive now".to_string()),
     };
-    let earlier = match (&a.from, later) {
+    let earlier = match (a.from(), later) {
         (Some(at), _) => Some(find(at)?),
         (None, Some(p)) => index(p).and_then(|i| i.checked_sub(1)).map(|i| &points[i]),
         (None, None) => Some(points.last().ok_or_else(|| err(&"no journal points (-j makes them)"))?),
@@ -441,13 +441,13 @@ fn compare(
 ) -> Result<(), String> {
     let input = &a.inputs[0];
     let err = |e: &dyn std::fmt::Display| format!("{}: {e}", input.display());
-    if a.from.is_some() {
+    if a.from().is_some() {
         return Err("--from with paths (the archive against them; --at picks its state)".into());
     }
     if a.renames[0].is_some() {
         return Err(format!("{}: --rename on the archive", input.display()));
     }
-    let (state, of) = match &a.at {
+    let (state, of) = match a.at() {
         Some(at) => {
             let p = pick(whole.journal(), at).map_err(|e| err(&e))?;
             let n = whole.journal().iter().position(|q| q.metadata == p.metadata && q.time == p.time).unwrap_or(0);

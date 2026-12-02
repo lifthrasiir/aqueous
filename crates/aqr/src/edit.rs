@@ -33,7 +33,7 @@ use std::time::Instant;
 
 use aqr_archive::{Entry, EntryNode, Extra, SegmentWriter, Tree};
 
-use crate::{Args, append, exit, plural, stop};
+use crate::{Args, Mode, Points, append, exit, plural, stop};
 
 /// How an archive is edited, besides `--compact`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -54,7 +54,7 @@ impl Edit {
     }
 }
 
-/// Edits the archive (the first input) as `a.edit` and `a.compact` tell ([module](self)), the
+/// Edits the archive (the first input) as `a.mode` ([`Mode::Edit`], [`Mode::Compact`]) tells ([module](self)), the
 /// hooks of `--run-before` and `--run-after` run on it ([`crate::hooks`]).
 pub fn edit(a: &Args) -> Result<(), String> {
     let path = a.inputs.first().ok_or("no archive given")?;
@@ -63,11 +63,21 @@ pub fn edit(a: &Args) -> Result<(), String> {
     crate::hooks::still_there(a, path)
 }
 
+/// What `a` edits (none of `--compact` alone), and whether it writes the archive again of what it holds.
+fn edits(a: &Args) -> (Option<Edit>, bool) {
+    match &a.mode {
+        Mode::Edit { edit, compact } => (Some(*edit), compact.is_some()),
+        Mode::Compact(_) => (None, true),
+        _ => unreachable!("edit is of --delete, --move and --compact"),
+    }
+}
+
 fn edit_in(a: &Args, path: &PathBuf) -> Result<(), String> {
     let start = Instant::now();
-    let mode = match a.edit {
+    let (edited, again) = edits(a);
+    let mode = match edited {
         Some(Edit::Move) => "move",
-        _ if a.compact => "compact",
+        _ if again => "compact",
         _ => "delete",
     };
     crate::begin(mode, std::slice::from_ref(path), Some(path));
@@ -88,18 +98,18 @@ fn edit_in(a: &Args, path: &PathBuf) -> Result<(), String> {
             eprintln!("{}: {what}", path.display());
         }
     };
-    let paths = |n: usize| match a.edit {
+    let paths = |n: usize| match edited {
         Some(Edit::Move) => format!("{n} path{} moved", plural(n)),
         _ => format!("{n} path{} deleted", plural(n)),
     };
-    if a.edit == Some(Edit::Delete) && !a.compact {
+    if edited == Some(Edit::Delete) && !again {
         let t = tombstones(opened.tree(), &gone);
         let added = commit(a, path, opened.into_prior(), &t)?;
         told(format!("{} (+{added} bytes; --compact takes them out of the file)", paths(gone.len())));
         crate::end(Some(path), 0, 0, added, start);
         return Ok(());
     }
-    let t = match a.edit {
+    let t = match edited {
         Some(Edit::Move) => {
             let sel = a.select.as_ref().expect("the paths of the archive");
             let mut t = opened.tree().clone();
@@ -108,7 +118,7 @@ fn edit_in(a: &Args, path: &PathBuf) -> Result<(), String> {
                 moved(&mut t, e, &to).map_err(|e| format!("{}: {}: {e}", path.display(), sel.shown(k)))?;
             }
             // (a segment of the move appended, where it tells it)
-            match (a.compact, move_segment(opened.tree(), &t)) {
+            match (again, move_segment(opened.tree(), &t)) {
                 (false, Ok(m)) => {
                     let imports = imports_of(a, path, &opened, &m.contents)?;
                     let added = commit_with(a, path, opened.into_prior(), &m.tree, None, &imports)?;
@@ -191,14 +201,20 @@ fn compact(a: &Args, path: &Path, o: &append::Opened, t: &Tree) -> Result<(u64, 
 fn history_of(a: &Args, c: &[u8]) -> Result<aqr_archive::History, String> {
     let archive = aqr_archive::open(c, &aqr_archive::NoModules).map_err(|e| e.to_string())?;
     let points = archive.journal();
-    match (&a.keep_since, a.drop_history) {
-        (Some(at), _) => {
+    let kept = match &a.mode {
+        Mode::Edit { compact: Some(kept), .. } | Mode::Compact(kept) => kept,
+        // (a move written again for a segment it cannot append: the points are as they were)
+        Mode::Edit { compact: None, .. } => &Points::Unsaid,
+        _ => unreachable!("the journal points are kept by --compact"),
+    };
+    match kept {
+        Points::Since(at) => {
             let p = crate::journal::pick(points, at).map_err(|e| format!("--keep-since: {e}"))?;
             Ok(aqr_archive::History::Keep { from: p.metadata, since: p.time })
         }
-        (None, true) => Ok(aqr_archive::History::Drop),
-        (None, false) if points.is_empty() => Ok(aqr_archive::History::Refuse),
-        (None, false) => Err(format!(
+        Points::Drop => Ok(aqr_archive::History::Drop),
+        Points::Unsaid if points.is_empty() => Ok(aqr_archive::History::Refuse),
+        Points::Unsaid => Err(format!(
             "it has {} journal point{}: --keep-since SPEC keeps those from one on, --drop-history drops them all",
             points.len(),
             plural(points.len())

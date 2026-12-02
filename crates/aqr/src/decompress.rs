@@ -110,7 +110,7 @@ impl To {
         is_tree: bool,
         ask: &'p extract::Ask<'p>,
     ) -> Result<Option<(Option<extract::Place<'p>>, bool)>, String> {
-        Ok(Some(match (a.test, is_tree) {
+        Ok(Some(match (a.testing(), is_tree) {
             (true, _) => (None, false),
             _ if a.stdout => (None, false),
             (false, true) => match self.place(a, foreign, ask)? {
@@ -134,7 +134,7 @@ impl To {
     pub(crate) fn told<'p>(&'p self, a: &Args, place: &Option<extract::Place<'p>>) -> Option<&'p Path> {
         let told = match place {
             Some(p) => shown(p),
-            None => (!a.test).then_some(&*self.named),
+            None => (!a.testing()).then_some(&*self.named),
         };
         told.map(|t| if a.stdout { Path::new("-") } else { t })
     }
@@ -362,7 +362,7 @@ fn decompress_into(a: &Args, input: &Path, to: &To) -> Result<bool, String> {
     // (of paths selected, its metadata blocks read back from the last as far as they tell them)
     let paths: Option<Vec<Vec<Vec<u8>>>> = a.select.as_ref().map(|s| s.paths.iter().map(|p| p.0.clone()).collect());
     // (the archive as it was at a journal point: ended after the segment of the point)
-    let upto = match &a.at {
+    let upto = match a.at() {
         Some(at) => Some(journal::upto(input, if decrypting.is_some() { &c } else { plain }, at, a.quiet)?),
         None => None,
     };
@@ -407,11 +407,11 @@ fn decompress_into(a: &Args, input: &Path, to: &To) -> Result<bool, String> {
     let ask = |p: &Path| output(a, p);
     let Some((place, force)) = to.destination(a, false, archive.tree().is_some(), &ask)? else { return Ok(false) };
     let told = to.told(a, &place);
-    begin(if a.test { "test" } else { "decompress" }, &[input.to_owned()], told);
+    begin(if a.testing() { "test" } else { "decompress" }, &[input.to_owned()], told);
     let start = Instant::now();
     let rec = stats::record(
         a.stats,
-        if a.test { "test" } else { "decompress" },
+        if a.testing() { "test" } else { "decompress" },
         stdio::shown(input).to_string(),
         told.map_or(String::new(), |o| o.display().to_string()),
         a.opt.threads,
@@ -444,7 +444,7 @@ fn decompress_into(a: &Args, input: &Path, to: &To) -> Result<bool, String> {
     let mut lost: Vec<(usize, Failure)> = Vec::new();
     let (files, total, out) = match archive.tree() {
         // (written as it is evaluated: a file of parts is not held whole)
-        None if a.test => {
+        None if a.testing() => {
             let n = ticking(a, &*view, || {
                 archive.write_file(a.opt.threads, &mut |d: &[u8]| {
                     seen.saw(0, d, 0);
@@ -542,7 +542,7 @@ fn decompress_into(a: &Args, input: &Path, to: &To) -> Result<bool, String> {
                 .mark(&to.named, meta::Kind::File);
             (1, n, Some(to.named.clone()))
         }
-        Some(t) if a.test => {
+        Some(t) if a.testing() => {
             let (n, total) = (std::sync::atomic::AtomicUsize::new(0), std::sync::atomic::AtomicU64::new(0));
             let picked = a.select.as_ref().map(|s| s.picked(t));
             let files = t.entries.iter().enumerate().fold(vec![0; archive.contents_len()], |mut f, (i, e)| {
@@ -689,7 +689,7 @@ fn decompress_into(a: &Args, input: &Path, to: &To) -> Result<bool, String> {
     // (tested: its mirror blocks, of it as read, whole)
     let whole_payload;
     let checked: Option<(std::borrow::Cow<aqr_archive::mirror::Check>, &[u8])> = match repair.get() {
-        _ if !a.test => None,
+        _ if !a.testing() => None,
         Some(r) => Some((std::borrow::Cow::Borrowed(&r.mirrors), r.read(plain))),
         None => {
             let read = match &decrypting {
@@ -712,7 +712,7 @@ fn decompress_into(a: &Args, input: &Path, to: &To) -> Result<bool, String> {
         && let Some(cut) = r.restored.as_ref().and_then(|r| r.cut_off.as_ref())
     {
         let into = match (out, archive.tree()) {
-            (Some(o), Some(t)) if a.select.is_none() && !a.test => Some(unnamed_dir(o, t)),
+            (Some(o), Some(t)) if a.select.is_none() && !a.testing() => Some(unnamed_dir(o, t)),
             _ => None,
         };
         let (n, bytes) = salvage_unnamed(a, r.damaged(plain), cut, &r.erased, runner, into.as_deref())
@@ -732,7 +732,7 @@ fn decompress_into(a: &Args, input: &Path, to: &To) -> Result<bool, String> {
     if !a.quiet {
         summary_d(input, out, files, total, start);
         // (of an archive whose files are all there)
-        if a.test
+        if a.testing()
             && lost.is_empty()
             && let Some((m, read)) = &checked
             && (a.verbose || !m.mirrors.is_empty() || m.broken > 0)
@@ -796,7 +796,7 @@ fn decompress_into(a: &Args, input: &Path, to: &To) -> Result<bool, String> {
             c.len = total;
         }
         s.add(stats::Run {
-            mode: if a.test { "test" } else { "decompress" },
+            mode: if a.testing() { "test" } else { "decompress" },
             input: stdio::shown(input).to_string(),
             output: out.map_or(String::new(), |o| o.display().to_string()),
             seconds: start.elapsed().as_secs_f64(),

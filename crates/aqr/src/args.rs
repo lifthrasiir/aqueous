@@ -3,16 +3,8 @@
 use super::*;
 
 pub(crate) struct Args {
-    pub(crate) decompress: bool,
-    /// Decompressing, but nothing written.
-    pub(crate) test: bool,
-    /// Listing the archives' entries (`-t`).
-    pub(crate) list: bool,
-    /// Telling all that an archive records (`-I`).
-    pub(crate) info: bool,
-    /// Printing the archive value an archive is interpreted to (`-Z interpret`, of `info` too:
-    /// a command reading an archive alone, as `-I` is).
-    pub(crate) interpret: bool,
+    /// What the command does, with the options that belong to it ([`Mode`]).
+    pub(crate) mode: Mode,
     pub(crate) output: Option<PathBuf>,
     /// Decompressing, a single entry at the top beside the archive, else a directory of its name.
     pub(crate) auto_dir: bool,
@@ -34,38 +26,6 @@ pub(crate) struct Args {
     /// `-j LABEL`: compressing, the state the archive is left in named as a journal point
     /// ([`journal`]), the label as given (`opt.journal` has it with its placeholders filled in).
     pub(crate) journal: Option<String>,
-    /// `--at SPEC`: listing, testing or decompressing, the archive as it was at a journal point
-    /// ([`journal`]).
-    pub(crate) at: Option<journal::At>,
-    /// `--history`: the journal points of the archives listed.
-    pub(crate) history: bool,
-    /// `--tag LABEL`: the archive's state named as a journal point, nothing else changed.
-    pub(crate) tag: Option<String>,
-    /// `--diff`: what differs between two states of the archives (`--from` and `--at` pick them).
-    pub(crate) diff: bool,
-    pub(crate) from: Option<journal::At>,
-    /// `--keep-since SPEC`: `--compact` keeping the journal points from the one `SPEC` picks on
-    /// (with the states between); `--drop-history`: dropping them all, with those states.
-    pub(crate) keep_since: Option<journal::At>,
-    pub(crate) drop_history: bool,
-    /// `--keep-until SPEC`: `--convert` of the archive as it was at the point `SPEC` picks, the
-    /// states after it dropped.
-    pub(crate) keep_until: Option<journal::At>,
-    /// `--rollback SPEC`: the archive cut back in place to the point `SPEC` picks ([`crate::rollback`]).
-    pub(crate) rollback: Option<journal::At>,
-    /// `-a`: compressing, the inputs appended to an archive ([`append`]), the first input or `-o`.
-    pub(crate) append: bool,
-    /// `-s` (with `append`): what the archive holds that the inputs do not taken away too.
-    pub(crate) sync: bool,
-    /// Editing the archive (the first input) in place ([`edit`]), and writing it again of what
-    /// it holds (`--compact`).
-    pub(crate) edit: Option<edit::Edit>,
-    pub(crate) compact: bool,
-    /// `--convert`: each input written again as an Aqueous archive ([`convert`]); `-P` and `-A`
-    /// put on, or taken off by `--no-passphrase` and `--no-archival`.
-    pub(crate) convert: bool,
-    pub(crate) no_passphrase: bool,
-    pub(crate) no_archival: bool,
     /// The options given that change how the files are compressed (`-l`, `-S`, ...): not for an
     /// Aqueous archive converted, which is not compressed again.
     pub(crate) recompressing: Vec<&'static str>,
@@ -126,6 +86,145 @@ pub(crate) struct Args {
     /// the archive; decompressing, the file of an archive of a single file, or the one of its
     /// paths given.
     pub(crate) stdout: bool,
+}
+
+/// The options that tell what the command does, as they are given: any of them with any other, and
+/// the last of `-c`, `-d`, `-K`, `-t` and `-I` winning among those that exclude each other. What
+/// they may be given with is checked by [`parse_flags`], and what they come to is a [`Mode`].
+#[derive(Default)]
+struct Flags {
+    decompress: bool,
+    /// Decompressing, but nothing written.
+    test: bool,
+    /// Listing the archives' entries (`-t`).
+    list: bool,
+    /// Telling all that an archive records (`-I`).
+    info: bool,
+    /// Printing the archive value an archive is interpreted to (`-Z interpret`, of `info` too:
+    /// a command reading an archive alone, as `-I` is).
+    interpret: bool,
+    /// `--at SPEC`: listing, testing or decompressing, the archive as it was at a journal point
+    /// ([`journal`]).
+    at: Option<journal::At>,
+    /// `--history`: the journal points of the archives listed.
+    history: bool,
+    /// `--tag LABEL`: the archive's state named as a journal point, nothing else changed.
+    tag: Option<String>,
+    /// `--diff`: what differs between two states of the archives (`--from` and `--at` pick them).
+    diff: bool,
+    from: Option<journal::At>,
+    /// `--keep-since SPEC`: `--compact` keeping the journal points from the one `SPEC` picks on
+    /// (with the states between); `--drop-history`: dropping them all, with those states.
+    keep_since: Option<journal::At>,
+    drop_history: bool,
+    /// `--keep-until SPEC`: `--convert` of the archive as it was at the point `SPEC` picks, the
+    /// states after it dropped.
+    keep_until: Option<journal::At>,
+    /// `--rollback SPEC`: the archive cut back in place to the point `SPEC` picks ([`crate::rollback`]).
+    rollback: Option<journal::At>,
+    /// `-a`: compressing, the inputs appended to an archive ([`append`]), the first input or `-o`.
+    append: bool,
+    /// `-s` (with `append`): what the archive holds that the inputs do not taken away too.
+    sync: bool,
+    /// Editing the archive (the first input) in place ([`edit`]), and writing it again of what
+    /// it holds (`--compact`).
+    edit: Option<edit::Edit>,
+    compact: bool,
+    /// `--convert`: each input written again as an Aqueous archive ([`convert`]); `-P` and `-A`
+    /// put on, or taken off by `--no-passphrase` and `--no-archival`.
+    convert: bool,
+    no_passphrase: bool,
+    no_archival: bool,
+}
+
+/// What the command does, with the options that are of it alone: the combinations of the options
+/// that [`parse_flags`] lets through (any other is an error), by what `run` picks first.
+pub(crate) enum Mode {
+    /// Compressing (`-c`, by default), appending to an archive where `append` (`-a`, `-s`).
+    Compress { append: Option<Append> },
+    /// `-d` or, where `test`, `-K` (decompressing, but nothing written), the archive as it was at
+    /// a journal point `at` (`--at`) where given.
+    Decompress { test: bool, at: Option<journal::At> },
+    /// `-t`, at a journal point `at` (`--at`) where given.
+    List { at: Option<journal::At> },
+    /// `-I`, or, where `interpret`, `-Z interpret` (the archive value an archive is interpreted
+    /// to: of an archive alone, as `-I` is).
+    Info { interpret: bool },
+    /// `--convert`: each input written again as an Aqueous archive ([`convert`]); `-P` and `-A`
+    /// put on, or taken off by `--no-passphrase` and `--no-archival`; as it was at the point
+    /// `until` picks (`--keep-until`), with `points` of its journal kept.
+    Convert { points: Points, until: Option<journal::At>, no_passphrase: bool, no_archival: bool },
+    /// `--delete` or `--move` of paths of the archive ([`edit`]), where `compact` also writing it
+    /// again of what it holds (`--compact`) with `points` of its journal kept (never
+    /// [`Points::Since`]: the paths edited are not in the states between).
+    Edit { edit: edit::Edit, compact: Option<Points> },
+    /// `--compact` alone: the archive written again of what it holds.
+    Compact(Points),
+    /// `--tag LABEL`: the archive's state named as a journal point, nothing else changed.
+    Tag(String),
+    /// `--history`: the journal points of the archives listed.
+    History,
+    /// `--diff`: what differs between two states of the archives (`--from` and `--at` pick them).
+    Diff { from: Option<journal::At>, at: Option<journal::At> },
+    /// `--rollback SPEC`: the archive cut back in place to the point `SPEC` picks ([`crate::rollback`]).
+    Rollback(journal::At),
+}
+
+/// What is kept of the journal points of an archive written again (`--compact`, `--convert`).
+pub(crate) enum Points {
+    /// Neither `--keep-since` nor `--drop-history` given.
+    Unsaid,
+    /// `--keep-since SPEC`: the points from the one `SPEC` picks on (with the states between).
+    Since(journal::At),
+    /// `--drop-history`: none of them, with their states.
+    Drop,
+}
+
+/// How an archive is appended to.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Append {
+    /// `-a`: the inputs appended to an archive ([`append`]), the first input or `-o`.
+    Add,
+    /// `-s`: what the archive holds that the inputs do not taken away too.
+    Sync,
+}
+
+impl Flags {
+    /// The option appending as given, for messages: `-a` or `-s`.
+    fn verb(&self) -> &'static str {
+        if self.sync { "-s" } else { "-a" }
+    }
+
+    /// What the options come to, as `run` picks the command (the checks of [`parse_flags`] having
+    /// kept out any two that are not of one command).
+    fn mode(self) -> Mode {
+        let points = || match (self.keep_since.clone(), self.drop_history) {
+            (Some(at), _) => Points::Since(at),
+            (None, true) => Points::Drop,
+            (None, false) => Points::Unsaid,
+        };
+        match self {
+            Flags { rollback: Some(at), .. } => Mode::Rollback(at),
+            Flags { convert: true, .. } => Mode::Convert {
+                points: points(),
+                until: self.keep_until,
+                no_passphrase: self.no_passphrase,
+                no_archival: self.no_archival,
+            },
+            Flags { edit: Some(edit), compact, .. } => Mode::Edit { edit, compact: compact.then(points) },
+            Flags { compact: true, .. } => Mode::Compact(points()),
+            Flags { info: true, interpret, .. } => Mode::Info { interpret },
+            Flags { tag: Some(label), .. } => Mode::Tag(label),
+            Flags { history: true, .. } => Mode::History,
+            Flags { diff: true, from, at, .. } => Mode::Diff { from, at },
+            Flags { list: true, at, .. } => Mode::List { at },
+            Flags { decompress: true, test, at, .. } => Mode::Decompress { test, at },
+            Flags { append: true, sync, .. } => {
+                Mode::Compress { append: Some(if sync { Append::Sync } else { Append::Add }) }
+            }
+            _ => Mode::Compress { append: None },
+        }
+    }
 }
 
 /// What is compressed, by input: the path found, the path as given (from the directory of `-C`
@@ -189,9 +288,38 @@ impl Pack {
 }
 
 impl Args {
+    /// How the inputs are appended to an archive, where compressing and they are.
+    pub(crate) fn append(&self) -> Option<Append> {
+        match self.mode {
+            Mode::Compress { append } => append,
+            _ => None,
+        }
+    }
+
     /// The option appending as given, for messages: `-a` or `-s`.
     pub(crate) fn verb(&self) -> &'static str {
-        if self.sync { "-s" } else { "-a" }
+        if self.append() == Some(Append::Sync) { "-s" } else { "-a" }
+    }
+
+    /// Whether decompressing only tests (`-K`).
+    pub(crate) fn testing(&self) -> bool {
+        matches!(self.mode, Mode::Decompress { test: true, .. })
+    }
+
+    /// The journal point to compare from (`--from`), of `--diff`.
+    pub(crate) fn from(&self) -> Option<&journal::At> {
+        match &self.mode {
+            Mode::Diff { from, .. } => from.as_ref(),
+            _ => None,
+        }
+    }
+
+    /// The journal point asked for (`--at`), where the command takes one.
+    pub(crate) fn at(&self) -> Option<&journal::At> {
+        match &self.mode {
+            Mode::Decompress { at, .. } | Mode::List { at } | Mode::Diff { at, .. } => at.as_ref(),
+            _ => None,
+        }
     }
 }
 
@@ -201,6 +329,14 @@ pub(crate) fn parse() -> Result<Args, String> {
 
 /// The arguments `argv` (the program's name first) as [`Args`].
 pub(crate) fn parse_from(all: Vec<OsString>) -> Result<Args, String> {
+    let (mut a, m) = parse_flags(all)?;
+    a.mode = m.mode();
+    Ok(a)
+}
+
+/// Of [`parse_from`], the arguments parsed and checked, and the options of what the command does
+/// as they were given ([`Flags`]) to become its [`Mode`].
+fn parse_flags(all: Vec<OsString>) -> Result<(Args, Flags), String> {
     let mut argv = all.clone().into_iter();
     let me = argv.next().map(PathBuf::from).unwrap_or_default();
     // (`--stats` alone, no input nor any other option: [`stats::alone`])
@@ -226,12 +362,9 @@ pub(crate) fn parse_from(all: Vec<OsString>) -> Result<Args, String> {
             }
         });
     }
+    let mut m = Flags { decompress: unaqr, ..Flags::default() };
     let mut a = Args {
-        decompress: unaqr,
-        test: false,
-        list: false,
-        info: false,
-        interpret: false,
+        mode: Mode::Compress { append: None },
         output: None,
         auto_dir: false,
         into: None,
@@ -242,22 +375,6 @@ pub(crate) fn parse_from(all: Vec<OsString>) -> Result<Args, String> {
         atomic: false,
         batch_given: false,
         journal: None,
-        at: None,
-        history: false,
-        diff: false,
-        tag: None,
-        from: None,
-        keep_since: None,
-        drop_history: false,
-        keep_until: None,
-        rollback: None,
-        append: false,
-        sync: false,
-        edit: None,
-        compact: false,
-        convert: false,
-        no_passphrase: false,
-        no_archival: false,
         recompressing: Vec::new(),
         dereference: false,
         preserve: false,
@@ -333,22 +450,22 @@ pub(crate) fn parse_from(all: Vec<OsString>) -> Result<Args, String> {
                 println!("aqr {}", env!("AQR_VERSION"));
                 std::process::exit(0);
             }
-            "-c" | "--compress" => (a.decompress, a.list, a.info, a.interpret) = (false, false, false, false),
+            "-c" | "--compress" => (m.decompress, m.list, m.info, m.interpret) = (false, false, false, false),
             "-d" | "--decompress" => {
-                (a.decompress, a.test, a.list, a.info, a.interpret) = (true, false, false, false, false)
+                (m.decompress, m.test, m.list, m.info, m.interpret) = (true, false, false, false, false)
             }
-            "-K" | "--test" => (a.decompress, a.test, a.list, a.info, a.interpret) = (true, true, false, false, false),
-            "-t" | "--list" => (a.list, a.info, a.interpret) = (true, false, false),
-            "-I" | "--info" => (a.info, a.list, a.interpret) = (true, false, false),
-            "--delete" => a.edit = Some(edit::Edit::Delete),
-            "--move" => a.edit = Some(edit::Edit::Move),
-            "--compact" => a.compact = true,
-            "--convert" => a.convert = true,
-            "--no-passphrase" => a.no_passphrase = true,
-            "--no-archival" => a.no_archival = true,
+            "-K" | "--test" => (m.decompress, m.test, m.list, m.info, m.interpret) = (true, true, false, false, false),
+            "-t" | "--list" => (m.list, m.info, m.interpret) = (true, false, false),
+            "-I" | "--info" => (m.info, m.list, m.interpret) = (true, false, false),
+            "--delete" => m.edit = Some(edit::Edit::Delete),
+            "--move" => m.edit = Some(edit::Edit::Move),
+            "--compact" => m.compact = true,
+            "--convert" => m.convert = true,
+            "--no-passphrase" => m.no_passphrase = true,
+            "--no-archival" => m.no_archival = true,
             // (a command, not an option: none of aqr_common::zopt's)
             "-Z" => match text(value("-Z")?) {
-                z if z == "interpret" => (a.info, a.list, a.interpret) = (true, false, true),
+                z if z == "interpret" => (m.info, m.list, m.interpret) = (true, false, true),
                 z => zopts.push(z),
             },
             "-o" | "--output" => a.output = Some(value("-o")?.into()),
@@ -367,17 +484,17 @@ pub(crate) fn parse_from(all: Vec<OsString>) -> Result<Args, String> {
             "--run-after" => a.run_after.push(text(value("--run-after")?)),
             "--atomic" => a.atomic = true,
             "-j" | "--journal" => a.journal = Some(text(value("-j")?)),
-            "--at" => a.at = Some(journal::at_of(&text(value("--at")?))?),
-            "--history" => a.history = true,
-            "--diff" => a.diff = true,
-            "--tag" => a.tag = Some(text(value("--tag")?)),
-            "--from" => a.from = Some(journal::at_of(&text(value("--from")?))?),
-            "--keep-since" => a.keep_since = Some(journal::at_of(&text(value("--keep-since")?))?),
-            "--drop-history" => a.drop_history = true,
-            "--keep-until" => a.keep_until = Some(journal::at_of(&text(value("--keep-until")?))?),
-            "--rollback" => a.rollback = Some(journal::at_of(&text(value("--rollback")?))?),
-            "-a" | "--append" => (a.append, a.sync) = (true, false),
-            "-s" | "--sync" => (a.append, a.sync) = (true, true),
+            "--at" => m.at = Some(journal::at_of(&text(value("--at")?))?),
+            "--history" => m.history = true,
+            "--diff" => m.diff = true,
+            "--tag" => m.tag = Some(text(value("--tag")?)),
+            "--from" => m.from = Some(journal::at_of(&text(value("--from")?))?),
+            "--keep-since" => m.keep_since = Some(journal::at_of(&text(value("--keep-since")?))?),
+            "--drop-history" => m.drop_history = true,
+            "--keep-until" => m.keep_until = Some(journal::at_of(&text(value("--keep-until")?))?),
+            "--rollback" => m.rollback = Some(journal::at_of(&text(value("--rollback")?))?),
+            "-a" | "--append" => (m.append, m.sync) = (true, false),
+            "-s" | "--sync" => (m.append, m.sync) = (true, true),
             "-L" | "--dereference" => a.dereference = true,
             "-p" | "--preserve" => a.preserve = true,
             "--mark" => a.mark = Some(meta::Marks::parse(&text(value("--mark")?))?),
@@ -494,7 +611,7 @@ pub(crate) fn parse_from(all: Vec<OsString>) -> Result<Args, String> {
     }
     // (`--passphrase-from` of one source implies `-P`, but of `--convert`, where `-P` tells
     // whether a new one is needed: two are its alone)
-    if !a.convert && !a.pass_from.is_empty() {
+    if !m.convert && !a.pass_from.is_empty() {
         if a.pass_from.len() > 1 {
             return Err(
                 "--passphrase-from: two sources (apart by ;) are of --convert alone (a path of a ;: fd:N)".into()
@@ -503,16 +620,16 @@ pub(crate) fn parse_from(all: Vec<OsString>) -> Result<Args, String> {
         a.passphrase = true;
     }
     // (elsewhere they ask for what is the default, but against -P and -A)
-    if a.passphrase && a.no_passphrase {
+    if a.passphrase && m.no_passphrase {
         return Err("-P with --no-passphrase".into());
     }
-    if a.opt.mirrors && a.no_archival {
+    if a.opt.mirrors && m.no_archival {
         return Err("-A with --no-archival".into());
     }
     // (compressing, there is no archive's mark to give, nor one to make)
-    if !a.decompress
-        && !a.list
-        && !a.info
+    if !m.decompress
+        && !m.list
+        && !m.info
         && let Some(m @ (meta::Marks::Always | meta::Marks::Propagate)) = a.mark
     {
         return Err(format!("--mark={} is for extracting: compressing, keep or never", m.name()));
@@ -541,7 +658,7 @@ pub(crate) fn parse_from(all: Vec<OsString>) -> Result<Args, String> {
         });
     }
     // (none given, of standard input where it is not a terminal: as zstd and gzip have it)
-    if a.inputs.is_empty() && !listed && !a.list && !a.info && !a.ipc && !std::io::stdin().is_terminal() {
+    if a.inputs.is_empty() && !listed && !m.list && !m.info && !a.ipc && !std::io::stdin().is_terminal() {
         a.inputs.push("-".into());
         dirs.push(dir.clone());
     }
@@ -567,7 +684,7 @@ pub(crate) fn parse_from(all: Vec<OsString>) -> Result<Args, String> {
     match application_bound {
         // (compressing: the most an application may need to be made, which the archive's check
         // by decoding then has to allow; decompressing: the most one is let to need)
-        Some(b) if !a.decompress => {
+        Some(b) if !m.decompress => {
             a.opt.application_bound = Some(b);
             aqr_formula::set_application_limit(b.max(aqr_formula::SUPPORTED_BOUND));
         }
@@ -576,9 +693,9 @@ pub(crate) fn parse_from(all: Vec<OsString>) -> Result<Args, String> {
     }
     if let Some(spec) = &lossy {
         let modes = [
-            (a.decompress || a.list || a.info, "it is for compressing"),
-            (a.edit.is_some() || a.compact, "an archive edited keeps its files as they are"),
-            (a.tag.is_some() || a.history || a.diff, "it is for compressing"),
+            (m.decompress || m.list || m.info, "it is for compressing"),
+            (m.edit.is_some() || m.compact, "an archive edited keeps its files as they are"),
+            (m.tag.is_some() || m.history || m.diff, "it is for compressing"),
             (a.opt.mirrors, "-A (an archive for preservation keeps its files as they are)"),
         ];
         if let Some((_, why)) = modes.iter().find(|m| m.0) {
@@ -588,39 +705,39 @@ pub(crate) fn parse_from(all: Vec<OsString>) -> Result<Args, String> {
     }
     // (the command line of --ipc: its requests bring the rest)
     if a.ipc && a.inputs.is_empty() {
-        return Ok(a);
+        return Ok((a, m));
     }
     if let Some(o) = hooks(&a) {
         let reading = [
-            (a.decompress, "-d or -K"),
-            (a.list, "-t"),
-            (a.info, "-I"),
-            (a.tag.is_some(), "--tag"),
-            (a.history, "--history"),
-            (a.diff, "--diff"),
+            (m.decompress, "-d or -K"),
+            (m.list, "-t"),
+            (m.info, "-I"),
+            (m.tag.is_some(), "--tag"),
+            (m.history, "--history"),
+            (m.diff, "--diff"),
         ];
         if let Some((_, what)) = reading.iter().find(|m| m.0) {
             return Err(format!("{o} with {what} (it is of an archive written)"));
         }
     }
-    if a.rollback.is_some() {
-        let others = a.convert
-            || a.edit.is_some()
-            || a.compact
-            || a.decompress
-            || a.list
-            || a.info
-            || a.tag.is_some()
-            || a.history
-            || a.diff
-            || a.append
+    if m.rollback.is_some() {
+        let others = m.convert
+            || m.edit.is_some()
+            || m.compact
+            || m.decompress
+            || m.list
+            || m.info
+            || m.tag.is_some()
+            || m.history
+            || m.diff
+            || m.append
             || a.journal.is_some()
             || a.output.is_some()
-            || a.at.is_some()
-            || a.from.is_some()
-            || a.keep_since.is_some()
-            || a.keep_until.is_some()
-            || a.drop_history
+            || m.at.is_some()
+            || m.from.is_some()
+            || m.keep_since.is_some()
+            || m.keep_until.is_some()
+            || m.drop_history
             || a.passphrase
             || a.rm
             || hooks(&a).is_some()
@@ -635,24 +752,24 @@ pub(crate) fn parse_from(all: Vec<OsString>) -> Result<Args, String> {
         if a.inputs.iter().any(|i| stdio::is(i)) {
             return Err("--rollback: an archive in place, not - (standard input)".into());
         }
-        return Ok(a);
+        return Ok((a, m));
     }
-    if a.convert {
-        convert_args(&mut a, renames, last_dir.is_some())?;
-        return Ok(a);
+    if m.convert {
+        convert_args(&mut a, &m, renames, last_dir.is_some())?;
+        return Ok((a, m));
     }
-    if a.keep_until.is_some() {
+    if m.keep_until.is_some() {
         return Err("--keep-until is for --convert (--rollback cuts the archive back in place)".into());
     }
-    if a.edit.is_some() || a.compact {
-        edit_args(&mut a, renames, last_dir.is_some())?;
-        return Ok(a);
+    if m.edit.is_some() || m.compact {
+        edit_args(&mut a, &m, renames, last_dir.is_some())?;
+        return Ok((a, m));
     }
-    if a.keep_since.is_some() || a.drop_history {
+    if m.keep_since.is_some() || m.drop_history {
         return Err("--keep-since and --drop-history are for --compact".into());
     }
-    if a.tag.is_some() {
-        if a.decompress || a.list || a.info || a.journal.is_some() || a.output.is_some() || a.rm || a.history || a.diff
+    if m.tag.is_some() {
+        if m.decompress || m.list || m.info || a.journal.is_some() || a.output.is_some() || a.rm || m.history || m.diff
         {
             return Err("--tag takes a label and an archive alone".into());
         }
@@ -660,52 +777,52 @@ pub(crate) fn parse_from(all: Vec<OsString>) -> Result<Args, String> {
             return Err("--tag takes one archive".into());
         }
         a.opt.journal = None;
-        return Ok(a);
+        return Ok((a, m));
     }
-    if a.history || a.diff {
-        let what = if a.diff { "--diff" } else { "--history" };
-        if a.history && a.diff {
+    if m.history || m.diff {
+        let what = if m.diff { "--diff" } else { "--history" };
+        if m.history && m.diff {
             return Err("--history with --diff".into());
         }
-        if a.decompress || a.list || a.info || a.journal.is_some() || a.output.is_some() || a.rm {
-            return Err(format!("{what} takes an archive{} alone", if a.diff { " and paths" } else { "s" }));
+        if m.decompress || m.list || m.info || a.journal.is_some() || a.output.is_some() || a.rm {
+            return Err(format!("{what} takes an archive{} alone", if m.diff { " and paths" } else { "s" }));
         }
-        if a.history && (a.at.is_some() || a.from.is_some()) {
+        if m.history && (m.at.is_some() || m.from.is_some()) {
             return Err("--history takes archives alone".into());
         }
         // (--diff with paths: they are taken as the inputs of -a are, below)
-        if a.history {
-            return Ok(a);
+        if m.history {
+            return Ok((a, m));
         }
     }
-    if a.from.is_some() && !a.diff {
+    if m.from.is_some() && !m.diff {
         return Err("--from is for --diff".into());
     }
-    if a.at.is_some() && !(a.list || a.decompress || a.diff) {
+    if m.at.is_some() && !(m.list || m.decompress || m.diff) {
         return Err("--at is for -t, -d, -K and --diff".into());
     }
     if let Some(label) = &a.journal {
-        if a.decompress || a.list || a.info {
+        if m.decompress || m.list || m.info {
             return Err("-j is for compressing".into());
         }
         a.opt.journal = Some(journal::point(label, journal::now_ms()?)?);
     }
-    if a.json && !(a.list || a.diff) {
+    if a.json && !(m.list || m.diff) {
         return Err("--json is for -t, --history and --diff".into());
     }
-    if a.info {
+    if m.info {
         if a.rm || a.each || a.dereference || a.output.is_some() || !renames.is_empty() || last_dir.is_some() {
-            return Err(match a.interpret {
+            return Err(match m.interpret {
                 true => "-Z interpret takes an archive alone".into(),
                 false => "-I takes an archive and its paths alone".into(),
             });
         }
-        if a.interpret && a.inputs.len() > 1 {
+        if m.interpret && a.inputs.len() > 1 {
             return Err("-Z interpret takes an archive alone".into());
         }
-        return Ok(a);
+        return Ok((a, m));
     }
-    if a.list {
+    if m.list {
         if a.rm {
             return Err("--rm with -t".into());
         }
@@ -716,13 +833,13 @@ pub(crate) fn parse_from(all: Vec<OsString>) -> Result<Args, String> {
             a.select = Some(selection(a.inputs.split_off(1), Vec::new())?);
         }
     }
-    if (!a.exclude.names.is_empty() || !a.exclude.paths.is_empty()) && (a.decompress || a.list || a.info) {
+    if (!a.exclude.names.is_empty() || !a.exclude.paths.is_empty()) && (m.decompress || m.list || m.info) {
         return Err("-x is for compressing".into());
     }
-    if !a.attributes.is_empty() && (a.decompress || a.list || a.info) {
+    if !a.attributes.is_empty() && (m.decompress || m.list || m.info) {
         return Err("--attributes is for compressing".into());
     }
-    if a.dereference && (a.decompress || a.list) {
+    if a.dereference && (m.decompress || m.list) {
         return Err("-L is for compressing".into());
     }
     if a.dereference && a.rm {
@@ -730,10 +847,10 @@ pub(crate) fn parse_from(all: Vec<OsString>) -> Result<Args, String> {
         // would not take away what was archived)
         return Err("--rm with -L".into());
     }
-    if a.list {
-        return Ok(a);
+    if m.list {
+        return Ok((a, m));
     }
-    if !a.decompress {
+    if !m.decompress {
         if a.each {
             return Err("--each is for decompressing".into());
         }
@@ -773,10 +890,10 @@ pub(crate) fn parse_from(all: Vec<OsString>) -> Result<Args, String> {
     {
         a.opt.level = l.parse()?;
     }
-    if sfx && !a.decompress {
+    if sfx && !m.decompress {
         let not = |what: &str| Err(format!("--format sfx: not with {what}"));
         match () {
-            _ if a.append => return not("-a"),
+            _ if m.append => return not("-a"),
             _ if a.opt.mirrors => return not("-A"),
             _ if a.opt.recovery.is_some() => return not("--recovery"),
             _ if a.passphrase => return not("-P (the program does not ask for one)"),
@@ -787,7 +904,7 @@ pub(crate) fn parse_from(all: Vec<OsString>) -> Result<Args, String> {
         // (the modules the program carries named by their hashes alone)
         a.opt.modules = sfx::wasm_of;
     }
-    if !a.decompress {
+    if !m.decompress {
         if last_dir == Some(a.inputs.len()) {
             return Err(format!("-C {} not before an input", dir.display()));
         }
@@ -810,7 +927,7 @@ pub(crate) fn parse_from(all: Vec<OsString>) -> Result<Args, String> {
     } else if let Some((_, to)) = renames.first() {
         return Err(format!("--rename {} not after a path of an archive", to.display()));
     }
-    if a.rm && a.test {
+    if a.rm && m.test {
         return Err("--rm with -K".into());
     }
     if a.rm && a.select.is_some() {
@@ -819,21 +936,21 @@ pub(crate) fn parse_from(all: Vec<OsString>) -> Result<Args, String> {
     if a.into.is_some() {
         let not = |what: &str| Err(format!("--into with {what}"));
         match () {
-            _ if !a.decompress => return Err("--into is for decompressing (-d)".into()),
-            _ if a.test => return not("-K"),
+            _ if !m.decompress => return Err("--into is for decompressing (-d)".into()),
+            _ if m.test => return not("-K"),
             _ if a.output.is_some() => return not("-o"),
             _ if a.auto_dir => return not("--auto-dir"),
             _ if a.inputs.iter().any(|i| stdio::is(i)) => return not("- (standard input)"),
             _ => {}
         }
     }
-    if a.decompress && a.output.is_some() && a.inputs.len() > 1 && !a.auto_dir {
+    if m.decompress && a.output.is_some() && a.inputs.len() > 1 && !a.auto_dir {
         return Err("-o with several archives to decompress".into());
     }
     if list_stdin && (a.inputs.iter().any(|i| stdio::is(i)) || a.pass_from.contains(&pass::Source::Stdin)) {
         return Err("--files-from - with standard input taken otherwise too".into());
     }
-    stdio_args(&mut a)?;
+    stdio_args(&mut a, &m)?;
     if a.stdout && hooks(&a).is_some() {
         return Err(format!("{}: an archive to standard output is no file to run it on", hooks(&a).unwrap()));
     }
@@ -841,7 +958,7 @@ pub(crate) fn parse_from(all: Vec<OsString>) -> Result<Args, String> {
         return Err("--format sfx: not with standard input or output".into());
     }
     a.dir = dir;
-    Ok(a)
+    Ok((a, m))
 }
 
 /// The option of the hooks given (`--run-before`, else `--run-after`), where any is.
@@ -855,14 +972,14 @@ fn hooks(a: &Args) -> Option<&'static str> {
 
 /// Of [`parse`], editing an archive ([`edit`]): the archive and its paths, checked against the
 /// other options given (`renames` as [`selection`] takes them; `dir`: `-C` given).
-fn edit_args(a: &mut Args, renames: Vec<(usize, PathBuf)>, dir: bool) -> Result<(), String> {
-    let o = a.edit.map_or("--compact", edit::Edit::option);
+fn edit_args(a: &mut Args, m: &Flags, renames: Vec<(usize, PathBuf)>, dir: bool) -> Result<(), String> {
+    let o = m.edit.map_or("--compact", edit::Edit::option);
     let modes = [
-        (a.decompress && !a.test, "-d"),
-        (a.test, "-K"),
-        (a.list, "-t"),
-        (a.info, "-I"),
-        (a.append, a.verb()),
+        (m.decompress && !m.test, "-d"),
+        (m.test, "-K"),
+        (m.list, "-t"),
+        (m.info, "-I"),
+        (m.append, m.verb()),
         (a.passphrase, "-P (an encrypted archive is not edited: --convert takes its encryption off)"),
         (a.opt.mirrors, "-A"),
         (a.opt.recovery.is_some(), "--recovery"),
@@ -879,30 +996,30 @@ fn edit_args(a: &mut Args, renames: Vec<(usize, PathBuf)>, dir: bool) -> Result<
     if let Some((_, what)) = modes.iter().find(|m| m.0) {
         return Err(format!("{o} with {what}"));
     }
-    if a.keep_since.is_some() && a.drop_history {
+    if m.keep_since.is_some() && m.drop_history {
         return Err("--keep-since with --drop-history".into());
     }
-    if a.keep_since.is_some() && a.edit.is_some() {
+    if m.keep_since.is_some() && m.edit.is_some() {
         return Err("--keep-since is for --compact alone (the paths edited are not in the states between)".into());
     }
-    if (a.keep_since.is_some() || a.drop_history) && a.edit.is_some() && !a.compact {
+    if (m.keep_since.is_some() || m.drop_history) && m.edit.is_some() && !m.compact {
         return Err("--drop-history is for --compact (--delete and --move alone only add)".into());
     }
     if a.inputs.iter().any(|i| stdio::is(i)) {
         return Err(format!("{o}: an archive in place, not - (standard input)"));
     }
-    if a.edit != Some(edit::Edit::Move)
+    if m.edit != Some(edit::Edit::Move)
         && let Some((_, to)) = renames.first()
     {
         return Err(format!("{o}: --rename {} (paths are taken out)", to.display()));
     }
-    match a.edit {
+    match m.edit {
         None if a.inputs.len() != 1 => return Err("--compact alone takes an archive alone".into()),
         None => {}
         Some(_) if a.inputs.len() < 2 => return Err(format!("{o} takes an archive and its paths")),
         Some(_) => a.select = Some(selection(a.inputs.split_off(1), renames)?),
     }
-    if a.edit == Some(edit::Edit::Move)
+    if m.edit == Some(edit::Edit::Move)
         && let Some(sel) = &a.select
         && let Some(k) = sel.paths.iter().position(|p| p.1.is_none())
     {
@@ -916,20 +1033,20 @@ fn edit_args(a: &mut Args, renames: Vec<(usize, PathBuf)>, dir: bool) -> Result<
 
 /// Of [`parse`], converting archives ([`convert`]): the inputs, checked against the other options
 /// given (`dir`: `-C` given).
-fn convert_args(a: &mut Args, renames: Vec<(usize, PathBuf)>, dir: bool) -> Result<(), String> {
+fn convert_args(a: &mut Args, m: &Flags, renames: Vec<(usize, PathBuf)>, dir: bool) -> Result<(), String> {
     let modes = [
-        (a.decompress && !a.test, "-d"),
-        (a.test, "-K"),
-        (a.list, "-t"),
-        (a.info, "-I"),
-        (a.append, a.verb()),
-        (a.edit.is_some(), a.edit.map_or("", edit::Edit::option)),
-        (a.compact, "--compact (--convert keeps the archive as it is, but with --keep-since or --drop-history)"),
-        (a.tag.is_some(), "--tag"),
-        (a.history, "--history"),
-        (a.diff, "--diff"),
-        (a.at.is_some(), "--at"),
-        (a.from.is_some(), "--from"),
+        (m.decompress && !m.test, "-d"),
+        (m.test, "-K"),
+        (m.list, "-t"),
+        (m.info, "-I"),
+        (m.append, m.verb()),
+        (m.edit.is_some(), m.edit.map_or("", edit::Edit::option)),
+        (m.compact, "--compact (--convert keeps the archive as it is, but with --keep-since or --drop-history)"),
+        (m.tag.is_some(), "--tag"),
+        (m.history, "--history"),
+        (m.diff, "--diff"),
+        (m.at.is_some(), "--at"),
+        (m.from.is_some(), "--from"),
         (a.journal.is_some(), "-j"),
         (dir, "-C"),
         (a.rm, "--rm"),
@@ -945,7 +1062,7 @@ fn convert_args(a: &mut Args, renames: Vec<(usize, PathBuf)>, dir: bool) -> Resu
     if let Some((_, what)) = modes.iter().find(|m| m.0) {
         return Err(format!("--convert with {what}"));
     }
-    if a.keep_since.is_some() && a.drop_history {
+    if m.keep_since.is_some() && m.drop_history {
         return Err("--keep-since with --drop-history".into());
     }
     if a.pass_from.len() > 2 {
@@ -1038,11 +1155,11 @@ impl Lexer {
 
 /// Of the arguments parsed, standard input and output (`-`): where they are taken, and what
 /// they are not taken with.
-fn stdio_args(a: &mut Args) -> Result<(), String> {
+fn stdio_args(a: &mut Args, m: &Flags) -> Result<(), String> {
     a.stdin = a.inputs.iter().any(|i| stdio::is(i));
     let to = a.output.as_deref().is_some_and(stdio::is);
     if a.stdin && a.inputs.len() > 1 {
-        return Err(match a.decompress {
+        return Err(match m.decompress {
             true => "- (standard input): an archive alone, of no paths given".into(),
             false => "- (standard input): the only input".into(),
         });
@@ -1054,19 +1171,19 @@ fn stdio_args(a: &mut Args) -> Result<(), String> {
         // (a line of standard input, or the terminal: neither to be taken where it is the input)
         return Err("-P with - (standard input): the passphrase is read from it (--passphrase-from)".into());
     }
-    if a.stdin && !a.decompress && a.renames.iter().any(Option::is_some) {
+    if a.stdin && !m.decompress && a.renames.iter().any(Option::is_some) {
         return Err("--rename of - (standard input): an archive of a single file has no names".into());
     }
-    a.stdout = !a.test && (to || (a.stdin && a.output.is_none()));
+    a.stdout = !m.test && (to || (a.stdin && a.output.is_none()));
     if !a.stdout {
         return Ok(());
     }
-    for (bad, what) in [(a.append, a.verb()), (a.auto_dir, "--auto-dir"), (a.each, "--each"), (a.ipc, "--ipc")] {
+    for (bad, what) in [(m.append, m.verb()), (a.auto_dir, "--auto-dir"), (a.each, "--each"), (a.ipc, "--ipc")] {
         if bad {
             return Err(format!("{what} with -o - (standard output)"));
         }
     }
-    if !a.decompress {
+    if !m.decompress {
         if std::io::stdout().is_terminal() && !a.force {
             return Err("not writing an archive to a terminal (-f to)".into());
         }

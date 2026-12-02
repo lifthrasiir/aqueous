@@ -98,7 +98,7 @@ fn list(a: &Args, input: &Path) -> Result<String, String> {
             None => aqr_archive::Payload::Plain(crate::located(&c, input, a.quiet)),
         };
         let paths: Option<Vec<Vec<Vec<u8>>>> = a.select.as_ref().map(|s| s.paths.iter().map(|p| p.0.clone()).collect());
-        let upto = match &a.at {
+        let upto = match a.at() {
             Some(at) => Some(crate::journal::upto(input, crate::located(&c, input, a.quiet), at, a.quiet)?),
             None => None,
         };
@@ -145,7 +145,7 @@ fn list(a: &Args, input: &Path) -> Result<String, String> {
         Some(d) => aqr_archive::open_payload(d, &aqr_archive::NoModules),
         None => {
             let bytes = crate::located(&c, input, a.quiet);
-            match &a.at {
+            match a.at() {
                 Some(at) => aqr_archive::open_upto(
                     bytes,
                     &aqr_archive::NoModules,

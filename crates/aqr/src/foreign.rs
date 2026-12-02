@@ -79,11 +79,11 @@ pub(crate) fn decompress_foreign(a: &Args, input: &Path, to: &To, format: aqr_un
     let ask = |p: &Path| output(a, p);
     let Some((place, force)) = to.destination(a, true, opened.is_tree(), &ask)? else { return Ok(false) };
     let told = to.told(a, &place);
-    begin(if a.test { "test" } else { "decompress" }, &[input.to_owned()], told);
+    begin(if a.testing() { "test" } else { "decompress" }, &[input.to_owned()], told);
     let start = Instant::now();
     let rec = stats::record(
         a.stats,
-        if a.test { "test" } else { "decompress" },
+        if a.testing() { "test" } else { "decompress" },
         input.display().to_string(),
         told.map_or(String::new(), |o| o.display().to_string()),
         a.opt.threads,
@@ -95,7 +95,7 @@ pub(crate) fn decompress_foreign(a: &Args, input: &Path, to: &To, format: aqr_un
     let threads = a.opt.threads;
     let (files, total, tree, skipped, out) = if !opened.is_tree() {
         let step = |s: aqr_archive::Step| shown.into_iter().for_each(|v| v.tell(s));
-        let n = if a.test {
+        let n = if a.testing() {
             ticking(a, &view, || {
                 opened.decompress(
                     threads,
@@ -127,7 +127,7 @@ pub(crate) fn decompress_foreign(a: &Args, input: &Path, to: &To, format: aqr_un
                 .mark(&to.named, meta::Kind::File);
             n
         };
-        (1, n, None, 0, (!a.test).then(|| to.named.clone()))
+        (1, n, None, 0, (!a.testing()).then(|| to.named.clone()))
     } else {
         let ap = meta::Applier::new(a.preserve, a.quiet).marking(input, a.mark.unwrap_or_default());
         let r = ticking(a, &view, || -> Result<_, String> {
@@ -190,7 +190,7 @@ pub(crate) fn decompress_foreign(a: &Args, input: &Path, to: &To, format: aqr_un
             c.len = total;
         }
         s.add(stats::Run {
-            mode: if a.test { "test" } else { "decompress" },
+            mode: if a.testing() { "test" } else { "decompress" },
             input: input.display().to_string(),
             output: out.map_or(String::new(), |o| o.display().to_string()),
             seconds: start.elapsed().as_secs_f64(),

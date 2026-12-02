@@ -48,7 +48,7 @@ use aqr_archive::envelope;
 use aqr_archive::{History, Layers, Tree};
 
 use crate::decompress::bytes_of;
-use crate::{Args, exit, pass, plural, stop};
+use crate::{Args, Mode, Points, exit, pass, plural, stop};
 
 /// The most bytes of an archive converted held in memory: a damaged encrypted archive's payload
 /// decrypted whole, or an archive repaired.
@@ -103,6 +103,9 @@ enum Sealing {
 
 /// Converts `input`, an Aqueous archive (its file, and mapped: `map`).
 fn convert_aqr(a: &Args, input: &Path, file: &fs::File, map: &[u8]) -> Result<(), String> {
+    let Mode::Convert { points: keep, until: keep_until, no_passphrase, no_archival } = &a.mode else {
+        unreachable!("convert_all is of --convert")
+    };
     let start = Instant::now();
     let err = |e: &dyn std::fmt::Display| format!("{}: {e}", input.display());
     let tell = |what: &str| {
@@ -248,11 +251,11 @@ fn convert_aqr(a: &Args, input: &Path, file: &fs::File, map: &[u8]) -> Result<()
     let mut archive = opened.map_err(|e| err(&exit::seen(e)))?;
     // (as of the point --keep-until picks, where segments follow its own: opened again up to it)
     let mut until = None;
-    if let Some(at) = &a.keep_until {
+    if let Some(at) = keep_until {
         let points = archive.journal();
         let p = crate::journal::pick(points, at).map_err(|e| err(&format!("--keep-until: {e}")))?;
         let n = points.iter().position(|q| q.metadata == p.metadata && q.time == p.time).unwrap_or(0);
-        if let Some(since) = &a.keep_since {
+        if let Points::Since(since) = keep {
             let q = crate::journal::pick(points, since).map_err(|e| err(&format!("--keep-since: {e}")))?;
             if q.metadata > p.metadata {
                 return Err(err(&"--keep-since picks a point after the one --keep-until picks"));
@@ -273,13 +276,13 @@ fn convert_aqr(a: &Args, input: &Path, file: &fs::File, map: &[u8]) -> Result<()
     let tree = archive.tree().cloned().ok_or_else(|| err(&"an archive of a single file is not converted yet"))?;
     let sizes: Vec<u64> = (0..archive.contents_len()).map(|c| archive.content_size(c).unwrap_or(u64::MAX)).collect();
     let journal: Vec<(u64, String)> = archive.journal().iter().map(|p| (p.time, p.label.clone())).collect();
-    let history = match (&a.keep_since, a.drop_history) {
-        (Some(at), _) => {
+    let history = match keep {
+        Points::Since(at) => {
             let p = crate::journal::pick(archive.journal(), at).map_err(|e| err(&format!("--keep-since: {e}")))?;
             History::Keep { from: p.metadata, since: p.time }
         }
-        (None, true) => History::Drop,
-        (None, false) => History::Whole,
+        Points::Drop => History::Drop,
+        Points::Unsaid => History::Whole,
     };
     drop(archive);
     // (a repair that would lose a file is not taken: every file decoded, as -K does)
@@ -303,7 +306,7 @@ fn convert_aqr(a: &Args, input: &Path, file: &fs::File, map: &[u8]) -> Result<()
     let mirrored = check.mirrored(plain, sealed);
     let mirrors = match () {
         _ if a.opt.mirrors => true,
-        _ if a.no_archival => false,
+        _ if *no_archival => false,
         _ => !check.mirrors.is_empty(),
     };
     let after = until.as_ref().map(|(_, told)| format!("as of {told}, the states after it dropped"));
@@ -314,12 +317,12 @@ fn convert_aqr(a: &Args, input: &Path, file: &fs::File, map: &[u8]) -> Result<()
     match () {
         _ if a.passphrase && sealed => changes.push("its passphrase changed"),
         _ if a.passphrase => changes.push("encrypted"),
-        _ if a.no_passphrase && sealed => changes.push("decrypted"),
+        _ if *no_passphrase && sealed => changes.push("decrypted"),
         _ => {}
     }
     match () {
         _ if a.opt.mirrors && !mirrored => changes.push("mirrored"),
-        _ if a.no_archival && !check.mirrors.is_empty() => changes.push("its mirror blocks taken away"),
+        _ if *no_archival && !check.mirrors.is_empty() => changes.push("its mirror blocks taken away"),
         _ => {}
     }
     match history {
@@ -335,7 +338,7 @@ fn convert_aqr(a: &Args, input: &Path, file: &fs::File, map: &[u8]) -> Result<()
         crate::end(None, 0, map.len() as u64, 0, start);
         return Ok(());
     }
-    let sealing = match (a.passphrase, a.no_passphrase, old_pass) {
+    let sealing = match (a.passphrase, *no_passphrase, old_pass) {
         (true, _, _) => Sealing::New(pass::new(input, a.pass_from.get(sealed as usize))?),
         (false, true, _) | (false, false, None) => Sealing::None,
         (false, false, Some(p)) => Sealing::Same(p),

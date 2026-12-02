@@ -9,7 +9,7 @@ pub(crate) fn compress_all(a: &Args) -> Result<(), String> {
         stdio::remove();
         return r;
     }
-    if a.append {
+    if a.append().is_some() {
         let (out, skip) = match &a.output {
             Some(o) => (o.clone(), 0),
             None => (a.inputs.first().cloned().ok_or_else(|| format!("{}: no archive given", a.verb()))?, 1),
@@ -275,14 +275,16 @@ impl aqr_compress::Source for Gathered {
 /// Compresses `inputs` into `out`.
 fn compress_into(a: &Args, inputs: Inputs, out: &Path) -> Result<Vec<Gone>, String> {
     match a.format {
-        Pack::Other(..) if a.append => return Err(format!("{}: Aqueous archives alone are appended to", a.verb())),
+        Pack::Other(..) if a.append().is_some() => {
+            return Err(format!("{}: Aqueous archives alone are appended to", a.verb()));
+        }
         Pack::Other(..) if a.journal.is_some() => return Err("-j: Aqueous archives alone have a journal".into()),
         Pack::Sfx => drop(sfx::pack()?),
         _ => {}
     }
     // (whether it is written over decided first, so that the hooks run of an output written alone;
     // appending, the archive there already, to be appended to)
-    let force = match a.append {
+    let force = match a.append().is_some() {
         true => false,
         false => match output(a, out)? {
             Some(f) => f,
@@ -351,7 +353,7 @@ fn sfx_into(a: &Args, inputs: Inputs, out: &Path, force: bool) -> Result<Vec<Gon
 
 /// Compresses `inputs` into Aqueous archive `out` ([`compress_into`]).
 fn compress_aqr(a: &Args, inputs: Inputs, out: &Path, force: bool) -> Result<Vec<Gone>, String> {
-    if a.append && (a.passphrase || a.opt.mirrors || a.opt.recovery.is_some()) {
+    if a.append().is_some() && (a.passphrase || a.opt.mirrors || a.opt.recovery.is_some()) {
         return Err(format!(
             "{}: not with {}",
             a.verb(),
@@ -363,15 +365,15 @@ fn compress_aqr(a: &Args, inputs: Inputs, out: &Path, force: bool) -> Result<Vec
         ));
     }
     // (the archive appended to opened first: one not to be appended to told before the inputs are read)
-    let opened = match a.append {
+    let opened = match a.append().is_some() {
         true => Some(append::open(out, a.quiet)?),
         false => None,
     };
     begin(
-        match (a.append, a.sync) {
-            (false, _) => "compress",
-            (true, false) => "append",
-            (true, true) => "sync",
+        match a.append() {
+            None => "compress",
+            Some(Append::Add) => "append",
+            Some(Append::Sync) => "sync",
         },
         inputs.paths,
         Some(out),
@@ -392,7 +394,9 @@ fn compress_aqr(a: &Args, inputs: Inputs, out: &Path, force: bool) -> Result<Vec
         _ => None,
     };
     let single = match followed.as_ref().or(inputs.sole()) {
-        Some(input) if !a.append && a.opt.lossy.is_none() => Some((input, meta(input)?)).filter(|(_, m)| m.is_file()),
+        Some(input) if a.append().is_none() && a.opt.lossy.is_none() => {
+            Some((input, meta(input)?)).filter(|(_, m)| m.is_file())
+        }
         _ => None,
     };
     if single.is_some() && a.journal.is_some() {
@@ -526,7 +530,7 @@ fn compress_aqr(a: &Args, inputs: Inputs, out: &Path, force: bool) -> Result<Vec
     };
     // appending: what the archive holds already left out
     let prior = match opened {
-        Some(o) => match o.against(&mut g, a.sync, a.opt.threads) {
+        Some(o) => match o.against(&mut g, a.append() == Some(Append::Sync), a.opt.threads) {
             (p, true) => Some(p),
             (p, false) => {
                 // (a point named all the same, by a segment of no entries)

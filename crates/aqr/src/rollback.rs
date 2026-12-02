@@ -14,14 +14,14 @@
 
 use std::time::{Duration, Instant};
 
-use crate::{Args, exit, journal};
+use crate::{Args, Mode, exit, journal};
 
 /// How long the file is tried to be cut where another program has it mapped.
 const MAPPED_WAIT: Duration = Duration::from_secs(5);
 
 /// `--rollback SPEC ARCHIVE` ([module](self)).
 pub fn rollback(a: &Args) -> Result<(), String> {
-    let at = a.rollback.as_ref().ok_or("--rollback takes a point")?;
+    let Mode::Rollback(at) = &a.mode else { unreachable!("rollback is of --rollback") };
     let [path] = &a.inputs[..] else { return Err("--rollback takes one archive".into()) };
     let start = Instant::now();
     crate::begin("rollback", std::slice::from_ref(path), Some(path));

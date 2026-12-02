@@ -107,7 +107,7 @@ pub(crate) fn stopped_tree(
     if !a.quiet {
         let left = if s.files == 1 { "1 file".to_string() } else { format!("{} files", s.files) };
         let (kept_size, left_size) = (size(kept_bytes as f64), size(s.bytes as f64));
-        match a.append {
+        match a.append().is_some() {
             true => eprintln!(
                 "aqr: stopped: {kept} of {files} files ({kept_size}) appended to {}; {left} ({left_size}) not (aqr {} adds them)",
                 out.display(),

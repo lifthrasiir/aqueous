@@ -650,11 +650,19 @@ fn main() -> ExitCode {
 /// The work of `args`: its exit code.
 fn run(args: Args) -> u8 {
     // (of --convert, asked for as each archive needs them: [`convert`])
-    let (given, from) = match args.convert {
-        true => (false, None),
-        false => (args.passphrase, args.pass_from.first()),
+    let (given, from) = match args.mode {
+        Mode::Convert { .. } => (false, None),
+        _ => (args.passphrase, args.pass_from.first()),
     };
-    let compressing = !(args.decompress || args.list || args.info || args.history || args.diff || args.tag.is_some());
+    let compressing = !matches!(
+        args.mode,
+        Mode::Decompress { .. }
+            | Mode::List { .. }
+            | Mode::Info { .. }
+            | Mode::History
+            | Mode::Diff { .. }
+            | Mode::Tag(_)
+    );
     if let Err(e) = pass::init(given, compressing, from) {
         eprintln!("aqr: {e}");
         ipc::tell(serde_json::json!({"event": "error", "message": e}));
@@ -666,18 +674,18 @@ fn run(args: Args) -> u8 {
         aqr_common::trace::enable();
     }
     aqr_common::pool::init(args.opt.threads);
-    let r = aqr_common::pool::run(|| match () {
-        _ if args.rollback.is_some() => rollback::rollback(&args),
-        _ if args.convert => convert::convert_all(&args),
-        _ if args.edit.is_some() || args.compact => edit::edit(&args),
-        _ if args.interpret => interpret::interpret(&args),
-        _ if args.info => info::info(&args),
-        _ if args.tag.is_some() => journal::tag_all(&args),
-        _ if args.history => journal::history_all(&args),
-        _ if args.diff => journal::diff_all(&args),
-        _ if args.list => list::list_all(&args),
-        _ if args.decompress => decompress_all(&args),
-        _ => compress_all(&args),
+    let r = aqr_common::pool::run(|| match args.mode {
+        Mode::Rollback(_) => rollback::rollback(&args),
+        Mode::Convert { .. } => convert::convert_all(&args),
+        Mode::Edit { .. } | Mode::Compact(_) => edit::edit(&args),
+        Mode::Info { interpret: true } => interpret::interpret(&args),
+        Mode::Info { interpret: false } => info::info(&args),
+        Mode::Tag(_) => journal::tag_all(&args),
+        Mode::History => journal::history_all(&args),
+        Mode::Diff { .. } => journal::diff_all(&args),
+        Mode::List { .. } => list::list_all(&args),
+        Mode::Decompress { .. } => decompress_all(&args),
+        Mode::Compress { .. } => compress_all(&args),
     });
     // (of the archives done, whether or not all are)
     let r = match args.stats.as_ref().map(|s| s.write(stats::Status::Finished, std::io::stderr().is_terminal())) {
