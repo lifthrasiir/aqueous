@@ -70,10 +70,15 @@ impl Formula {
         self.push_shared(a, sizes, true)
     }
 
+    /// The outputs of `sizes` bytes of the application of several outputs to be pushed next.
+    fn outputs_of_next(&self, sizes: &[u64]) -> Vec<Node> {
+        let shared = self.shared.len();
+        sizes.iter().enumerate().map(|(index, &len)| Node::Output { shared, index, len }).collect()
+    }
+
     pub(crate) fn push_shared(&mut self, mut a: Apply, sizes: Vec<u64>, split: bool) -> Vec<Node> {
         a.len = sizes.iter().sum();
-        let shared = self.shared.len();
-        let outputs = sizes.iter().enumerate().map(|(index, &len)| Node::Output { shared, index, len }).collect();
+        let outputs = self.outputs_of_next(&sizes);
         self.shared.push(Shared { of: Of::Apply(a), sizes, split });
         outputs
     }
@@ -81,8 +86,7 @@ impl Formula {
     /// Adds the Patch instruction of `patch` against `source` ([`Of::Patch`]), its output split
     /// into outputs of `sizes` bytes, returning them to be placed in the formula, each once.
     pub fn split_patch(&mut self, source: Node, patch: Node, sizes: Vec<u64>) -> Vec<Node> {
-        let shared = self.shared.len();
-        let outputs = sizes.iter().enumerate().map(|(index, &len)| Node::Output { shared, index, len }).collect();
+        let outputs = self.outputs_of_next(&sizes);
         let len = sizes.iter().sum();
         self.shared.push(Shared { of: Of::Patch { inputs: [source, patch], len }, sizes, split: true });
         outputs
@@ -92,8 +96,7 @@ impl Formula {
     /// returning them to be placed in the formula, each once.
     pub fn split_node(&mut self, node: Node, sizes: Vec<u64>) -> Vec<Node> {
         debug_assert_eq!(sizes.iter().sum::<u64>(), node.len());
-        let shared = self.shared.len();
-        let outputs = sizes.iter().enumerate().map(|(index, &len)| Node::Output { shared, index, len }).collect();
+        let outputs = self.outputs_of_next(&sizes);
         self.shared.push(Shared { of: Of::Node(node), sizes, split: true });
         outputs
     }
@@ -123,12 +126,16 @@ impl Formula {
         debug_assert!(order.len() == to.len());
         let mut old: Vec<Option<Shared>> = std::mem::take(&mut self.shared).into_iter().map(Some).collect();
         self.shared = order.iter().map(|&i| old[i].take().expect("each once")).collect();
-        let mut remap = |n: &mut Node| {
+        self.remap_outputs(&to);
+    }
+
+    /// Points the outputs taken to the applications of several outputs at their new indices `to`.
+    fn remap_outputs(&mut self, to: &[usize]) {
+        self.visit_mut(&mut |n| {
             if let Node::Output { shared, .. } = n {
                 *shared = to[*shared];
             }
-        };
-        self.visit_mut(&mut remap);
+        });
     }
 
     /// Makes [`Stream::content`] every stream sliced in an input of an application that its
@@ -333,12 +340,7 @@ impl Formula {
         kept.iter().enumerate().for_each(|(new, &old)| to[old] = new);
         let mut old: Vec<Option<Shared>> = std::mem::take(&mut self.shared).into_iter().map(Some).collect();
         self.shared = kept.iter().map(|&i| old[i].take().expect("each once")).collect();
-        let mut remap = |n: &mut Node| {
-            if let Node::Output { shared, .. } = n {
-                *shared = to[*shared];
-            }
-        };
-        self.visit_mut(&mut remap);
+        self.remap_outputs(&to);
     }
 
     /// Drops what no slice points to: the bytes of a stream outside every slice of it, and
