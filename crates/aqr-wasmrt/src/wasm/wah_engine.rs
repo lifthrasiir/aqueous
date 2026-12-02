@@ -1728,7 +1728,7 @@ fn host(l: &mut Linker<State>, name: &str, f: HostFn) -> wah::Result<()> {
                     let Some(b) = src.checked_add(len).and_then(|e| m.get(src..e)) else {
                         return violation(format!("aqr_spawn's region {src}+{len} out of bounds"));
                     };
-                    if (dst + len) as u64 > 1 << 32 {
+                    if dst as u64 + len as u64 > 1 << 32 {
                         return violation(format!("aqr_spawn's region to {dst}+{len} past 4 GiB"));
                     }
                     regions.push((dst as u64, b.to_vec()));
