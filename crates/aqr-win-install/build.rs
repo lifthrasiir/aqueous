@@ -215,7 +215,7 @@ fn regions(d: &[u8]) -> Vec<Region> {
         h.extend_from_slice(&(len as u64).to_le_bytes());
         h
     };
-    if let Ok(code) = pe::locate_code(&mut std::io::Cursor::new(d))
+    if let Some(code) = pe::locate_code(d)
         && matches!(code.machine, 0x14c | 0x8664)
     {
         for (va, off, size) in code.sections {
