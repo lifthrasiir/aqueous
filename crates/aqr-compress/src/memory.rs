@@ -99,13 +99,8 @@ pub(crate) fn assert_within(module: &str, need: &Plan, memory_limit: u64, task_l
 /// with a reach of 8 MiB, 186 MiB).
 pub const DEFAULT_BOUND: u64 = 256 << 20;
 
-/// Modules allowed a larger bound than [`DEFAULT_BOUND`] by default, with their bounds (at most
-/// [`aqr_formula::SUPPORTED_BOUND`]): where 256 MiB loses much and splitting is no help. None yet.
-const EXCEPTIONS: &[(&str, u64)] = &[];
-
 aqr_common::zopt! {
-    /// The bound of a module's applications by default, in place of [`DEFAULT_BOUND`] or its exception
-    /// ([`EXCEPTIONS`]).
+    /// The bound of a module's applications by default, in place of [`DEFAULT_BOUND`].
     static BOUND: Family<u64> = Family::new(
         "bound:MODULE",
         || {
@@ -113,20 +108,17 @@ aqr_common::zopt! {
             names.dedup();
             names
         },
-        "256M, or the module's exception",
+        "256M",
         "most bytes of the minimal bound of the module's applications, where application-bound is not given",
     );
 }
 
 /// The most that the minimal bound of an application of `module` may be, under the `bound` of
-/// [`crate::Options::application_bound`]: that given, or by default [`DEFAULT_BOUND`] or the
-/// module's exception to it.
+/// [`crate::Options::application_bound`]: that given, or by default [`DEFAULT_BOUND`].
 pub(crate) fn bound_of(bound: Option<u64>, module: Module) -> u64 {
     match bound {
         Some(b) => b,
-        None => BOUND.get(module.name).unwrap_or_else(|| {
-            EXCEPTIONS.iter().find(|e| e.0 == module.name).map_or(DEFAULT_BOUND, |e| e.1.max(DEFAULT_BOUND))
-        }),
+        None => BOUND.get(module.name).unwrap_or(DEFAULT_BOUND),
     }
 }
 
