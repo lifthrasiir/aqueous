@@ -481,28 +481,24 @@ fn begin<'a>(
     Ok((lent, len))
 }
 
-/// The length of what [`compressed`] gives of `data` at `level` (`None` where it does not
-/// compress), its output made a window at a time and counted rather than held: the output does
-/// not depend on the room it has (Zstandard's multithreaded mode).
-pub(crate) fn compressed_len(c: &mut CCtx, data: &[&[u8]], level: i32, threads: usize) -> Result<Option<usize>> {
-    let _s = aqr_common::trace::span("zstd");
-    let zstd = zstd_error;
-    let (_lent, len) = begin(c, data, level, threads, dict::With::None)?;
+/// The pieces `data` (the empty ones left out) compressed by `step` calls (each given the context,
+/// the input and the directive, and giving what Zstandard has left to flush) until all is
+/// flushed, the bytes consumed told to the sweep where there is one; the context given up where
+/// it grew past [`CCTX_KEPT`].
+fn stream(
+    c: &mut CCtx,
+    data: &[&[u8]],
+    mut step: impl FnMut(&mut CCtx, &mut InBuffer, ZSTD_EndDirective) -> Result<usize>,
+) -> Result<()> {
     let pieces: Vec<&[u8]> = data.iter().copied().filter(|p| !p.is_empty()).collect();
-    let swept = SWEEP.with(|s| s.borrow().is_some());
-    let (mut window, mut told) = (Vec::with_capacity(SWEPT_WINDOW), 0);
-    // the frame's header, and the bytes of the frame
-    let (mut header, mut n) = (Vec::with_capacity(6), 0usize);
+    // (told of, the bytes compressed so far after each call)
+    let (swept, mut told) = (SWEEP.with(|s| s.borrow().is_some()), 0);
     for i in 0..pieces.len().max(1) {
         let (piece, last) = (pieces.get(i).copied().unwrap_or_default(), i + 1 >= pieces.len());
         let end = if last { ZSTD_EndDirective::ZSTD_e_end } else { ZSTD_EndDirective::ZSTD_e_continue };
         let mut input = InBuffer::around(piece);
         loop {
-            window.clear();
-            let left = c.compress_stream2(&mut OutBuffer::around(&mut window), &mut input, end).map_err(zstd)?;
-            let more = (6 - header.len()).min(window.len());
-            header.extend_from_slice(&window[..more]);
-            n += window.len();
+            let left = step(c, &mut input, end)?;
             if swept {
                 let consumed = c.get_frame_progression().consumed;
                 SWEEP.with(|s| s.borrow_mut().as_mut().map(|s| s.add(consumed.saturating_sub(told))));
@@ -516,6 +512,27 @@ pub(crate) fn compressed_len(c: &mut CCtx, data: &[&[u8]], level: i32, threads: 
     if c.sizeof() > CCTX_KEPT {
         *c = CCtx::create();
     }
+    Ok(())
+}
+
+/// The length of what [`compressed`] gives of `data` at `level` (`None` where it does not
+/// compress), its output made a window at a time and counted rather than held: the output does
+/// not depend on the room it has (Zstandard's multithreaded mode).
+pub(crate) fn compressed_len(c: &mut CCtx, data: &[&[u8]], level: i32, threads: usize) -> Result<Option<usize>> {
+    let _s = aqr_common::trace::span("zstd");
+    let zstd = zstd_error;
+    let (_lent, len) = begin(c, data, level, threads, dict::With::None)?;
+    let mut window = Vec::with_capacity(SWEPT_WINDOW);
+    // the frame's header, and the bytes of the frame
+    let (mut header, mut n) = (Vec::with_capacity(6), 0usize);
+    stream(c, data, |c, input, end| {
+        window.clear();
+        let left = c.compress_stream2(&mut OutBuffer::around(&mut window), input, end).map_err(zstd)?;
+        let more = (6 - header.len()).min(window.len());
+        header.extend_from_slice(&window[..more]);
+        n += window.len();
+        Ok(left)
+    })?;
     // (as [`external_with`] puts the header in place: a frame header of no flags, then the
     // window descriptor)
     let [m0, m1, m2, m3, 0, _] = header[..] else {
@@ -548,46 +565,28 @@ pub(crate) fn external_with<'a>(
     tests::COMPRESSED.with(|n| n.set(n.get() + 1));
     let zstd = zstd_error;
     let (_lent, len) = begin(c, data, level, threads, dict)?;
-    let pieces: Vec<&[u8]> = data.iter().copied().filter(|p| !p.is_empty()).collect();
     // the frame, then its checksum
     let bound = zstd_safe::compress_bound(len).saturating_add(8);
     let room = size.saturating_add(size / 8).saturating_add(4096).saturating_add(8);
     let mut frame = Vec::with_capacity(room.min(bound));
-    // (told of, the bytes compressed so far after each call, and the output a window at a time
-    // where Zstandard's workers make it: on this thread, it depends on the room it has)
-    let swept = SWEEP.with(|s| s.borrow().is_some());
-    let windowed = swept && len > SWEPT_MIN;
-    let (mut window, mut told) = (Vec::with_capacity(if windowed { SWEPT_WINDOW } else { 0 }), 0);
-    for i in 0..pieces.len().max(1) {
-        let (piece, last) = (pieces.get(i).copied().unwrap_or_default(), i + 1 >= pieces.len());
-        let end = if last { ZSTD_EndDirective::ZSTD_e_end } else { ZSTD_EndDirective::ZSTD_e_continue };
-        let mut input = InBuffer::around(piece);
-        loop {
-            let left = if windowed {
-                window.clear();
-                let left = c.compress_stream2(&mut OutBuffer::around(&mut window), &mut input, end).map_err(zstd)?;
-                frame.extend_from_slice(&window);
-                left
-            } else {
-                if frame.len() == frame.capacity() {
-                    frame.reserve_exact(bound.saturating_sub(frame.len()).max(4096));
-                }
-                let pos = frame.len();
-                c.compress_stream2(&mut OutBuffer::around_pos(&mut frame, pos), &mut input, end).map_err(zstd)?
-            };
-            if swept {
-                let consumed = c.get_frame_progression().consumed;
-                SWEEP.with(|s| s.borrow_mut().as_mut().map(|s| s.add(consumed.saturating_sub(told))));
-                told = consumed;
+    // (the output a window at a time where Zstandard's workers make it: on this thread, it
+    // depends on the room it has)
+    let windowed = SWEEP.with(|s| s.borrow().is_some()) && len > SWEPT_MIN;
+    let mut window = Vec::with_capacity(if windowed { SWEPT_WINDOW } else { 0 });
+    stream(c, data, |c, input, end| {
+        if windowed {
+            window.clear();
+            let left = c.compress_stream2(&mut OutBuffer::around(&mut window), input, end).map_err(zstd)?;
+            frame.extend_from_slice(&window);
+            Ok(left)
+        } else {
+            if frame.len() == frame.capacity() {
+                frame.reserve_exact(bound.saturating_sub(frame.len()).max(4096));
             }
-            if if last { left == 0 } else { input.pos() == piece.len() } {
-                break;
-            }
+            let pos = frame.len();
+            c.compress_stream2(&mut OutBuffer::around_pos(&mut frame, pos), input, end).map_err(zstd)
         }
-    }
-    if c.sizeof() > CCTX_KEPT {
-        *c = CCtx::create();
-    }
+    })?;
     // a frame header of no flags, then the window descriptor
     let [m0, m1, m2, m3, 0, window, blocks @ ..] = &frame[..] else {
         return Err(Error::new("zstd: unexpected frame header"));
