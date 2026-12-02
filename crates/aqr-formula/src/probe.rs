@@ -214,18 +214,18 @@ pub fn repeated(d: &[u8], a: &dyn Archiver) -> f64 {
     let mut seen: HashMap<u64, usize> = HashMap::new();
     let (mut h, mut total, mut afar) = (0u64, 0usize, 0usize);
     for (k, piece) in d.chunks(piece_len).enumerate() {
-        let mut own = Vec::new();
         for &b in piece {
             h = (h << 1).wrapping_add(GEAR[b as usize]);
             if h & mask == 0 {
                 total += 1;
-                if !own.contains(&h) {
-                    afar += seen.get(&h).is_some_and(|&j| (k - j) * piece_len <= window) as usize;
-                    own.push(h);
+                // (counted where it first comes in the piece: again in it, the piece is `j`)
+                if let Some(j) = seen.insert(h, k)
+                    && j != k
+                {
+                    afar += ((k - j) * piece_len <= window) as usize;
                 }
             }
         }
-        own.into_iter().for_each(|a| _ = seen.insert(a, k));
     }
     afar as f64 / total.max(1) as f64
 }
