@@ -751,6 +751,7 @@ impl<'c, 'n> Archive<'c, 'n> {
             let_go: self.let_go,
             sealed: self.sealed,
         };
+        let non_leaf: Vec<_> = blocks.non_leaf.iter().map(|n| (n.data, n.zstd, n.dict)).collect();
         let mut out = Vec::new();
         for (leaf, p) in blocks.leaves.iter().zip(&programs) {
             out.push(match (leaf, p) {
@@ -769,7 +770,7 @@ impl<'c, 'n> Archive<'c, 'n> {
                     p,
                     &env(leaf).0,
                     &contents,
-                    &blocks.non_leaf.iter().map(|n| (n.data, n.zstd, n.dict)).collect::<Vec<_>>(),
+                    &non_leaf,
                     &blocks.dictionaries,
                     records,
                     identify,
