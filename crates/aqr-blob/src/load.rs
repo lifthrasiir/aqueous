@@ -11,7 +11,9 @@
 
 use core::ffi::c_void;
 
-use crate::{Blob, IMPORT_BY_ORDINAL, IMPORT_DESCRIPTOR_LEN, Result, SCN_EXECUTE, SCN_WRITE, u32_at, u64_at};
+use aqr_pe::{IMPORT_BY_ORDINAL, MappedImage};
+
+use crate::{Blob, Result, SCN_EXECUTE, SCN_WRITE, u64_at};
 
 #[link(name = "kernel32")]
 unsafe extern "system" {
@@ -123,28 +125,27 @@ pub fn load(set: &[&[u8]]) -> Result<Image> {
         }
         // the imports from system libraries, as the loader binds them
         if b.import_dir_rva != 0 {
-            let mut d = at(b.import_dir_rva);
-            while img[d..d + IMPORT_DESCRIPTOR_LEN].iter().any(|&x| x != 0) {
-                let (oft, name, ft) = (u32_at(img, d), u32_at(img, d + 12), u32_at(img, d + 16));
-                let cstr = |img: &[u8], rva: u32| -> Vec<u8> {
-                    let s = &img[at(rva)..];
-                    let end = s.iter().position(|&c| c == 0).unwrap_or(s.len());
-                    let mut v = s[..end].to_vec();
+            let imports =
+                MappedImage::new(img, b.first).imports(b.import_dir_rva).collect::<std::result::Result<Vec<_>, _>>();
+            for d in imports.map_err(|e| format!("{}: {e}", b.name))? {
+                let image = MappedImage::new(img, b.first);
+                let zstr = |rva: u32| -> std::result::Result<Vec<u8>, &'static str> {
+                    let mut v = image.cstr(rva)?.to_vec();
                     v.push(0);
-                    v
+                    Ok(v)
                 };
-                let lib = cstr(img, name);
+                let lib = zstr(d.name).map_err(|e| format!("{}: {e}", b.name))?;
                 let h = load_system_library(&lib);
                 let shown = || String::from_utf8_lossy(&lib[..lib.len() - 1]).into_owned();
                 if h.is_null() {
                     return Err(format!("{}: {} not loaded: {}", b.name, shown(), std::io::Error::last_os_error()));
                 }
-                let lookup = if oft != 0 { oft } else { ft };
-                for k in 0.. {
-                    let v = u64_at(img, at(lookup) + k * 8);
-                    if v == 0 {
-                        break;
-                    }
+                let mut names = Vec::new();
+                for v in image.thunks(d.lookup()) {
+                    let v = v.map_err(|e| format!("{}: {e}", b.name))?;
+                    names.push((v, if v & IMPORT_BY_ORDINAL != 0 { Vec::new() } else { zstr(v as u32 + 2)? }));
+                }
+                for (k, (v, n)) in names.into_iter().enumerate() {
                     let (f, what) = match v & IMPORT_BY_ORDINAL != 0 {
                         // (by ordinal: the ordinal as the name's pointer, as GetProcAddress takes it)
                         true => (
@@ -152,7 +153,6 @@ pub fn load(set: &[&[u8]]) -> Result<Image> {
                             format!("#{}", v & 0xffff),
                         ),
                         false => {
-                            let n = cstr(img, v as u32 + 2);
                             let f = unsafe { GetProcAddress(h, n.as_ptr()) };
                             (f, String::from_utf8_lossy(&n[..n.len() - 1]).into_owned())
                         }
@@ -160,10 +160,9 @@ pub fn load(set: &[&[u8]]) -> Result<Image> {
                     if f.is_null() {
                         return Err(format!("{}: {} has no {what}", b.name, shown()));
                     }
-                    let slot = at(ft) + k * 8;
+                    let slot = at(d.first_thunk) + k * 8;
                     img[slot..slot + 8].copy_from_slice(&(f as u64).to_le_bytes());
                 }
-                d += IMPORT_DESCRIPTOR_LEN;
             }
         }
     }

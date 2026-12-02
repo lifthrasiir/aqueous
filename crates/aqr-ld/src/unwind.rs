@@ -19,6 +19,8 @@
 
 use std::collections::{HashMap, HashSet};
 
+use aqr_pe::{IMPORT_BY_ORDINAL, MappedImage};
+
 type Result<T> = std::result::Result<T, String>;
 
 /// The handlers whose data has RVAs.
@@ -37,21 +39,18 @@ pub fn import_names(img: &[u8], first: u32, dir_rva: u32) -> Result<HashMap<u32,
     if dir_rva == 0 {
         return Ok(names);
     }
-    let r = Reader { img, first };
-    let mut d = dir_rva;
-    while (0..5).any(|k| r.u32(d + k * 4).is_ok_and(|v| v != 0)) {
-        let (oft, ft) = (r.u32(d)?, r.u32(d + 16)?);
-        let lookup = if oft != 0 { oft } else { ft };
-        for k in 0.. {
-            let v = r.u64(lookup + k * 8)?;
-            if v == 0 {
-                break;
-            }
-            if v & aqr_blob::IMPORT_BY_ORDINAL == 0 {
-                names.insert(ft + k * 8, r.cstr(v as u32 + 2)?);
+    let image = MappedImage::new(img, first);
+    for d in image.imports(dir_rva) {
+        let d = d?;
+        for (k, v) in image.thunks(d.lookup()).enumerate() {
+            let v = v?;
+            if v & IMPORT_BY_ORDINAL == 0 {
+                names.insert(
+                    d.first_thunk + k as u32 * 8,
+                    String::from_utf8_lossy(image.cstr(v as u32 + 2)?).into_owned(),
+                );
             }
         }
-        d += aqr_blob::IMPORT_DESCRIPTOR_LEN as u32;
     }
     Ok(names)
 }
@@ -104,15 +103,6 @@ impl Reader<'_> {
     }
     fn u32(&self, rva: u32) -> Result<u32> {
         Ok(u32::from_le_bytes(self.at(rva, 4)?.try_into().unwrap()))
-    }
-    fn u64(&self, rva: u32) -> Result<u64> {
-        Ok(u64::from_le_bytes(self.at(rva, 8)?.try_into().unwrap()))
-    }
-    fn cstr(&self, rva: u32) -> Result<String> {
-        let o = rva.checked_sub(self.first).ok_or("a name before the image")? as usize;
-        let s = self.img.get(o..).ok_or("a name past the image")?;
-        let end = s.iter().position(|&b| b == 0).ok_or("an unterminated name")?;
-        Ok(String::from_utf8_lossy(&s[..end]).into_owned())
     }
 }
 

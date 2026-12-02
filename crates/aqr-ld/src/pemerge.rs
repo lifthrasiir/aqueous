@@ -23,7 +23,7 @@ use std::path::Path;
 
 use aqr_blob::dispatch::{self, ANCHOR_MAGIC, Entry};
 use aqr_blob::{Bind, Blob};
-use aqr_blob::{IMPORT_BY_ORDINAL, IMPORT_DESCRIPTOR_LEN};
+use aqr_pe::{IMPORT_BY_ORDINAL, IMPORT_DESCRIPTOR_LEN, MappedImage, PeImage};
 
 /// The data directories of the optional header that are used here, by index.
 const DIR_EXPORT: usize = 0;
@@ -89,34 +89,23 @@ struct Pe {
 
 impl Pe {
     fn parse(buf: Vec<u8>) -> Result<Pe> {
-        if buf.len() < 0x40 || &buf[0..2] != b"MZ" {
-            return Err("not an MZ image".into());
-        }
-        let pe = u32(&buf, 0x3c) as usize;
-        if buf.len() < pe + 24 || &buf[pe..pe + 4] != b"PE\0\0" {
-            return Err("no PE signature".into());
-        }
-        if u16(&buf, pe + 4) != 0x8664 {
+        let image = PeImage::parse(&buf).ok_or("not a PE image")?;
+        if image.machine() != 0x8664 {
             return Err("not x86-64".into());
         }
-        let opt = pe + 24;
-        if u16(&buf, opt) != 0x20b {
+        if !image.is_plus() {
             return Err("not PE32+".into());
         }
-        let nsec = u16(&buf, pe + 6) as usize;
-        let table = opt + u16(&buf, pe + 20) as usize;
-        let sections = (0..nsec)
-            .map(|i| {
-                let s = table + i * 40;
-                Section {
-                    vsize: u32(&buf, s + 8),
-                    va: u32(&buf, s + 12),
-                    raw_size: u32(&buf, s + 16),
-                    raw_ptr: u32(&buf, s + 20),
-                    flags: u32(&buf, s + 36),
-                }
+        let sections = (image.sections().ok_or("the section table cut")?)
+            .map(|s| Section {
+                vsize: s.virtual_size,
+                va: s.virtual_address,
+                raw_size: s.raw_size,
+                raw_ptr: s.raw_ptr,
+                flags: s.characteristics,
             })
             .collect();
+        let (pe, opt) = (image.pe_offset(), image.optional_offset());
         Ok(Pe { buf, pe, opt, sections })
     }
 
@@ -262,10 +251,10 @@ impl Pe {
             return Ok(Vec::new());
         }
         let mut out = Vec::new();
-        let mut d = self.off(rva)?;
-        while self.buf[d..d + IMPORT_DESCRIPTOR_LEN].iter().any(|&b| b != 0) {
-            out.extend_from_slice(&self.buf[d..d + IMPORT_DESCRIPTOR_LEN]);
-            d += IMPORT_DESCRIPTOR_LEN;
+        // (the descriptors alone are read: the bytes from the directory on, as of its RVA)
+        let bytes = &self.buf[self.off(rva)?..];
+        for d in MappedImage::new(bytes, rva).imports(rva) {
+            out.extend_from_slice(&bytes[d?.offset..][..IMPORT_DESCRIPTOR_LEN]);
         }
         Ok(out)
     }
@@ -286,42 +275,34 @@ fn bind_set(img: &mut [u8], first: u32, dir1_rva: u32, set: &[&Exports]) -> Resu
     if dir1_rva == 0 {
         return Ok(Vec::new());
     }
-    let idx = |rva: u32| (rva - first) as usize;
-    let cstr = |img: &[u8], rva: u32| -> Result<Vec<u8>> {
-        let at = idx(rva);
-        let end = img[at..].iter().position(|&b| b == 0).ok_or("unterminated import name")?;
-        Ok(img[at..at + end].to_vec())
-    };
+    let image = MappedImage::new(img, first);
     let (mut binds, mut kept) = (Vec::new(), Vec::new());
-    let mut d = idx(dir1_rva);
-    let start = d;
-    while img[d..d + IMPORT_DESCRIPTOR_LEN].iter().any(|&b| b != 0) {
-        let (oft, name, ft) = (u32(img, d), u32(img, d + 12), u32(img, d + 16));
-        let lib = String::from_utf8_lossy(&cstr(img, name)?).to_lowercase();
+    let start = image.offset(dir1_rva)?;
+    // (where the terminating descriptor is)
+    let mut end = start;
+    for d in image.imports(dir1_rva) {
+        let d = d?;
+        end = d.offset + IMPORT_DESCRIPTOR_LEN;
+        let lib = String::from_utf8_lossy(image.cstr(d.name)?).to_lowercase();
         match set.iter().find(|e| e.name == lib) {
-            None => kept.extend_from_slice(&img[d..d + IMPORT_DESCRIPTOR_LEN]),
+            None => kept.extend_from_slice(&img[d.offset..end]),
             Some(e) => {
                 // (the lookup table names each import; the address table is what the code reads)
-                let lookup = if oft != 0 { oft } else { ft };
-                for k in 0.. {
-                    let v = u64(img, idx(lookup) + k * 8);
-                    if v == 0 {
-                        break;
-                    }
+                for (k, v) in image.thunks(d.lookup()).enumerate() {
+                    let v = v?;
                     let rva = if v & IMPORT_BY_ORDINAL != 0 {
                         e.by_ordinal.get(&((v & 0xffff) as u32)).copied()
                     } else {
-                        e.by_name.get(&cstr(img, v as u32 + 2)?).copied()
+                        e.by_name.get(image.cstr(v as u32 + 2)?).copied()
                     };
-                    let what = || String::from_utf8_lossy(&cstr(img, v as u32 + 2).unwrap_or_default()).into_owned();
+                    let what = || String::from_utf8_lossy(image.cstr(v as u32 + 2).unwrap_or_default()).into_owned();
                     let rva = rva.ok_or_else(|| format!("{lib} does not export {}", what()))?;
-                    binds.push(Bind { slot: ft + k as u32 * 8, lib: lib.clone(), rva });
+                    binds.push(Bind { slot: d.first_thunk + k as u32 * 8, lib: lib.clone(), rva });
                 }
             }
         }
-        d += IMPORT_DESCRIPTOR_LEN;
     }
-    let end = d + IMPORT_DESCRIPTOR_LEN;
+    let end = end + IMPORT_DESCRIPTOR_LEN;
     img[start..start + kept.len()].copy_from_slice(&kept);
     img[start + kept.len()..end].fill(0);
     Ok(binds)
@@ -336,28 +317,23 @@ fn fix_imports(img: &mut [u8], first: u32, dir1_rva: u32, c: u32) -> Result<Vec<
     }
     let idx = |rva: u32| (rva - first) as usize;
     let mut out = Vec::new();
-    let mut d = dir1_rva;
-    while img[idx(d)..idx(d) + IMPORT_DESCRIPTOR_LEN].iter().any(|&b| b != 0) {
-        let o = idx(d);
-        let (oft, name, ft) = (u32(img, o), u32(img, o + 12), u32(img, o + 16));
+    let descriptors = MappedImage::new(img, first).imports(dir1_rva).collect::<std::result::Result<Vec<_>, _>>()?;
+    for d in descriptors {
+        let (oft, name, ft) = (d.original_first_thunk, d.name, d.first_thunk);
         // each distinct thunk array: a by-name entry (high bit clear) is an RVA, so add c
         let mut arrays = vec![oft, ft];
         arrays.retain(|&a| a != 0);
         arrays.dedup();
         for arr in arrays {
-            let mut t = idx(arr);
-            loop {
-                let e = u64(img, t);
-                if e == 0 {
-                    break;
-                }
+            let thunks = MappedImage::new(img, first).thunks(arr).collect::<std::result::Result<Vec<_>, _>>()?;
+            for (k, e) in thunks.into_iter().enumerate() {
                 if e & IMPORT_BY_ORDINAL == 0 {
+                    let t = idx(arr) + 8 * k;
                     img[t..t + 8].copy_from_slice(&(e + c as u64).to_le_bytes());
                 }
-                t += 8;
             }
         }
-        let mut nd = img[o..o + IMPORT_DESCRIPTOR_LEN].to_vec();
+        let mut nd = img[d.offset..d.offset + IMPORT_DESCRIPTOR_LEN].to_vec();
         if oft != 0 {
             put_u32(&mut nd, 0, oft + c);
         }
@@ -366,7 +342,6 @@ fn fix_imports(img: &mut [u8], first: u32, dir1_rva: u32, c: u32) -> Result<Vec<
             put_u32(&mut nd, 16, ft + c);
         }
         out.extend_from_slice(&nd);
-        d += IMPORT_DESCRIPTOR_LEN as u32;
     }
     Ok(out)
 }
@@ -810,4 +785,77 @@ pub fn imports(buf: Vec<u8>) -> Result<Vec<(String, String)>> {
 pub fn blob_facts(bytes: &[u8]) -> Result<(String, bool, Vec<String>)> {
     let b = Blob::from_bytes(bytes)?;
     Ok((b.name.clone(), b.apply_rva != 0, b.libs()))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashMap;
+
+    use super::*;
+
+    fn put(b: &mut [u8], rva: usize, bytes: &[u8]) {
+        b[rva - 0x1000..rva - 0x1000 + bytes.len()].copy_from_slice(bytes);
+    }
+
+    /// An image from RVA 0x1000 with its import directory: kernel32.dll with a lookup table of its
+    /// own (`Sleep`), and mylib.dll with an address table alone (`Foo`, ordinal 3).
+    fn image() -> Vec<u8> {
+        let mut b = vec![0u8; 0x300];
+        for (at, oft, name, ft) in [(0x1000u32, 0x1100u32, 0x1200u32, 0x1140u32), (0x1014, 0, 0x1210, 0x1180)] {
+            for (k, v) in [(0, oft), (12, name), (16, ft)] {
+                put(&mut b, at as usize + k, &v.to_le_bytes());
+            }
+        }
+        for t in [0x1100, 0x1140] {
+            put(&mut b, t, &0x1220u64.to_le_bytes());
+        }
+        put(&mut b, 0x1180, &0x1230u64.to_le_bytes());
+        put(&mut b, 0x1188, &(IMPORT_BY_ORDINAL | 3).to_le_bytes());
+        put(&mut b, 0x1200, b"kernel32.dll");
+        put(&mut b, 0x1210, b"mylib.dll");
+        put(&mut b, 0x1222, b"Sleep");
+        put(&mut b, 0x1232, b"Foo");
+        b
+    }
+
+    #[test]
+    fn binds_a_set_and_takes_its_descriptors_out() {
+        let mut img = image();
+        let mylib = Exports {
+            name: "mylib.dll".into(),
+            by_name: HashMap::from([(b"Foo".to_vec(), 0x5000)]),
+            by_ordinal: HashMap::from([(3, 0x6000)]),
+        };
+        let binds = bind_set(&mut img, 0x1000, 0x1000, &[&mylib]).unwrap();
+        let got: Vec<_> = binds.iter().map(|b| (b.slot, b.lib.as_str(), b.rva)).collect();
+        assert_eq!(got, [(0x1180, "mylib.dll", 0x5000), (0x1188, "mylib.dll", 0x6000)]);
+        // kernel32's descriptor stays, the rest of the directory (and its terminator) zeroed
+        assert_eq!(u32(&img, 12), 0x1200);
+        assert!(img[20..60].iter().all(|&b| b == 0));
+        // a name that the library does not export
+        let mut img = image();
+        let empty = Exports { name: "mylib.dll".into(), by_name: HashMap::new(), by_ordinal: HashMap::new() };
+        assert_eq!(bind_set(&mut img, 0x1000, 0x1000, &[&empty]).unwrap_err(), "mylib.dll does not export Foo");
+    }
+
+    #[test]
+    fn rebases_the_thunks_and_gives_the_descriptors() {
+        let mut img = image();
+        let out = fix_imports(&mut img, 0x1000, 0x1000, 0x10000).unwrap();
+        assert_eq!(out.len(), 40);
+        let fields = |d: &[u8]| (u32(d, 0), u32(d, 12), u32(d, 16));
+        assert_eq!(fields(&out[..20]), (0x11100, 0x11200, 0x11140));
+        assert_eq!(fields(&out[20..]), (0, 0x11210, 0x11180));
+        let at = |rva: usize| u64(&img, rva - 0x1000);
+        assert_eq!((at(0x1100), at(0x1140)), (0x11220, 0x11220));
+        assert_eq!((at(0x1180), at(0x1188)), (0x11230, IMPORT_BY_ORDINAL | 3));
+        // the stub's own: descriptors alone
+        assert!(fix_imports(&mut img, 0x1000, 0, 0).unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_directory_past_the_image_is_an_error() {
+        assert!(fix_imports(&mut image(), 0x1000, 0x1300, 0).is_err());
+        assert!(fix_imports(&mut image(), 0x1000, 0x900, 0).is_err());
+    }
 }

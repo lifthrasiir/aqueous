@@ -232,6 +232,7 @@ dependencies = [
  "aqr-api",
  "aqr-archive",
  "aqr-formula",
+ "aqr-pe",
 ]
 
 [[package]]
@@ -1271,6 +1272,7 @@ name = "aqr-ld"
 version = "0.1.0"
 dependencies = [
  "aqr-blob",
+ "aqr-pe",
  "walrus",
  "wasmparser 0.245.1",
 ]

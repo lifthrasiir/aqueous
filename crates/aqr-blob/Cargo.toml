@@ -6,6 +6,7 @@ description = "Blobs (native libraries digested by aqr-ld): their format, and pl
 publish = false
 
 [dependencies]
+aqr-pe.workspace = true
 aqr-api = { workspace = true, features = ["alloc"], optional = true }
 aqr-formula = { workspace = true, optional = true }
 aqr-archive = { workspace = true, optional = true }

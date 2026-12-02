@@ -51,8 +51,9 @@ more there.
   end and the overlay starts) and `Image` over a mapped image's (import descriptors and thunks by
   RVA). aqr-archive's `locate` (the certificate table), aqr-compress's `extent` (the end of a PE
   file, with the certificate table, NSIS and Inno data on top) and `exe`, aqr-sfx's `pe`, the stub
-  (where the appended archive starts) read through it. What a site adds to the end (a certificate,
-  an installer's data) stays its own.
+  (where the appended archive starts) read through it, and aqr-blob and aqr-ld through
+  `MappedImage`'s import iterators (the stub's `load`, `take_crt`, aqr-ld's `pemerge` and `unwind`).
+  What a site adds to the end (a certificate, an installer's data) stays its own.
 - `aqr-version` — the binaries' version for their build scripts: the tag's (`AQR_VERSION`, set by
   the release workflow) or `git describe`'s, as `env!("AQR_VERSION")` and Windows' `VERSIONINFO`.
 

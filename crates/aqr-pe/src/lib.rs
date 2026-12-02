@@ -6,7 +6,7 @@
 
 mod image;
 
-pub use image::{IMPORT_BY_ORDINAL, IMPORT_DESCRIPTOR_LEN, Image, ImportDescriptor, Imports, Thunks};
+pub use image::{IMPORT_BY_ORDINAL, IMPORT_DESCRIPTOR_LEN, ImportDescriptor, Imports, MappedImage, Thunks};
 
 /// The size of a section header.
 pub const SECTION_HEADER_LEN: usize = 40;
@@ -80,6 +80,11 @@ impl<'a> PeImage<'a> {
     /// The bytes it was made of.
     pub fn data(&self) -> &'a [u8] {
         self.data
+    }
+
+    /// Where the PE signature is (the file header follows it).
+    pub fn pe_offset(&self) -> usize {
+        self.pe
     }
 
     /// Where the optional header is (after the 20 bytes of the file header).

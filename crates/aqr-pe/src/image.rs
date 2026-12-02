@@ -13,14 +13,14 @@ pub const IMPORT_BY_ORDINAL: u64 = 0x8000_0000_0000_0000;
 /// The bytes of an image laid out in memory (RVA `first` at `bytes[0]`), read by RVA. Every
 /// read is checked: an RVA before or past the bytes is an error.
 #[derive(Clone, Copy, Debug)]
-pub struct Image<'a> {
+pub struct MappedImage<'a> {
     pub bytes: &'a [u8],
     pub first: u32,
 }
 
-impl<'a> Image<'a> {
+impl<'a> MappedImage<'a> {
     pub fn new(bytes: &'a [u8], first: u32) -> Self {
-        Image { bytes, first }
+        MappedImage { bytes, first }
     }
 
     /// Where RVA `rva` is in the bytes.
@@ -78,10 +78,10 @@ impl ImportDescriptor {
     }
 }
 
-/// The import descriptors of an image ([`Image::imports`]); ends with the first error.
+/// The import descriptors of an image ([`MappedImage::imports`]); ends with the first error.
 #[derive(Clone, Debug)]
 pub struct Imports<'a> {
-    image: Image<'a>,
+    image: MappedImage<'a>,
     rva: Option<u32>,
 }
 
@@ -119,11 +119,11 @@ impl Iterator for Imports<'_> {
     }
 }
 
-/// The thunks of an import table ([`Image::thunks`]): each is [`IMPORT_BY_ORDINAL`] and an
+/// The thunks of an import table ([`MappedImage::thunks`]): each is [`IMPORT_BY_ORDINAL`] and an
 /// ordinal, or the RVA of a hint and a name (the name from 2 bytes on); ends with the first error.
 #[derive(Clone, Debug)]
 pub struct Thunks<'a> {
-    image: Image<'a>,
+    image: MappedImage<'a>,
     rva: Option<u32>,
 }
 
@@ -150,7 +150,7 @@ mod tests {
 
     use super::*;
 
-    /// Image from RVA 0x1000: descriptors at 0x1000 (two and the end), lookup tables, names.
+    /// An image from RVA 0x1000: descriptors at 0x1000 (two and the end), lookup tables, names.
     fn sample() -> Vec<u8> {
         let mut b = std::vec![0u8; 0x200];
         let put32 = |b: &mut [u8], o: usize, v: u32| b[o..o + 4].copy_from_slice(&v.to_le_bytes());
@@ -173,7 +173,7 @@ mod tests {
     #[test]
     fn walks_descriptors_and_thunks() {
         let b = sample();
-        let im = Image::new(&b, 0x1000);
+        let im = MappedImage::new(&b, 0x1000);
         let ds: Vec<_> = im.imports(0x1000).collect::<Result<_, _>>().unwrap();
         assert_eq!(ds.len(), 2);
         assert_eq!((ds[0].lookup(), ds[1].lookup(), ds[1].offset), (0x1100, 0x1130, 20));
@@ -186,11 +186,11 @@ mod tests {
     #[test]
     fn errors_end_the_walk() {
         let b = sample();
-        let im = Image::new(&b[..0x20], 0x1000);
+        let im = MappedImage::new(&b[..0x20], 0x1000);
         let r: Vec<_> = im.imports(0x1000).collect();
         assert!(r[0].is_ok() && r[1].is_err() && r.len() == 2);
-        assert!(Image::new(&b, 0x1000).imports(0x900).next().unwrap().is_err());
-        assert!(Image::new(&b, 0x1000).thunks(0x1ffc).next().unwrap().is_err());
-        assert_eq!(Image::new(&b[..0x144], 0x1000).cstr(0x1140), Err("an unterminated name"));
+        assert!(MappedImage::new(&b, 0x1000).imports(0x900).next().unwrap().is_err());
+        assert!(MappedImage::new(&b, 0x1000).thunks(0x1ffc).next().unwrap().is_err());
+        assert_eq!(MappedImage::new(&b[..0x144], 0x1000).cstr(0x1140), Err("an unterminated name"));
     }
 }

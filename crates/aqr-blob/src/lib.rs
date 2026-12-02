@@ -7,6 +7,8 @@
 
 use std::fmt;
 
+use aqr_pe::{IMPORT_BY_ORDINAL, IMPORT_DESCRIPTOR_LEN, MappedImage};
+
 pub mod dispatch;
 #[cfg(feature = "runner")]
 pub mod interp;
@@ -77,18 +79,12 @@ pub const MAGIC: &[u8; 4] = b"AQB3";
 /// writable and executable).
 pub const MAGIC_V2: &[u8; 4] = b"AQB2";
 
-/// The size of an import descriptor of a PE image's import directory (the directory ends with
-/// an all-zero one).
-pub const IMPORT_DESCRIPTOR_LEN: usize = 20;
-
-/// The flag of a thunk of the import tables (64-bit images): the import is by ordinal, not by
-/// the RVA of a hint and name.
-pub const IMPORT_BY_ORDINAL: u64 = 0x8000_0000_0000_0000;
-
+#[cfg(test)]
 fn u32_at(b: &[u8], o: usize) -> u32 {
     u32::from_le_bytes(b[o..o + 4].try_into().unwrap())
 }
 
+#[cfg(all(windows, target_arch = "x86_64"))]
 fn u64_at(b: &[u8], o: usize) -> u64 {
     u64::from_le_bytes(b[o..o + 8].try_into().unwrap())
 }
@@ -403,43 +399,33 @@ fn crt_imports(img: &[u8], first: u32, dir_rva: u32) -> Result<Option<CrtImports
     if dir_rva == 0 {
         return Ok(None);
     }
-    let at = |rva: u32| rva.checked_sub(first).map(|x| x as usize).filter(|&x| x < img.len());
-    let cstr = |img: &[u8], rva: u32| -> Result<Vec<u8>> {
-        let s = img.get(at(rva).ok_or("an import name out of the image")?..).unwrap_or_default();
-        let end = s.iter().position(|&c| c == 0).ok_or("unterminated import name")?;
-        Ok(s[..end].to_vec())
-    };
-    let start = at(dir_rva).ok_or("the import directory out of the image")?;
+    let image = MappedImage::new(img, first);
+    let start = image.offset(dir_rva).map_err(|_| "the import directory out of the image")?;
     let (mut slots, mut kept) = (Vec::new(), Vec::new());
-    let mut d = start;
-    while img[d..d + IMPORT_DESCRIPTOR_LEN].iter().any(|&b| b != 0) {
-        let (oft, name, ft) = (u32_at(img, d), u32_at(img, d + 12), u32_at(img, d + 16));
-        let lib = cstr(img, name)?;
-        if !is_crt(&lib) {
-            kept.extend_from_slice(&img[d..d + IMPORT_DESCRIPTOR_LEN]);
-            d += IMPORT_DESCRIPTOR_LEN;
+    // (where the terminating descriptor is)
+    let mut end = start;
+    for d in image.imports(dir_rva) {
+        let d = d?;
+        end = d.offset + IMPORT_DESCRIPTOR_LEN;
+        let lib = image.cstr(d.name)?;
+        if !is_crt(lib) {
+            kept.extend_from_slice(&img[d.offset..end]);
             continue;
         }
-        let lookup = if oft != 0 { oft } else { ft };
-        let lookup = at(lookup).ok_or("an import table out of the image")?;
-        for k in 0.. {
-            let v = u64_at(img, lookup + k * 8);
-            if v == 0 {
-                break;
+        for (k, v) in image.thunks(d.lookup()).enumerate() {
+            let v = v?;
+            if v & IMPORT_BY_ORDINAL != 0 {
+                return Err(format!("{}: an import by ordinal", String::from_utf8_lossy(lib)));
             }
-            let n = match v & IMPORT_BY_ORDINAL {
-                0 => cstr(img, v as u32 + 2)?,
-                _ => return Err(format!("{}: an import by ordinal", String::from_utf8_lossy(&lib))),
-            };
+            let n = image.cstr(v as u32 + 2)?;
             let i = CRT_NAMES.iter().position(|f| f.as_bytes() == n).ok_or_else(|| {
-                let n = String::from_utf8_lossy(&n);
-                format!("{}: {n} is imported, which aqr_blob::CRT_NAMES does not have", String::from_utf8_lossy(&lib))
+                let n = String::from_utf8_lossy(n);
+                format!("{}: {n} is imported, which aqr_blob::CRT_NAMES does not have", String::from_utf8_lossy(lib))
             })?;
-            slots.push((ft + k as u32 * 8, i));
+            slots.push((d.first_thunk + k as u32 * 8, i));
         }
-        d += IMPORT_DESCRIPTOR_LEN;
     }
-    Ok(Some(CrtImports { start, end: d + IMPORT_DESCRIPTOR_LEN, kept, slots }))
+    Ok(Some(CrtImports { start, end: end + IMPORT_DESCRIPTOR_LEN, kept, slots }))
 }
 
 impl Blob {

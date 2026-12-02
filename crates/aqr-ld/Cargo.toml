@@ -7,6 +7,7 @@ publish = false
 
 [dependencies]
 aqr-blob.workspace = true
+aqr-pe.workspace = true
 walrus.workspace = true
 # walrus's version (the workspace's is newer), so that one copy is built.
 wasmparser = "0.245"
