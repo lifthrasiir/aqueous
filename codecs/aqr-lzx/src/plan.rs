@@ -8,7 +8,7 @@
 
 use aqr_api::stack::{Sim, block};
 use aqr_common::arith::ArithDecoder;
-use aqr_lzma::stream::PIECE;
+use aqr_common::arith::PIECE;
 
 use crate::lzx;
 use crate::module::{INDEX_PIECE, cut_lens, variant};

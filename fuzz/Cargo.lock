@@ -737,7 +737,6 @@ dependencies = [
  "aqr-api",
  "aqr-common",
  "aqr-formula",
- "aqr-lzma",
 ]
 
 [[package]]
@@ -836,7 +835,6 @@ dependencies = [
  "aqr-api",
  "aqr-common",
  "aqr-formula",
- "aqr-raw",
  "memchr",
 ]
 

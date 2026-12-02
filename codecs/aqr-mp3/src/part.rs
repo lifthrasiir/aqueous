@@ -18,7 +18,7 @@
 use std::collections::VecDeque;
 
 use aqr_api::stream::{Pull, Put, Reader};
-use aqr_raw::audio::slide::{Slide, Words};
+use aqr_common::slide::{Slide, Words};
 
 use crate::bits::{BitReader, BitWriter, FastWriter};
 use crate::codec::{

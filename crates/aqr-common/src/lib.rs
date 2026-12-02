@@ -7,6 +7,8 @@
 //! - [`rans32`]: rANS with per-file tables stored as quantised logarithms, four interleaved
 //!   32-bit states and byte output, with its LSB-first bit I/O (aqr-png, aqr-psd, aqr-pdf,
 //!   aqr-clip, aqr-raw, aqr-vorbis).
+//! - [`slide`]: streams read in pieces by the part modules, in a window that moves by frames
+//!   (aqr-mp3, aqr-flac, aqr-raw).
 //! - [`msb`]: MSB-first bit I/O of the formats themselves (aqr-mp3, aqr-flac, aqr-bz2, aqr-rar,
 //!   aqr-lha, aqr-fits, aqr-hdf5, aqr-prores, aqr-raw, aqr-pack).
 //! - [`mem`]: the global allocator of the binaries ([`mem::Mapped`]), a counting one, peak and
@@ -70,6 +72,7 @@ pub mod progress;
 pub mod rans32;
 pub mod rans64;
 pub mod rng;
+pub mod slide;
 pub mod streams;
 #[cfg(not(target_family = "wasm"))]
 pub mod text;

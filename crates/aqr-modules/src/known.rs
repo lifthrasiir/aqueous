@@ -282,7 +282,7 @@ pub static KNOWN: &[Known] = &[
     Known {
         name: "flac-recons",
         version: 5,
-        sha512_256: hex("6811a1f00bd137ad3570b6b6e75a220d2aa76520faa50d45581995db9a27d81a"),
+        sha512_256: hex("97352cabbe3ea8cb16174eb879e9c71ba69192d49b58daef2107556aba5b509e"),
         block: include_bytes!("../wasm/flac-recons.block"),
     },
     Known {
@@ -384,7 +384,7 @@ pub static KNOWN: &[Known] = &[
     Known {
         name: "lzma-recons",
         version: 4,
-        sha512_256: hex("ec1927e03ffee38f494ce05f4c6e747fa222e48626b0be24fd0008cf795b5467"),
+        sha512_256: hex("2755147905a136369109575b85c88d77a37e8acc3f19897155fe1b4ec2a48f66"),
         block: include_bytes!("../wasm/lzma-recons.block"),
     },
     Known {
@@ -420,7 +420,7 @@ pub static KNOWN: &[Known] = &[
     Known {
         name: "mp3-recons",
         version: 6,
-        sha512_256: hex("9773de4fceecece31cd2d7b79fd5d19911c30db31d4c9413b34da94f9f3f72f4"),
+        sha512_256: hex("9d75098c08b8b13dbaf57035368ca1ea490d64ccc7ef0d0c2db43865c0a7dd25"),
         block: include_bytes!("../wasm/mp3-recons.block"),
     },
     Known {
@@ -450,7 +450,7 @@ pub static KNOWN: &[Known] = &[
     Known {
         name: "pcm-recons",
         version: 2,
-        sha512_256: hex("d024e870f6c52f58789f041dd3dfc32dba408648f8aaf0b23f8609389b5c59e2"),
+        sha512_256: hex("245545c29f82c3aaf1994045dfb052ff5264d5ed749fc96333b704d5045d55bf"),
         block: include_bytes!("../wasm/pcm-recons.block"),
     },
     Known {

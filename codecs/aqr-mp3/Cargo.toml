@@ -7,14 +7,13 @@ edition = "2024"
 default = ["encode"]
 # The formulas (`formula`) and the built-in model; without it, the code of the module alone
 # (`module`).
-encode = ["dep:aqr-formula", "aqr-common/zstd", "aqr-raw/encode"]
+encode = ["dep:aqr-formula", "aqr-common/zstd"]
 
 [dependencies]
 aqr-api = { workspace = true, features = ["alloc"] }
 aqr-common.workspace = true
 aqr-formula = { workspace = true, optional = true }
 memchr.workspace = true
-aqr-raw.workspace = true
 
 [dev-dependencies]
 aqr-archive.workspace = true

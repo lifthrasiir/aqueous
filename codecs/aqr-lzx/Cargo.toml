@@ -13,7 +13,6 @@ encode = ["dep:aqr-formula"]
 [dependencies]
 aqr-api = { workspace = true, features = ["alloc"] }
 aqr-common.workspace = true
-aqr-lzma.workspace = true
 aqr-formula = { workspace = true, optional = true }
 
 [dev-dependencies]

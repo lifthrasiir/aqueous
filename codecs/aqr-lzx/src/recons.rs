@@ -20,7 +20,7 @@
 
 use aqr_api::stream::{Pull, Put, Reader, Slice};
 use aqr_common::arith::{ArithDecoder, ArithEncoder, Bit};
-use aqr_lzma::stream::{Body, PIECE};
+use aqr_common::arith::{Body, PIECE};
 
 use crate::lzx::{
     self, ALIGNED, ALIGNED_BLOCK, BitW, Block, LEN, MAIN_MAX, MAX_MATCH, MIN_MATCH, PRE, Parse, PreSym, Tok, TreeCode,

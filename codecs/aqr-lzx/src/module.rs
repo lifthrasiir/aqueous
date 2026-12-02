@@ -3,8 +3,8 @@
 
 use aqr_api::Memory;
 use aqr_api::stream::{In, Pull, Put, Reader, Slice, Written};
+use aqr_common::arith::PIECE;
 use aqr_common::varint;
-use aqr_lzma::stream::PIECE;
 
 use crate::lzx::{self, Variant};
 use crate::{Error, Result, corrupt, recons};
