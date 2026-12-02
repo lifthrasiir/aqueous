@@ -287,25 +287,42 @@ impl<'a, 'b> Gen<'a, 'b> {
 /// What `f` evaluates to by the reference evaluator: None where it does not (a slice out of its
 /// stream, an application of another size than it makes, a patch that does not apply).
 pub fn reference(f: &Formula) -> Option<Vec<u8>> {
-    node(f, &f.root)
+    references(f, std::slice::from_ref(&f.root)).0.pop().flatten()
 }
 
 /// Node `n` of `f` evaluated.
 fn node(f: &Formula, n: &Node) -> Option<Vec<u8>> {
-    Reference { f, shared: Default::default() }.node(n)
+    references(f, std::slice::from_ref(n)).0.pop().flatten()
 }
 
-/// What each of `nodes` (of `f`'s leaves) evaluates to by the reference evaluator.
-pub fn references(f: &Formula, nodes: &[Node]) -> Vec<Option<Vec<u8>>> {
-    let r = Reference { f, shared: Default::default() };
-    nodes.iter().map(|n| r.node(n)).collect()
+/// What each of `nodes` (of `f`'s leaves) evaluates to by the reference evaluator, and the bytes
+/// its nodes made as they were evaluated ([`heavy`]).
+pub fn references(f: &Formula, nodes: &[Node]) -> (Vec<Option<Vec<u8>>>, u64) {
+    let r = Reference { f, shared: Default::default(), made: Default::default() };
+    (nodes.iter().map(|n| r.node(n)).collect(), r.made.get())
+}
+
+/// Whether a formula whose nodes made `made` bytes as the reference evaluator evaluated them, of
+/// `outputs` bytes of outputs, may do more formula work than the spec has a decoder take (F57,
+/// 32 times its basis and 64 KiB), so that the encoder may refuse it (F58). Of each node's bytes
+/// the work counts at most 3 times as many (those it makes, as its consumer takes them, and a
+/// Checksum's of an output), its basis at least its outputs; the encoder's own reading, of the
+/// instructions it writes, is aqr-archive's.
+fn heavy(made: u64, outputs: u64) -> bool {
+    made.saturating_mul(3) > outputs.saturating_mul(aqr_archive::WORK_PER_BASIS).saturating_add(aqr_archive::WORK_FREE)
+}
+
+/// Whether `e` is the encoder's refusal of a formula of more work than the spec allows (F58).
+fn over_work(e: &impl std::fmt::Display) -> bool {
+    e.to_string().ends_with("a formula of more work than the spec allows")
 }
 
 /// The reference evaluator of a formula: what each application of several outputs makes, as it
-/// is evaluated (once: they feed one another).
+/// is evaluated (once: they feed one another), and the bytes every node made.
 struct Reference<'f> {
     f: &'f Formula,
     shared: std::cell::RefCell<std::collections::HashMap<usize, Option<Vec<u8>>>>,
+    made: std::cell::Cell<u64>,
 }
 
 impl Reference<'_> {
@@ -326,6 +343,7 @@ impl Reference<'_> {
             _ => None,
         };
         let d = d.filter(|d| d.len() as u64 == s.sizes.iter().sum::<u64>());
+        self.made.set(self.made.get() + d.as_ref().map_or(0, |d| d.len() as u64));
         self.shared.borrow_mut().insert(i, d.clone());
         d
     }
@@ -363,6 +381,7 @@ impl Reference<'_> {
             }
             Node::ModuleBytes(..) | Node::ResourceBytes(_) | Node::Either(_) => return None,
         };
+        self.made.set(self.made.get() + out.len() as u64);
         (out.len() as u64 == n.len()).then_some(out)
     }
 }
@@ -407,7 +426,8 @@ fn as_registered(m: aqr_formula::Module) -> Option<aqr_archive::Wasm> {
 fn file_roundtrip(u: &mut Unstructured, level: Level, summed: bool) {
     let Ok(f) = formula(u) else { return };
     let runner = crate::toys();
-    let want = reference(&f);
+    let (mut want, made) = references(&f, std::slice::from_ref(&f.root));
+    let want = want.pop().flatten();
     let sum = want.as_deref().filter(|_| summed).map(checksum);
     // (its modules written by default, as their bytes, as blocks made beforehand, or by hash)
     let modules = u.int_in_range(0..=3u8).unwrap_or(0);
@@ -420,6 +440,8 @@ fn file_roundtrip(u: &mut Unstructured, level: Level, summed: bool) {
     let enc = encoder();
     let c = match (enc.encode(&f, sum), &want) {
         (Ok(c), _) => c,
+        // (where the spec lets it refuse the formula for its work: F58)
+        (Err(e), Some(w)) if over_work(&e) && heavy(made, w.len() as u64) => return,
         (Err(e), Some(_)) => panic!("a formula that evaluates not archived: {e}\n{f:?}"),
         (Err(_), None) => return,
     };
@@ -502,7 +524,8 @@ fn tree_roundtrip(u: &mut Unstructured, level: Level, summed: bool) {
         for _ in 0..u.int_in_range(1..=2).unwrap_or(1) {
             let Ok((f, outputs)) = batch(u) else { break };
             let all: Vec<Node> = outputs.iter().flatten().cloned().collect();
-            let mut r = references(&f, &all).into_iter();
+            let (r, made) = references(&f, &all);
+            let mut r = r.into_iter();
             let ws: Vec<Vec<Option<Vec<u8>>>> = outputs.iter().map(|o| r.by_ref().take(o.len()).collect()).collect();
             let leaves: Vec<Leaf> = outputs
                 .into_iter()
@@ -513,8 +536,12 @@ fn tree_roundtrip(u: &mut Unstructured, level: Level, summed: bool) {
                 })
                 .collect();
             let evaluates = ws.iter().flatten().all(Option::is_some);
+            // (the leaf of the fewest bytes of outputs: any leaf the encoder refuses for its work)
+            let outputs = ws.iter().map(|w| w.iter().flatten().map(|w| w.len() as u64).sum()).min().unwrap_or(0);
             let mut b = match (w.batch(&enc, &f, &leaves), evaluates) {
                 (Ok(b), _) => b,
+                // (where the spec lets it refuse a leaf for its work: F58)
+                (Err(e), true) if over_work(&e) && heavy(made, outputs) => return,
                 (Err(e), true) => panic!("a batch that evaluates not archived: {e}\n{f:?}\n{leaves:?}"),
                 (Err(_), false) => return,
             };

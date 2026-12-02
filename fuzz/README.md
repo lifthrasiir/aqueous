@@ -45,7 +45,9 @@ what follows. A crate of its own workspace: the main one's builds and tests leav
   path with what is under it, a tombstone removing it): forks by their bytes, link groups by
   the files of each (a segment's own told apart from another's of the same number). Where
   the target's reference evaluator, a recursive walk of its own (not aqr-archive's), gives the
-  outputs, the encoder has to take them and the archive has to give them back. Its seeds are only
+  outputs, the encoder has to take them and the archive has to give them back, but where it
+  refuses a formula for its work (spec, F58) whose nodes made enough bytes, as the evaluator
+  counts them, for 3 times as many to pass the floor of its outputs. Its seeds are only
   bytes to make formulas of. It found `batch` taking an application's outputs spread over
   leaves, whose blocks then did not decode.
 - `unpack`: an archive of another format (its first byte telling which: ZIP, 7z, RAR, ALZ, EGG,
