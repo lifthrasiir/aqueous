@@ -10,6 +10,5 @@ crate-type = ["dylib"]
 
 [dependencies]
 aqr-dll-common = { path = "../common" }
-aqr-dll-lzma = { path = "../lzma" }
 aqr-dll-rt = { path = "../rt" }
 aqr-lzx = { path = "../../../../codecs/aqr-lzx", default-features = false }

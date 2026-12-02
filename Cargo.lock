@@ -774,7 +774,6 @@ name = "aqr-dll-lzx"
 version = "0.1.0"
 dependencies = [
  "aqr-dll-common",
- "aqr-dll-lzma",
  "aqr-dll-rt",
  "aqr-lzx",
 ]
