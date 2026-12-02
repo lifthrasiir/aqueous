@@ -8,7 +8,8 @@ publish = false
 [features]
 default = ["encode"]
 # The encoder's parts: `style`, `times` and `describe` (the modules decode without them).
-encode = []
+encode = ["dep:aqr-common"]
 
 [dependencies]
+aqr-common = { workspace = true, optional = true }
 zmij.workspace = true

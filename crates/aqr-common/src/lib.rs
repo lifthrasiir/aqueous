@@ -33,6 +33,7 @@
 //! - [`streams`]: streams of data and records one after another, and their index.
 //! - [`lz`]: what the LZ parsers share (the length of a match).
 //! - [`bytes`]: byte slices compared (in SIMD in WebAssembly too).
+//! - [`fx`]: a quick hasher of the encoders' tables (native).
 //! - [`fsio`]: files read and written at offsets (native).
 //! - [`text`]: bytes as text (native).
 //! - [`wasm`]: WebAssembly modules split into streams and joined back (aqr-wasm, module blocks).
@@ -55,6 +56,8 @@ pub mod crc32;
 pub mod cursor;
 #[cfg(not(target_family = "wasm"))]
 pub mod fsio;
+#[cfg(not(target_family = "wasm"))]
+pub mod fx;
 pub mod lz;
 pub mod mem;
 #[cfg(not(target_family = "wasm"))]
