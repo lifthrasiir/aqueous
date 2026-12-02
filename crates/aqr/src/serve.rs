@@ -88,7 +88,7 @@ aqr_common::zopt! {
     static CACHE: Opt<Option<u64>> = Opt::value(
         "serve:cache",
         None,
-        "with --serve, the most bytes of the files evaluated kept in memory (by default an eighth of the memory, at most 1 GiB)"
+        "with --ipc, in serving archives, the most bytes of the files evaluated kept in memory (by default an eighth of the memory, at most 1 GiB)"
     );
 }
 

@@ -143,8 +143,6 @@ pub const OPTIONS: &[Opt] = &[
     many(None, Some("stats"), Value::OptionalFile, "tell what stands out; FILE.json or FILE.html"),
     opt(None, Some("json"), Value::None, "list as JSON (with -t)"),
     opt(None, Some("ipc"), Value::None, "be driven by a frontend"),
-    opt(None, Some("session"), Value::None, "as --ipc, told what to do later"),
-    opt(None, Some("serve"), Value::None, "serve a frontend the entries and files of archives"),
     opt(Some('P'), Some("passphrase"), Value::None, "encrypt with a passphrase asked for"),
     opt(None, Some("passphrase-from"), Value::Of(|| of(&["stdin", "fd:", "env:"])), "the passphrase from SOURCE"),
     opt(Some('l'), Some("level"), Value::Of(levels), "the level of compression"),
