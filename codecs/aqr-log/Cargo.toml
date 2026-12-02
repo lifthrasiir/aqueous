@@ -8,7 +8,7 @@ publish = false
 [features]
 default = ["encode"]
 # The formulas (`formula`); without it, the code of the module alone (`module`).
-encode = ["dep:aqr-formula", "dep:zstd", "dep:memchr"]
+encode = ["dep:aqr-formula", "dep:zstd", "dep:memchr", "aqr-num/encode"]
 
 [dependencies]
 aqr-api.workspace = true

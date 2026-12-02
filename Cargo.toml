@@ -204,7 +204,7 @@ aqr-msadpcm = { path = "codecs/aqr-msadpcm", default-features = false }
 aqr-mszip = { path = "codecs/aqr-mszip", default-features = false }
 aqr-native = { path = "crates/aqr-native" }
 aqr-ntfs = { path = "codecs/aqr-ntfs" }
-aqr-num = { path = "crates/aqr-num" }
+aqr-num = { path = "crates/aqr-num", default-features = false }
 aqr-obj = { path = "codecs/aqr-obj", default-features = false }
 aqr-ogg = { path = "codecs/aqr-ogg", default-features = false }
 aqr-ole = { path = "codecs/aqr-ole" }

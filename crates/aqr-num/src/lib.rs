@@ -13,7 +13,12 @@
 //! - [`times`]: the encoder's finding of times in a line or a field.
 //! - [`style`]: the encoder's choice of mode for a group of numbers, and its fallbacks.
 //!
+//! The encoder's parts ([`style`], [`times`], [`describe`]) are behind the feature `encode`, which
+//! the shared library of the modules (`aqr-dll`) leaves out.
+//!
 //! ```
+//! # #[cfg(feature = "encode")]
+//! # {
 //! use aqr_num::style::{Style, choose};
 //! let toks: Vec<(usize, &[u8])> = [&b"0.10000000000000001"[..], b"12.759518999999999", b"-2.470218"]
 //!     .into_iter()
@@ -25,13 +30,16 @@
 //! let mut out = vec![];
 //! aqr_num::put(&mut out, v, s, mode, f);
 //! assert_eq!(out, b"0.10000000000000001");
+//! # }
 //! ```
 
 pub mod dec;
 pub mod fixed;
 pub mod general;
+#[cfg(feature = "encode")]
 pub mod style;
 pub mod time;
+#[cfg(feature = "encode")]
 pub mod times;
 
 pub use dec::{COMMA, GROUP, comma_of, encode, group_of, is_fixed, mode, put, render_of, src_of, valid};
@@ -45,6 +53,7 @@ pub const M_GEN: u8 = dec::mode(dec::R_GEN, dec::SRC_DEC);
 /// A readable form of a descriptor (one `valid` accepts), for analysis: fixed numbers by
 /// their digits after the point ("i" for none, "#" without an integer part, "-" for a
 /// negative zero), others as `[f32:|f64:]render[P][E][-]` ("E" for three-digit exponents).
+#[cfg(feature = "encode")]
 pub fn describe(mode: u8, f: u8) -> String {
     if is_fixed(mode) || render_of(mode) == dec::R_FIXP {
         let mut s = String::from(if comma_of(mode) { "," } else { "" });
@@ -77,6 +86,7 @@ pub fn describe(mode: u8, f: u8) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(feature = "encode")]
     use crate::dec::{SRC_DEC, SRC_F64};
 
     fn xorshift(r: &mut u64) -> u64 {
@@ -249,6 +259,7 @@ mod tests {
     /// comma, the integer part only; a token is coded in a mode with groups where it has them as it
     /// would print them, and a style of groups codes the tokens that are not grouped in the style
     /// without.
+    #[cfg(feature = "encode")]
     #[test]
     fn digit_groups() {
         let mut tmp = vec![];
@@ -333,6 +344,7 @@ mod tests {
         assert_eq!(pick(&["1.5", "2.25", "1234.5"]).mode & GROUP, 0);
     }
 
+    #[cfg(feature = "encode")]
     #[test]
     fn descriptions() {
         assert_eq!(describe(M_FIX, 6 | fixed::F_POINT), "6");

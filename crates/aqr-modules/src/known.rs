@@ -348,7 +348,7 @@ pub static KNOWN: &[Known] = &[
     Known {
         name: "jsonl-recons",
         version: 2,
-        sha512_256: hex("73cb1ea7c02d62ff2feb347fc34f9c940b6c657b4a683ec4959f0e32ea1201fa"),
+        sha512_256: hex("48894be926cf780cb3b39b6dafef4e7a9d2758d8319f1daa55055b801b2d15ad"),
         block: include_bytes!("../wasm/jsonl-recons.block"),
     },
     Known {
@@ -366,7 +366,7 @@ pub static KNOWN: &[Known] = &[
     Known {
         name: "log-recons",
         version: 1,
-        sha512_256: hex("cf29232fbb5c74a621e6232185a6d56da9a13c5f5a62594ac34f06ccbb44b3d8"),
+        sha512_256: hex("b3f48854594d2461127f909ac41485f0124078255c5e99ee711f9c972ea5c995"),
         block: include_bytes!("../wasm/log-recons.block"),
     },
     Known {
@@ -438,7 +438,7 @@ pub static KNOWN: &[Known] = &[
     Known {
         name: "obj-recons",
         version: 1,
-        sha512_256: hex("5da7623a040ac897f21c3addf6c7f6251952f0f9a2064d49f5af71f5da534223"),
+        sha512_256: hex("829385d648ff9db80fa36714520dda1c6e401649de8ad465cb7896b0b874912f"),
         block: include_bytes!("../wasm/obj-recons.block"),
     },
     Known {
@@ -612,7 +612,7 @@ pub static KNOWN: &[Known] = &[
     Known {
         name: "xsv-recons",
         version: 2,
-        sha512_256: hex("642fd21949f1099b55e5f9015df88c1ef0aa7bc2edb08adf6b0e37bdcf2419b4"),
+        sha512_256: hex("7630d1c6552d1cb6639b1a268a73c5318329dea6a1f28290f4ae3f310b4f4438"),
         block: include_bytes!("../wasm/xsv-recons.block"),
     },
     Known {

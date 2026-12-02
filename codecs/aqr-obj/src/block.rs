@@ -19,7 +19,9 @@ use crate::corner::{
     C_N, C_NEG, C_T, CACHE, Corners, Indices, SYM_ESC, SYM_NEW, SYM_X1, SYM_X2, parse_index, put_index,
 };
 use crate::recent::{Entry, NPRED, Recent, WIN, window_pred};
+#[cfg(feature = "encode")]
 pub use crate::style::Styles;
+#[cfg(feature = "encode")]
 pub use crate::style::next_styles;
 use crate::varint::{Rd, put_sv, put_uv};
 use aqr_num::{MAX_SCALE, MIN_SCALE, fixed};
@@ -260,6 +262,7 @@ fn parse_corner(t: &[u8]) -> Option<((i64, i64, i64), u8)> {
 /// of numbers or corners; None if the line does not parse back to itself. The numbers' tokens
 /// go in `toks` (their start in the line and length), each a token that the number prints back
 /// to. Needs no state.
+#[cfg(feature = "encode")]
 #[inline]
 fn parse_line(
     l: &[u8],
@@ -329,6 +332,7 @@ fn parse_line(
     Some((kind, n))
 }
 
+#[cfg(feature = "encode")]
 pub struct Encoder {
     pub st: State,
     styles: Styles,
@@ -350,6 +354,7 @@ pub struct Encoder {
     told: Vec<Told>,
 }
 
+#[cfg(feature = "encode")]
 /// A number [`Encoder::encode`] coded, as the decoder gives it (value, scale, mode, flags), and
 /// the place in the block of the token it prints back to (start, length).
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -362,6 +367,7 @@ pub struct Told {
     f: u8,
 }
 
+#[cfg(feature = "encode")]
 impl Default for Encoder {
     fn default() -> Self {
         Encoder {
@@ -383,6 +389,7 @@ impl Default for Encoder {
 }
 
 /// What a block's encoding changed, to undo it (when verification fails).
+#[cfg(feature = "encode")]
 pub struct Mark {
     st: State,
     ntpl: usize,
@@ -392,6 +399,7 @@ pub struct Mark {
     last_vp: [usize; 3],
 }
 
+#[cfg(feature = "encode")]
 impl Encoder {
     /// The template keys, in id order (for analysis).
     pub fn keys(&self) -> &[Box<[u8]>] {
@@ -865,6 +873,7 @@ impl Deferred {
 /// flags is its token there, which the encoder checked prints back to it; it is not printed
 /// again. Any other number (a zero at a scale of its predecessor, one not told) is printed and
 /// compared.
+#[cfg(feature = "encode")]
 pub struct Check<'a> {
     src: &'a [u8],
     told: &'a [Told],
@@ -875,6 +884,7 @@ pub struct Check<'a> {
     tmp: Vec<u8>,
 }
 
+#[cfg(feature = "encode")]
 impl<'a> Check<'a> {
     pub fn new(src: &'a [u8], told: &'a [Told]) -> Self {
         Check { src, told, pos: 0, next: 0, same: true, tmp: Vec::new() }
@@ -899,6 +909,7 @@ impl<'a> Check<'a> {
     }
 }
 
+#[cfg(feature = "encode")]
 impl Sink for Check<'_> {
     #[inline]
     fn bytes(&mut self, b: &[u8]) {
@@ -1167,6 +1178,7 @@ impl Decoder {
 /// A readable form of a template key, for analysis: fixed numbers by their digits after the
 /// point ("i" for none), `%g` ones as "gP", corners as patterns, separators and tails
 /// escaped.
+#[cfg(feature = "encode")]
 pub fn describe(k: &[u8]) -> String {
     let esc = |b: &[u8]| {
         b.iter()
