@@ -2877,6 +2877,9 @@ fn formula_data_fails() {
     let mut d = vec![0, 0, 1, 1, MODULE_BYTES, 0];
     varint::put(&mut d, 32);
     bad(&d, 1, "a ModuleBytes instruction of a shorthand module block");
+    // (its size cut off: the instruction is read whole before what its block is is looked at)
+    bad(&[0, 0, 1, 1, MODULE_BYTES, 0], 1, "truncated");
+    bad(&[0, 0, 1, 1, MODULE_BYTES, 0, 0x80], 1, "truncated");
     // (the size of the block as stored told wrong)
     let mut d = vec![0, 0, 1, 0, MODULE_BYTES, 0];
     varint::put(&mut d, stored.len() as u64 + 1);
