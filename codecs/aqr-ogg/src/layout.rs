@@ -331,7 +331,7 @@ impl Layout {
     pub fn read(d: &[u8], len: u64) -> Result<Layout> {
         let mut at = 0;
         let get = |at: &mut usize| varint::get(d, at).map_err(|_| corrupt());
-        let byte = |at: &mut usize| {
+        let byte = |at: &mut usize| -> Result<u8> {
             let b = *d.get(*at).ok_or_else(corrupt)?;
             *at += 1;
             Ok(b)

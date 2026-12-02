@@ -12,13 +12,13 @@ pub static KNOWN: &[Known] = &[
     Known {
         name: "arsc-recons",
         version: 1,
-        sha512_256: hex("d30e70b2b308f12e430a924ababf80705d6fe8096fe68c540653078c764bae04"),
+        sha512_256: hex("fdfb529973618b71fbc7de25bb4d474efb2edeeaece752f7723fe57c27f1fa59"),
         block: include_bytes!("../wasm/arsc-recons.block"),
     },
     Known {
         name: "asar-recons",
         version: 1,
-        sha512_256: hex("0a13b647742c1367f1cbdef839aafb99eb8047ada7a64f3a3b8129dff171fc88"),
+        sha512_256: hex("a0e8d84cd228c4a976835ab911df4e456ea6f6a287114f579000d60ee6d1c720"),
         block: include_bytes!("../wasm/asar-recons.block"),
     },
     Known {
@@ -78,7 +78,7 @@ pub static KNOWN: &[Known] = &[
     Known {
         name: "bcj-delta",
         version: 1,
-        sha512_256: hex("2d07cd639eadb1f671367f73a37ef64270dc4e1b324604832ea22cb5194bb9c2"),
+        sha512_256: hex("03edba114f80d37879576ab8191741f1ac276a33d9b23996d0042b946fcc6c2c"),
         block: include_bytes!("../wasm/bcj-delta.block"),
     },
     Known {
@@ -108,13 +108,13 @@ pub static KNOWN: &[Known] = &[
     Known {
         name: "bcj-swap2",
         version: 1,
-        sha512_256: hex("e844d7465f87c75072153637f3af2923608688c6b281ceea6a46684a251bc19c"),
+        sha512_256: hex("eab50f96e9dab422a8c87a1d8fe4b4e20ff074383bcfe90e1211e5fa05ff9ff1"),
         block: include_bytes!("../wasm/bcj-swap2.block"),
     },
     Known {
         name: "bcj-swap4",
         version: 1,
-        sha512_256: hex("333a88f38b91e85050069df2537d7d127cfc531ed2e56c90d24a88b028915df3"),
+        sha512_256: hex("8a7002f3f6f71fa289400cc25cc5be8bb6c560ef1b91694bdf4fcf7eabc1a424"),
         block: include_bytes!("../wasm/bcj-swap4.block"),
     },
     Known {
@@ -126,7 +126,7 @@ pub static KNOWN: &[Known] = &[
     Known {
         name: "bcj2",
         version: 2,
-        sha512_256: hex("4c223c70286d04e9b4c63344706de56a40dd85d3f21bec10cca3ebf49f8f998a"),
+        sha512_256: hex("e364c14f9288585c0ab8eaf846c8576a94d9f9acfe45459461c308918fb60205"),
         block: include_bytes!("../wasm/bcj2.block"),
     },
     Known {
@@ -138,7 +138,7 @@ pub static KNOWN: &[Known] = &[
     Known {
         name: "bundle-recons",
         version: 2,
-        sha512_256: hex("a612432e1dc42f75d662de10faa7e078c18e3ad25c1b4961221d29c9bcf4ec6e"),
+        sha512_256: hex("a02fb0675b09a6d9473c6496c78f0846230f1ed34fb1751065faf4379f217f77"),
         block: include_bytes!("../wasm/bundle-recons.block"),
     },
     Known {
@@ -258,7 +258,7 @@ pub static KNOWN: &[Known] = &[
     Known {
         name: "fasta-recons",
         version: 3,
-        sha512_256: hex("1dcbce07b082d60de0416f1e645a76faa1422b66c3d1b4c1c531938d0d3d1b0d"),
+        sha512_256: hex("2d88768d9e60a0ddc46e324c2832d2912f1719f0d05f12f34988117a990a7449"),
         block: include_bytes!("../wasm/fasta-recons.block"),
     },
     Known {
@@ -306,7 +306,7 @@ pub static KNOWN: &[Known] = &[
     Known {
         name: "git-pack-index-recons",
         version: 2,
-        sha512_256: hex("f9a5a48356f74940cf6b2345083790b1db1258ec823d54866f0b76bce8e2850a"),
+        sha512_256: hex("a5e71de09df29693886fc44d251013032e802ef77787dd05782145cf7094a31a"),
         block: include_bytes!("../wasm/git-pack-index-recons.block"),
     },
     Known {
@@ -564,7 +564,7 @@ pub static KNOWN: &[Known] = &[
     Known {
         name: "sqlite-recons",
         version: 2,
-        sha512_256: hex("666b6fdf69d8cf019aacf5ef06b3afd7da48a5afc0901f81277fb0fe9a9c1d0f"),
+        sha512_256: hex("8fa6a1fc48c4b1b169885258d4e69a2fff9734618ba9e8d5318ae00ed4fbbfc6"),
         block: include_bytes!("../wasm/sqlite-recons.block"),
     },
     Known {
@@ -618,7 +618,7 @@ pub static KNOWN: &[Known] = &[
     Known {
         name: "zip-recons",
         version: 6,
-        sha512_256: hex("cbb02030ae2135cc8c7329ad2e8526a2197ffc5315a8111e743860cdb17574d2"),
+        sha512_256: hex("18f59fbbe15791726b5ea2fb95722256fd1a0cd0bd077da39acecb40a1928385"),
         block: include_bytes!("../wasm/zip-recons.block"),
     },
     Known {

@@ -91,7 +91,7 @@ pub mod wasm;
 pub mod wire;
 pub mod zopt;
 
-/// Malformed input; `.0` says what was wrong. The crates convert it into their own error.
+/// Malformed input; `.0` says what was wrong. The codecs' `Error` is this type (`pub use aqr_common::Corrupt as Error`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Corrupt(pub &'static str);
 
@@ -102,3 +102,19 @@ impl std::fmt::Display for Corrupt {
 }
 
 impl std::error::Error for Corrupt {}
+
+/// The streams' reads failing ([`aqr_api::stream`]): corrupt input, as all of it.
+impl From<aqr_api::stream::Corrupt> for Corrupt {
+    fn from(_: aqr_api::stream::Corrupt) -> Corrupt {
+        Corrupt("corrupt input")
+    }
+}
+
+/// As the error of a task (decoding on WebAssembly): the message is not kept.
+impl wire::Wire for Corrupt {
+    fn put(&self, _: &mut Vec<u8>) {}
+
+    fn get(_: &mut &[u8]) -> Option<Self> {
+        Some(Corrupt("(in a task)"))
+    }
+}

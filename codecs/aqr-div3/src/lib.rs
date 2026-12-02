@@ -28,17 +28,7 @@ pub use frame::{Codec, FrameError, FrameKind};
 pub use aqr_walk::rc::{Coder, Decoder, Encoder, SliceSource, Source};
 
 /// The error of the module and the formula.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Error(pub &'static str);
-
-impl core::fmt::Display for Error {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        f.write_str(self.0)
-    }
-}
-
-#[cfg(feature = "encode")]
-impl std::error::Error for Error {}
+pub use aqr_common::Corrupt as Error;
 
 pub type Result<T> = core::result::Result<T, Error>;
 

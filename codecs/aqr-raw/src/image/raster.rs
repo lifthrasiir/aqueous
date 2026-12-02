@@ -63,8 +63,7 @@ impl Format {
     }
 }
 
-#[derive(Debug)]
-pub struct Error(pub &'static str);
+pub use aqr_common::Corrupt as Error;
 
 /// Probabilities of the tables (as aqr-png's).
 const PROB_BITS: u32 = 12;

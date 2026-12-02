@@ -12,6 +12,7 @@ encode = ["dep:aqr-formula"]
 
 [dependencies]
 aqr-api.workspace = true
+aqr-common.workspace = true
 aqr-formula = { workspace = true, optional = true }
 
 [dev-dependencies]

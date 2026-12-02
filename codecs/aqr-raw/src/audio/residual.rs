@@ -16,14 +16,7 @@ use std::sync::OnceLock;
 #[cfg(feature = "encode")]
 static BUILTIN: &[u8] = include_bytes!("../../model/audio.bin");
 
-#[derive(Debug)]
-pub struct Error(pub &'static str);
-
-impl From<aqr_common::Corrupt> for Error {
-    fn from(e: aqr_common::Corrupt) -> Error {
-        Error(e.0)
-    }
-}
+pub use aqr_common::Corrupt as Error;
 
 /// Identifies the context layout the built-in tables were trained for.
 pub fn layout_id() -> u32 {

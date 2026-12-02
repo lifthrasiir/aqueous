@@ -336,17 +336,10 @@ pub(crate) const N_BYTE_STREAMS: usize = 8;
 pub const STREAM_NAMES: [&str; N_BYTE_STREAMS + 2] =
     ["segs", "junk", "headers", "crc", "tail bits", "raw gr", "gaps", "side", "rans", "raw bits"];
 
-#[derive(Debug)]
-pub struct Error(pub &'static str);
+pub use aqr_common::Corrupt as Error;
 
 /// Sequential reader of a byte stream.
 pub(crate) type Rd<'a> = aqr_common::cursor::Cursor<'a>;
-
-impl From<aqr_common::Corrupt> for Error {
-    fn from(e: aqr_common::Corrupt) -> Error {
-        Error(e.0)
-    }
-}
 
 /// Compressed representation: byte streams, rANS words and raw bits.
 pub struct Coded {

@@ -76,8 +76,7 @@ impl Format {
     }
 }
 
-#[derive(Debug)]
-pub struct Error(pub &'static str);
+pub use aqr_common::Corrupt as Error;
 
 const PROB_BITS: u32 = 12;
 type Tables = rans32::Tables<u8, PROB_BITS>;

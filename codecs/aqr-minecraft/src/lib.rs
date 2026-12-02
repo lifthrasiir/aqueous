@@ -15,28 +15,7 @@ pub mod module;
 pub mod nbt;
 pub mod region;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Error(pub &'static str);
-
-impl core::fmt::Display for Error {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        f.write_str(self.0)
-    }
-}
-
-impl std::error::Error for Error {}
-
-impl From<aqr_common::Corrupt> for Error {
-    fn from(_: aqr_common::Corrupt) -> Self {
-        corrupt()
-    }
-}
-
-impl From<aqr_api::stream::Corrupt> for Error {
-    fn from(_: aqr_api::stream::Corrupt) -> Self {
-        corrupt()
-    }
-}
+pub use aqr_common::Corrupt as Error;
 
 pub type Result<T> = std::result::Result<T, Error>;
 

@@ -1566,12 +1566,12 @@ pub fn split_stream_to(src: &[u8], n: usize, v: Variant, sink: &mut dyn Put) -> 
 /// block at a time ([`caps_of`] for a parse held whole).
 fn stream_caps(src: &[u8], n: usize, v: Variant) -> Result<Caps> {
     let not_read = Error("a stream not read");
-    let mut rd = lzx::StreamReader::new(src, n, v).ok_or(not_read.clone())?;
+    let mut rd = lzx::StreamReader::new(src, n, v).ok_or(not_read)?;
     let (mut toks, mut pads) = (Vec::new(), Vec::new());
     let mut caps = Caps::default();
     while !rd.done() {
         let at = rd.decoded();
-        let b = rd.block(&mut toks, &mut pads).ok_or(not_read.clone())?;
+        let b = rd.block(&mut toks, &mut pads).ok_or(not_read)?;
         caps.block = caps.block.max(rd.decoded() - at);
         if b.kind != UNCOMPRESSED {
             caps.toks = caps.toks.max(b.toks);
