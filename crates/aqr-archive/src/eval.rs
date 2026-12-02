@@ -160,13 +160,11 @@ impl<'p, 'a> Graph<'p, 'a> {
                 }
                 Insn::Apply(ref a) => {
                     let inputs = stack.split_off(stack.len() - a.num_inputs);
-                    let node = g.ops.len();
                     match a.output_sizes[..] {
                         [len] => stack.push(g.push(Op::Apply(Ap::Block(a), inputs, None), len)),
                         _ => {
-                            let fan = g.fan();
-                            g.push(Op::Apply(Ap::Block(a), inputs, Some(fan)), 0);
-                            stack.extend((0..a.output_sizes.len()).map(|out| Val { node, out }));
+                            let n = a.output_sizes.len();
+                            stack.extend(g.push_fan(|fan| Op::Apply(Ap::Block(a), inputs, Some(fan)), n));
                         }
                     }
                 }
@@ -215,9 +213,7 @@ impl<'p, 'a> Graph<'p, 'a> {
                             }
                         }
                         _ => {
-                            let (node, fan) = (g.ops.len(), g.fan());
-                            g.push(Op::Split(x, sizes, fan), 0);
-                            stack.extend((0..sizes.len()).map(|out| Val { node, out }));
+                            stack.extend(g.push_fan(|fan| Op::Split(x, sizes, fan), sizes.len()));
                         }
                     }
                 }
@@ -250,10 +246,12 @@ impl<'p, 'a> Graph<'p, 'a> {
         Val { node: self.ops.len() - 1, out: 0 }
     }
 
-    /// A state for a node of several outputs.
-    fn fan(&mut self) -> usize {
+    /// A node of `n` outputs, `op` of the state it gets for them: its outputs.
+    fn push_fan(&mut self, op: impl FnOnce(usize) -> Op<'p, 'a>, n: usize) -> Vec<Val> {
+        let node = self.ops.len();
         self.fans += 1;
-        self.fans - 1
+        self.push(op(self.fans - 1), 0);
+        (0..n).map(|out| Val { node, out }).collect()
     }
 
     fn len(&self, v: Val) -> u64 {
@@ -1871,26 +1869,14 @@ impl<'f> Graph<'f, 'f> {
             let vals = match (s.split, &s.of) {
                 (_, aqr_formula::Of::Patch { len, .. }) => {
                     let p = g.push(Op::Patch(inputs[0], inputs[1], *len), *len);
-                    let (node, fan) = (g.ops.len(), g.fan());
-                    g.push(Op::Split(p, &s.sizes, fan), 0);
-                    (0..n).map(|out| Val { node, out }).collect()
+                    g.push_fan(|fan| Op::Split(p, &s.sizes, fan), n)
                 }
-                (_, aqr_formula::Of::Node(_)) => {
-                    let (node, fan) = (g.ops.len(), g.fan());
-                    g.push(Op::Split(inputs[0], &s.sizes, fan), 0);
-                    (0..n).map(|out| Val { node, out }).collect()
-                }
+                (_, aqr_formula::Of::Node(_)) => g.push_fan(|fan| Op::Split(inputs[0], &s.sizes, fan), n),
                 (true, aqr_formula::Of::Apply(a)) => {
                     let a = g.push(Op::Apply(Ap::Shared(s), inputs, None), a.len);
-                    let (node, fan) = (g.ops.len(), g.fan());
-                    g.push(Op::Split(a, &s.sizes, fan), 0);
-                    (0..n).map(|out| Val { node, out }).collect()
+                    g.push_fan(|fan| Op::Split(a, &s.sizes, fan), n)
                 }
-                (false, aqr_formula::Of::Apply(_)) => {
-                    let (node, fan) = (g.ops.len(), g.fan());
-                    g.push(Op::Apply(Ap::Shared(s), inputs, Some(fan)), 0);
-                    (0..n).map(|out| Val { node, out }).collect()
-                }
+                (false, aqr_formula::Of::Apply(_)) => g.push_fan(|fan| Op::Apply(Ap::Shared(s), inputs, Some(fan)), n),
             };
             outputs.push(vals);
         }
