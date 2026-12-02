@@ -1,15 +1,17 @@
 """Checks the cases against `aqr -Z interpret`, which prints the archive value of an archive.
 
-    python check.py [CASE.edn...] [--aqr "cargo aqr"] [--work DIR]
+    python check.py [CASE.edn...] [--aqr "cargo aqr"] [--work DIR] [-j N]
 
 Each case is assembled and interpreted: it must fail as `interpreted` says (by the exit code), or
 give the archive value it gives, compared in full (extras, forks and the order of every map; link
 groups up to a renaming), or else as `partial` gives where the case has it. A resource failure
 not expected is told apart (`resource`): any case allows it. An overlay archive given a base is
-skipped: `aqr` takes no base (a standalone archive's base changes nothing).
+skipped: `aqr` takes no base (a standalone archive's base changes nothing). The cases are checked
+`-j` at a time (by default, as many as there are processors), told in their order.
 """
 
 import argparse
+import concurrent.futures
 import difflib
 import glob
 import os
@@ -124,11 +126,23 @@ def compare(want, got, err, stdout, here):
     return "ok", "value"
 
 
+def checked(c, aqr, work):
+    """`check`, a case found wrong an error, as is any other exception (of the tools: told of this
+    case, the others checked all the same)."""
+    try:
+        return check(c, aqr, work)
+    except (assemble.CaseError, edn.EdnError) as e:
+        return "error", str(e)
+    except Exception as e:
+        return "error", f"{type(e).__name__}: {str(e)[:500]}"
+
+
 def main(argv):
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("cases", nargs="*")
     p.add_argument("--aqr", default="cargo aqr")
     p.add_argument("--work")
+    p.add_argument("-j", "--jobs", type=int, default=os.cpu_count() or 1)
     a = p.parse_args(argv)
     sys.stdout.reconfigure(errors="backslashreplace")
     here = os.path.dirname(os.path.abspath(__file__))
@@ -137,13 +151,10 @@ def main(argv):
     os.makedirs(work, exist_ok=True)
     aqr = shlex.split(a.aqr)
     failed = 0
-    for c in cases:
-        try:
-            status, msg = check(c, aqr, work)
-        except (assemble.CaseError, edn.EdnError) as e:
-            status, msg = "error", str(e)
-        failed += status in ("fail", "error")
-        print(f"{status:8} {os.path.basename(c)}: {msg}")
+    with concurrent.futures.ProcessPoolExecutor(max(a.jobs, 1)) as pool:
+        for c, (status, msg) in zip(cases, pool.map(checked, cases, [aqr] * len(cases), [work] * len(cases))):
+            failed += status in ("fail", "error")
+            print(f"{status:8} {os.path.basename(c)}: {msg}", flush=True)
     if not a.work:
         shutil.rmtree(work, ignore_errors=True)
     return 1 if failed else 0

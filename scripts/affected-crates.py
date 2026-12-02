@@ -18,8 +18,9 @@ the packages whose entries changed are affected; of the root's Cargo.toml, the m
 dependency of [workspace.dependencies] that changed (everything where anything else changed).
 
 A file outside every package affects everything unless it is of the paths below that no build
-reads (documents, the manual pages, the site, the spec's figures) or named by some package's
-sources.
+reads (documents, the manual pages, the site, the spec's figures), named by some package's
+sources, or checked against a package's program in CI (the conformance suite, against aqr's: the
+package is then selected alone, as of its tests, and test.yml checks the suite where it is).
 
 Only the standard library: CI runs it with the runner's Python.
 """
@@ -42,6 +43,9 @@ INERT = re.compile(
     )""",
     re.VERBOSE,
 )
+
+# Outside the packages, checked against the program of a package (by name) where it is tested.
+CHECKED = {"conformance/": "aqr"}
 
 # The packages whose tests are never built: aqr-dll's Rust dylibs (std twice in a test harness).
 UNTESTED = re.compile(r"^aqr-dll(-|$)")
@@ -195,6 +199,10 @@ def main():
             if deps is not None:
                 seeds |= {i for i in members for d in by_id[i]["dependencies"] if (d["rename"] or d["name"]) in deps}
                 continue
+        checked = [n for prefix, n in CHECKED.items() if path.startswith(prefix)]
+        if checked:
+            local |= {i for i in members if by_id[i]["name"] in checked}
+            continue
         readers = {r for prefix, rs in named.items() for r in rs if path == prefix or path.startswith(prefix + "/")}
         if not INERT_IN_PACKAGE.search(path):
             seeds |= {i for i, built in readers if built}

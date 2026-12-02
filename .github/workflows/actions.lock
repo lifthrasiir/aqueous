@@ -18,6 +18,7 @@ workflows:
         - 'actions/upload-pages-artifact@v5.0.0'
     '.github/workflows/test.yml':
         - 'actions/checkout@v7.0.1'
+        - 'actions/setup-python@v7.1.0'
         - 'swatinem/rust-cache@v2.9.3'
     '.github/workflows/zizmor.yml':
         - 'actions/checkout@v7.0.1'

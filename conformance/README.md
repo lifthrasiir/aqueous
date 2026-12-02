@@ -40,7 +40,10 @@ archive written field by field in EDN, and the archive value or failure they int
   `cargo aqr`; `--aqr` for another command), which prints the archive value an archive is
   interpreted to in the notation of `case.cddl`: the failure by its exit code, an archive value
   in full (extras, forks, the order of every map; link groups up to a renaming). An overlay
-  archive given a base is skipped.
+  archive given a base is skipped. The cases are checked `-j N` at a time (all processors by
+  default). Python 3.14: under 3.12, `limits-depth-path-cbor` passes the fixed limit of C
+  recursion. CI (`.github/workflows/test.yml`) checks the suite natively and with `-Z wasm`
+  wherever aqr is tested, and a change here selects aqr.
 
 The cases are named by what they test, `fail-*` and `unsupported-*` those of a failure. Where
 nothing of the archive value depends on what is at fault (a block no file refers to, a module block

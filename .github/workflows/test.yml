@@ -10,6 +10,10 @@ name: test
 # scheduled runs, by hand and of a push of no base known (no run of an ancestor passed among the
 # last 100 that did) test the whole workspace (but aqr-dll's dylibs, whose tests do not build).
 # A selection of no tests (aqr-win-install has none) is no failure.
+# Where aqr is tested, the Linux job checks the conformance suite against the aqr its tests built
+# (conformance/tools/check.py), natively and with every module run as WebAssembly (`-Z wasm`): a
+# change to conformance/ selects aqr alone for it. On an M4 (4 jobs), 35 s each; most of it is the
+# encrypted cases' ChaCha20 and scrypt in Python (no package is installed for them).
 # Doctests are not run (5 in the workspace; building them took longer than the tests of most
 # packages).
 #
@@ -67,6 +71,7 @@ jobs:
     outputs:
       args: ${{ steps.select.outputs.args }}
       whole: ${{ steps.select.outputs.whole }}
+      conformance: ${{ steps.select.outputs.conformance }}
       matrix: ${{ steps.select.outputs.matrix }}
     steps:
       - uses: actions/checkout@v7.0.1
@@ -107,6 +112,7 @@ jobs:
           cat selection
           { echo 'args<<EOF'; cat selection; echo EOF; } >> "$GITHUB_OUTPUT"
           if grep -qx -- --workspace selection; then echo "whole=1" >> "$GITHUB_OUTPUT"; fi
+          if grep -qxE -- '--workspace|--package=aqr' selection; then echo "conformance=1" >> "$GITHUB_OUTPUT"; fi
           # The systems, each with its runner and its cargo-nextest (and the SHA-256 of that):
           # macOS only by schedule and by hand, as the tests are run there as the code is written.
           # (Written whole here: a matrix's `include` adds a job of each entry matching no value.)
@@ -180,3 +186,18 @@ jobs:
           args=()
           while IFS= read -r a; do args+=("$a"); done <<< "$ARGS"
           cargo nextest run --profile ci --cargo-profile release-test --locked --no-tests=warn "${args[@]}"
+      # (Python 3.14: 3.12's fixed limit of C recursion fails limits-depth-path-cbor)
+      - if: matrix.os == 'linux' && needs.select.outputs.conformance == '1'
+        uses: actions/setup-python@v7.1.0
+        with:
+          python-version: '3.14'
+      # (aqr's tests built it already)
+      - if: matrix.os == 'linux' && needs.select.outputs.conformance == '1'
+        run: |
+          cargo build --profile release-test --locked -p aqr --bin aqr
+          aqr=$PWD/target/release-test/aqr
+          # (both run, whatever the first gives)
+          status=0
+          python conformance/tools/check.py -j 4 --aqr "$aqr" || status=1
+          python conformance/tools/check.py -j 4 --aqr "$aqr -Z wasm" || status=1
+          exit $status
