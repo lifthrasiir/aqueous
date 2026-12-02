@@ -49,11 +49,11 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 #[cfg(windows)]
+mod com;
+#[cfg(windows)]
 mod dialog;
 #[cfg(windows)]
-#[cfg(windows)]
 mod drop;
-#[cfg(windows)]
 #[cfg(windows)]
 mod gather;
 #[cfg(windows)]

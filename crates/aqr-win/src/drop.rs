@@ -21,9 +21,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::{Sender, channel};
 use std::time::Duration;
 
-use windows_sys::Win32::Foundation::{
-    CLASS_E_NOAGGREGATION, E_FAIL, E_NOINTERFACE, E_NOTIMPL, E_POINTER, S_FALSE, S_OK,
-};
+use windows_sys::Win32::Foundation::{E_FAIL, E_NOINTERFACE, E_NOTIMPL, E_POINTER, S_FALSE, S_OK};
 use windows_sys::Win32::System::Com::{
     CLSCTX_LOCAL_SERVER, COINIT_MULTITHREADED, CoInitializeEx, CoRegisterClassObject, CoRevokeClassObject,
     CoUninitialize, FORMATETC, REGCLS_SINGLEUSE, TYMED_HGLOBAL,
@@ -31,6 +29,8 @@ use windows_sys::Win32::System::Com::{
 use windows_sys::Win32::System::Ole::{CF_HDROP, DROPEFFECT_COPY, DROPEFFECT_NONE};
 use windows_sys::Win32::UI::Shell::DragQueryFileW;
 use windows_sys::core::{GUID, HRESULT};
+
+use crate::com::{Factory, IID_IUNKNOWN, same};
 
 /// The verbs taking many paths, each a class of its own (aqr-ipc's, which the shell extension's
 /// menu drops on too).
@@ -80,14 +80,12 @@ fn serve(clsid: GUID, tx: Sender<Paths>) {
     }
     let (dropped, drops) = channel();
     *SINK.lock().unwrap() = Some(dropped);
-    let factory =
-        Box::into_raw(Box::new(Object { vtbl: &FACTORY_VTBL as *const _ as *const c_void, refs: AtomicU32::new(1) }));
+    let factory = Factory::leaked(make, |_| {});
     let mut cookie = 0;
     // SAFETY: a CLSID and a class object of a static vtable, alive until revoked (never freed:
     // a few bytes, once a process)
-    let hr = unsafe {
-        CoRegisterClassObject(&clsid, factory as *mut c_void, CLSCTX_LOCAL_SERVER, REGCLS_SINGLEUSE as u32, &mut cookie)
-    };
+    let hr =
+        unsafe { CoRegisterClassObject(&clsid, factory, CLSCTX_LOCAL_SERVER, REGCLS_SINGLEUSE as u32, &mut cookie) };
     if hr < 0 {
         let _ = tx.send(Err(format!("CoRegisterClassObject: {hr:#010x}")));
         return;
@@ -107,15 +105,6 @@ fn serve(clsid: GUID, tx: Sender<Paths>) {
 /// Where the drop sends its paths, to the thread serving the class.
 static SINK: Mutex<Option<Sender<Paths>>> = Mutex::new(None);
 
-/// A COM object of no state but its references: the class factory, or the drop target (with
-/// `IPersistFile` beside it, the same object through a second vtable, as Explorer may load it
-/// with the item first).
-#[repr(C)]
-struct Object {
-    vtbl: *const c_void,
-    refs: AtomicU32,
-}
-
 /// The drop target: its `IDropTarget` and `IPersistFile` vtables.
 #[repr(C)]
 struct Target {
@@ -124,76 +113,16 @@ struct Target {
     refs: AtomicU32,
 }
 
-const IID_IUNKNOWN: GUID = GUID::from_u128(0x00000000_0000_0000_c000_000000000046);
-const IID_ICLASSFACTORY: GUID = GUID::from_u128(0x00000001_0000_0000_c000_000000000046);
 const IID_IDROPTARGET: GUID = GUID::from_u128(0x00000122_0000_0000_c000_000000000046);
 const IID_IPERSIST: GUID = GUID::from_u128(0x0000010c_0000_0000_c000_000000000046);
 const IID_IPERSISTFILE: GUID = GUID::from_u128(0x0000010b_0000_0000_c000_000000000046);
 
-fn same(a: &GUID, b: &GUID) -> bool {
-    a.data1 == b.data1 && a.data2 == b.data2 && a.data3 == b.data3 && a.data4 == b.data4
-}
-
-#[repr(C)]
-struct FactoryVtbl {
-    query_interface: unsafe extern "system" fn(*mut Object, *const GUID, *mut *mut c_void) -> HRESULT,
-    add_ref: unsafe extern "system" fn(*mut Object) -> u32,
-    release: unsafe extern "system" fn(*mut Object) -> u32,
-    create_instance: unsafe extern "system" fn(*mut Object, *mut c_void, *const GUID, *mut *mut c_void) -> HRESULT,
-    lock_server: unsafe extern "system" fn(*mut Object, i32) -> HRESULT,
-}
-
-static FACTORY_VTBL: FactoryVtbl = FactoryVtbl {
-    query_interface: factory_qi,
-    add_ref: factory_add_ref,
-    release: factory_release,
-    create_instance,
-    lock_server,
-};
-
-unsafe extern "system" fn factory_qi(this: *mut Object, iid: *const GUID, out: *mut *mut c_void) -> HRESULT {
-    if out.is_null() {
-        return E_POINTER;
-    }
+/// An object of the class (its class object's [`Factory`]): a drop target (with `IPersistFile`
+/// beside it, the same object through a second vtable, as Explorer may load it with the item
+/// first), boxed, freed by its last Release.
+unsafe fn make(iid: *const GUID, out: *mut *mut c_void) -> HRESULT {
     // SAFETY: COM's pointers, valid for the call
     unsafe {
-        if same(&*iid, &IID_IUNKNOWN) || same(&*iid, &IID_ICLASSFACTORY) {
-            factory_add_ref(this);
-            *out = this as *mut c_void;
-            S_OK
-        } else {
-            *out = std::ptr::null_mut();
-            E_NOINTERFACE
-        }
-    }
-}
-
-unsafe extern "system" fn factory_add_ref(this: *mut Object) -> u32 {
-    // SAFETY: a live object
-    unsafe { (*this).refs.fetch_add(1, Ordering::AcqRel) + 1 }
-}
-
-unsafe extern "system" fn factory_release(this: *mut Object) -> u32 {
-    // (never freed: the one of the process, its last reference COM's own as it is revoked)
-    // SAFETY: a live object
-    unsafe { (*this).refs.fetch_sub(1, Ordering::AcqRel).saturating_sub(1) }
-}
-
-unsafe extern "system" fn create_instance(
-    _this: *mut Object,
-    outer: *mut c_void,
-    iid: *const GUID,
-    out: *mut *mut c_void,
-) -> HRESULT {
-    if out.is_null() {
-        return E_POINTER;
-    }
-    // SAFETY: COM's pointers, valid for the call; the target boxed, freed by its last Release
-    unsafe {
-        *out = std::ptr::null_mut();
-        if !outer.is_null() {
-            return CLASS_E_NOAGGREGATION;
-        }
         let t = Box::into_raw(Box::new(Target {
             drop: &DROP_VTBL as *const _ as *const c_void,
             persist: &PERSIST_VTBL as *const _ as *const c_void,
@@ -203,10 +132,6 @@ unsafe extern "system" fn create_instance(
         target_release(t);
         hr
     }
-}
-
-unsafe extern "system" fn lock_server(_this: *mut Object, _lock: i32) -> HRESULT {
-    S_OK
 }
 
 #[repr(C)]
@@ -326,7 +251,7 @@ unsafe extern "system" fn target_add_ref(this: *mut Target) -> u32 {
 }
 
 unsafe extern "system" fn target_release(this: *mut Target) -> u32 {
-    // SAFETY: a live target, boxed by create_instance, freed with its last reference
+    // SAFETY: a live target, boxed by `make`, freed with its last reference
     unsafe {
         let n = (*this).refs.fetch_sub(1, Ordering::AcqRel) - 1;
         if n == 0 {
@@ -421,4 +346,35 @@ unsafe fn hdrop(data: *mut c_void) -> Paths {
         ReleaseStgMedium(&mut m);
     }
     Ok(paths)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The class's objects as COM has them made: of either interface, the same object, freed
+    /// with its last reference (the two vtables' Release alike); no other interface.
+    #[test]
+    fn targets() {
+        let mut o: *mut c_void = std::ptr::null_mut();
+        // SAFETY: the objects made here, through their vtables, each reference released once
+        unsafe {
+            assert_eq!(make(&IID_IDROPTARGET, &mut o), S_OK);
+            let t = o as *mut Target;
+            assert_eq!((*t).refs.load(Ordering::Acquire), 1);
+            let mut p: *mut c_void = std::ptr::null_mut();
+            assert_eq!(target_qi(t, &IID_IPERSISTFILE, &mut p), S_OK);
+            assert_eq!(of_persist(p), t);
+            let mut u: *mut c_void = std::ptr::null_mut();
+            assert_eq!(persist_qi(p, &IID_IUNKNOWN, &mut u), S_OK);
+            assert_eq!(u, o);
+            assert_eq!((*t).refs.load(Ordering::Acquire), 3);
+            let mut none: *mut c_void = std::ptr::null_mut();
+            assert_eq!(target_qi(t, &crate::com::IID_ICLASSFACTORY, &mut none), E_NOINTERFACE);
+            assert_eq!(persist_release(p), 2);
+            assert_eq!(target_release(t), 1);
+            assert_eq!(target_release(t), 0);
+            assert_eq!(make(&crate::com::IID_ICLASSFACTORY, &mut o), E_NOINTERFACE);
+        }
+    }
 }

@@ -41,12 +41,12 @@ use std::time::{Duration, Instant};
 
 use aqr_ipc::serve::{CHUNK, Error, Served};
 use serde_json::{Value, json};
-use windows_sys::Win32::Foundation::{
-    CLASS_E_NOAGGREGATION, DISP_E_EXCEPTION, DISP_E_MEMBERNOTFOUND, DISP_E_TYPEMISMATCH, DISP_E_UNKNOWNNAME, E_FAIL,
-    E_NOINTERFACE, E_NOTIMPL, E_OUTOFMEMORY, E_POINTER, FILETIME, S_FALSE, S_OK, STG_E_ACCESSDENIED,
-    STG_E_INVALIDFUNCTION, STG_E_READFAULT, SysAllocStringLen, SysStringLen,
-};
 use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, HWND, WAIT_OBJECT_0};
+use windows_sys::Win32::Foundation::{
+    DISP_E_EXCEPTION, DISP_E_MEMBERNOTFOUND, DISP_E_TYPEMISMATCH, DISP_E_UNKNOWNNAME, E_FAIL, E_NOINTERFACE, E_NOTIMPL,
+    E_OUTOFMEMORY, E_POINTER, FILETIME, S_FALSE, S_OK, STG_E_ACCESSDENIED, STG_E_INVALIDFUNCTION, STG_E_READFAULT,
+    SysAllocStringLen, SysStringLen,
+};
 use windows_sys::Win32::System::Com::{
     CLSCTX_LOCAL_SERVER, CLSIDFromString, COINIT_MULTITHREADED, CoInitializeEx, CoRegisterClassObject,
     CoRevokeClassObject, CoTaskMemAlloc, REGCLS_MULTIPLEUSE,
@@ -55,6 +55,8 @@ use windows_sys::Win32::System::Threading::{
     CreateEventW, EVENT_MODIFY_STATE, OpenEventW, SetEvent, WaitForSingleObject,
 };
 use windows_sys::core::{GUID, HRESULT};
+
+use crate::com::{Factory, IID_IUNKNOWN, same};
 
 /// The class of the server.
 pub const CLSID: GUID = GUID::from_u128(aqr_ipc::shell::clsid::SERVER);
@@ -143,18 +145,11 @@ pub fn serve(args: &[std::ffi::OsString]) -> std::process::ExitCode {
     *IDLE_SINCE.lock().unwrap() = Some(Instant::now());
     // (what was opened before, of a day ago: let go of)
     sweep(Some(Duration::from_secs(24 * 3600)));
-    let factory = Box::into_raw(Box::new(Factory { vtbl: &FACTORY_VTBL, refs: AtomicU32::new(1) }));
+    let factory = Factory::leaked(make, lock);
     let mut cookie = 0;
     // SAFETY: a class object of a static vtable, alive until the process ends
-    let hr = unsafe {
-        CoRegisterClassObject(
-            &clsid,
-            factory as *mut c_void,
-            CLSCTX_LOCAL_SERVER,
-            REGCLS_MULTIPLEUSE as u32,
-            &mut cookie,
-        )
-    };
+    let hr =
+        unsafe { CoRegisterClassObject(&clsid, factory, CLSCTX_LOCAL_SERVER, REGCLS_MULTIPLEUSE as u32, &mut cookie) };
     if hr < 0 {
         return std::process::ExitCode::FAILURE;
     }
@@ -516,83 +511,14 @@ impl Drop for Archive {
 
 // ---- COM: the class object, the late-bound objects, the streams ----
 
-const IID_IUNKNOWN: GUID = GUID::from_u128(0x00000000_0000_0000_c000_000000000046);
-const IID_ICLASSFACTORY: GUID = GUID::from_u128(0x00000001_0000_0000_c000_000000000046);
 const IID_IDISPATCH: GUID = GUID::from_u128(0x00020400_0000_0000_c000_000000000046);
 const IID_ISEQUENTIALSTREAM: GUID = GUID::from_u128(0x0c733a30_2a1c_11ce_ade5_00aa0044773d);
 const IID_ISTREAM: GUID = GUID::from_u128(0x0000000c_0000_0000_c000_000000000046);
 
-fn same(a: &GUID, b: &GUID) -> bool {
-    a.data1 == b.data1 && a.data2 == b.data2 && a.data3 == b.data3 && a.data4 == b.data4
-}
-
-/// The class object.
-#[repr(C)]
-struct Factory {
-    vtbl: &'static FactoryVtbl,
-    refs: AtomicU32,
-}
-
-#[repr(C)]
-struct FactoryVtbl {
-    query_interface: unsafe extern "system" fn(*mut Factory, *const GUID, *mut *mut c_void) -> HRESULT,
-    add_ref: unsafe extern "system" fn(*mut Factory) -> u32,
-    release: unsafe extern "system" fn(*mut Factory) -> u32,
-    create_instance: unsafe extern "system" fn(*mut Factory, *mut c_void, *const GUID, *mut *mut c_void) -> HRESULT,
-    lock_server: unsafe extern "system" fn(*mut Factory, i32) -> HRESULT,
-}
-
-static FACTORY_VTBL: FactoryVtbl = FactoryVtbl {
-    query_interface: factory_qi,
-    add_ref: factory_add_ref,
-    release: factory_release,
-    create_instance,
-    lock_server,
-};
-
-unsafe extern "system" fn factory_qi(this: *mut Factory, iid: *const GUID, out: *mut *mut c_void) -> HRESULT {
-    if out.is_null() || iid.is_null() {
-        return E_POINTER;
-    }
+/// An object of the class (its class object's [`Factory`]): a late-bound server.
+unsafe fn make(iid: *const GUID, out: *mut *mut c_void) -> HRESULT {
     // SAFETY: COM's pointers, valid for the call
     unsafe {
-        if same(&*iid, &IID_IUNKNOWN) || same(&*iid, &IID_ICLASSFACTORY) {
-            factory_add_ref(this);
-            *out = this as *mut c_void;
-            S_OK
-        } else {
-            *out = std::ptr::null_mut();
-            E_NOINTERFACE
-        }
-    }
-}
-
-unsafe extern "system" fn factory_add_ref(this: *mut Factory) -> u32 {
-    // SAFETY: the class object, alive as long as the process
-    unsafe { (*this).refs.fetch_add(1, Ordering::AcqRel) + 1 }
-}
-
-unsafe extern "system" fn factory_release(this: *mut Factory) -> u32 {
-    // (never freed: the one of the process)
-    // SAFETY: the class object, alive as long as the process
-    unsafe { (*this).refs.fetch_sub(1, Ordering::AcqRel).saturating_sub(1) }
-}
-
-unsafe extern "system" fn create_instance(
-    _: *mut Factory,
-    outer: *mut c_void,
-    iid: *const GUID,
-    out: *mut *mut c_void,
-) -> HRESULT {
-    if out.is_null() {
-        return E_POINTER;
-    }
-    // SAFETY: COM's pointers, valid for the call
-    unsafe {
-        *out = std::ptr::null_mut();
-        if !outer.is_null() {
-            return CLASS_E_NOAGGREGATION;
-        }
         let d = Dispatch::new(Kind::Server);
         let hr = dispatch_qi(d, iid, out);
         dispatch_release(d);
@@ -600,12 +526,9 @@ unsafe extern "system" fn create_instance(
     }
 }
 
-unsafe extern "system" fn lock_server(_: *mut Factory, lock: i32) -> HRESULT {
-    match lock {
-        0 => object_gone(),
-        _ => object_made(),
-    }
-    S_OK
+/// The server locked (`LockServer`): kept as long as an object would keep it.
+fn lock(locked: bool) {
+    if locked { object_made() } else { object_gone() }
 }
 
 /// `VARIANT`, of the kinds taken and given here (windows-sys's wants more features).
