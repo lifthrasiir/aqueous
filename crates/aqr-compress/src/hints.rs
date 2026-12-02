@@ -446,3 +446,150 @@ pub(crate) fn settle(f: &mut Formula) {
         }
     }
 }
+
+/// The layout of `d`, data of no header, that hint `h` tells: `aqr-dtype=TYPE`, all of it a tensor
+/// of TYPE (the bytes after the last whole element as they are), or `aqr-layout=FILE`, the tensors
+/// FILE tells ([`layout`]). None where the hint tells neither, or what it tells does not hold
+/// (told of).
+pub(crate) fn told_tensors(d: &[u8], h: &Hint) -> Option<aqr_tensors::tensors::Tensors> {
+    let coded = match (h.param("layout"), h.param("dtype")) {
+        (Some(file), _) => {
+            let p = h.file(file);
+            let text = std::fs::read_to_string(&p).map_err(|e| format!("{}: {e}", p.display()));
+            match text.and_then(|t| layout(&t, h.param("dtype"))) {
+                Ok(c) => c,
+                Err(e) => {
+                    h.bad_param("layout", &e);
+                    return None;
+                }
+            }
+        }
+        (None, Some(t)) => match dtype(t) {
+            Some(data) => vec![(0, data.with_count(d.len() as u64 / data.with_count(1).len()), 0, 0)],
+            None => {
+                h.bad_param("dtype", "not a type of tensors");
+                return None;
+            }
+        },
+        (None, None) => {
+            h.hints.warn(format!("{}: aqr-format=tensors: no aqr-dtype nor aqr-layout", h.path()));
+            return None;
+        }
+    };
+    Some(aqr_tensors::tensors::headerless(d, coded))
+}
+
+/// aqr-raw's formula of `d`, PCM samples of no header as the hint of its attributes tells
+/// (`aqr-format=raw`, [`crate::hints`]): `aqr-bits` (8, 16, 24 or 32; 16 by default),
+/// `aqr-channels` (2 by default), `aqr-endian` (`le`, the default, or `be`) and `aqr-sign`
+/// (`signed`, the default but of 8 bits, or `unsigned`); the bytes after the last whole frame as
+/// they are. None where a value is not one of those, or the samples are not coded.
+pub(crate) fn pcm_told(d: &[u8], _: Kind, opt: &Options, _: u32, cx: &Cx) -> Option<Formula> {
+    let h = within(d, cx)?;
+    let bad = |p: &str, why: &str| {
+        h.bad_param(p, why);
+        None
+    };
+    let bytes = match h.param("bits").unwrap_or("16") {
+        "8" => 1,
+        "16" => 2,
+        "24" => 3,
+        "32" => 4,
+        _ => return bad("bits", "not 8, 16, 24 or 32"),
+    };
+    let Some(channels) = h.param("channels").unwrap_or("2").parse::<usize>().ok() else {
+        return bad("channels", "not a count");
+    };
+    let big_endian = match h.param("endian").unwrap_or("le") {
+        "le" => false,
+        "be" => true,
+        _ => return bad("endian", "not le or be"),
+    };
+    let unsigned = match h.param("sign") {
+        None => bytes == 1,
+        Some("signed") => false,
+        Some("unsigned") => true,
+        Some(_) => return bad("sign", "not signed or unsigned"),
+    };
+    let fmt = aqr_raw::audio::pcm::Format { channels, bytes, big_endian, unsigned };
+    if !fmt.valid() {
+        return bad("channels", "not a count of channels aqr-raw takes");
+    }
+    aqr_raw::formula::encode_samples(d, aqr_raw::container::Layout::Pcm(fmt), opt.threads)
+}
+
+/// The type of tensors of `aqr-dtype`'s name `name` (lowercase): of floats (`bf16`, `f16`,
+/// `f32`, `f64`, `e4m3`, `e5m2`) or of integers (`i8` to `u64`, lanes of bytes), of one element.
+fn dtype(name: &str) -> Option<aqr_tensors::tensors::Data> {
+    use aqr_tensors::layout::Float;
+    use aqr_tensors::tensors::Data;
+    Some(match name {
+        "bf16" => Data::Float(Float::Bf16, 1),
+        "f16" => Data::Float(Float::F16, 1),
+        "f32" => Data::Float(Float::F32, 1),
+        "f64" => Data::Float(Float::F64, 1),
+        "e4m3" => Data::Float(Float::E4m3, 1),
+        "e5m2" => Data::Float(Float::E5m2, 1),
+        "i8" | "u8" => Data::Lanes(1, 1),
+        "i16" | "u16" => Data::Lanes(2, 1),
+        "i32" | "u32" => Data::Lanes(4, 1),
+        "i64" | "u64" => Data::Lanes(8, 1),
+        _ => return None,
+    })
+}
+
+/// The tensors of a layout (`aqr-layout`'s file, TOML): `[[tensor]]` each, of `shape` (its
+/// dimensions, outermost first) or `count` (its elements), `dtype` (else the file's `dtype`, else
+/// `default`, as [`dtype`] names them) and `offset` (in bytes; else where the one before ends);
+/// anything else (`name`) left. Each as [`aqr_tensors::tensors::headerless`] takes them: its place,
+/// what it is, the elements of its rows (its last dimension) and its first dimension.
+pub(crate) fn layout(
+    text: &str,
+    default: Option<&str>,
+) -> Result<Vec<(u64, aqr_tensors::tensors::Data, u64, u64)>, String> {
+    let t: toml::Table = text.parse().map_err(|e: toml::de::Error| e.message().to_owned())?;
+    let int = |v: &toml::Value, what: &str| {
+        v.as_integer().and_then(|n| u64::try_from(n).ok()).ok_or(format!("{what}: not a count"))
+    };
+    let top = match t.get("dtype") {
+        Some(v) => Some(v.as_str().ok_or("dtype: not a name")?),
+        None => default,
+    };
+    let tensors = match t.get("tensor") {
+        Some(toml::Value::Array(a)) => a,
+        _ => return Err("no [[tensor]]".into()),
+    };
+    let mut out = Vec::with_capacity(tensors.len());
+    let mut at = 0u64;
+    for (i, e) in tensors.iter().enumerate() {
+        let e = e.as_table().ok_or(format!("tensor {i}: not a table"))?;
+        let name = match e.get("dtype") {
+            Some(v) => v.as_str().ok_or(format!("tensor {i}: dtype: not a name"))?,
+            None => top.ok_or(format!("tensor {i}: no dtype"))?,
+        };
+        let data = dtype(name).ok_or(format!("tensor {i}: dtype {name}: not a type of tensors"))?;
+        let shape: Vec<u64> = match e.get("shape") {
+            Some(toml::Value::Array(s)) => {
+                s.iter().map(|v| int(v, &format!("tensor {i}: shape"))).collect::<Result<_, _>>()?
+            }
+            Some(_) => return Err(format!("tensor {i}: shape: not a list")),
+            None => Vec::new(),
+        };
+        let count = match (e.get("count"), &shape[..]) {
+            (Some(v), _) => int(v, &format!("tensor {i}: count"))?,
+            (None, []) => return Err(format!("tensor {i}: no shape nor count")),
+            (None, s) => {
+                s.iter().try_fold(1u64, |n, &d| n.checked_mul(d)).ok_or(format!("tensor {i}: shape: too large"))?
+            }
+        };
+        let start = match e.get("offset") {
+            Some(v) => int(v, &format!("tensor {i}: offset"))?,
+            None => at,
+        };
+        let data = data.with_count(count);
+        at = start.checked_add(data.len()).ok_or(format!("tensor {i}: too large"))?;
+        let row = if shape.len() >= 2 { *shape.last().unwrap() } else { 0 };
+        out.push((start, data, row, shape.first().copied().filter(|_| shape.len() >= 2).unwrap_or(0)));
+    }
+    Ok(out)
+}

@@ -167,6 +167,7 @@ mod zip;
 mod zst;
 
 use context::*;
+use hints::{pcm_told, told_tensors};
 use made::*;
 pub use options::*;
 pub use output::*;

@@ -2693,7 +2693,7 @@ fn tensor_layouts() {
     use aqr_tensors::tensors::Data;
     let text = "dtype = \"f16\"\n[[tensor]]\nname = \"a\"\nshape = [4, 8]\n\
                 [[tensor]]\noffset = 100\ndtype = \"f32\"\ncount = 10\n[[tensor]]\nshape = [3]\n";
-    let l = crate::layout(text, None).unwrap();
+    let l = crate::hints::layout(text, None).unwrap();
     assert_eq!(
         l,
         [
@@ -2702,7 +2702,10 @@ fn tensor_layouts() {
             (140, Data::Float(Float::F16, 3), 0, 0)
         ]
     );
-    assert_eq!(crate::layout("[[tensor]]\nshape = [2]\n", Some("bf16")).unwrap()[0].1, Data::Float(Float::Bf16, 2));
+    assert_eq!(
+        crate::hints::layout("[[tensor]]\nshape = [2]\n", Some("bf16")).unwrap()[0].1,
+        Data::Float(Float::Bf16, 2)
+    );
     for (bad, why) in [
         ("[[tensor]]\nshape = [2]\n", "tensor 0: no dtype"),
         ("dtype = \"f16\"\n[[tensor]]\nname = \"x\"\n", "tensor 0: no shape nor count"),
@@ -2710,7 +2713,7 @@ fn tensor_layouts() {
         ("dtype = \"f16\"\n", "no [[tensor]]"),
         ("dtype = \"f16\"\n[[tensor]]\nshape = [-2]\n", "tensor 0: shape: not a count"),
     ] {
-        assert_eq!(crate::layout(bad, None).unwrap_err(), why);
+        assert_eq!(crate::hints::layout(bad, None).unwrap_err(), why);
     }
 }
 
