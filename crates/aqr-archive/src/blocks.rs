@@ -89,17 +89,7 @@ pub(crate) fn formula_block(out: &mut impl Out, num_outputs: u64, data: &[u8]) {
 pub(crate) fn block_of(out: &mut impl Out, ty: u64, parts: &[&[u8]]) {
     let start = out.len();
     let len: usize = parts.iter().map(|p| p.len()).sum();
-    // (the callers keep the blocks of the kinds S80 bounds within it)
-    assert!(
-        matches!(ty, 0x00..=0x03 | 0x20..=0x37) || len as u64 <= crate::parse::DATA_MAX,
-        "a block of type {ty:#x} of {len} bytes of data, more than the spec allows (S80)"
-    );
-    let ss = match len as u64 {
-        0..0x100 if ty != DICTIONARY_RAW && ty != MODULE => 0,
-        0..0x1_0000 => 1,
-        0x1_0000..0x1_0000_0000 => 2,
-        _ => 3,
-    };
+    let ss = size_class(ty, len);
     let mut head = Vec::with_capacity(16);
     varint::put(&mut head, ty + ss);
     head.extend_from_slice(&(len as u64).to_le_bytes()[..1 << ss]);
@@ -108,6 +98,29 @@ pub(crate) fn block_of(out: &mut impl Out, ty: u64, parts: &[&[u8]]) {
     if (out.len() - start) % 2 == 1 {
         out.put(&[0]);
     }
+}
+
+/// The size class (the width of the size field is `1 << class`) of a block of `ty` and `len`
+/// bytes of data, as [`block_of`] writes it.
+fn size_class(ty: u64, len: usize) -> u64 {
+    // (the callers keep the blocks of the kinds S80 bounds within it)
+    assert!(
+        matches!(ty, 0x00..=0x03 | 0x20..=0x37) || len as u64 <= crate::parse::DATA_MAX,
+        "a block of type {ty:#x} of {len} bytes of data, more than the spec allows (S80)"
+    );
+    match len as u64 {
+        0..0x100 if ty != DICTIONARY_RAW && ty != MODULE => 0,
+        0..0x1_0000 => 1,
+        0x1_0000..0x1_0000_0000 => 2,
+        _ => 3,
+    }
+}
+
+/// The bytes [`block_of`] writes for a block of `ty` and `len` bytes of data: head, data, padding.
+pub(crate) fn block_len(ty: u64, len: usize) -> usize {
+    let ss = size_class(ty, len);
+    let n = varint::len(ty + ss) + (1 << ss) + len;
+    n + n % 2
 }
 
 /// Appends a dictionary block of `data` (with entropy tables), compressed.

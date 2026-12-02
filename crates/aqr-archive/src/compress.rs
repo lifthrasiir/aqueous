@@ -241,18 +241,11 @@ aqr_common::zopt! {
 /// [`archived_raw`] of `d` compressed to `c` bytes ([`compressed_len`]) if given, the compressed
 /// bytes not at hand.
 pub(crate) fn archived_raw_len(d: &[u8], c: Option<usize>) -> usize {
-    static ZEROS: [u8; 1 << 16] = [0; 1 << 16];
-    let mut n = Count(0);
-    n.put(&HEADER_MAGIC);
-    match c {
-        // (bytes standing in for the compressed ones, which a count does not read)
-        Some(c) => {
-            let parts: Vec<&[u8]> = (0..c).step_by(ZEROS.len()).map(|i| &ZEROS[..(c - i).min(ZEROS.len())]).collect();
-            block_of(&mut n, LEAF_ZSTD, &parts);
-        }
-        None => block_of(&mut n, LEAF_RAW, &[d, &[0; 8]]),
-    }
-    let blocks = n.0 - HEADER_MAGIC.len();
+    let blocks = match c {
+        Some(c) => block_len(LEAF_ZSTD, c),
+        None => block_len(LEAF_RAW, d.len() + 8),
+    };
+    let mut n = Count(HEADER_MAGIC.len() + blocks);
     footer(&mut n, blocks);
     n.0
 }
