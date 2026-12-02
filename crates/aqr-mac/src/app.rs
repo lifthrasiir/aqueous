@@ -7,8 +7,10 @@
 //!   with Aqueous" and "Test with Aqueous" on `.aqr` files and the other archives `aqr` extracts,
 //!   and on `.aqr` files "Name this version with Aqueous…" and "Extract a previous version with
 //!   Aqueous…" for their versions ([`crate::version`]).
-//!   Those opened (a double-click; [`EXTRACTED`]) are extracted: beside them, a single entry at
-//!   the top as it is, else into their names without the extension (`aqr --each --auto-dir`).
+//!   Those opened (a double-click) of an archive's extension ([`aqr_ipc::shell::ARCHIVES`], as
+//!   `Info.plist`'s document types) are extracted: beside them, a single entry at the top as it
+//!   is, else into their names without the extension (`aqr --each --auto-dir`); others are
+//!   compressed.
 //!   Other formats than `.aqr` are document types of the rank `Alternate` (`Info.plist`): opened
 //!   by Aqueous where no other app does, else where the user chooses it.
 //! - How far a job is shows on its file in Finder: an `NSProgress` published for it, a bar on
@@ -63,11 +65,6 @@ const WELCOME: f64 = 1.0;
 /// The progress bar's units.
 const UNITS: i64 = 1000;
 
-/// The extensions of the files opened that are extracted (`Info.plist`'s document types; other
-/// files opened are compressed).
-const EXTRACTED: [&str; 15] =
-    ["aqr", "zip", "7z", "rar", "alz", "egg", "tar", "tgz", "tbz2", "txz", "gz", "bz2", "xz", "lzma", "zst"];
-
 /// A job, as the app keeps it.
 struct Running {
     job: Arc<Job>,
@@ -121,10 +118,7 @@ define_class!(
         #[unsafe(method(application:openURLs:))]
         fn open_urls(&self, _: &NSApplication, urls: &NSArray<NSURL>) {
             let paths: Vec<PathBuf> = urls.iter().filter_map(|u| u.to_file_path()).collect();
-            let (archives, others): (Vec<_>, Vec<_>) =
-                paths.into_iter().partition(|p| {
-                    p.extension().is_some_and(|e| EXTRACTED.iter().any(|x| e.eq_ignore_ascii_case(x)))
-                });
+            let (archives, others): (Vec<_>, Vec<_>) = paths.into_iter().partition(|p| aqr_ipc::shell::is_archive(p));
             if !archives.is_empty() {
                 self.start(Verb::Extract, archives);
             }
