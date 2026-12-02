@@ -329,10 +329,9 @@ impl Zip {
     }
 
     /// The width of the compressed size field of the data descriptor at `desc`, and where it is.
-    fn desc_csize(d: &[u8], desc: &std::ops::Range<usize>) -> Option<(usize, usize)> {
+    fn desc_csize(desc: &std::ops::Range<usize>) -> Option<(usize, usize)> {
         let sig = matches!(desc.len(), 16 | 24);
         let at = desc.start + if sig { 4 } else { 0 } + 4;
-        let _ = d;
         match desc.len() {
             12 | 16 => Some((at, 4)),
             20 | 24 => Some((at, 8)),
@@ -403,8 +402,8 @@ pub(super) fn zip(x: &[u8], r: &[u8]) -> Result<(), String> {
             return Err(what("descriptors of other forms"));
         }
         if !rd.is_empty() {
-            let (at, w) = Zip::desc_csize(r, &rd).ok_or(what("a descriptor of no form"))?;
-            let (xat, _) = Zip::desc_csize(x, &xd).ok_or(what("a descriptor of no form"))?;
+            let (at, w) = Zip::desc_csize(&rd).ok_or(what("a descriptor of no form"))?;
+            let (xat, _) = Zip::desc_csize(&xd).ok_or(what("a descriptor of no form"))?;
             if le(r, at, w)? != rb.len() as u64 {
                 return Err(what("a descriptor not of its body's size"));
             }
