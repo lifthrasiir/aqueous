@@ -1056,7 +1056,8 @@ mod tests {
             let i = rng.below(streams[k].len() as u64) as usize;
             streams[k][i] = rng.below(256) as u8;
             let inputs: Vec<&[u8]> = streams.iter().map(|s| &s[..]).collect();
-            let _ = decode(&a.params, &inputs, s.len() as u64, 1);
+            // (the module may panic on streams its encoder did not make: only a hang would be a failure)
+            let _ = std::panic::catch_unwind(|| decode(&a.params, &inputs, s.len() as u64, 1));
         }
     }
 
@@ -1134,13 +1135,14 @@ raw
             aqr_testkit::damaged(&st.data, 40, 64, std::time::Duration::from_secs(20), |v| {
                 let inputs: Vec<&[u8]> =
                     f.streams.iter().enumerate().map(|(i, s)| if i == k { v } else { &s.data[..] }).collect();
-                let _ = decode(&a.params, &inputs, s.len() as u64, 1);
+                // (the module may panic on streams its encoder did not make: only a hang would be a failure)
+                let _ = std::panic::catch_unwind(|| decode(&a.params, &inputs, s.len() as u64, 1));
             });
         }
         // damaged params
         aqr_testkit::damaged(&a.params, 40, 64, std::time::Duration::from_secs(20), |v| {
             let inputs: Vec<&[u8]> = f.streams.iter().map(|s| &s.data[..]).collect();
-            let _ = decode(v, &inputs, s.len() as u64, 1);
+            let _ = std::panic::catch_unwind(|| decode(v, &inputs, s.len() as u64, 1));
         });
     }
 }

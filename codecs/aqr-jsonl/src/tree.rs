@@ -61,7 +61,7 @@ impl Style {
     /// The style and the key lists defined that params `p` tell.
     pub fn from_params(p: &[u8]) -> Result<(Style, u64)> {
         let (&b, mut rest) = p.split_first().filter(|&(&b, _)| b < 4).ok_or_else(corrupt)?;
-        let lists = get(&mut rest)?;
+        let lists = get(&mut rest);
         if !rest.is_empty() {
             return Err(corrupt());
         }
@@ -161,13 +161,13 @@ const NAMED_BYTES: u64 = 16;
 /// The bits of `n` separators not of the style, after a count `m` (its bit 0 telling whether
 /// there are any).
 fn others<'a>(s: &mut &'a [u8], m: u64, n: u64) -> Result<Option<&'a [u8]>> {
-    if m & 1 == 0 { Ok(None) } else { take(s, n.div_ceil(8)).map(Some) }
+    if m & 1 == 0 { Ok(None) } else { Ok(Some(take(s, n.div_ceil(8)))) }
 }
 
 /// The count of members of an object read from `s` (a count `m` of members and whether there are
 /// separators not of the style, in bit 0), and those separators' bits (two more than members).
 fn members<'a>(s: &mut &'a [u8]) -> Result<(u64, Option<&'a [u8]>)> {
-    let m = get(s)?;
+    let m = get(s);
     let n = m >> 1;
     let bits = others(s, m, (2 * n).checked_add(2).ok_or_else(corrupt)?)?;
     Ok((n, bits))
@@ -215,14 +215,14 @@ fn each_path(mut paths: &[u8], f: &mut dyn FnMut(u8, u8, [u64; 6]) -> Result<()>
             return Err(corrupt());
         }
         k += 1;
-        let flags = byte(&mut paths)?;
-        let width = get(&mut paths)?;
+        let flags = byte(&mut paths);
+        let width = get(&mut paths);
         if flags > (F_MAP | F_DELTA | F_SHARED) || !(1..=MAX_WIDTH).contains(&width) {
             return Err(corrupt());
         }
         let mut n = [0; 6];
         for n in &mut n {
-            *n = get(&mut paths)?;
+            *n = get(&mut paths);
         }
         f(flags, width as u8, n)?;
     }
@@ -306,7 +306,7 @@ impl<'a> Decoder<'a> {
     /// The value at path `p`, at `depth`, appended to `out`.
     fn value(&mut self, p: u32, depth: usize, out: &mut Vec<u8>) -> Result<()> {
         let path = &mut self.paths[p as usize];
-        match byte(&mut path.types)? {
+        match byte(&mut path.types) {
             T_NULL => out.extend_from_slice(b"null"),
             T_FALSE => out.extend_from_slice(b"false"),
             T_TRUE => out.extend_from_slice(b"true"),
@@ -322,8 +322,8 @@ impl<'a> Decoder<'a> {
             }
             k @ (T_NUM | T_NEW) => {
                 if k == T_NEW {
-                    let (mode, f) = (byte(&mut path.desc)?, byte(&mut path.desc)?);
-                    let s = varint::unzz(get(&mut path.desc)?);
+                    let (mode, f) = (byte(&mut path.desc), byte(&mut path.desc));
+                    let s = varint::unzz(get(&mut path.desc));
                     if !aqr_num::valid(mode, f) || !(aqr_num::MIN_SCALE as i64..=aqr_num::MAX_SCALE as i64).contains(&s)
                     {
                         return Err(corrupt());
@@ -331,7 +331,7 @@ impl<'a> Decoder<'a> {
                     path.last = Some((mode, f, s as i32));
                 }
                 let (mode, f, s) = path.last.ok_or_else(corrupt)?;
-                let r = varint::unzz(get(&mut path.nums)?);
+                let r = varint::unzz(get(&mut path.nums));
                 let v = if path.flags & F_DELTA != 0 { path.prev.wrapping_add(r) } else { r };
                 path.prev = v;
                 aqr_num::put(out, v, s, mode, f);
@@ -361,7 +361,7 @@ impl<'a> Decoder<'a> {
             }
             (n, bits)
         } else {
-            let s = get(&mut path.shapes)?;
+            let s = get(&mut path.shapes);
             let l = if s == 0 { self.define(p)? } else { self.recall(p, s - 1)? };
             let List { at, n, others: bits, .. } = self.lists[l as usize];
             open(bits, out);
@@ -482,7 +482,7 @@ impl<'a> Decoder<'a> {
     fn array(&mut self, p: u32, depth: usize, out: &mut Vec<u8>) -> Result<()> {
         out.push(b'[');
         let shapes = &mut self.paths[p as usize].shapes;
-        let m = get(shapes)?;
+        let m = get(shapes);
         let n = m >> 1;
         let bits = others(shapes, m, n + 2)?;
         open(bits, out);
@@ -525,12 +525,12 @@ pub fn build(params: &[u8], v: View, len: usize) -> Result<Vec<u8>> {
     each_path(paths, &mut |flags, width, [nt, ns, nn, nx, nu, nd]| {
         at += width as u32;
         table.push(Path {
-            types: take(&mut types, nt)?,
-            shapes: take(&mut shapes, ns)?,
-            names: take(&mut names, nn)?,
-            text: take(&mut text, nx)?,
-            nums: take(&mut nums, nu)?,
-            desc: take(&mut desc, nd)?,
+            types: take(&mut types, nt),
+            shapes: take(&mut shapes, ns),
+            names: take(&mut names, nn),
+            text: take(&mut text, nx),
+            nums: take(&mut nums, nu),
+            desc: take(&mut desc, nd),
             prev: 0,
             last: None,
             newest: NONE,
@@ -562,10 +562,10 @@ pub fn build(params: &[u8], v: View, len: usize) -> Result<Vec<u8>> {
     };
     let mut out = Vec::with_capacity(len);
     while !layout.is_empty() {
-        let r = get(&mut layout)?;
+        let r = get(&mut layout);
         if r == 0 {
-            let n = get(&mut layout)?;
-            out.extend_from_slice(take(&mut raw, n)?);
+            let n = get(&mut layout);
+            out.extend_from_slice(take(&mut raw, n));
         } else {
             // (the root, made by the first line of a value)
             if d.made == 0 {

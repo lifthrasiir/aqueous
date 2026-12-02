@@ -12,13 +12,13 @@ pub static KNOWN: &[Known] = &[
     Known {
         name: "arsc-recons",
         version: 1,
-        sha512_256: hex("fdfb529973618b71fbc7de25bb4d474efb2edeeaece752f7723fe57c27f1fa59"),
+        sha512_256: hex("ea4c954251ece4c1451b46101d8c7a26fe3de9ebef4ea65a6ae5dcb783d2128c"),
         block: include_bytes!("../wasm/arsc-recons.block"),
     },
     Known {
         name: "asar-recons",
         version: 1,
-        sha512_256: hex("a0e8d84cd228c4a976835ab911df4e456ea6f6a287114f579000d60ee6d1c720"),
+        sha512_256: hex("63bfc035a25d24d96698bcd7b9ffd44a45bc89993837d2523a0784ea0ec2245d"),
         block: include_bytes!("../wasm/asar-recons.block"),
     },
     Known {
@@ -168,13 +168,13 @@ pub static KNOWN: &[Known] = &[
     Known {
         name: "dex-recons",
         version: 2,
-        sha512_256: hex("6ba10c3555c22d78c3d58f24b65f9b02a7798b1789e136fe0b58c15c4ae7b015"),
+        sha512_256: hex("02385924f32c71f2e352b78a3c308397101cdea9b95bddb8374dd53213e82bb1"),
         block: include_bytes!("../wasm/dex-recons.block"),
     },
     Known {
         name: "dh-lods",
         version: 1,
-        sha512_256: hex("a794c0bea93d31fc5f25d4cec3690d9f776313e89faba92f4ed8d948501b2be5"),
+        sha512_256: hex("dd250d1113ed7461bc7580ddf2bc2952bebd65731eeaf107df92b690576ffc03"),
         block: include_bytes!("../wasm/dh-lods.block"),
     },
     Known {
@@ -258,7 +258,7 @@ pub static KNOWN: &[Known] = &[
     Known {
         name: "fasta-recons",
         version: 3,
-        sha512_256: hex("2d88768d9e60a0ddc46e324c2832d2912f1719f0d05f12f34988117a990a7449"),
+        sha512_256: hex("a0e9ceefeddadbe780b97ab1621d036dbdf0643bd649678970e7eca3f9002b78"),
         block: include_bytes!("../wasm/fasta-recons.block"),
     },
     Known {
@@ -282,7 +282,7 @@ pub static KNOWN: &[Known] = &[
     Known {
         name: "flac-recons",
         version: 5,
-        sha512_256: hex("97352cabbe3ea8cb16174eb879e9c71ba69192d49b58daef2107556aba5b509e"),
+        sha512_256: hex("1a202987d60253668c1977ce3d8518239f0c86b034a701f0ae11523277f46204"),
         block: include_bytes!("../wasm/flac-recons.block"),
     },
     Known {
@@ -306,7 +306,7 @@ pub static KNOWN: &[Known] = &[
     Known {
         name: "git-pack-index-recons",
         version: 2,
-        sha512_256: hex("a5e71de09df29693886fc44d251013032e802ef77787dd05782145cf7094a31a"),
+        sha512_256: hex("6deba3d5ad3dc267c6674074fc459cba3eff6034ccb1b16d9ba40598d8571a0f"),
         block: include_bytes!("../wasm/git-pack-index-recons.block"),
     },
     Known {
@@ -348,7 +348,7 @@ pub static KNOWN: &[Known] = &[
     Known {
         name: "jsonl-recons",
         version: 2,
-        sha512_256: hex("cd80e3dd002a3b14dd3070ffefe20f9444f6865427c2c7a0f5f4770f39ca56be"),
+        sha512_256: hex("7a2dc97c593982446a1abade51d6be40faa0cc2f7b1486d3f04ebdbd05b6de12"),
         block: include_bytes!("../wasm/jsonl-recons.block"),
     },
     Known {
@@ -366,7 +366,7 @@ pub static KNOWN: &[Known] = &[
     Known {
         name: "log-recons",
         version: 1,
-        sha512_256: hex("be31e7430f370ccfb40c7036ca6cbaaf4da4df6021185c90f799f2a1887df875"),
+        sha512_256: hex("0437b1a271f255c8eb79c5b7718a623b5f34b7ac2938fef4da16903310572451"),
         block: include_bytes!("../wasm/log-recons.block"),
     },
     Known {
@@ -432,7 +432,7 @@ pub static KNOWN: &[Known] = &[
     Known {
         name: "mszip-recons",
         version: 2,
-        sha512_256: hex("a44b5fc97b2891c089cd937de8eaa039eefc570cdc72da408004f849726b9a30"),
+        sha512_256: hex("f7066552d3c2492e212ac47fa02b7a84c81b314c075388b6eb07edd67e92b379"),
         block: include_bytes!("../wasm/mszip-recons.block"),
     },
     Known {
@@ -450,7 +450,7 @@ pub static KNOWN: &[Known] = &[
     Known {
         name: "pcm-recons",
         version: 2,
-        sha512_256: hex("245545c29f82c3aaf1994045dfb052ff5264d5ed749fc96333b704d5045d55bf"),
+        sha512_256: hex("b79d5ba040d0fa73d4f47e311ddcbf2102e1a3a13ecb906073679276d0957c83"),
         block: include_bytes!("../wasm/pcm-recons.block"),
     },
     Known {
@@ -474,7 +474,7 @@ pub static KNOWN: &[Known] = &[
     Known {
         name: "pdf-recons",
         version: 3,
-        sha512_256: hex("26098611fc52068fc9639b77e7a72e2cd4b1dd1ef57f7c343d1b5a9d59bc6727"),
+        sha512_256: hex("ece7f53cb78d6d3afc391ce361ffdcc38585fe3609550cde2be748a7fd258548"),
         block: include_bytes!("../wasm/pdf-recons.block"),
     },
     Known {
@@ -564,7 +564,7 @@ pub static KNOWN: &[Known] = &[
     Known {
         name: "sqlite-recons",
         version: 2,
-        sha512_256: hex("8fa6a1fc48c4b1b169885258d4e69a2fff9734618ba9e8d5318ae00ed4fbbfc6"),
+        sha512_256: hex("1ba75f71cb479daa8757d5d7b2af33975a802ccb482b625a0e32e0aaf5adc335"),
         block: include_bytes!("../wasm/sqlite-recons.block"),
     },
     Known {
@@ -612,13 +612,13 @@ pub static KNOWN: &[Known] = &[
     Known {
         name: "xsv-recons",
         version: 2,
-        sha512_256: hex("f28001486ca504bbbb62dd46ffa768b3278181f97c0102c76ca8272bfb947c38"),
+        sha512_256: hex("e170180048ef2b6b4348c6c10e6a3f941324960ae227a24b4d92dddbaf6b673b"),
         block: include_bytes!("../wasm/xsv-recons.block"),
     },
     Known {
         name: "zip-recons",
         version: 6,
-        sha512_256: hex("1b56daa54d7b63b5f8a7dbdfce4b43101f4f292855eaf3d5bdebe7199993598b"),
+        sha512_256: hex("6aa910d200d4c4d28db3fddf36501bba56a4cac060409c2c5cb8a913b75472f6"),
         block: include_bytes!("../wasm/zip-recons.block"),
     },
     Known {

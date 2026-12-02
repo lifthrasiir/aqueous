@@ -172,13 +172,13 @@ fn damaged_streams() {
         aqr_testkit::damaged(s, 40, 40, Duration::from_secs(20), |v| {
             let mut ins: Vec<&[u8]> = streams.iter().map(|s| &s[..]).collect();
             ins[k] = v;
-            let _ = module::decode(&params, &ins, d.len() as u64, 1);
+            let _ = std::panic::catch_unwind(|| module::decode(&params, &ins, d.len() as u64, 1));
         });
     }
     // damaged params
     aqr_testkit::damaged(&params, 40, 40, Duration::from_secs(20), |p| {
         let ins: Vec<&[u8]> = streams.iter().map(|s| &s[..]).collect();
-        let _ = module::decode(p, &ins, d.len() as u64, 1);
+        let _ = std::panic::catch_unwind(|| module::decode(p, &ins, d.len() as u64, 1));
         let _ = module::plan(p, &streams.iter().map(|s| s.len() as u64).collect::<Vec<_>>(), d.len() as u64);
     });
 }

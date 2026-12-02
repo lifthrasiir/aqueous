@@ -41,4 +41,10 @@ impl From<aqr_common::Corrupt> for Error {
     }
 }
 
+impl From<aqr_common::Bad> for Error {
+    fn from(_: aqr_common::Bad) -> Self {
+        Error::Corrupt
+    }
+}
+
 pub type Result<T> = std::result::Result<T, Error>;

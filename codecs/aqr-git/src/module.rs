@@ -54,7 +54,7 @@ pub fn index_plan(initial: u64, ids: u64) -> Option<u64> {
 fn index_params(params: &[u8]) -> Result<(u8, u64)> {
     let &[flags, ..] = params else { return Err(corrupt()) };
     let mut at = 1;
-    let pack_len = varint::get(params, &mut at)?;
+    let pack_len = varint::get_bad(params, &mut at)?;
     if flags & !WITH_REV != 0 || at != params.len() {
         return Err(corrupt());
     }

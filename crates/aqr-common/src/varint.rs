@@ -1,6 +1,6 @@
 //! LEB128 (7 bits per byte, least significant group first) with zigzag for signed values.
 
-use crate::Corrupt;
+use crate::{Bad, Corrupt};
 
 #[inline]
 pub fn zz(v: i64) -> u64 {
@@ -80,6 +80,41 @@ fn get_slow(src: &[u8], at: &mut usize) -> Result<u64, Corrupt> {
 #[inline]
 pub fn get_signed(src: &[u8], at: &mut usize) -> Result<i64, Corrupt> {
     get(src, at).map(unzz)
+}
+
+/// [`get`] with a failure of no message ([`Bad`]), for the modules' readers.
+#[inline]
+pub fn get_bad(src: &[u8], at: &mut usize) -> Result<u64, Bad> {
+    if let Some(&b) = src.get(*at)
+        && b < 0x80
+    {
+        *at += 1;
+        return Ok(b as u64);
+    }
+    get_slow_bad(src, at)
+}
+
+#[cold]
+fn get_slow_bad(src: &[u8], at: &mut usize) -> Result<u64, Bad> {
+    let mut v = 0u64;
+    for shift in (0..64).step_by(7) {
+        let b = *src.get(*at).ok_or(Bad)?;
+        *at += 1;
+        if shift == 63 && b > 1 {
+            return Err(Bad);
+        }
+        v |= ((b & 0x7f) as u64) << shift;
+        if b < 0x80 {
+            return Ok(v);
+        }
+    }
+    Err(Bad)
+}
+
+/// [`get_signed`] with a failure of no message ([`Bad`]).
+#[inline]
+pub fn get_signed_bad(src: &[u8], at: &mut usize) -> Result<i64, Bad> {
+    get_bad(src, at).map(unzz)
 }
 
 /// [`get`] that never fails: past the end it reads zeros (the caller checks the position

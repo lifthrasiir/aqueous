@@ -193,6 +193,12 @@ impl<'a> From<Error> for Stop<'a> {
     }
 }
 
+impl<'a> From<aqr_common::Bad> for Stop<'a> {
+    fn from(e: aqr_common::Bad) -> Self {
+        Error::from(e).into()
+    }
+}
+
 impl<'a, P: Pass<'a, X>, X: Default> Front<'a, P, X> {
     /// `None` if the pipeline is closed already.
     pub fn new(mut pass: P, reset: fn(&mut X)) -> Option<Self> {
@@ -585,6 +591,12 @@ pub mod apart {
 
     impl From<Error> for Fail {
         fn from(_: Error) -> Self {
+            Fail::Err
+        }
+    }
+
+    impl From<aqr_common::Bad> for Fail {
+        fn from(_: aqr_common::Bad) -> Self {
             Fail::Err
         }
     }

@@ -96,14 +96,14 @@ impl Writer {
 /// The tags of the entries of `layout`.
 pub fn tags(layout: &[u8]) -> Result<Vec<u8>> {
     let mut at = 0;
-    let n = varint::get(layout, &mut at)?;
+    let n = varint::get_bad(layout, &mut at)?;
     at += 1;
     let mut tags = Vec::new();
     for _ in 0..n {
         let tag = *layout.get(at).ok_or_else(corrupt)?;
         at += 1;
         if tag == 0 {
-            varint::get(layout, &mut at)?;
+            varint::get_bad(layout, &mut at)?;
         } else {
             if tag & 7 == OFS_DELTA {
                 at += pack::header_len(layout.get(at..).ok_or_else(corrupt)?).ok_or_else(corrupt)?;

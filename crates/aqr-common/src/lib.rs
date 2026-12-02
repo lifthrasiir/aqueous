@@ -92,8 +92,15 @@ pub mod wire;
 pub mod zopt;
 
 /// Malformed input; `.0` says what was wrong. The codecs' `Error` is this type (`pub use aqr_common::Corrupt as Error`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Corrupt(pub &'static str);
+
+/// As `Display`: the derived `Debug` of a `&str` takes core's Unicode tables into the modules.
+impl std::fmt::Debug for Corrupt {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.0)
+    }
+}
 
 impl std::fmt::Display for Corrupt {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -103,8 +110,32 @@ impl std::fmt::Display for Corrupt {
 
 impl std::error::Error for Corrupt {}
 
+/// What the streams' readers ([`cursor`], [`varint`]) fail with: no message, so that a failure
+/// takes no more than a flag in the modules, until it is made a [`Corrupt`] ("corrupt input") where
+/// it is passed on by `?`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Bad;
+
+impl std::fmt::Display for Bad {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("corrupt input")
+    }
+}
+
+impl std::error::Error for Bad {}
+
+impl From<Bad> for Corrupt {
+    #[cold]
+    #[inline(never)]
+    fn from(_: Bad) -> Corrupt {
+        Corrupt("corrupt input")
+    }
+}
+
 /// The streams' reads failing ([`aqr_api::stream`]): corrupt input, as all of it.
 impl From<aqr_api::stream::Corrupt> for Corrupt {
+    #[cold]
+    #[inline(never)]
     fn from(_: aqr_api::stream::Corrupt) -> Corrupt {
         Corrupt("corrupt input")
     }

@@ -237,27 +237,27 @@ fn build(p: &Params, mut layout: &[u8], mut raw: &[u8], templates: &[u8], mut s:
                     unit: 1,
                 };
                 if m == M_TEXT {
-                    c.text = take(&mut s.text, get(&mut s.columns)?)?;
+                    c.text = take(&mut s.text, get(&mut s.columns));
                 } else {
-                    c.pred = byte(&mut s.columns)?;
+                    c.pred = byte(&mut s.columns);
                     if c.pred > P_LINE && !(m == M_IP && c.pred == P_RECENT) {
                         return Err(corrupt());
                     }
-                    c.unit = i64::try_from(get(&mut s.columns)?).ok().filter(|&u| u >= 1).ok_or_else(corrupt)?;
+                    c.unit = i64::try_from(get(&mut s.columns)).ok().filter(|&u| u >= 1).ok_or_else(corrupt)?;
                     if c.pred == P_RECENT && c.unit != 1 {
                         return Err(corrupt());
                     }
-                    c.nums = take(&mut s.nums, get(&mut s.columns)?)?;
+                    c.nums = take(&mut s.nums, get(&mut s.columns));
                     // (each integer is a varint: the last byte ends one)
                     if c.nums.last().is_some_and(|&b| b >= 0x80) {
                         return Err(corrupt());
                     }
                     let n = c.nums.iter().filter(|&&b| b < 0x80).count() as u64;
                     match m {
-                        M_DIGITS => c.widths = take(&mut s.widths, n)?,
+                        M_DIGITS => c.widths = take(&mut s.widths, n),
                         M_NUM => {
-                            c.types = take(&mut s.types, n)?;
-                            c.desc = take(&mut s.desc, get(&mut s.columns)?)?;
+                            c.types = take(&mut s.types, n);
+                            c.desc = take(&mut s.desc, get(&mut s.columns));
                         }
                         _ => {}
                     }
@@ -290,7 +290,7 @@ fn build(p: &Params, mut layout: &[u8], mut raw: &[u8], templates: &[u8], mut s:
     let mut out = Out { v: Vec::with_capacity(len), cap: len };
     let mut lines = 0usize;
     while !layout.is_empty() {
-        let id = get(&mut layout)?;
+        let id = get(&mut layout);
         lines += 1;
         if id == 0 {
             let n = raw.iter().position(|&b| b == b'\n').ok_or_else(corrupt)?;
@@ -321,7 +321,7 @@ fn build(p: &Params, mut layout: &[u8], mut raw: &[u8], templates: &[u8], mut s:
                     m => {
                         let v = value(c, m == M_NUM, &prev, &mut cur)?;
                         match m {
-                            M_DIGITS => digits(&mut out, v, byte(&mut c.widths)?)?,
+                            M_DIGITS => digits(&mut out, v, byte(&mut c.widths))?,
                             M_TIME => {
                                 // (the pattern and the mark that ends it are skipped)
                                 let pat = c.pat;
@@ -375,7 +375,7 @@ fn build(p: &Params, mut layout: &[u8], mut raw: &[u8], templates: &[u8], mut s:
 /// [`RECENT`]), or [`RECENT`] plus the address.
 fn address(c: &mut Column, recent: &mut Vec<u32>, prev: &[(i64, i32)], cur: &mut Vec<(i64, i32)>) -> Result<u32> {
     let v = if c.pred == P_RECENT {
-        let s = get(&mut c.nums)?;
+        let s = get(&mut c.nums);
         let v = match s.checked_sub(RECENT as u64) {
             None => *recent.get(s as usize).ok_or_else(corrupt)?,
             Some(a) => u32::try_from(a).map_err(|_| corrupt())?,
@@ -441,7 +441,7 @@ fn digits(out: &mut Out, v: i64, width: u8) -> Result<()> {
 /// those of this line so far, which it is added to); a whole number's descriptor (`desc`) is read
 /// first, as a prediction is at the scale of the number.
 fn value(c: &mut Column, desc: bool, prev: &[(i64, i32)], cur: &mut Vec<(i64, i32)>) -> Result<i64> {
-    let r = varint::unzz(get(&mut c.nums)?).checked_mul(c.unit).ok_or_else(corrupt)?;
+    let r = varint::unzz(get(&mut c.nums)).checked_mul(c.unit).ok_or_else(corrupt)?;
     let was = c.scale;
     if desc {
         descriptor(c)?;
@@ -463,11 +463,11 @@ fn value(c: &mut Column, desc: bool, prev: &[(i64, i32)], cur: &mut Vec<(i64, i3
 /// Reads the descriptor of the next whole number of column `c` from `types` (and `desc`): it
 /// is the column's from then on.
 fn descriptor(c: &mut Column) -> Result<()> {
-    match byte(&mut c.types)? {
+    match byte(&mut c.types) {
         K_SAME if c.has => {}
         K_NEW => {
-            let (mode, f) = (byte(&mut c.desc)?, byte(&mut c.desc)?);
-            let s = varint::unzz(get(&mut c.desc)?);
+            let (mode, f) = (byte(&mut c.desc), byte(&mut c.desc));
+            let s = varint::unzz(get(&mut c.desc));
             if !aqr_num::valid(mode, f) || !(aqr_num::MIN_SCALE as i64..=aqr_num::MAX_SCALE as i64).contains(&s) {
                 return Err(corrupt());
             }

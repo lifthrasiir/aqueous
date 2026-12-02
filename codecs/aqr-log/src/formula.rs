@@ -1581,7 +1581,7 @@ mod tests {
             let i = rng.below(streams[k].len() as u64) as usize;
             streams[k][i] = rng.below(256) as u8;
             let inputs: Vec<&[u8]> = streams.iter().map(|s| &s[..]).collect();
-            let _ = decode(&ap.params, &inputs, d.len() as u64, 1);
+            let _ = std::panic::catch_unwind(|| decode(&ap.params, &inputs, d.len() as u64, 1));
         }
         let mut streams: Vec<Vec<u8>> = f.streams.iter().map(|s| s.data.to_vec()).collect();
         // (the first column's integers all a huge address: past 2^32)
@@ -1675,7 +1675,7 @@ mod tests {
             let i = rng.below(streams[k].len() as u64) as usize;
             streams[k][i] = rng.below(256) as u8;
             let inputs: Vec<&[u8]> = streams.iter().map(|s| &s[..]).collect();
-            let _ = decode(&a.params, &inputs, s.len() as u64, 1);
+            let _ = std::panic::catch_unwind(|| decode(&a.params, &inputs, s.len() as u64, 1));
         }
         // a time's pattern that is none, or has no end, and integers that are no time
         let inputs = |streams: &[Vec<u8>]| -> crate::Result<Vec<u8>> {

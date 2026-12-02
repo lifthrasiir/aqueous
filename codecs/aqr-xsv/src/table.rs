@@ -132,17 +132,17 @@ pub fn build(d: &Dialect, ncols: usize, v: View, len: usize) -> Result<Vec<u8>> 
     let View { mut layout, mut raw, mut columns, mut types, mut text, mut nums, mut desc } = v;
     let mut cols = Vec::with_capacity(ncols);
     for _ in 0..ncols {
-        let pred = byte(&mut columns)?;
+        let pred = byte(&mut columns);
         if pred > P_DELTA {
             return Err(corrupt());
         }
-        let n = [get(&mut columns)?, get(&mut columns)?, get(&mut columns)?, get(&mut columns)?];
+        let n = [get(&mut columns), get(&mut columns), get(&mut columns), get(&mut columns)];
         cols.push(Column {
             pred,
-            types: take(&mut types, n[0])?,
-            text: take(&mut text, n[1])?,
-            nums: take(&mut nums, n[2])?,
-            desc: take(&mut desc, n[3])?,
+            types: take(&mut types, n[0]),
+            text: take(&mut text, n[1]),
+            nums: take(&mut nums, n[2]),
+            desc: take(&mut desc, n[3]),
             last: Last::None,
             prev: 0,
         });
@@ -152,10 +152,10 @@ pub fn build(d: &Dialect, ncols: usize, v: View, len: usize) -> Result<Vec<u8>> 
     }
     let mut out = Vec::with_capacity(len);
     while !layout.is_empty() {
-        let r = get(&mut layout)?;
+        let r = get(&mut layout);
         if r == 0 {
-            let n = get(&mut layout)?;
-            out.extend_from_slice(take(&mut raw, n)?);
+            let n = get(&mut layout);
+            out.extend_from_slice(take(&mut raw, n));
         } else {
             let (n, end) = (r >> 2, r & 3);
             for j in 0..n {
@@ -190,7 +190,7 @@ pub fn build(d: &Dialect, ncols: usize, v: View, len: usize) -> Result<Vec<u8>> 
 
 /// The next field of column `c`, appended to `out`.
 fn field(d: &Dialect, c: &mut Column, out: &mut Vec<u8>) -> Result<()> {
-    let t = byte(&mut c.types)?;
+    let t = byte(&mut c.types);
     let quote = match t & 1 {
         0 => None,
         _ => Some(d.quote.ok_or_else(corrupt)?),
@@ -215,8 +215,8 @@ fn field(d: &Dialect, c: &mut Column, out: &mut Vec<u8>) -> Result<()> {
         k @ (K_NUM | K_NEW | K_TIME) => {
             match k {
                 K_NEW => {
-                    let (mode, f) = (byte(&mut c.desc)?, byte(&mut c.desc)?);
-                    let s = aqr_common::varint::unzz(get(&mut c.desc)?);
+                    let (mode, f) = (byte(&mut c.desc), byte(&mut c.desc));
+                    let s = aqr_common::varint::unzz(get(&mut c.desc));
                     if !aqr_num::valid(mode, f) || !(aqr_num::MIN_SCALE as i64..=aqr_num::MAX_SCALE as i64).contains(&s)
                     {
                         return Err(corrupt());
@@ -224,8 +224,8 @@ fn field(d: &Dialect, c: &mut Column, out: &mut Vec<u8>) -> Result<()> {
                     c.last = Last::Num(mode, f, s as i32);
                 }
                 K_TIME => {
-                    let n = byte(&mut c.desc)? as u64;
-                    let pat = take(&mut c.desc, n)?;
+                    let n = byte(&mut c.desc) as u64;
+                    let pat = take(&mut c.desc, n);
                     if !aqr_num::time::valid(pat) {
                         return Err(corrupt());
                     }
@@ -233,7 +233,7 @@ fn field(d: &Dialect, c: &mut Column, out: &mut Vec<u8>) -> Result<()> {
                 }
                 _ => {}
             }
-            let r = aqr_common::varint::unzz(get(&mut c.nums)?);
+            let r = aqr_common::varint::unzz(get(&mut c.nums));
             let v = if c.pred == P_DELTA { c.prev.wrapping_add(r) } else { r };
             match c.last {
                 Last::None => return Err(corrupt()),

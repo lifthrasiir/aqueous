@@ -483,7 +483,7 @@ impl<'a> Reader<'a> {
     }
 
     fn varint(&mut self) -> Result<u64> {
-        varint::get(self.d, &mut self.at)
+        Ok(varint::get_bad(self.d, &mut self.at)?)
     }
 
     fn take(&mut self, n: usize) -> Result<&'a [u8]> {

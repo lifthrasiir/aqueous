@@ -112,7 +112,7 @@ pub fn hash(out: &mut Vec<u8>, d: &[u8]) {
 pub fn build(data: &[u8], header: &[u8], index: &[u8], len: u64) -> Result<Vec<u8>> {
     let len = usize::try_from(len).map_err(|_| corrupt())?;
     let mut at = 0;
-    let n = varint::get(index, &mut at)?;
+    let n = varint::get_bad(index, &mut at)?;
     // (each body takes two bytes of the index at least)
     if n > index.len() as u64 / 2 {
         return Err(corrupt());
@@ -120,8 +120,8 @@ pub fn build(data: &[u8], header: &[u8], index: &[u8], len: u64) -> Result<Vec<u
     let mut bodies = Vec::with_capacity(n as usize);
     let mut end = 0u64;
     for _ in 0..n {
-        let offset = end.wrapping_add(varint::get_signed(index, &mut at)? as u64);
-        let size = varint::get(index, &mut at)?;
+        let offset = end.wrapping_add(varint::get_signed_bad(index, &mut at)? as u64);
+        let size = varint::get_bad(index, &mut at)?;
         if offset.checked_add(size).is_none_or(|e| e > data.len() as u64) {
             return Err(corrupt());
         }
@@ -165,7 +165,7 @@ pub fn build(data: &[u8], header: &[u8], index: &[u8], len: u64) -> Result<Vec<u
                 OFFSET => decimal(&mut out, b.offset),
                 HASH => hex(&mut out, whole.get_or_insert_with(|| Sha256::digest(d).into())),
                 BLOCKS => {
-                    let size = varint::get(header, &mut h)?;
+                    let size = varint::get_bad(header, &mut h)?;
                     if size == 0 {
                         return Err(corrupt());
                     }
