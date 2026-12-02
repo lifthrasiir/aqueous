@@ -424,19 +424,11 @@ fn held_anchors(d: &[u8]) -> Vec<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::noise;
 
     /// Data held by another counts whole wherever it lies in it; data held by none, nothing.
     #[test]
     fn shared_runs() {
-        let noise = |seed: u64, n: usize| {
-            let mut x = seed;
-            (0..n)
-                .map(|_| {
-                    x = x.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
-                    (x >> 56) as u8
-                })
-                .collect::<Vec<u8>>()
-        };
         let (a, b) = (noise(1, 200_000), noise(2, 200_000));
         let ab = [&b[..50_000], &a[..], &b[50_000..]].concat();
         let f = shared(&[&a, &b, &ab]);
@@ -452,15 +444,6 @@ mod tests {
     /// data, and runs of a byte, none.
     #[test]
     fn chunks_alike() {
-        let noise = |seed: u64, n: usize| {
-            let mut x = seed;
-            (0..n)
-                .map(|_| {
-                    x = x.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
-                    (x >> 56) as u8
-                })
-                .collect::<Vec<u8>>()
-        };
         let a = noise(1, 64 << 10);
         let mut b = [&noise(2, 37)[..], &a[..]].concat();
         b[30_000] ^= 1;
@@ -475,15 +458,6 @@ mod tests {
     /// the rest in its order.
     #[test]
     fn likeness_order() {
-        let noise = |seed: u64, n: usize| {
-            let mut x = seed;
-            (0..n)
-                .map(|_| {
-                    x = x.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
-                    (x >> 56) as u8
-                })
-                .collect::<Vec<u8>>()
-        };
         let edited = |d: &[u8], seed: u64| {
             let mut e = d.to_vec();
             (0..e.len()).step_by(5000).for_each(|i| e[i] ^= seed as u8 | 1);
@@ -503,15 +477,6 @@ mod tests {
     /// data held in part or by none, not.
     #[test]
     fn held_runs() {
-        let noise = |seed: u64, n: usize| {
-            let mut x = seed;
-            (0..n)
-                .map(|_| {
-                    x = x.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
-                    (x >> 56) as u8
-                })
-                .collect::<Vec<u8>>()
-        };
         let (a, b, c) = (noise(1, 4 << 20), noise(2, 4 << 20), noise(3, 4 << 20));
         let held = Held::of(&[&a, &b], 2);
         assert!(held.holds(&a, None));

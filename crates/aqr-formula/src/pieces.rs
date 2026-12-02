@@ -101,22 +101,13 @@ pub(crate) fn group(pieces: &[(usize, &[u8])], most: usize) -> Vec<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn noise(n: usize, seed: u64) -> Vec<u8> {
-        let mut x = seed;
-        (0..n)
-            .map(|_| {
-                x = x.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
-                (x >> 56) as u8
-            })
-            .collect()
-    }
+    use crate::noise;
 
     /// Pieces grouped with those they share most with, of other streams only; one sharing too
     /// little left alone.
     #[test]
     fn pairs() {
-        let (a, b, c, d) = (noise(1 << 20, 1), noise(1 << 20, 2), noise(1 << 20, 3), noise(1 << 20, 4));
+        let (a, b, c, d) = (noise(1, 1 << 20), noise(2, 1 << 20), noise(3, 1 << 20), noise(4, 1 << 20));
         // b with a quarter changed, a with a tenth, both in stream 0 too
         let mut b2 = b.clone();
         b2[..1 << 18].copy_from_slice(&d[..1 << 18]);
