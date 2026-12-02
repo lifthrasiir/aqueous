@@ -12,6 +12,7 @@
 //! Any bytes of whole blocks come back: the decoder's state is only the contexts of the model.
 
 use aqr_common::arith::{ArithDecoder, ArithEncoder};
+use aqr_common::shiftbit::{Bit, Coder};
 
 use crate::{Error, Result};
 
@@ -51,62 +52,6 @@ impl State {
         // (of 32 bits, wrapping where a delta past 2^21 grows: only streams no encoder made come there, and they
         // decode alike everywhere)
         self.delta = (ADAPT[n as usize].wrapping_mul(self.delta) >> 8).clamp(DELTA_MIN, DELTA_MAX);
-    }
-}
-
-/// An adaptive bit: the probability of a 1 (16 bits) and how many bits it has seen; each bit
-/// coded moves the probability a 2^-shift of the way to it, the shift growing with the count
-/// ([`SHIFTS`]). It stays within 1 and 65535 (as aqr-ima's).
-#[derive(Debug, Clone, Copy)]
-struct Bit {
-    p: u16,
-    n: u8,
-}
-
-const SHIFTS: [u8; 16] = [1, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 4, 5, 5, 5, 6];
-
-impl Default for Bit {
-    fn default() -> Self {
-        Bit { p: 1 << 15, n: 0 }
-    }
-}
-
-impl Bit {
-    #[inline(always)]
-    fn update(&mut self, b: bool) {
-        let (p, sh) = (self.p as i32, SHIFTS[self.n as usize] as u32);
-        self.p = if b { p + ((65535 - p) >> sh) } else { p - ((p - 1) >> sh) } as u16;
-        self.n += (self.n < 15) as u8;
-    }
-}
-
-/// Codes decisions: the encoder codes `b` and returns it, the decoder returns what it decodes.
-trait Coder {
-    fn bit(&mut self, k: &mut Bit, b: bool) -> bool;
-    /// Whether decoding has run past its record (never encoding).
-    fn failed(&self) -> bool {
-        false
-    }
-}
-
-impl Coder for ArithEncoder {
-    #[inline(always)]
-    fn bit(&mut self, k: &mut Bit, b: bool) -> bool {
-        self.encode(b, k.p as u32);
-        k.update(b);
-        b
-    }
-}
-
-impl Coder for ArithDecoder<'_> {
-    #[inline(always)]
-    fn bit(&mut self, k: &mut Bit, _: bool) -> bool {
-        let b = self.decode(k.p as u32);
-        k.update(b);
-        b
-    }
-    fn failed(&self) -> bool {
-        self.overrun()
     }
 }
 

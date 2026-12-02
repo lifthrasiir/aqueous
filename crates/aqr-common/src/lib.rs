@@ -28,6 +28,7 @@
 //! - [`arith`]: binary arithmetic coding with adaptive bits (the records of aqr-lzma, aqr-lzo,
 //!   aqr-bvx, aqr-gif, and the adaptive bits of aqr-lzx, aqr-xpress, aqr-lznt1, aqr-ima,
 //!   aqr-msadpcm, aqr-tex and others).
+//! - [`shiftbit`]: adaptive bits of a growing shift and their coder sides (aqr-ima, aqr-msadpcm).
 //! - [`out`]: output made in order, into a vector or compared with what it should be.
 //! - [`streams`]: streams of data and records one after another, and their index.
 //! - [`lz`]: what the LZ parsers share (the length of a match).
@@ -72,6 +73,7 @@ pub mod progress;
 pub mod rans32;
 pub mod rans64;
 pub mod rng;
+pub mod shiftbit;
 pub mod slide;
 pub mod streams;
 #[cfg(not(target_family = "wasm"))]

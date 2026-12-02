@@ -330,7 +330,7 @@ pub static KNOWN: &[Known] = &[
     Known {
         name: "ima-recons",
         version: 2,
-        sha512_256: hex("55fff2e2cb19e6907e3da229aca4e31c69850468a8f4277e4f9bbea29b532e78"),
+        sha512_256: hex("95d2c545782ee0508d3396e98d4e99923e9b55e7dbddbaaddc021f5e125bad78"),
         block: include_bytes!("../wasm/ima-recons.block"),
     },
     Known {
@@ -426,7 +426,7 @@ pub static KNOWN: &[Known] = &[
     Known {
         name: "msadpcm-recons",
         version: 1,
-        sha512_256: hex("9707f99beac0e2296f3e131b28cb882aca18aacae03f7f570e41c5760c8a6bd0"),
+        sha512_256: hex("986a4153f58c03001995b74e88c1bbdd53090d4e9cb00c65f93ddb35ac8c222e"),
         block: include_bytes!("../wasm/msadpcm-recons.block"),
     },
     Known {

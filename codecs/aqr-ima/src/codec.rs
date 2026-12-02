@@ -7,6 +7,7 @@
 //! ADPCM (WAV) as many as its block alignment gives.
 
 use aqr_common::arith::{ArithDecoder, ArithEncoder};
+use aqr_common::shiftbit::{Bit, Coder};
 
 use crate::{Error, Result};
 
@@ -48,63 +49,6 @@ impl State {
         }
         self.pred = if v & 8 != 0 { self.pred - d } else { self.pred + d }.clamp(-32768, 32767);
         self.idx = (self.idx as i32 + INDEX[(v & 7) as usize]).clamp(0, 88) as usize;
-    }
-}
-
-/// An adaptive bit: the probability of a 1 (16 bits) and how many bits it has seen; each bit
-/// coded moves the probability a 2^-shift of the way to it, the shift growing with the count
-/// ([`SHIFTS`]) so that it learns fast, then steadily. It stays within 1 and 65535.
-#[derive(Debug, Clone, Copy)]
-struct Bit {
-    p: u16,
-    n: u8,
-}
-
-/// The shift of a bit after each count of bits seen (the last for any more).
-const SHIFTS: [u8; 16] = [1, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 4, 5, 5, 5, 6];
-
-impl Default for Bit {
-    fn default() -> Self {
-        Bit { p: 1 << 15, n: 0 }
-    }
-}
-
-impl Bit {
-    #[inline(always)]
-    fn update(&mut self, b: bool) {
-        let (p, sh) = (self.p as i32, SHIFTS[self.n as usize] as u32);
-        self.p = if b { p + ((65535 - p) >> sh) } else { p - ((p - 1) >> sh) } as u16;
-        self.n += (self.n < 15) as u8;
-    }
-}
-
-/// Codes decisions: the encoder codes `b` and returns it, the decoder returns what it decodes.
-trait Coder {
-    fn bit(&mut self, k: &mut Bit, b: bool) -> bool;
-    /// Whether decoding has run past its record (never encoding).
-    fn failed(&self) -> bool {
-        false
-    }
-}
-
-impl Coder for ArithEncoder {
-    #[inline(always)]
-    fn bit(&mut self, k: &mut Bit, b: bool) -> bool {
-        self.encode(b, k.p as u32);
-        k.update(b);
-        b
-    }
-}
-
-impl Coder for ArithDecoder<'_> {
-    #[inline(always)]
-    fn bit(&mut self, k: &mut Bit, _: bool) -> bool {
-        let b = self.decode(k.p as u32);
-        k.update(b);
-        b
-    }
-    fn failed(&self) -> bool {
-        self.overrun()
     }
 }
 
