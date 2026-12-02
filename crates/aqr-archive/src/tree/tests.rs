@@ -153,7 +153,8 @@ fn times_of_zones_and_units() {
 }
 
 /// Times beyond what `SystemTime` holds saturate to its ends, and the ones within it are
-/// kept (nanoseconds forward in time).
+/// kept (nanoseconds forward in time; on Windows, of 100 ns intervals, what is finer goes
+/// toward the past, whatever the sign of the seconds).
 #[test]
 fn to_system_time_saturates() {
     use std::time::{Duration, UNIX_EPOCH};
@@ -164,7 +165,8 @@ fn to_system_time_saturates() {
     assert!(Time::new(i64::MAX - 1, 0).to_system_time() <= hi);
     assert_eq!(Time::new(0, 0).to_system_time(), UNIX_EPOCH);
     assert_eq!(Time::new(5, 7).to_system_time(), UNIX_EPOCH + Duration::new(5, 7));
-    assert_eq!(Time::new(-5, 7).to_system_time(), UNIX_EPOCH - Duration::new(4, 999_999_993));
+    // (not `UNIX_EPOCH - Duration::new(4, 999_999_993)`, which Windows takes toward the epoch)
+    assert_eq!(Time::new(-5, 7).to_system_time(), UNIX_EPOCH - Duration::from_secs(5) + Duration::from_nanos(7));
     assert_eq!(Time::new(1_700_000_000, 0).to_system_time(), UNIX_EPOCH + Duration::from_secs(1_700_000_000));
 }
 
