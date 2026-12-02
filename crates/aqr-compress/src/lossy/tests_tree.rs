@@ -66,9 +66,7 @@ fn region_slack_zeroed() {
     // (not taken by coding alone)
     assert!(rewrite(&x, &parse_any("coding").unwrap(), &opt).is_none());
     // a check of its own: a chunk changed, or slack made other than zeros, fails
-    for (at, what) in
-        [(2 * 4096 + 100, "a chunk changed"), (4 * 4096 + 7, "but to zeros"), (6 * 4096 + 3, "but to zeros")]
-    {
+    for (at, what) in [(2 * 4096 + 100, "kept at"), (4 * 4096 + 7, "but to zeros"), (6 * 4096 + 3, "but to zeros")] {
         let mut bad = r.clone();
         bad[at] = 1;
         assert!(check::mca(&x, &bad).unwrap_err().contains(what), "{at}");

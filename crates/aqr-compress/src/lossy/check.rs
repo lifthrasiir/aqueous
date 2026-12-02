@@ -54,7 +54,7 @@ pub(super) fn mca(x: &[u8], r: &[u8]) -> Result<(), String> {
     if x.len() < 2 * SECTOR || x[..2 * SECTOR] != r[..2 * SECTOR] {
         return Err("of another header".into());
     }
-    let mut live: Vec<(usize, usize)> = vec![(0, 2 * SECTOR)];
+    let mut live = Vec::new();
     for i in 0..1024 {
         let loc = u32::from_be_bytes(x[4 * i..4 * i + 4].try_into().unwrap());
         let (sector, count) = ((loc >> 8) as usize, (loc & 0xff) as usize);
@@ -67,21 +67,35 @@ pub(super) fn mca(x: &[u8], r: &[u8]) -> Result<(), String> {
         if end > at + count * SECTOR || end > x.len() {
             return Err(format!("chunk {i} longer than its sectors"));
         }
-        live.push((at, end));
+        live.push(at..end);
     }
-    live.sort_unstable();
+    // (the header, and the chunks)
+    live.push(0..2 * SECTOR);
+    kept_or_zero(x, r, live)
+}
+
+/// Whether `r` is `x` (of the same length) with, outside the ranges `kept` (in any order, and
+/// they may overlap), some bytes changed to zeros: every byte of a range is the same, and every
+/// other byte of `r` is the same or zero. It is no code of a rewriter's, as the whole of this
+/// module. A range past the end of `x` is an error (of the caller's reading of `x`).
+fn kept_or_zero(x: &[u8], r: &[u8], mut kept: Vec<std::ops::Range<usize>>) -> Result<(), String> {
+    debug_assert_eq!(x.len(), r.len());
+    kept.sort_unstable_by_key(|k| k.start);
+    // (the end as a range of its own, to close the last gap)
+    let end = x.len()..x.len();
     let mut p = 0;
-    for (start, end) in live {
-        if r[p.max(start)..p.max(end)] != x[p.max(start)..p.max(end)] {
-            return Err("a chunk changed".into());
+    for k in kept.iter().chain([&end]) {
+        if k.start > k.end || k.end > x.len() {
+            return Err(format!("bytes kept at {}..{} out of the file", k.start, k.end));
         }
-        if start > p && r[p..start].iter().zip(&x[p..start]).any(|(&a, &b)| a != 0 && a != b) {
-            return Err("bytes between chunks changed but to zeros".into());
+        let (from, to) = (p.max(k.start), p.max(k.end));
+        if r[from..to] != x[from..to] {
+            return Err(format!("bytes kept at {}..{} changed", k.start, k.end));
         }
-        p = p.max(end);
-    }
-    if r[p..].iter().zip(&x[p..]).any(|(&a, &b)| a != 0 && a != b) {
-        return Err("bytes after the chunks changed but to zeros".into());
+        if k.start > p && r[p..k.start].iter().zip(&x[p..k.start]).any(|(&a, &b)| a != 0 && a != b) {
+            return Err(format!("bytes at {p}..{} changed but to zeros", k.start));
+        }
+        p = to;
     }
     Ok(())
 }
@@ -458,22 +472,7 @@ pub(super) fn sqlite(x: &[u8], r: &[u8]) -> Result<(), String> {
     if x.len() != r.len() {
         return Err("of another length".into());
     }
-    let keep = sqlite_kept(x)?;
-    // (`keep`: sorted, apart)
-    let mut p = 0;
-    for k in keep.iter().chain([&(x.len()..x.len())]) {
-        if k.start > p
-            && r[p..k.start] != x[p..k.start]
-            && r[p..k.start].iter().zip(&x[p..k.start]).any(|(&a, &b)| a != 0 && a != b)
-        {
-            return Err(format!("bytes at {p}..{} changed but to zeros", k.start));
-        }
-        if r[k.clone()] != x[k.clone()] {
-            return Err(format!("bytes kept at {}..{} changed", k.start, k.end));
-        }
-        p = k.end;
-    }
-    Ok(())
+    kept_or_zero(x, r, sqlite_kept(x)?)
 }
 
 /// The ranges of the SQLite database `x` that a rewriter must not change, in order and apart.
@@ -1241,18 +1240,7 @@ pub(super) fn asar(x: &[u8], r: &[u8]) -> Result<(), String> {
     }
     let mut live = Vec::new();
     asar_files(&x[16..16 + len], &mut 0, start, x.len(), &mut live, 0)?;
-    live.sort_unstable_by_key(|l: &std::ops::Range<usize>| l.start);
-    let mut at = start;
-    for l in live.iter().cloned().chain(std::iter::once(x.len()..x.len())) {
-        if l.start > at && r[at..l.start].iter().zip(&x[at..l.start]).any(|(&a, &b)| a != 0 && a != b) {
-            return Err("bytes of no file changed but to zeros".into());
-        }
-        if x[l.clone()] != r[l.clone()] {
-            return Err("a file's bytes changed".into());
-        }
-        at = at.max(l.end);
-    }
-    Ok(())
+    kept_or_zero(x, r, live)
 }
 
 /// The spans of the files of the JSON object at `*p` of `t` (an entry of `files`, or the root),
@@ -1410,16 +1398,7 @@ pub(super) fn pdb(x: &[u8], r: &[u8]) -> Result<(), String> {
         return Err("of another length".into());
     }
     let (bs, kept) = pdb_kept(x)?;
-    for (b, &k) in kept.iter().enumerate() {
-        let (xb, rb) = (&x[b * bs..(b + 1) * bs], &r[b * bs..(b + 1) * bs]);
-        if xb[..k] != rb[..k] {
-            return Err(format!("bytes kept in block {b} changed"));
-        }
-        if xb[k..].iter().zip(&rb[k..]).any(|(&a, &c)| c != 0 && c != a) {
-            return Err(format!("bytes of block {b} changed but to zeros"));
-        }
-    }
-    Ok(())
+    kept_or_zero(x, r, kept.iter().enumerate().map(|(b, &k)| b * bs..b * bs + k).collect())
 }
 
 /// The block size of the MSF 7.00 file `x` and, of each block, the length of its prefix that it

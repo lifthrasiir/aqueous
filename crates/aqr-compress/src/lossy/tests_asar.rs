@@ -46,7 +46,7 @@ fn bytes_of_no_file_zeroed() {
     assert!(rewrite(&r, &parse_any("slack").unwrap(), &Options::default()).is_none());
     // a file's byte, the header, a byte of no file made other than zero
     let at_a = r.windows(11).position(|w| w == b"alpha alpha").unwrap();
-    for (at, what) in [(at_a, "a file"), (20, "header"), (at_a - 1, "but to zeros")] {
+    for (at, what) in [(at_a, "kept at"), (20, "header"), (at_a - 1, "but to zeros")] {
         let mut bad = r.clone();
         bad[at] ^= 0x41;
         assert!(check::asar(&x, &bad).unwrap_err().contains(what), "{at}");
