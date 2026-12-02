@@ -127,16 +127,8 @@ pub(super) fn gzip(x: &[u8], r: &[u8]) -> Result<(), String> {
             return Err(format!("member {member} of another trailer"));
         }
         // (the trailer of the data as it inflates)
-        let mut crc = flate2::Crc::new();
-        let mut dec = flate2::bufread::DeflateDecoder::new(&r[q + h..tr]);
-        let mut buf = vec![0u8; 1 << 16];
-        loop {
-            match fill(&mut dec, &mut buf).map_err(|e| e.to_string())? {
-                0 => break,
-                n => crc.update(&buf[..n]),
-            }
-        }
-        if crc.sum().to_le_bytes() != trailer[..4] || crc.amount().to_le_bytes() != trailer[4..] {
+        let (sum, amount) = inflated_crc(&r[q + h..tr])?;
+        if sum.to_le_bytes() != trailer[..4] || amount.to_le_bytes() != trailer[4..] {
             return Err(format!("member {member} of a trailer not of its data"));
         }
         (p, q, member) = (tx + 8, tr + 8, member + 1);
@@ -1304,6 +1296,31 @@ fn asar_files(
         *p += 1;
         Some(s)
     };
+    // (the next `"key":` of the object, None at its end)
+    let next_key = |p: &mut usize| -> Result<Option<Vec<u8>>, String> {
+        loop {
+            ws(p);
+            match t.get(*p) {
+                Some(b'}') => {
+                    *p += 1;
+                    return Ok(None);
+                }
+                Some(b',') => {
+                    *p += 1;
+                    continue;
+                }
+                _ => {}
+            }
+            let key = string(p).ok_or_else(bad)?;
+            ws(p);
+            if t.get(*p) != Some(&b':') {
+                return Err(bad());
+            }
+            *p += 1;
+            ws(p);
+            return Ok(Some(key));
+        }
+    };
     // (any value skipped)
     fn skip(t: &[u8], p: &mut usize, depth: usize) -> Option<()> {
         if depth > 1000 {
@@ -1348,26 +1365,7 @@ fn asar_files(
     }
     *p += 1;
     let (mut size, mut offset, mut unpacked, mut link, mut dir) = (None, None, false, false, false);
-    loop {
-        ws(p);
-        match t.get(*p) {
-            Some(b'}') => {
-                *p += 1;
-                break;
-            }
-            Some(b',') => {
-                *p += 1;
-                continue;
-            }
-            _ => {}
-        }
-        let key = string(p).ok_or_else(bad)?;
-        ws(p);
-        if t.get(*p) != Some(&b':') {
-            return Err(bad());
-        }
-        *p += 1;
-        ws(p);
+    while let Some(key) = next_key(p)? {
         match &key[..] {
             b"files" => {
                 dir = true;
@@ -1376,25 +1374,7 @@ fn asar_files(
                     return Err(bad());
                 }
                 *p += 1;
-                loop {
-                    ws(p);
-                    match t.get(*p) {
-                        Some(b'}') => {
-                            *p += 1;
-                            break;
-                        }
-                        Some(b',') => {
-                            *p += 1;
-                            continue;
-                        }
-                        _ => {}
-                    }
-                    string(p).ok_or_else(bad)?;
-                    ws(p);
-                    if t.get(*p) != Some(&b':') {
-                        return Err(bad());
-                    }
-                    *p += 1;
+                while next_key(p)?.is_some() {
                     asar_files(t, p, start, len, out, depth + 1)?;
                 }
             }
