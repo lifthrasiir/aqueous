@@ -342,9 +342,10 @@ fn cbor_read(v: &[u8], p: &mut usize) -> Option<(u8, u64)> {
 aqr_common::zopt_namespace!("lossy", "equivalent lossy compression, --lossy (aqr-compress)");
 
 aqr_common::zopt! {
-    /// The most bytes of data of a DEFLATE stream made again ([`redeflate`]): one of more is kept
-    /// as it is (its data held whole twice, with the stream made of it).
-    static MAX_DATA: Opt<usize> = Opt::size("lossy:max-data", 1 << 30, "most bytes of a DEFLATE stream's data made again");
+    /// The most bytes of data of a stream made again: a DEFLATE stream ([`redeflate`]), an LZMA
+    /// stream, an XZ block or a 7z folder. One of more is kept as it is (a DEFLATE stream's data
+    /// held whole twice, with the stream made of it).
+    pub(super) static MAX_DATA: Opt<usize> = Opt::size("lossy:max-data", 1 << 30, "most bytes of a stream's data made again (DEFLATE, LZMA, XZ, 7z)");
     /// The least bytes of a file that `coding` rewrites ([`rewrite`]). A smaller one gained next to
     /// nothing and was mostly made again as it was, its batch made twice: of 10gb at -5 with
     /// `--lossy all`, the 292 files made again as they were had medians of 504 bytes (gzip), 19 KB

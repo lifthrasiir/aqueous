@@ -14,8 +14,6 @@ use aqr_lzma::{canonical, lzma2};
 
 use crate::Options;
 
-/// The most bytes of data of a block made again (the same as `lossy:max-data`'s default).
-const MAX_DATA: usize = 1 << 30;
 const MAGIC: [u8; 6] = [0xfd, b'7', b'z', b'X', b'Z', 0];
 /// The bytes of the check of each type.
 const CHECK: [usize; 16] = [0, 4, 4, 4, 8, 8, 8, 16, 16, 16, 32, 32, 32, 64, 64, 64];
@@ -139,6 +137,7 @@ pub(super) fn coding(d: &[u8], _: &Options) -> Result<Option<Vec<u8>>, String> {
         let check = CHECK[sh[7] as usize];
         r.extend_from_slice(sh);
         let mut at = p + 12;
+        let max = super::MAX_DATA.get();
         // its blocks: the unpadded sizes and the uncompressed sizes of the index to be
         let mut records: Vec<(u64, u64)> = Vec::new();
         let mut old: Vec<(u64, u64)> = Vec::new();
@@ -146,11 +145,11 @@ pub(super) fn coding(d: &[u8], _: &Options) -> Result<Option<Vec<u8>>, String> {
             let h = header(d, at)?;
             let start = at + h.size;
             let body = d.get(start..).ok_or("a block cut")?;
-            let dec = lzma2::decode(body, MAX_DATA).map_err(|_| "a block not decoded, or over 1 GiB of data")?;
+            let dec = lzma2::decode(body, max).map_err(|_| "a block not decoded, or over lossy:max-data")?;
             let used = dec.used;
             let size = dec.segments.iter().map(|s| s.data.len()).sum::<usize>();
-            if size >= MAX_DATA {
-                return Err("over 1 GiB of data in a block".into());
+            if size >= max {
+                return Err("over lossy:max-data of data in a block".into());
             }
             if h.packed.is_some_and(|n| n != used as u64) {
                 return Err("a block's compressed size not its stream's".into());

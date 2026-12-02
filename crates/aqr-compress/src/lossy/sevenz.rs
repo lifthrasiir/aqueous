@@ -18,8 +18,6 @@ use aqr_lzma::{canonical, lzma2};
 
 use crate::Options;
 
-/// The most bytes of data of a folder made again (the same as `lossy:max-data`'s default).
-const MAX_DATA: usize = 1 << 30;
 /// LZMA2's properties where its first LZMA chunk gives none (all of its chunks stored).
 const DEFAULT_PROPS: Props = Props { lc: 3, lp: 0, pb: 2 };
 
@@ -41,7 +39,8 @@ fn supported(c: &Coder) -> bool {
 
 /// Decodes `packed`, the whole stream of `c` (LZMA or LZMA2) of `size` bytes of data.
 fn decode(c: &Coder, packed: &[u8], size: u64) -> Result<Layer, String> {
-    let size = usize::try_from(size).ok().filter(|&n| n < MAX_DATA).ok_or("over 1 GiB of data in a folder")?;
+    let max = super::MAX_DATA.get();
+    let size = usize::try_from(size).ok().filter(|&n| n < max).ok_or("over lossy:max-data of data in a folder")?;
     let bad = |_| "a stream not decoded";
     let layer = if c.id == header::LZMA {
         if c.props.len() != 5 {
@@ -52,7 +51,7 @@ fn decode(c: &Coder, packed: &[u8], size: u64) -> Result<Layer, String> {
         if props.lc + props.lp > 4 {
             return Err("LZMA's lc + lp over 4".into());
         }
-        let dec = lzma::decode(packed, props, Some(size as u64), MAX_DATA).map_err(bad)?;
+        let dec = lzma::decode(packed, props, Some(size as u64), max).map_err(bad)?;
         if dec.used != packed.len() {
             return Err("data after a stream".into());
         }
@@ -60,7 +59,7 @@ fn decode(c: &Coder, packed: &[u8], size: u64) -> Result<Layer, String> {
     } else {
         let &[b] = &c.props[..] else { return Err("LZMA2 properties not of 1 byte".into()) };
         let dict = lzma2::dict_size(b).ok_or("LZMA2 properties not right")?;
-        let dec = lzma2::decode(packed, MAX_DATA).map_err(bad)?;
+        let dec = lzma2::decode(packed, max).map_err(bad)?;
         if dec.used != packed.len() {
             return Err("data after a stream".into());
         }
