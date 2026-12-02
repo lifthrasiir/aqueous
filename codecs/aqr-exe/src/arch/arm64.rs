@@ -300,7 +300,7 @@ pub use decode::decode;
 #[cfg(feature = "decode")]
 pub use decode::decode_core;
 #[cfg(feature = "decode")]
-pub(crate) use decode::{decode_from, take};
+pub(crate) use decode::decode_from;
 
 #[cfg(test)]
 mod tests {

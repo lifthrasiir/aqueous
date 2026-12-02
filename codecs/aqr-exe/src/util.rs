@@ -21,20 +21,13 @@ pub(crate) fn put_varint(out: &mut alloc::vec::Vec<u8>, mut v: u64) {
     out.push(v as u8);
 }
 
-/// A LEB128 varint of at most 10 bytes (the bits of the last above the 64th dropped), taken off
-/// the front of `s`.
-#[cfg(feature = "decode")]
+/// A LEB128 varint (see `aqr_common::varint`) taken off the front of `s`; `None` where it runs
+/// past the end (a malformed one is read as it comes).
 pub(crate) fn varint(s: &mut &[u8]) -> Option<u64> {
-    let mut v = 0u64;
-    for k in 0..10 {
-        let (&x, rest) = s.split_first()?;
-        *s = rest;
-        v |= ((x & 0x7f) as u64) << (7 * k);
-        if x < 0x80 {
-            return Some(v);
-        }
-    }
-    None
+    let mut at = 0;
+    let v = aqr_common::varint::get_lenient(s, &mut at);
+    *s = s.get(at..)?;
+    Some(v)
 }
 
 /// An empty vector with room for `n` bytes, or `None` where the heap has none: a length that

@@ -212,7 +212,7 @@ pub use encode::*;
 
 #[cfg(feature = "decode")]
 mod decode {
-    use super::super::{decode_from, kind, take, Kind};
+    use super::super::{decode_from, kind, Kind};
     use super::*;
     use crate::arch::flags::Flags;
 
@@ -223,17 +223,7 @@ mod decode {
         vals.dedup();
         let (mut out, mut last) = (Vec::with_capacity(vals.len()), 0u32);
         for v in vals {
-            let mut z = 0u32;
-            for sh in (0..35).step_by(7) {
-                let x = take(&mut s, 1)?[0];
-                if sh == 28 && x >> 4 != 0 {
-                    return None;
-                }
-                z |= ((x & 0x7f) as u32) << sh;
-                if x < 0x80 {
-                    break;
-                }
-            }
+            let z = u32::try_from(crate::util::varint(&mut s)?).ok()?;
             if z >> b != 0 {
                 return None;
             }

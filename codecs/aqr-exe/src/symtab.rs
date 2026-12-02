@@ -8,9 +8,9 @@
 use alloc::collections::BTreeMap;
 use alloc::vec::Vec;
 
-use crate::util::to_u32;
 #[cfg(feature = "encode")]
 use crate::util::to_u64;
+use crate::util::{to_u32, varint};
 
 pub const NUM_STREAMS: usize = 9;
 
@@ -349,8 +349,8 @@ pub fn decode(params: &[u8], streams: [&[u8]; NUM_STREAMS], len: usize) -> Optio
         let i = (ext as usize + k) % n;
         let (t, sect) = (types[k], sects[k]);
         let v = match m.predict(t, sect) {
-            Pred::Value(p) => p.wrapping_add(unzigzag(get_varint(&mut values)?)),
-            Pred::Size(p) => p.wrapping_add(unzigzag(get_varint(&mut sizes)?)),
+            Pred::Value(p) => p.wrapping_add(unzigzag(varint(&mut values)?)),
+            Pred::Size(p) => p.wrapping_add(unzigzag(varint(&mut sizes)?)),
         };
         let id = match names[k] {
             NEW => {
@@ -368,7 +368,7 @@ pub fn decode(params: &[u8], streams: [&[u8]; NUM_STREAMS], len: usize) -> Optio
                 Some(offsets.len() - 1)
             }
             SAME_VALUE => Some(m.by_value.get(v)? as usize),
-            BACK => Some(offsets.len().checked_sub(1)?.checked_sub(usize::try_from(get_varint(&mut backs)?).ok()?)?),
+            BACK => Some(offsets.len().checked_sub(1)?.checked_sub(usize::try_from(varint(&mut backs)?).ok()?)?),
             c => {
                 let x = (c - HEAD) as usize;
                 if x >= head.len() {
@@ -406,23 +406,6 @@ fn zigzag(v: u64) -> u64 {
 
 fn unzigzag(v: u64) -> u64 {
     (v >> 1) ^ (v & 1).wrapping_neg()
-}
-
-/// A varint of at most 10 bytes, below 2^64, taken off the front of `d`.
-fn get_varint(d: &mut &[u8]) -> Option<u64> {
-    let mut v = 0u64;
-    for (i, &b) in d.iter().take(10).enumerate() {
-        let bits = (b & 0x7f) as u64;
-        if i == 9 && bits > 1 {
-            return None;
-        }
-        v |= bits << (7 * i);
-        if b < 0x80 {
-            *d = &d[i + 1..];
-            return Some(v);
-        }
-    }
-    None
 }
 
 #[cfg(all(test, feature = "encode"))]
@@ -576,7 +559,6 @@ mod tests {
         let longer = [&st[3][..], &[0]].concat();
         s[3] = &longer;
         assert_eq!(decode(&params, s, len), None);
-        assert_eq!(get_varint(&mut &[0xff; 9].iter().chain(&[2]).copied().collect::<Vec<_>>()[..]), None);
-        assert_eq!(get_varint(&mut &[0xff; 9].iter().chain(&[1]).copied().collect::<Vec<_>>()[..]), Some(u64::MAX));
+        assert_eq!(varint(&mut &[0xff; 9].iter().chain(&[1]).copied().collect::<Vec<_>>()[..]), Some(u64::MAX));
     }
 }

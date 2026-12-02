@@ -7,6 +7,8 @@
 
 use alloc::vec::Vec;
 
+use crate::util::varint;
+
 /// Bytes of a block's header: the page's RVA and the block's size (`le32` each).
 #[cfg(feature = "encode")]
 const HEADER: usize = 8;
@@ -192,8 +194,7 @@ pub fn decode_merged(
     let mut next_listed = |rvas: &mut &[u8], types: &mut &[u8]| -> Option<Option<(u32, u8)>> {
         let Some((&ty, rest)) = types.split_first() else { return Some(None) };
         *types = rest;
-        let (v, n) = get_varint(rvas)?;
-        *rvas = &rvas[n..];
+        let v = take_varint(rvas)? as u32;
         last = last.wrapping_add(v);
         (ty <= 15).then_some(Some((last, ty)))
     };
@@ -255,23 +256,9 @@ pub fn decode_merged(
     (rvas.is_empty() && next_wrong.is_none() && out.len() == len).then_some(out)
 }
 
-/// A varint below 2^32 of at most 5 bytes, and its length.
-fn get_varint(d: &[u8]) -> Option<(u32, usize)> {
-    let mut v = 0u64;
-    for (i, &b) in d.iter().take(5).enumerate() {
-        v |= ((b & 0x7f) as u64) << (7 * i);
-        if b < 0x80 {
-            return u32::try_from(v).ok().map(|v| (v, i + 1));
-        }
-    }
-    None
-}
-
-/// [`get_varint`] taken off the front of `d`.
+/// A varint below 2^32, taken off the front of `d`.
 fn take_varint(d: &mut &[u8]) -> Option<u64> {
-    let (v, n) = get_varint(d)?;
-    *d = &d[n..];
-    Some(v as u64)
+    u32::try_from(varint(d)?).ok().map(u64::from)
 }
 
 #[cfg(all(test, feature = "encode"))]

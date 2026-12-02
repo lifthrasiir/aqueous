@@ -774,15 +774,7 @@ mod decode {
     }
 
     fn varint(s: &mut &[u8]) -> Option<u32> {
-        let mut v = 0u64;
-        for k in 0..5 {
-            let b = byte(s)?;
-            v |= ((b & 0x7f) as u64) << (7 * k);
-            if b & 0x80 == 0 {
-                return u32::try_from(v).ok();
-            }
-        }
-        None
+        u32::try_from(crate::util::varint(s)?).ok()
     }
 
     /// Copies `n` bytes from `s` to `out` at `at`.

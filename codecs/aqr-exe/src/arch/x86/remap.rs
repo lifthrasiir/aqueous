@@ -260,18 +260,7 @@ mod decode {
         let w = width(is64);
         let (mut out, mut last) = (Vec::with_capacity(vals.len()), 0u64);
         for _ in vals {
-            let mut z = 0u64;
-            for sh in (0..70).step_by(7) {
-                let (&x, rest) = s.split_first()?;
-                s = rest;
-                if sh == 63 && x > 1 {
-                    return None;
-                }
-                z |= ((x & 0x7f) as u64) << sh;
-                if x < 0x80 {
-                    break;
-                }
-            }
+            let z = crate::util::varint(&mut s)?;
             let d = (z >> 1) ^ (z & 1).wrapping_neg();
             if !is64 && d as i64 != d as i32 as i64 {
                 return None;

@@ -8,12 +8,6 @@ extern crate alloc;
 #[global_allocator]
 static STACK: aqr_api::stack::Stack = aqr_api::stack::Stack::new();
 
-#[cfg(target_family = "wasm")]
-#[panic_handler]
-unsafe fn panic(_: &core::panic::PanicInfo) -> ! {
-    core::arch::wasm32::unreachable()
-}
-
 pub mod arch;
 pub mod codesign;
 pub mod format;
