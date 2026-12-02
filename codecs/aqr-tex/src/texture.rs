@@ -35,6 +35,49 @@ pub fn rows(k: usize, n: usize, bh: usize) -> std::ops::Range<usize> {
     k * bh / n..(k + 1) * bh / n
 }
 
+/// The part of a [`Family`] that the families of one plane of RGBA pixels (`Models`, `Planes` and
+/// `Work` of their own, the planes' `p` a vector of them) have the same: the models made and
+/// copied, the buffers, and the planes given back to them.
+macro_rules! pixel_planes {
+    () => {
+        type Models = Models;
+        type Planes = Planes;
+        type Bufs = Vec<[u8; 4]>;
+        type Work = Work;
+
+        fn models(_: Format) -> Models {
+            Models::new()
+        }
+
+        fn models_plan(_: Format) -> u64 {
+            Models::plan()
+        }
+
+        fn copy_models(m: &mut Models, o: &Models) {
+            m.copy_from(o);
+        }
+
+        fn bufs(_: Format, px: usize) -> Vec<[u8; 4]> {
+            Vec::with_capacity(px)
+        }
+
+        fn bufs_plan(_: Format, px: usize) -> u64 {
+            aqr_api::stack::block(4 * px as u64)
+        }
+
+        fn give(b: &mut Vec<[u8; 4]>, p: Planes) {
+            if let Some(p) = p.p {
+                *b = p.into_px();
+            }
+        }
+
+        fn is_empty(p: &Planes) -> bool {
+            p.p.is_none()
+        }
+    };
+}
+pub(crate) use pixel_planes;
+
 /// A family of block formats, as the walk takes it: the models of their blocks' parts, the
 /// planes the parts make as they decode, and the buffers of both.
 pub trait Family: 'static {

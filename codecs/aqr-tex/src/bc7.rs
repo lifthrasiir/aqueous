@@ -13,7 +13,7 @@ use crate::coder::{Cat, Side, bit_models, class, unzz, wrap, zz};
 use crate::copies::{Copies, Got, NEW, NONE};
 use crate::layout::{Format, Group, Shape};
 use crate::plane::{Plane, Up};
-use crate::texture::Family;
+use crate::texture::{Family, pixel_planes};
 
 pub struct Bc7;
 
@@ -559,40 +559,7 @@ impl Family for Bc7 {
         Shape { fw: 4, fh: 4, least: 1, bytes: 16 }
     }
 
-    type Models = Models;
-    type Planes = Planes;
-    type Bufs = Vec<[u8; 4]>;
-    type Work = Work;
-
-    fn models(_: Format) -> Models {
-        Models::new()
-    }
-
-    fn models_plan(_: Format) -> u64 {
-        Models::plan()
-    }
-
-    fn copy_models(m: &mut Models, o: &Models) {
-        m.copy_from(o);
-    }
-
-    fn bufs(_: Format, px: usize) -> Vec<[u8; 4]> {
-        Vec::with_capacity(px)
-    }
-
-    fn bufs_plan(_: Format, px: usize) -> u64 {
-        aqr_api::stack::block(4 * px as u64)
-    }
-
-    fn give(b: &mut Vec<[u8; 4]>, p: Planes) {
-        if let Some(p) = p.p {
-            *b = p.into_px();
-        }
-    }
-
-    fn is_empty(p: &Planes) -> bool {
-        p.p.is_none()
-    }
+    pixel_planes!();
 
     fn work(_: Format, blocks: usize, cols: usize, across: usize) -> Work {
         Work {
