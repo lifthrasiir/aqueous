@@ -19,7 +19,8 @@ use super::tree::{self, Read, Status, Tree};
 use super::{
     BlockSizes, Blocks, ContentRef, Counts, DATA_POINTER, Decoded, Failure, HEADER_MAGIC, Import, LeafBlock, ModuleSrc,
     NonLeaf, Payload, Pointer, Resource, SIZE_HINT, Segmented, critical, decoded, decoded_with, defined, dict,
-    import_type, imports_of, invalid, leb, module_of_decoded, opened, pointed_size_holds, pointer_fields, tree_of,
+    formula_head, import_type, imports_of, invalid, leb, opened, parsed_dictionary, parsed_module, parsed_resource,
+    pointed_size_holds, pointer_fields, shorthand_dictionary, tree_of,
 };
 
 /// A segment's blocks as its metadata block tells where they are.
@@ -390,10 +391,8 @@ impl<'c> Index<'c> {
         let r = aux.dictionaries.entry(d).or_insert_with(|| {
             let at = seg.dictionary_at[d - seg.first.dictionaries];
             match frame(self.p, at, seg.end)? {
-                (0x50, ..) => Err(Failure::Unsupported(
-                    "a shorthand dictionary block of a dictionary not known (none registered yet)".into(),
-                )),
-                (ty @ 0x51..=0x57, data, _) => dict::Dictionary::read(decoded(data, true, true)?, ty & 0x04 != 0),
+                (0x50, ..) => Err(shorthand_dictionary()),
+                (ty @ 0x51..=0x57, data, _) => parsed_dictionary(ty, data),
                 _ => invalid("module, resource or dictionary offsets not those of the blocks"),
             }
         });
@@ -406,13 +405,7 @@ impl<'c> Index<'c> {
         let r = aux.modules.entry(m).or_insert_with(|| {
             let at = seg.module_at[m - seg.first.modules];
             match frame(self.p, at, seg.end)? {
-                (0x60, data, _) => {
-                    let hash: [u8; 32] = data
-                        .try_into()
-                        .map_err(|_| Failure::Invalid("a module shorthand block not 32 bytes".into()))?;
-                    Ok((ModuleSrc::Registered(hash, std::sync::OnceLock::new()), data))
-                }
-                (0x61..=0x63, data, _) => Ok((ModuleSrc::Wasm(module_of_decoded(decoded(data, true, true)?)?), data)),
+                (ty @ 0x60..=0x63, data, _) => Ok((parsed_module(ty, data)?, data)),
                 _ => invalid("module, resource or dictionary offsets not those of the blocks"),
             }
         });
@@ -425,7 +418,7 @@ impl<'c> Index<'c> {
         let d = aux.resources.entry(r).or_insert_with(|| {
             let at = seg.resource_at[r - seg.first.resources];
             match frame(self.p, at, seg.end)? {
-                (0x64..=0x67, data, _) => Ok((Resource::new(decoded(data, true, true)?), data)),
+                (0x64..=0x67, data, _) => Ok((parsed_resource(data)?, data)),
                 _ => invalid("module, resource or dictionary offsets not those of the blocks"),
             }
         });
@@ -621,12 +614,7 @@ impl<'c> Index<'c> {
             0x70..=0x77 => {
                 let (data, dict) = self.dictionary_of(seg, at, data, ty & 0x04 != 0, &mut r.aux)?;
                 told(dict)?;
-                let mut q = 0;
-                let outputs = leb(data, &mut q)?;
-                if outputs == 0 {
-                    return invalid("a formula block of no outputs");
-                }
-                let data = &data[q..];
+                let (outputs, data) = formula_head(data)?;
                 // the lists of what it refers to, before its instructions
                 let d = {
                     let dictionary = match dict {

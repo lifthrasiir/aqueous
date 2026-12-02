@@ -529,47 +529,31 @@ pub(crate) fn parse(
             }
             // a shorthand block: the hash of a registered dictionary, none of which is known
             // (spec, S48)
-            0x50 => {
-                return Err(Failure::Unsupported(
-                    "a shorthand dictionary block of a dictionary not known (none registered yet)".into(),
-                ));
-            }
+            0x50 => return Err(shorthand_dictionary()),
             // dictionary blocks: `0101 0tss`
             0x51..=0x57 => {
                 b.dictionary_at.push(at);
                 b.sizes.dictionaries.push(size);
-                b.dictionaries.push(dict::Dictionary::read(decoded(data, true, true)?, ty & 0x04 != 0)?);
+                b.dictionaries.push(parsed_dictionary(ty, data)?);
             }
             // a shorthand block: the hash of a registered module (resolved on first use)
-            0x60 => {
-                let hash: [u8; 32] =
-                    data.try_into().map_err(|_| Failure::Invalid("a module shorthand block not 32 bytes".into()))?;
+            0x60..=0x63 => {
                 b.module_at.push(at);
                 b.sizes.modules.push(size);
-                b.modules.push(ModuleSrc::Registered(hash, OnceLock::new()));
-                b.module_data.push(data);
-            }
-            0x61..=0x63 => {
-                b.module_at.push(at);
-                b.sizes.modules.push(size);
-                b.modules.push(ModuleSrc::Wasm(module_of_decoded(decoded(data, true, true)?)?));
+                b.modules.push(parsed_module(ty, data)?);
                 b.module_data.push(data);
             }
             0x64..=0x67 => {
                 b.resource_at.push(at);
                 b.sizes.resources.push(size);
-                b.resources.push(Resource::new(decoded(data, true, true)?));
+                b.resources.push(parsed_resource(data)?);
                 b.resource_data.push(data);
             }
             // formula blocks: `0111 0dss`
             0x70..=0x77 => {
                 let (data, dict) = dictionary_of(data, ty & 0x04 != 0)?;
-                let mut p = 0;
-                let outputs = leb(data, &mut p)?;
-                if outputs == 0 {
-                    return invalid("a formula block of no outputs");
-                }
-                b.formulas.push((&data[p..], dict));
+                let (outputs, data) = formula_head(data)?;
+                b.formulas.push((data, dict));
                 b.leaf_at.push(at);
                 b.sizes.leaves.push(size);
                 b.leaf_dictionary.push(dict);
@@ -704,6 +688,43 @@ pub(crate) fn dictionary_of(d: &[u8], has: bool, first: usize, before: usize) ->
         Some(i) => Ok((&d[at..], Some(first + i))),
         None => invalid("a dictionary index of no dictionary block before"),
     }
+}
+
+/// The error of a shorthand dictionary block: none is registered yet (spec, S48).
+pub(crate) fn shorthand_dictionary() -> Failure {
+    Failure::Unsupported("a shorthand dictionary block of a dictionary not known (none registered yet)".into())
+}
+
+/// The dictionary of the data `data` of a dictionary block of type `ty` (`0101 0tss`, not 0x50).
+pub(crate) fn parsed_dictionary(ty: u64, data: &[u8]) -> Decoded<dict::Dictionary> {
+    dict::Dictionary::read(decoded(data, true, true)?, ty & 0x04 != 0)
+}
+
+/// The module of the data `data` of a module block of type `ty` (0x60..=0x63): the hash of a
+/// registered one (resolved on first use) or a Wasm module.
+pub(crate) fn parsed_module(ty: u64, data: &[u8]) -> Decoded<ModuleSrc> {
+    if ty == 0x60 {
+        let hash: [u8; 32] =
+            data.try_into().map_err(|_| Failure::Invalid("a module shorthand block not 32 bytes".into()))?;
+        return Ok(ModuleSrc::Registered(hash, OnceLock::new()));
+    }
+    Ok(ModuleSrc::Wasm(module_of_decoded(decoded(data, true, true)?)?))
+}
+
+/// The resource of the data `data` of a resource block.
+pub(crate) fn parsed_resource(data: &[u8]) -> Decoded<Resource> {
+    Ok(Resource::new(decoded(data, true, true)?))
+}
+
+/// The number of outputs of a formula block's data `d` (past its dictionary index), and the
+/// rest.
+pub(crate) fn formula_head(d: &[u8]) -> Decoded<(u64, &[u8])> {
+    let mut p = 0;
+    let outputs = leb(d, &mut p)?;
+    if outputs == 0 {
+        return invalid("a formula block of no outputs");
+    }
+    Ok((outputs, &d[p..]))
 }
 
 /// The decoded data of a block's data `d`.
