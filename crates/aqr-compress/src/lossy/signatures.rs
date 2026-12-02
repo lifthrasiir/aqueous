@@ -195,7 +195,7 @@ pub(super) fn canonical(data: &[u8]) -> Vec<u8> {
 #[allow(clippy::type_complexity)]
 fn packet_signs(p: &[u8], data: &[u8]) -> Option<bool> {
     let version = *p.first()?;
-    let (sigtype, hash_alg, left16, prefix, suffix, salt): (u8, u8, &[u8], &[u8], Vec<u8>, &[u8]);
+    let (sigtype, hash_alg, left16, suffix, salt): (u8, u8, &[u8], Vec<u8>, &[u8]);
     match version {
         3 => {
             if *p.get(1)? != 5 {
@@ -204,7 +204,6 @@ fn packet_signs(p: &[u8], data: &[u8]) -> Option<bool> {
             sigtype = *p.get(2)?;
             hash_alg = *p.get(16)?;
             left16 = p.get(17..19)?;
-            prefix = &[];
             suffix = p.get(2..7)?.to_vec();
             salt = &[];
         }
@@ -231,7 +230,6 @@ fn packet_signs(p: &[u8], data: &[u8]) -> Option<bool> {
             } else {
                 &[]
             };
-            prefix = &[];
         }
         _ => return Some(true), // unknown version: cannot be checked
     }
@@ -245,7 +243,7 @@ fn packet_signs(p: &[u8], data: &[u8]) -> Option<bool> {
     } else {
         data
     };
-    let Some(h) = hash(hash_alg, &[salt, prefix, body, &suffix]) else { return Some(true) };
+    let Some(h) = hash(hash_alg, &[salt, body, &suffix]) else { return Some(true) };
     Some(h[..2] == *left16)
 }
 
