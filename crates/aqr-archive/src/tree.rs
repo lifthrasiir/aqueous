@@ -236,6 +236,48 @@ impl Time {
         let y = yoe + era * 400 + (m <= 2) as i64;
         (y, m, d, s / 3600, s / 60 % 60, s % 60)
     }
+
+    /// The time as a [`SystemTime`](std::time::SystemTime) (its zone ignored: a local time as its
+    /// seconds say). A time beyond what the platform's `SystemTime` holds is neither an error nor
+    /// another time: it saturates to the platform's earliest or latest one.
+    pub fn to_system_time(&self) -> std::time::SystemTime {
+        use std::time::{Duration, SystemTime, UNIX_EPOCH};
+        // The platforms differ in their range, so it is found, once, by a halving search of the
+        // whole seconds from the epoch that `checked_add` / `checked_sub` take.
+        fn reach(f: impl Fn(Duration) -> Option<SystemTime>) -> (u64, SystemTime) {
+            let (mut ok, mut bad) = (0u64, u64::MAX);
+            if f(Duration::from_secs(bad)).is_some() {
+                ok = bad;
+            }
+            while bad - ok > 1 && ok != u64::MAX {
+                let mid = ok + (bad - ok) / 2;
+                match f(Duration::from_secs(mid)) {
+                    Some(_) => ok = mid,
+                    None => bad = mid,
+                }
+            }
+            (ok, f(Duration::from_secs(ok)).unwrap_or(UNIX_EPOCH))
+        }
+        static LIMITS: std::sync::OnceLock<((u64, SystemTime), (u64, SystemTime))> = std::sync::OnceLock::new();
+        let ((past, first), (future, last)) =
+            *LIMITS.get_or_init(|| (reach(|d| UNIX_EPOCH.checked_sub(d)), reach(|d| UNIX_EPOCH.checked_add(d))));
+        let nanos = Duration::from_nanos(self.nanos.into());
+        // (the nanoseconds go forward in time whatever the sign of the seconds)
+        let (secs, limit, end) = if self.secs >= 0 {
+            (self.secs.unsigned_abs(), future, last)
+        } else {
+            (self.secs.unsigned_abs(), past, first)
+        };
+        if secs > limit {
+            return end;
+        }
+        let base = if self.secs >= 0 {
+            UNIX_EPOCH + Duration::from_secs(secs)
+        } else {
+            UNIX_EPOCH - Duration::from_secs(secs)
+        };
+        base.checked_add(nanos).unwrap_or(end)
+    }
 }
 
 /// The encoding of an entry name or link target of `bytes`: as they are where they are UTF-8
@@ -2448,8 +2490,31 @@ mod tests {
         assert_eq!(Time::new(951_825_599, 0).civil(), (2000, 2, 29, 11, 59, 59));
         assert_eq!(Time { zone: Zone::Offset(-4), ..Time::new(0, 0) }.civil(), (1969, 12, 31, 23, 0, 0));
         assert_eq!(Time::new(-62_135_596_801, 0).civil(), (0, 12, 31, 23, 59, 59));
+        // (the extremes neither panic nor wrap)
+        for secs in [i64::MIN, i64::MIN + 1, i64::MAX - 1, i64::MAX] {
+            for zone in [Zone::Utc, Zone::Offset(127), Zone::Offset(-128), Zone::Local] {
+                let (y, ..) = Time { zone, ..Time::new(secs, 0) }.civil();
+                assert_eq!(y.signum(), secs.signum(), "{secs} {zone:?}");
+            }
+        }
         let x = Extra { mtime: Some(Time { zone: Zone::Local, ..day }), atime: Some(day), ..Extra::default() };
         assert_eq!(*x.instants(), Extra { atime: Some(day), ..Extra::default() });
+    }
+
+    /// Times beyond what `SystemTime` holds saturate to its ends, and the ones within it are
+    /// kept (nanoseconds forward in time).
+    #[test]
+    fn to_system_time_saturates() {
+        use std::time::{Duration, UNIX_EPOCH};
+        let (lo, hi) = (Time::new(i64::MIN, 0).to_system_time(), Time::new(i64::MAX, 999_999_999).to_system_time());
+        assert!(lo < UNIX_EPOCH && hi > UNIX_EPOCH);
+        assert!(Time::new(i64::MIN, 999_999_999).to_system_time() >= lo);
+        assert!(Time::new(i64::MIN + 1, 0).to_system_time() >= lo);
+        assert!(Time::new(i64::MAX - 1, 0).to_system_time() <= hi);
+        assert_eq!(Time::new(0, 0).to_system_time(), UNIX_EPOCH);
+        assert_eq!(Time::new(5, 7).to_system_time(), UNIX_EPOCH + Duration::new(5, 7));
+        assert_eq!(Time::new(-5, 7).to_system_time(), UNIX_EPOCH - Duration::new(4, 999_999_993));
+        assert_eq!(Time::new(1_700_000_000, 0).to_system_time(), UNIX_EPOCH + Duration::from_secs(1_700_000_000));
     }
 
     /// Extension keys (spec, "Extension keys") read as they are encoded, an indefinite text key

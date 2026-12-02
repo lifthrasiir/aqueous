@@ -273,7 +273,7 @@ pub fn extract_with(value: Value, dest: &Path, x: &mut Extracting) -> Result<usi
                     }
                     EntryNode::File(c) => {
                         let data = contents.get(*c).ok_or_else(|| format!("{}: no content", path.display()))?;
-                        let mtime = e.extra.mtime.as_ref().map(system_time);
+                        let mtime = e.extra.mtime.as_ref().map(aqr_archive::Time::to_system_time);
                         if write(&path, data, mtime, x)? {
                             files += 1;
                         }
@@ -303,15 +303,6 @@ pub fn clean(made: &[PathBuf]) -> usize {
         left += gone.is_err() as usize;
     }
     left
-}
-
-fn system_time(t: &aqr_archive::Time) -> std::time::SystemTime {
-    let at = std::time::Duration::new(t.secs.unsigned_abs(), 0);
-    let base = match t.secs >= 0 {
-        true => std::time::UNIX_EPOCH.checked_add(at),
-        false => std::time::UNIX_EPOCH.checked_sub(at),
-    };
-    base.and_then(|b| b.checked_add(std::time::Duration::from_nanos(t.nanos.into()))).unwrap_or(std::time::UNIX_EPOCH)
 }
 
 /// Makes directory `path` (its parent there), or takes the one there: not a link to one. Whether

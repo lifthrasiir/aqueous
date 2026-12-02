@@ -1140,16 +1140,6 @@ mod os {
         !w.is_empty() && !w.iter().any(|&c| bad(c)) && !w.last().is_some_and(|&c| c == b'.' as u16 || c == b' ' as u16)
     }
 
-    fn system(t: Time) -> std::time::SystemTime {
-        match t.secs {
-            s if s >= 0 => std::time::UNIX_EPOCH + std::time::Duration::new(s as u64, t.nanos),
-            s => {
-                std::time::UNIX_EPOCH - std::time::Duration::from_secs(s.unsigned_abs())
-                    + std::time::Duration::from_nanos(t.nanos as u64)
-            }
-        }
-    }
-
     /// Sets the creation, access and modification times of `path` (not followed) where `x` has
     /// them.
     pub fn set_times(path: &Path, x: &Extra) -> io::Result<()> {
@@ -1163,13 +1153,13 @@ mod os {
             .open(path)?;
         let mut t = fs::FileTimes::new();
         if let Some(c) = x.crtime {
-            t = t.set_created(system(c));
+            t = t.set_created(c.to_system_time());
         }
         if let Some(a) = x.atime {
-            t = t.set_accessed(system(a));
+            t = t.set_accessed(a.to_system_time());
         }
         if let Some(m) = x.mtime {
-            t = t.set_modified(system(m));
+            t = t.set_modified(m.to_system_time());
         }
         f.set_times(t)
     }
