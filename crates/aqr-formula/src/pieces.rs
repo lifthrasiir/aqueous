@@ -21,7 +21,7 @@ aqr_common::zopt! {
 }
 
 /// The table of the gear hash: a value for each byte (SplitMix64).
-const GEAR: [u64; 256] = {
+pub(crate) const GEAR: [u64; 256] = {
     let (mut t, mut x, mut i) = ([0; 256], 0u64, 0);
     while i < 256 {
         x = x.wrapping_add(0x9e3779b97f4a7c15);

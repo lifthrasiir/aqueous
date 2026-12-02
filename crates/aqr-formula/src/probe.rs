@@ -14,6 +14,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use crate::pieces::GEAR;
 use crate::{Kind, Result};
 
 /// The archive encoder at the level data will be archived at, as a probe asks of it
@@ -419,20 +420,6 @@ fn held_anchors(d: &[u8]) -> Vec<u64> {
     }
     a
 }
-
-/// The gear hash's table: 256 values of SplitMix64.
-const GEAR: [u64; 256] = {
-    let (mut t, mut x, mut i) = ([0u64; 256], 0u64, 0);
-    while i < 256 {
-        x = x.wrapping_add(0x9e37_79b9_7f4a_7c15);
-        let mut z = x;
-        z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-        z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-        t[i] = z ^ (z >> 31);
-        i += 1;
-    }
-    t
-};
 
 #[cfg(test)]
 mod tests {
