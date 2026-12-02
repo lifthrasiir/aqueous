@@ -847,14 +847,21 @@ impl Formula {
     /// the size declared, and in the inputs of an application only from those before it.
     /// Also checks that each resource whose bytes it takes is [`Resource::stored`].
     pub fn check_outputs(&self) -> Result<()> {
-        let mut taken: Vec<Vec<bool>> = self.shared.iter().map(|s| vec![false; s.sizes.len()]).collect();
+        Formula::check_outputs_of(&self.shared, [&self.root])
+    }
+
+    /// [`Formula::check_outputs`] of a formula of applications `apps` and the outputs `roots`
+    /// (as the root's concatenation), borrowed rather than put together.
+    pub fn check_outputs_of<'n>(apps: &[Shared], roots: impl IntoIterator<Item = &'n Node>) -> Result<()> {
+        let roots: Vec<&Node> = roots.into_iter().collect();
+        let mut taken: Vec<Vec<bool>> = apps.iter().map(|s| vec![false; s.sizes.len()]).collect();
         let mut check = |n: &Node, before: usize| -> Result<()> {
             let mut r = Ok(());
             n.visit(&mut |n| {
                 if let &Node::Output { shared, index, len } = n
                     && r.is_ok()
                 {
-                    r = match self.shared.get(shared).and_then(|s| s.sizes.get(index)) {
+                    r = match apps.get(shared).and_then(|s| s.sizes.get(index)) {
                         _ if shared >= before => {
                             Err(Error::new(format!("output #{shared}.{index} taken before it is")))
                         }
@@ -872,15 +879,15 @@ impl Formula {
             });
             r
         };
-        for (i, s) in self.shared.iter().enumerate() {
+        for (i, s) in apps.iter().enumerate() {
             if s.sizes.is_empty() || s.bytes() != s.sizes.iter().sum::<u64>() || (s.apply().is_none() && !s.split) {
                 return Err(Error::new(format!("application #{i} of several outputs of bad sizes")));
             }
             s.inputs().iter().try_for_each(|n| check(n, i))?;
         }
-        check(&self.root, self.shared.len())?;
+        roots.iter().try_for_each(|n| check(n, apps.len()))?;
         let mut stored = Ok(());
-        for n in self.shared.iter().flat_map(|s| s.inputs()).chain([&self.root]) {
+        for n in apps.iter().flat_map(|s| s.inputs()).chain(roots.iter().copied()) {
             n.visit(&mut |n| {
                 if let Node::ResourceBytes(r) = n
                     && r.stored_data().is_none()

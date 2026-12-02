@@ -122,6 +122,18 @@ pub struct SegmentWriter {
     prev: usize,
     /// Whether the archive has a size hint block ([`SegmentWriter::with_size_hint`]).
     hinted: bool,
+    /// What the segment so far holds, all of it gone as the segment is closed.
+    cur: CurrentSegment,
+    /// The footer of the last commit, where there is one ([`SegmentWriter::footer`]): to be made a
+    /// spacer block by the next commit once it is written. Its padding byte, where its length is
+    /// odd, is counted in `at` but not yet written where `pad`.
+    live: Option<std::ops::Range<usize>>,
+    pad: bool,
+}
+
+/// What the segment being written holds so far ([`SegmentWriter`]).
+#[derive(Default)]
+struct CurrentSegment {
     modules: Vec<Module>,
     module_at: Vec<usize>,
     resources: Vec<Resource>,
@@ -138,11 +150,6 @@ pub struct SegmentWriter {
     /// The module and resource blocks so far, one after another, and a stand-in for each
     /// dictionary block ([`super::dictionary_stand_in`]).
     prefix: Vec<u8>,
-    /// The footer of the last commit, where there is one ([`SegmentWriter::footer`]): to be made a
-    /// spacer block by the next commit once it is written. Its padding byte, where its length is
-    /// odd, is counted in `at` but not yet written where `pad`.
-    live: Option<std::ops::Range<usize>>,
-    pad: bool,
     /// The journal points the next metadata block tells ([`SegmentWriter::set_journal`]).
     journal: Vec<(u64, String)>,
     /// The archive-wide members of the next metadata block ([`SegmentWriter::set_archive_extra`]).
@@ -370,19 +377,9 @@ impl SegmentWriter {
             segment_at: at,
             prev: HEADER_MAGIC.len() - 1,
             hinted: on,
-            modules: Vec::new(),
-            module_at: Vec::new(),
-            resources: Vec::new(),
-            resource_at: Vec::new(),
-            dictionary_at: Vec::new(),
-            mirrorable: 0,
-            leaf_dictionary: HashMap::new(),
-            imported: HashMap::new(),
-            prefix: Vec::new(),
+            cur: CurrentSegment::default(),
             live: None,
             pad: false,
-            journal: Vec::new(),
-            archive: ArchiveExtra::default(),
         }
     }
 
@@ -417,7 +414,7 @@ impl SegmentWriter {
         if points.windows(2).any(|w| w[0].0 == w[1].0) {
             return Err(Error::new("a time repeated in the journal"));
         }
-        self.journal = points;
+        self.cur.journal = points;
         Ok(())
     }
 
@@ -426,7 +423,7 @@ impl SegmentWriter {
     /// later segment's member replaces the one of its key (spec, "Interpreting an archive").
     pub fn set_archive_extra(&mut self, archive: ArchiveExtra) -> Result<()> {
         archive.check().map_err(Error::new)?;
-        self.archive = archive;
+        self.cur.archive = archive;
         Ok(())
     }
 
@@ -549,7 +546,7 @@ impl SegmentWriter {
     /// Bytes of the blocks of the segment so far that may be mirrored (module, resource,
     /// dictionary and formula blocks): about those of their mirror blocks.
     pub fn mirrorable(&self) -> usize {
-        self.mirrorable
+        self.cur.mirrorable
     }
 
     /// Takes `n` bytes written after the blocks so far that are of no segment (mirror and
@@ -563,10 +560,10 @@ impl SegmentWriter {
     /// segment takes no batch: its modules and resources are not known.
     pub(super) fn copied(&mut self, what: Copied, n: usize) {
         match what {
-            Copied::Module => self.module_at.push(self.at),
-            Copied::Resource => self.resource_at.push(self.at),
-            Copied::Dictionary => self.dictionary_at.push(self.at),
-            Copied::Leaf(Some(d)) => _ = self.leaf_dictionary.insert(self.at, d),
+            Copied::Module => self.cur.module_at.push(self.at),
+            Copied::Resource => self.cur.resource_at.push(self.at),
+            Copied::Dictionary => self.cur.dictionary_at.push(self.at),
+            Copied::Leaf(Some(d)) => _ = self.cur.leaf_dictionary.insert(self.at, d),
             Copied::Leaf(None) | Copied::NonLeaf => {}
         }
         self.at += n;
@@ -587,7 +584,7 @@ impl SegmentWriter {
         let mut ordinal = HashMap::new();
         for f in files {
             let key = (f.path.clone(), f.size);
-            if let Some(&leaf) = self.imported.get(&key) {
+            if let Some(&leaf) = self.cur.imported.get(&key) {
                 of.push(Err(leaf));
                 continue;
             }
@@ -610,7 +607,7 @@ impl SegmentWriter {
                 new_at.push(self.at + out.len());
                 let start = out.len();
                 formula_block(&mut out, 1, &compressed);
-                self.mirrorable += out.len() - start;
+                self.cur.mirrorable += out.len() - start;
             }
             let mut d = Vec::new();
             varint::put(&mut d, group.len() as u64);
@@ -632,10 +629,10 @@ impl SegmentWriter {
             let compressed = always_compressed(&mut enc.cctx(), &[&d], enc.base_level(), enc.threads)?;
             let start = out.len();
             block(&mut out, super::IMPORT_INTERNAL, &compressed);
-            self.mirrorable += out.len() - start;
+            self.cur.mirrorable += out.len() - start;
         }
         for (f, &at) in new.iter().zip(&new_at) {
-            self.imported.insert((f.path.clone(), f.size), at);
+            self.cur.imported.insert((f.path.clone(), f.size), at);
         }
         leaf_at.extend(of.into_iter().map(|o| match o {
             Ok(k) => new_at[k],
@@ -662,20 +659,10 @@ impl SegmentWriter {
             return Err(Error::new("a content of a leaf of another segment"));
         }
         let out = self.metadata_block(enc, t, contents, usize::MAX, 0, status)?;
-        self.journal.clear();
-        self.archive = ArchiveExtra::default();
+        self.cur = CurrentSegment::default();
         self.prev = self.at;
         self.at += out.len();
         self.segment_at = self.at;
-        self.modules.clear();
-        self.module_at.clear();
-        self.resources.clear();
-        self.resource_at.clear();
-        self.dictionary_at.clear();
-        self.mirrorable = 0;
-        self.leaf_dictionary.clear();
-        self.imported.clear();
-        self.prefix.clear();
         Ok(out)
     }
 
@@ -712,26 +699,24 @@ impl SegmentWriter {
 
     /// [`SegmentWriter::batch`], or [`SegmentWriter::batch_to`] where `to` is given.
     fn made(&self, enc: &Encoder, f: &Formula, leaves: &[Leaf], to: Option<&mut dyn Out>) -> Result<Batch> {
-        // (the streams are looked at in `f`: not copied)
-        let check = Formula {
-            streams: Vec::new(),
-            root: Node::Concat(leaves.iter().flat_map(|l| l.outputs.iter().cloned()).collect()),
-            shared: f.shared.clone(),
-        };
-        check.check_outputs()?;
+        // (the outputs of the leaves as the root, looked at where they are: not copied)
+        let outputs = || leaves.iter().flat_map(|l| l.outputs.iter());
+        Formula::check_outputs_of(&f.shared, outputs())?;
         for (i, l) in leaves.iter().enumerate() {
             if l.outputs.is_empty() || l.sums.len() != l.outputs.len() {
                 return Err(Error::new(format!("leaf #{i} of no outputs, or not as many checksums")));
             }
         }
         let mut bad = None;
-        check.visit(&mut |n| {
+        let mut slices = |n: &Node| {
             if let &Node::Slice { stream, start, len } = n
                 && f.streams.get(stream).is_none_or(|s| start.checked_add(len).is_none_or(|e| e > s.data.len() as u64))
             {
                 bad = Some(Error::new(format!("slice [{start}, +{len}) out of stream #{stream}")));
             }
-        });
+        };
+        f.shared.iter().flat_map(|s| s.inputs()).for_each(|n| n.visit(&mut slices));
+        outputs().for_each(|n| n.visit(&mut slices));
         if let Some(e) = bad {
             return Err(e);
         }
@@ -798,8 +783,8 @@ impl SegmentWriter {
             None => {
                 let mut w = aqr_formula::store::Writer::new(None);
                 w.write(&HEADER_MAGIC);
-                w.write(&self.prefix);
-                Blocks { w: BlocksTo::Held(w), front: HEADER_MAGIC.len() + self.prefix.len(), len: 0, kept: None }
+                w.write(&self.cur.prefix);
+                Blocks { w: BlocksTo::Held(w), front: HEADER_MAGIC.len() + self.cur.prefix.len(), len: 0, kept: None }
             }
         };
         let mut b = Batch {
@@ -816,7 +801,8 @@ impl SegmentWriter {
             dictionaries: Vec::new(),
             leaf_dictionary: Vec::new(),
         };
-        let (mut modules, mut resources): (Vec<Module>, Vec<Resource>) = (self.modules.clone(), self.resources.clone());
+        let (mut modules, mut resources): (Vec<Module>, Vec<Resource>) =
+            (self.cur.modules.clone(), self.cur.resources.clone());
         // (the non-leaf blocks counted from the batch's first: only their deltas are stored)
         let mut ordinals = vec![None; f.streams.len()];
         let mut non_leaf = 0u64;
@@ -841,7 +827,7 @@ impl SegmentWriter {
         }
         let planned = enc.dictionaries(&candidates)?;
         drop(candidates);
-        let first_dictionary = self.dictionary_at.len();
+        let first_dictionary = self.cur.dictionary_at.len();
         for d in &planned.blocks {
             let at = out.len();
             dictionary_block(out, d);
@@ -940,7 +926,7 @@ impl SegmentWriter {
     /// Takes batch `b` as written after the blocks so far.
     pub fn commit(&mut self, b: &Batch) {
         for k in 0..b.added.len() {
-            self.prefix.extend_from_slice(b.added(k));
+            self.cur.prefix.extend_from_slice(b.added(k));
         }
         // (the added blocks in the order of their kinds, modules and resources each in order)
         let mut adds = b.added.iter();
@@ -948,27 +934,27 @@ impl SegmentWriter {
         for &(p, _) in &b.layout {
             match p {
                 Placed::Module => {
-                    self.module_at.push(self.at + adds.next().unwrap().start);
-                    self.modules.push(b.modules[mi]);
+                    self.cur.module_at.push(self.at + adds.next().unwrap().start);
+                    self.cur.modules.push(b.modules[mi]);
                     mi += 1;
                 }
                 Placed::Resource => {
-                    self.resource_at.push(self.at + adds.next().unwrap().start);
-                    self.resources.push(b.resources[ri].clone());
+                    self.cur.resource_at.push(self.at + adds.next().unwrap().start);
+                    self.cur.resources.push(b.resources[ri].clone());
                     ri += 1;
                 }
                 _ => {}
             }
         }
         for &at in &b.dictionaries {
-            self.dictionary_at.push(self.at + at);
-            dictionary_stand_in(&mut self.prefix);
+            self.cur.dictionary_at.push(self.at + at);
+            dictionary_stand_in(&mut self.cur.prefix);
         }
         for &(i, d) in &b.leaf_dictionary {
-            self.leaf_dictionary.insert(b.leaf_at[i], d);
+            self.cur.leaf_dictionary.insert(b.leaf_at[i], d);
         }
         self.at += b.len();
-        self.mirrorable += (b.layout.iter())
+        self.cur.mirrorable += (b.layout.iter())
             .filter(|(p, _)| matches!(p, Placed::Module | Placed::Resource | Placed::Dictionary | Placed::Formula(_)))
             .map(|&(_, n)| n)
             .sum::<usize>();
@@ -1059,20 +1045,20 @@ impl SegmentWriter {
         let params: Vec<FileParam> = contents
             .iter()
             .map(|c| {
-                let dictionary = self.leaf_dictionary.get(&c.leaf).copied();
+                let dictionary = self.cur.leaf_dictionary.get(&c.leaf).copied();
                 FileParam { leaf: moved(c.leaf), output: c.output as u64, size: c.size, dictionary }
             })
             .collect();
         let all = |v: &[usize]| v.iter().map(|&a| moved(a)).collect::<Vec<_>>();
         let (modules, resources, dictionaries) =
-            (all(&self.module_at), all(&self.resource_at), all(&self.dictionary_at));
+            (all(&self.cur.module_at), all(&self.cur.resource_at), all(&self.cur.dictionary_at));
         let meta = tree::metadata(
             t,
             self.at + shift,
             moved(self.prev),
             status,
-            &self.journal,
-            &self.archive,
+            &self.cur.journal,
+            &self.cur.archive,
             &modules,
             &resources,
             &dictionaries,
