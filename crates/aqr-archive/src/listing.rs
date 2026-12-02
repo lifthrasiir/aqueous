@@ -73,6 +73,24 @@ impl Applied {
 const SUMMARY: usize = 48;
 /// The most groups of alike children shown of a node.
 const BREADTH: usize = 4;
+
+/// `parts` as one line: equal neighbours as one with their count (`x3`), at most [`BREADTH`] of
+/// the runs, then `...`; the runs joined by commas.
+fn runs(parts: Vec<String>) -> String {
+    let mut groups: Vec<(String, usize)> = Vec::new();
+    for s in parts {
+        match groups.last_mut() {
+            Some((last, count)) if *last == s => *count += 1,
+            _ => groups.push((s, 1)),
+        }
+    }
+    let mut shown: Vec<String> =
+        (groups.iter().take(BREADTH)).map(|(s, c)| if *c > 1 { format!("{s} x{c}") } else { s.clone() }).collect();
+    if groups.len() > BREADTH {
+        shown.push("...".into());
+    }
+    shown.join(", ")
+}
 /// The most characters kept of a node rendered for a summary (past them `...`), as one far
 /// longer than [`SUMMARY`] is shown of no node.
 const RENDERED: usize = 4 * SUMMARY;
@@ -175,7 +193,7 @@ impl Graph<'_> {
     ) {
         let node = &self.nodes[n];
         let hex = |b: &[u8], len: usize| {
-            let mut s: String = b.iter().map(|x| format!("{x:02x}")).collect();
+            let mut s = aqr_common::text::hex(b);
             if len > b.len() {
                 s += "...";
             }
@@ -267,21 +285,8 @@ impl Graph<'_> {
         } else if depth == 0 {
             format!("{label}(*)")
         } else {
-            let mut groups: Vec<(String, usize)> = Vec::new();
-            for &k in kids {
-                let s = self.render(k, depth - 1, memo);
-                match groups.last_mut() {
-                    Some((last, count)) if *last == s => *count += 1,
-                    _ => groups.push((s, 1)),
-                }
-            }
-            let mut parts: Vec<String> = (groups.iter().take(BREADTH))
-                .map(|(s, c)| if *c > 1 { format!("{s} x{c}") } else { s.clone() })
-                .collect();
-            if groups.len() > BREADTH {
-                parts.push("...".into());
-            }
-            format!("{label}({})", parts.join(", "))
+            let parts: Vec<String> = kids.iter().map(|&k| self.render(k, depth - 1, memo)).collect();
+            format!("{label}({})", runs(parts))
         };
         let s = match s.char_indices().nth(RENDERED) {
             Some((at, _)) => format!("{}...", &s[..at]),
@@ -390,22 +395,7 @@ impl Archive<'_, '_> {
                 _ => {
                     // the parts of a file of several leaves, as their concatenation
                     let parts: Vec<String> = of.iter().map(|&(l, o)| g.summary(leaves[l][o])).collect();
-                    let mut groups: Vec<(String, usize)> = Vec::new();
-                    for s in parts {
-                        match groups.last_mut() {
-                            Some((last, c)) if *last == s => *c += 1,
-                            _ => groups.push((s, 1)),
-                        }
-                    }
-                    let mut shown: Vec<String> = groups
-                        .iter()
-                        .take(BREADTH)
-                        .map(|(s, c)| if *c > 1 { format!("{s} x{c}") } else { s.clone() })
-                        .collect();
-                    if groups.len() > BREADTH {
-                        shown.push("...".into());
-                    }
-                    format!("cat({})", shown.join(", "))
+                    format!("cat({})", runs(parts))
                 }
             };
             let size = of.iter().map(|&(l, o)| g.nodes[leaves[l][o]].size).sum();
