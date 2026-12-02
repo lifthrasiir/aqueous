@@ -2431,7 +2431,7 @@ fn earlier_apply_of_released_modules() {
     let list = crate::released::RELEASED;
     assert!(list.len() > 100);
     assert!(list.windows(2).all(|w| w[0] < w[1]));
-    assert!(list.iter().all(|h| crate::program::is_released(h)));
+    assert!(list.iter().all(crate::program::is_released));
 }
 
 /// An application of a module of classes of tasks takes a task limit for each: the bound

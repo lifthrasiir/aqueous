@@ -42,11 +42,13 @@ use std::io::Write;
 use aqr_common::varint;
 
 use super::mirror::{FAR, Mirroring};
+use super::program::Limits;
 use super::segment::Copied;
 use super::tree::{Entry, EntryNode, Extra, Journal, SegmentInfo, Status, Tree};
 use super::{
-    ContentAt, Encoder, Failure, HEADER_MAGIC, LeafBlock, Level, Payload, Reader, SegmentWriter, always_compressed,
-    critical, decoded_with, decrypt_framing, footer_of, formula_block, frame, inspect, opened, opened_with,
+    ContentAt, Encoder, Failure, HEADER_MAGIC, LeafBlock, Level, Payload, Raw, Reader, SegmentWriter,
+    always_compressed, critical, decoded_with, decrypt_framing, footer_of, formula_block, frame, inspect, opened,
+    opened_with,
 };
 use aqr_formula::{Error, Result};
 
@@ -879,43 +881,19 @@ fn referred(blocks: &super::Blocks, l: usize, end: usize) -> super::Decoded<Opti
 /// of `blocks` referenced items: the instructions' operands read (spec, "Formula data"), not
 /// checked further than they have to be to be read.
 fn slices(d: &[u8], at: usize, blocks: usize) -> super::Decoded<Vec<SliceAt>> {
-    use super::{
-        APPLY, APPLY_OLD, CHECKSUM, CONCAT, DROP, LITERAL, MODULE_BYTES, NOP, PACK, PATCH, RESOURCE_BYTES, SLICE,
-        SPLIT, SWAP,
-    };
     let mut r = Reader { d, at };
     r.nums()?;
     r.nums()?;
     let mut out = Vec::new();
     while r.at < d.len() {
         let op = d[r.at];
-        r.at += 1;
-        match op {
-            NOP | DROP => {}
-            LITERAL => _ = r.bytes()?,
-            MODULE_BYTES | RESOURCE_BYTES => _ = (r.num()?, r.num()?),
-            SWAP | CONCAT | PACK | PATCH => _ = r.num()?,
-            SLICE => {
-                let block = r.index(blocks)?;
-                let s = r.at;
-                let start = r.num()?;
-                let at = s..r.at;
-                out.push(SliceAt { block, start, len: r.num()?, at });
+        match r.raw_insn(Limits { blocks: Some(blocks), ..Limits::default() })? {
+            Raw::Slice { block, start, len, start_at } => {
+                let block = block as usize;
+                out.push(SliceAt { block, start, len, at: start_at });
             }
-            APPLY | APPLY_OLD => {
-                r.num()?;
-                r.nums()?;
-                r.bytes()?;
-                r.num()?;
-                if op == APPLY {
-                    r.nums()?;
-                }
-                r.num()?;
-                r.nums()?;
-            }
-            SPLIT => _ = r.nums()?,
-            CHECKSUM if r.at + 8 <= d.len() => r.at += 8,
-            _ => return Err(Failure::Invalid(format!("formula data not read at opcode {op:#04x}"))),
+            Raw::Unknown(_) => return Err(Failure::Invalid(format!("formula data not read at opcode {op:#04x}"))),
+            _ => {}
         }
     }
     Ok(out)

@@ -30,6 +30,23 @@ pub(crate) enum Insn<'a> {
     Checksum(u64),
 }
 
+impl Insn<'_> {
+    /// How many items the instruction takes off the stack and puts on it (a Swap takes those
+    /// above the one it moves, and puts them back).
+    pub(crate) fn stack(&self) -> (usize, usize) {
+        match self {
+            Insn::Nop | Insn::Checksum(_) => (0, 0),
+            &Insn::Swap(k) => (k.saturating_add(1), k.saturating_add(1)),
+            Insn::Literal(_) | Insn::Slice { .. } => (0, 1),
+            Insn::Drop => (1, 0),
+            Insn::Apply(a) => (a.num_inputs, a.output_sizes.len()),
+            &Insn::Concat(n) | &Insn::Pack(n) => (n, 1),
+            Insn::Split(sizes) => (1, sizes.len()),
+            Insn::Patch(_) => (2, 1),
+        }
+    }
+}
+
 pub(crate) struct Apply<'a> {
     pub(crate) module: usize,
     pub(crate) resources: Vec<usize>,
@@ -57,10 +74,7 @@ impl<'a> Reader<'a> {
     /// A number less than `bound`.
     pub(crate) fn index(&mut self, bound: usize) -> Decoded<usize> {
         let n = self.num()?;
-        usize::try_from(n)
-            .ok()
-            .filter(|&n| n < bound)
-            .ok_or_else(|| Failure::Invalid(format!("index {n} out of range")))
+        below(n, bound)
     }
 
     /// A count of items of at least a byte each.
@@ -81,6 +95,129 @@ impl<'a> Reader<'a> {
         let n = self.count()?;
         self.at += n;
         Ok(&self.d[self.at - n..self.at])
+    }
+}
+
+/// `n` as an index below `bound`.
+pub(crate) fn below(n: u64, bound: usize) -> Decoded<usize> {
+    usize::try_from(n).ok().filter(|&n| n < bound).ok_or_else(|| Failure::Invalid(format!("index {n} out of range")))
+}
+
+/// An instruction of formula data with its operands as written, nothing checked but that they
+/// are there ([`Reader::raw_insn`]): each reader of the data gives them its meaning.
+pub(crate) enum Raw<'a> {
+    Nop,
+    Literal(&'a [u8]),
+    /// ModuleBytes (`module`) or ResourceBytes (`resource`): the index in the list, the size.
+    StoredBytes {
+        module: bool,
+        index: u64,
+        size: u64,
+    },
+    Swap(u64),
+    Drop,
+    /// A Slice, with where its start operand is.
+    Slice {
+        block: u64,
+        start: u64,
+        len: u64,
+        start_at: std::ops::Range<usize>,
+    },
+    Apply {
+        old: bool,
+        module: u64,
+        resources: Vec<u64>,
+        params: &'a [u8],
+        memory_limit: u64,
+        task_limits: Vec<u64>,
+        num_inputs: u64,
+        output_sizes: Vec<u64>,
+    },
+    Concat(u64),
+    Pack(u64),
+    Split(Vec<u64>),
+    Patch(u64),
+    Checksum(u64),
+    /// A reserved opcode, or [`CHECKSUM`] without its 8 bytes (the operands not read).
+    Unknown(u8),
+}
+
+/// The bounds of the indices that [`Reader::raw_insn`] checks as it reads them (none: not
+/// checked), so that the first fault of an instruction is the one told.
+#[derive(Default, Clone, Copy)]
+pub(crate) struct Limits {
+    /// The items referenced, by Slice instructions.
+    pub(crate) blocks: Option<usize>,
+    pub(crate) resources: Option<usize>,
+    pub(crate) modules: Option<usize>,
+    /// The stack's depth, for Swap (an item below it), Concatenate and Pack (as many as it has).
+    pub(crate) depth: Option<usize>,
+}
+
+impl<'a> Reader<'a> {
+    /// The instruction at `self.at`, which is before the end of the data: its operands read
+    /// raw, past it, the indices within `limits`.
+    pub(crate) fn raw_insn(&mut self, limits: Limits) -> Decoded<Raw<'a>> {
+        let op = self.d[self.at];
+        self.at += 1;
+        let within = |n: u64, bound: Option<usize>| bound.map_or(Ok(n), |b| below(n, b).map(|_| n));
+        Ok(match op {
+            NOP => Raw::Nop,
+            LITERAL => Raw::Literal(self.bytes()?),
+            MODULE_BYTES | RESOURCE_BYTES => {
+                let module = op == MODULE_BYTES;
+                let index = self.num()?;
+                let index = within(index, if module { limits.modules } else { limits.resources })?;
+                Raw::StoredBytes { module, index, size: self.num()? }
+            }
+            SWAP => {
+                let k = self.num()?;
+                Raw::Swap(within(k, limits.depth)?)
+            }
+            DROP => Raw::Drop,
+            SLICE => {
+                let block = self.num()?;
+                let block = within(block, limits.blocks)?;
+                let s = self.at;
+                let start = self.num()?;
+                let start_at = s..self.at;
+                Raw::Slice { block, start, len: self.num()?, start_at }
+            }
+            APPLY | APPLY_OLD => {
+                let module = self.num()?;
+                let module = within(module, limits.modules)?;
+                let n = self.count()?;
+                let resources =
+                    (0..n).map(|_| self.num().and_then(|i| within(i, limits.resources))).collect::<Decoded<_>>()?;
+                let params = self.bytes()?;
+                let memory_limit = self.num()?;
+                let task_limits = if op == APPLY { self.nums()? } else { Vec::new() };
+                let num_inputs = self.num()?;
+                let output_sizes = self.nums()?;
+                Raw::Apply {
+                    old: op == APPLY_OLD,
+                    module,
+                    resources,
+                    params,
+                    memory_limit,
+                    task_limits,
+                    num_inputs,
+                    output_sizes,
+                }
+            }
+            CONCAT | PACK => {
+                let n = self.num()?;
+                let n = within(n, limits.depth.map(|d| d + 1))?;
+                if op == CONCAT { Raw::Concat(n) } else { Raw::Pack(n) }
+            }
+            SPLIT => Raw::Split(self.nums()?),
+            PATCH => Raw::Patch(self.num()?),
+            CHECKSUM if self.at + 8 <= self.d.len() => {
+                self.at += 8;
+                Raw::Checksum(u64::from_le_bytes(self.d[self.at - 8..self.at].try_into().unwrap()))
+            }
+            _ => Raw::Unknown(op),
+        })
     }
 }
 
@@ -498,49 +635,55 @@ pub(crate) fn read<'a>(
         None => invalid("stack underflow"),
     };
     while r.at < d.len() {
-        let op = d[r.at];
-        r.at += 1;
-        let insn = match op {
-            NOP => Insn::Nop,
-            LITERAL => Insn::Literal(r.bytes()?),
+        let insn = match r.raw_insn(Limits {
+            blocks: Some(blocks.len()),
+            resources: Some(resources.len()),
+            modules: Some(modules.len()),
+            depth: Some(depth),
+        })? {
+            Raw::Nop => Insn::Nop,
+            Raw::Literal(l) => Insn::Literal(l),
             // the data of a block as stored, pushed as a literal is; the block must be a module
             // block in full, not a shorthand block (spec, "`module_bytes`")
-            MODULE_BYTES => {
-                let module = r.index(modules.len())?;
+            Raw::StoredBytes { module: true, index, size } => {
+                let module = index as usize;
                 m_used[module] = true;
                 if matches!(env.modules[modules[module]], ModuleSrc::Registered(..)) {
                     return invalid("a ModuleBytes instruction of a shorthand module block");
                 }
-                stored_bytes(env.module_data[modules[module]], r.num()?)?
+                stored_bytes(env.module_data[modules[module]], size)?
             }
-            RESOURCE_BYTES => {
-                let resource = r.index(resources.len())?;
+            Raw::StoredBytes { module: false, index, size } => {
+                let resource = index as usize;
                 r_used[resource] = true;
-                stored_bytes(env.resource_data[resources[resource]], r.num()?)?
+                stored_bytes(env.resource_data[resources[resource]], size)?
             }
-            SWAP => Insn::Swap(r.index(depth)?),
-            DROP => Insn::Drop,
-            SLICE => {
-                let block = r.index(blocks.len())?;
+            Raw::Swap(k) => Insn::Swap(k as usize),
+            Raw::Drop => Insn::Drop,
+            Raw::Slice { block, start, len, .. } => {
+                let block = block as usize;
                 b_used[block] = true;
-                Insn::Slice { block, start: r.num()?, len: r.num()? }
+                Insn::Slice { block, start, len }
             }
-            APPLY | APPLY_OLD => {
-                let module = r.index(modules.len())?;
+            Raw::Apply {
+                old,
+                module,
+                resources: res,
+                params,
+                mut memory_limit,
+                mut task_limits,
+                num_inputs,
+                output_sizes,
+            } => {
+                let module = module as usize;
                 m_used[module] = true;
-                let n = r.count()?;
-                let res = (0..n).map(|_| r.index(resources.len())).collect::<Decoded<Vec<_>>>()?;
+                let res: Vec<usize> = res.into_iter().map(|i| i as usize).collect();
                 res.iter().for_each(|&i| r_used[i] = true);
-                let params = r.bytes()?;
-                let mut memory_limit = r.num()?;
-                let old = op == APPLY_OLD;
-                let mut task_limits = if old { Vec::new() } else { r.nums()? };
                 if !DECLARED_LIMIT.get() {
                     memory_limit = aqr_formula::NO_LIMIT;
                     task_limits.iter_mut().for_each(|l| *l = aqr_formula::NO_LIMIT);
                 }
-                let num_inputs = usize::try_from(r.num()?).unwrap_or(usize::MAX);
-                let output_sizes = r.nums()?;
+                let num_inputs = usize::try_from(num_inputs).unwrap_or(usize::MAX);
                 if output_sizes.is_empty() {
                     return invalid("an application without outputs");
                 }
@@ -555,46 +698,25 @@ pub(crate) fn read<'a>(
                     output_sizes,
                 })
             }
-            CONCAT => Insn::Concat(r.index(depth + 1)?),
-            PACK => Insn::Pack(r.index(depth + 1)?),
-            SPLIT => {
-                let sizes = r.nums()?;
+            Raw::Concat(n) => Insn::Concat(n as usize),
+            Raw::Pack(n) => Insn::Pack(n as usize),
+            Raw::Split(sizes) => {
                 if sizes.is_empty() {
                     return invalid("a split into no items");
                 }
                 Insn::Split(sizes)
             }
-            PATCH => Insn::Patch(r.num()?),
-            CHECKSUM => {
-                let v = d.get(r.at..r.at + 8).ok_or_else(|| Failure::Invalid("truncated checksum".into()))?;
-                r.at += 8;
-                Insn::Checksum(u64::from_le_bytes(v.try_into().unwrap()))
-            }
-            _ => return invalid(format!("reserved opcode {op:#04x}")),
+            Raw::Patch(n) => Insn::Patch(n),
+            Raw::Checksum(v) => Insn::Checksum(v),
+            Raw::Unknown(CHECKSUM) => return invalid("truncated checksum"),
+            Raw::Unknown(op) => return invalid(format!("reserved opcode {op:#04x}")),
         };
-        match &insn {
-            Insn::Nop | Insn::Swap(_) => {}
-            Insn::Drop => pop(&mut depth, 1)?,
-            Insn::Literal(_) | Insn::Slice { .. } => depth += 1,
-            Insn::Apply(a) => {
-                pop(&mut depth, a.num_inputs)?;
-                depth += a.output_sizes.len();
-            }
-            &Insn::Concat(n) | &Insn::Pack(n) => {
-                pop(&mut depth, n)?;
-                depth += 1;
-            }
-            Insn::Split(sizes) => {
-                pop(&mut depth, 1)?;
-                depth += sizes.len();
-            }
-            Insn::Patch(_) => {
-                pop(&mut depth, 2)?;
-                depth += 1;
-            }
-            Insn::Checksum(_) if depth == 0 => return invalid("a checksum of an empty stack"),
-            Insn::Checksum(_) => {}
+        if matches!(insn, Insn::Checksum(_)) && depth == 0 {
+            return invalid("a checksum of an empty stack");
         }
+        let (pops, pushes) = insn.stack();
+        pop(&mut depth, pops)?;
+        depth += pushes;
         insns.push(insn);
     }
     if [b_used, r_used, m_used].iter().any(|u| u.contains(&false)) {
@@ -626,63 +748,41 @@ pub(crate) fn data_over(d: &[u8]) -> bool {
         // its bytes pushed and counted in the basis once, as the decoder's literal)
         let mut own = usize::MAX;
         while r.at < d.len() {
-            let op = d[r.at];
-            r.at += 1;
-            let insn = match op {
-                NOP => Insn::Nop,
-                LITERAL => Insn::Literal(r.bytes()?),
-                MODULE_BYTES | RESOURCE_BYTES => {
-                    r.num()?;
+            let insn = match r.raw_insn(Limits::default())? {
+                Raw::Nop => Insn::Nop,
+                Raw::Literal(l) => Insn::Literal(l),
+                Raw::StoredBytes { size, .. } => {
                     own -= 1;
-                    Insn::Slice { block: own, start: 0, len: r.num()? }
+                    Insn::Slice { block: own, start: 0, len: size }
                 }
-                SWAP => Insn::Swap(index(r.num()?)),
-                DROP => Insn::Drop,
-                SLICE => Insn::Slice { block: index(r.num()?), start: r.num()?, len: r.num()? },
-                APPLY | APPLY_OLD => {
-                    r.num()?;
-                    r.nums()?;
-                    let params = r.bytes()?;
-                    let memory_limit = r.num()?;
-                    let task_limits = if op == APPLY { r.nums()? } else { Vec::new() };
-                    let num_inputs = usize::try_from(r.num()?).unwrap_or(usize::MAX);
-                    let output_sizes = r.nums()?;
+                Raw::Swap(k) => Insn::Swap(index(k)),
+                Raw::Drop => Insn::Drop,
+                Raw::Slice { block, start, len, .. } => Insn::Slice { block: index(block), start, len },
+                Raw::Apply { old, params, memory_limit, task_limits, num_inputs, output_sizes, .. } => {
                     Insn::Apply(Apply {
                         module: 0,
                         resources: Vec::new(),
                         params,
                         memory_limit,
                         task_limits,
-                        old: op == APPLY_OLD,
-                        num_inputs,
+                        old,
+                        num_inputs: index(num_inputs),
                         output_sizes,
                     })
                 }
-                CONCAT => Insn::Concat(index(r.num()?)),
-                PACK => Insn::Pack(index(r.num()?)),
-                SPLIT => Insn::Split(r.nums()?),
-                PATCH => Insn::Patch(r.num()?),
-                CHECKSUM if r.at + 8 <= d.len() => {
-                    r.at += 8;
-                    Insn::Checksum(0)
-                }
-                _ => return Ok(false),
+                Raw::Concat(n) => Insn::Concat(index(n)),
+                Raw::Pack(n) => Insn::Pack(index(n)),
+                Raw::Split(sizes) => Insn::Split(sizes),
+                Raw::Patch(n) => Insn::Patch(n),
+                Raw::Checksum(_) => Insn::Checksum(0),
+                Raw::Unknown(_) => return Ok(false),
             };
             insns.push(insn);
         }
         // (a stack too shallow for an instruction: not over, the decoder tells it)
         let mut depth = 0usize;
         for insn in &insns {
-            let (pops, pushes) = match insn {
-                Insn::Nop | Insn::Checksum(_) => (0, 0),
-                &Insn::Swap(k) => (k.saturating_add(1), k.saturating_add(1)),
-                Insn::Literal(_) | Insn::Slice { .. } => (0, 1),
-                Insn::Drop => (1, 0),
-                Insn::Apply(a) => (a.num_inputs, a.output_sizes.len()),
-                &Insn::Concat(n) | &Insn::Pack(n) => (n, 1),
-                Insn::Split(sizes) => (1, sizes.len()),
-                Insn::Patch(_) => (2, 1),
-            };
+            let (pops, pushes) = insn.stack();
             let Some(d) = depth.checked_sub(pops) else { return Ok(false) };
             depth = d + pushes;
         }
