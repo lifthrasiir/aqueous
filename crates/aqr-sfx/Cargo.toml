@@ -11,6 +11,7 @@ aqr-api.workspace = true
 aqr-blob = { workspace = true, features = ["runner"] }
 aqr-formula.workspace = true
 aqr-archive.workspace = true
+aqr-pe.workspace = true
 aqr-exe = { workspace = true, features = ["decode"] }
 zstd.workspace = true
 # (XZ Utils' liblzma, as aqr-pack builds it: the pack aqr carries, `xz`)

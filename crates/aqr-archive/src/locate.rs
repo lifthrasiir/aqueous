@@ -6,6 +6,8 @@
 
 use std::ops::Range;
 
+use aqr_pe::{DIR_CERTIFICATE, PeImage};
+
 use super::{FOOTER_MAGIC, HEADER_MAGIC, OVERLAY_FOOTER_MAGIC, OVERLAY_HEADER_MAGIC, decoded, envelope, leb};
 
 /// Where the archive in `file` is (spec, "locate an archive"), or none: the whole of an
@@ -39,22 +41,9 @@ pub fn locate(file: &[u8]) -> Option<Range<usize>> {
 /// The certificate table of PE image `file` (spec, "PE certificate table": Authenticode's
 /// signatures, the data directory 4, of a file offset), where it ends the file.
 pub fn pe_certificate_table(file: &[u8]) -> Option<Range<usize>> {
-    let u32_at = |o: usize| file.get(o..o + 4).map(|b| u32::from_le_bytes(b.try_into().unwrap()) as usize);
-    if !file.starts_with(b"MZ") {
-        return None;
-    }
-    let p = u32_at(60)?;
-    if file.get(p..p + 4)? != b"PE\0\0" {
-        return None;
-    }
-    let o = p + 24;
-    let (dirs, count) = match u16_at(file, o)? {
-        0x10b => (o + 96, u32_at(o + 92)?),
-        0x20b => (o + 112, u32_at(o + 108)?),
-        _ => return None,
-    };
-    let (c, s) = (u32_at(dirs + 32)?, u32_at(dirs + 36)?);
-    (count >= 5 && s > 0 && c.checked_add(s)? == file.len()).then_some(c..file.len())
+    let (c, s) = PeImage::parse(file)?.directory(DIR_CERTIFICATE)?;
+    let (c, s) = (c as usize, s as usize);
+    (s > 0 && c.checked_add(s)? == file.len()).then_some(c..file.len())
 }
 
 /// The footer magic matching the header magic at `at` of `d`, where there is one there.

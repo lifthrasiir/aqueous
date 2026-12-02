@@ -9,6 +9,7 @@ publish = false
 aqr-common.workspace = true
 aqr-formula.workspace = true
 aqr-archive.workspace = true
+aqr-pe.workspace = true
 aqr-decompress.workspace = true
 # XZ Utils' liblzma (0BSD), as aqr-pack builds it: `-Z lzma`'s streams (`src/lzma.rs`)
 liblzma = { workspace = true, features = ["static", "parallel"] }

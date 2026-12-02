@@ -9,6 +9,7 @@ publish = false
 crc-fast.workspace = true
 aqr-common.workspace = true
 aqr-formula.workspace = true
+aqr-pe.workspace = true
 chacha20.workspace = true
 chacha20poly1305.workspace = true
 getrandom.workspace = true

@@ -211,6 +211,7 @@ aqr-ole = { path = "codecs/aqr-ole" }
 aqr-pack = { path = "crates/aqr-pack" }
 aqr-pdb = { path = "codecs/aqr-pdb", default-features = false }
 aqr-pdf = { path = "codecs/aqr-pdf", default-features = false }
+aqr-pe = { path = "crates/aqr-pe" }
 aqr-png = { path = "codecs/aqr-png", default-features = false }
 aqr-ppmd = { path = "codecs/aqr-ppmd" }
 aqr-prores = { path = "codecs/aqr-prores", default-features = false }

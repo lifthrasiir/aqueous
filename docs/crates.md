@@ -45,6 +45,14 @@ more there.
   (macOS); `bundle.sh` makes `target/dist/Aqueous.app` and its zip.
 - `aqr-bincache` — `cargo aqr`, `cargo aqr-win`: the release `aqr` (and `aqr-win`, with the kept
   `aqr` beside it) built and kept by a hash of its sources.
+- `aqr-pe` — the shared reader of PE images, with no dependencies and no allocation, every read
+  checked (it parses untrusted files): `PeImage` over a file's bytes (headers, optional header of PE32
+  and PE32+, data directories, section table, `sections_end`: where the headers' and sections' data
+  end and the overlay starts) and `Image` over a mapped image's (import descriptors and thunks by
+  RVA). aqr-archive's `locate` (the certificate table), aqr-compress's `extent` (the end of a PE
+  file, with the certificate table, NSIS and Inno data on top) and `exe`, aqr-sfx's `pe`, the stub
+  (where the appended archive starts) read through it. What a site adds to the end (a certificate,
+  an installer's data) stays its own.
 - `aqr-version` — the binaries' version for their build scripts: the tag's (`AQR_VERSION`, set by
   the release workflow) or `git describe`'s, as `env!("AQR_VERSION")` and Windows' `VERSIONINFO`.
 

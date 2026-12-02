@@ -28,6 +28,7 @@ mod ui;
 use std::path::{Path, PathBuf};
 
 use aqr_archive::HEADER_MAGIC;
+use aqr_pe::PeImage;
 use aqr_sfx::config::{Config, Overwrite};
 use aqr_sfx::{Extracting, Sfx, clean, extract_with};
 use ui::Ui;
@@ -282,23 +283,8 @@ fn place(p: &str, fresh: &std::cell::RefCell<Option<PathBuf>>) -> Result<PathBuf
     }
 }
 
-/// Where the PE image `exe` ends in its file (its last section's raw data; what follows is its
-/// overlay), `None` where it is not one.
+/// Where the PE image `exe` ends in its file (its headers' and sections' data; what follows is its
+/// overlay), `None` where it is not one or its end is past the file.
 fn overlay(exe: &[u8]) -> Option<usize> {
-    let u16_at = |o: usize| Some(u16::from_le_bytes(exe.get(o..o + 2)?.try_into().ok()?) as usize);
-    let u32_at = |o: usize| Some(u32::from_le_bytes(exe.get(o..o + 4)?.try_into().ok()?) as usize);
-    let pe = u32_at(0x3c)?;
-    if exe.get(pe..pe + 4)? != b"PE\0\0" {
-        return None;
-    }
-    let (count, optional) = (u16_at(pe + 6)?, u16_at(pe + 20)?);
-    let table = pe + 24 + optional;
-    let mut end = table + 40 * count;
-    for s in (0..count).map(|i| table + 40 * i) {
-        let (size, at) = (u32_at(s + 16)?, u32_at(s + 20)?);
-        if size > 0 {
-            end = end.max(at + size);
-        }
-    }
-    (end <= exe.len()).then_some(end)
+    usize::try_from(PeImage::parse(exe)?.sections_end()?).ok().filter(|&end| end <= exe.len())
 }

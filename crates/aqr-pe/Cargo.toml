@@ -1,0 +1,6 @@
+[package]
+name = "aqr-pe"
+version = "0.1.0"
+edition = "2024"
+description = "Reading PE images from untrusted bytes: headers, data directories, sections, the end of the sections' data (the overlay's start), and the import tables of a mapped image"
+publish = false

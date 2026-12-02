@@ -152,6 +152,7 @@ version = "0.1.0"
 dependencies = [
  "aqr-common",
  "aqr-formula",
+ "aqr-pe",
  "aqr-testkit",
  "chacha20",
  "chacha20poly1305",
@@ -358,6 +359,7 @@ dependencies = [
  "aqr-ole",
  "aqr-pdb",
  "aqr-pdf",
+ "aqr-pe",
  "aqr-png",
  "aqr-ppmd",
  "aqr-prores",
@@ -1705,6 +1707,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "aqr-pe"
+version = "0.1.0"
+
+[[package]]
 name = "aqr-pemerge-modadd"
 version = "0.1.0"
 
@@ -1808,6 +1814,7 @@ dependencies = [
  "aqr-common",
  "aqr-exe",
  "aqr-formula",
+ "aqr-pe",
  "aqr-testkit",
  "liblzma",
  "toml",
@@ -1821,6 +1828,7 @@ dependencies = [
  "aqr-archive",
  "aqr-formula",
  "aqr-l10n",
+ "aqr-pe",
  "aqr-sfx",
  "aqr-win-common",
 ]

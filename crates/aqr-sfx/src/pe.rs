@@ -7,6 +7,8 @@
 //! which go. The subsystem is the optional header's field (the PE checksum is not checked of a
 //! program).
 
+use aqr_pe::PeImage;
+
 use crate::config::{Pe, VersionInfo};
 
 const RT_ICON: u16 = 3;
@@ -210,37 +212,23 @@ struct Image {
 
 fn image(exe: &[u8]) -> Result<Image, String> {
     let bad = || "the stub not a PE image".to_string();
-    let u16_at = |o: usize| exe.get(o..o + 2).map(|b| u16::from_le_bytes([b[0], b[1]]) as usize).ok_or_else(bad);
-    let u32_at = |o: usize| exe.get(o..o + 4).map(|b| u32::from_le_bytes(b.try_into().unwrap())).ok_or_else(bad);
-    let pe = u32_at(0x3c)? as usize;
-    if exe.get(pe..pe + 4) != Some(b"PE\0\0") {
-        return Err(bad());
-    }
-    let (sections, optional_len) = (u16_at(pe + 6)?, u16_at(pe + 20)?);
-    let optional = pe + 24;
-    let plus = match u16_at(optional)? {
-        0x20b => true,
-        0x10b => false,
-        _ => return Err(bad()),
-    };
-    let table = optional + optional_len;
+    let p = PeImage::parse(exe).ok_or_else(bad)?;
     let (mut first_raw, mut end_rva) = (exe.len(), 0);
-    for s in (0..sections).map(|i| table + 40 * i) {
-        let (vsize, rva, raw_len, raw) = (u32_at(s + 8)?, u32_at(s + 12)?, u32_at(s + 16)?, u32_at(s + 20)?);
-        if raw_len > 0 {
-            first_raw = first_raw.min(raw as usize);
+    for s in p.sections().ok_or_else(bad)? {
+        if s.raw_size > 0 {
+            first_raw = first_raw.min(s.raw_ptr as usize);
         }
-        end_rva = end_rva.max(rva + vsize.max(raw_len));
+        end_rva = end_rva.max(s.virtual_address + s.span());
     }
     Ok(Image {
-        optional,
-        table,
-        sections,
-        file_align: u32_at(optional + 36)?,
-        section_align: u32_at(optional + 32)?,
+        optional: p.optional_offset(),
+        table: p.section_table_offset().ok_or_else(bad)?,
+        sections: p.section_count(),
+        file_align: p.file_alignment().ok_or_else(bad)?,
+        section_align: p.section_alignment().ok_or_else(bad)?,
         first_raw,
         end_rva,
-        plus,
+        plus: p.is_plus(),
     })
 }
 
@@ -257,11 +245,10 @@ pub fn set_subsystem(exe: &mut [u8], gui: bool) -> Result<(), String> {
 }
 
 /// The file offset of RVA `rva` of `exe` (in one of its sections' data).
-fn offset(exe: &[u8], im: &Image, rva: u32) -> Option<usize> {
-    let u32_at = |o: usize| exe.get(o..o + 4).map(|b| u32::from_le_bytes(b.try_into().unwrap()));
-    (0..im.sections).map(|i| im.table + 40 * i).find_map(|s| {
-        let (vsize, at, raw_len, raw) = (u32_at(s + 8)?, u32_at(s + 12)?, u32_at(s + 16)?, u32_at(s + 20)?);
-        (rva >= at && rva - at < raw_len.min(vsize.max(raw_len))).then(|| raw as usize + (rva - at) as usize)
+fn offset(exe: &[u8], rva: u32) -> Option<usize> {
+    PeImage::parse(exe)?.sections()?.find_map(|s| {
+        let at = rva.checked_sub(s.virtual_address)?;
+        (at < s.raw_size).then(|| s.raw_ptr as usize + at as usize)
     })
 }
 
@@ -274,7 +261,7 @@ pub fn resources(exe: &[u8]) -> Result<Vec<Resource>, String> {
         return Ok(Vec::new());
     }
     let bad = || "the stub's resources not valid".to_string();
-    let base = offset(exe, &im, rva).ok_or_else(bad)?;
+    let base = offset(exe, rva).ok_or_else(bad)?;
     let u16_at = |o: usize| exe.get(base + o..base + o + 2).map(|b| u16::from_le_bytes([b[0], b[1]])).ok_or_else(bad);
     let u32_at =
         |o: usize| exe.get(base + o..base + o + 4).map(|b| u32::from_le_bytes(b.try_into().unwrap())).ok_or_else(bad);
@@ -542,7 +529,7 @@ mod tests {
         assert_eq!(kinds, want);
         let data = |i: usize| match r[i].data {
             Data::At(at, len, _) => {
-                let o = offset(&out, &im, at).unwrap();
+                let o = offset(&out, at).unwrap();
                 &out[o..o + len as usize]
             }
             Data::Bytes(_) => unreachable!(),

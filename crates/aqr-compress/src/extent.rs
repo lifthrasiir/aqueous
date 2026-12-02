@@ -4,6 +4,7 @@
 use crate::detect::{Format, id3_len, mp3_header};
 use crate::flate::gzip_deflate;
 use aqr_flac::flac;
+use aqr_pe::{DIR_CERTIFICATE, PeImage};
 
 /// Bytes of the gzip members one after another at the start of `d` (a stream written in parts:
 /// gzip's, pigz's `--independent`, aqr-pack's), recompressed as one ([`crate::flate::gzip`]).
@@ -33,10 +34,6 @@ pub(crate) fn bundle(f: aqr_bundle::formula::Format, d: &[u8]) -> Option<usize> 
     Some(aqr_bundle::formula::extent(f, d).unwrap_or(d.len()))
 }
 
-fn u16le(d: &[u8], p: usize) -> Option<u64> {
-    Some(u16::from_le_bytes(*d.get(p..)?.first_chunk()?) as u64)
-}
-
 fn u32le(d: &[u8], p: usize) -> Option<u64> {
     Some(u32::from_le_bytes(*d.get(p..)?.first_chunk()?) as u64)
 }
@@ -62,7 +59,8 @@ pub(crate) fn clamp(d: &[u8], p: u64) -> usize {
 /// overlay is left out, but for an NSIS installer's data ([`crate::nsis`]), which its stub
 /// reads.
 pub(crate) fn pe(d: &[u8]) -> Option<usize> {
-    let (mut end, dirs) = pe_sections(d)?;
+    let img = PeImage::parse(d)?;
+    let mut end = img.sections_end()?;
     if let Some(len) = d.get(clamp(d, end)..).and_then(crate::nsis::data_len) {
         end += len as u64;
     } else if let Some(total) = aqr_inno::end(d) {
@@ -70,41 +68,19 @@ pub(crate) fn pe(d: &[u8]) -> Option<usize> {
         end = end.max(total as u64);
     }
     // The certificate table (directory 4), the only one given by file offset.
-    if u32le(d, dirs - 4)? > 4 {
-        let (at, size) = (u32le(d, dirs + 32)?, u32le(d, dirs + 36)?);
+    if img.directory_count()? > DIR_CERTIFICATE as u32 {
+        let (at, size) = img.directory(DIR_CERTIFICATE)?;
         if at > 0 && size > 0 {
-            end = end.max(at + size);
+            end = end.max(u64::from(at) + u64::from(size));
         }
     }
     Some(clamp(d, end))
 }
 
-/// Where the headers and the sections' data of the PE image at the start of `d` end (the
-/// overlay, if any, starts there; not clamped to `d`), and where its data directories are.
-fn pe_sections(d: &[u8]) -> Option<(u64, usize)> {
-    let coff = u32le(d, 0x3c)? as usize + 4;
-    let (sections, opt_size) = (u16le(d, coff + 2)? as usize, u16le(d, coff + 16)? as usize);
-    let opt = coff + 20;
-    let dirs = match u16le(d, opt)? {
-        0x10b => opt + 96,
-        0x20b => opt + 112,
-        _ => return None,
-    };
-    let table = opt + opt_size;
-    let mut end = u32le(d, opt + 60)?.max((table + 40 * sections) as u64);
-    for s in (table..).step_by(40).take(sections) {
-        let (size, at) = (u32le(d, s + 16)?, u32le(d, s + 20)?);
-        if size > 0 {
-            end = end.max(at + size);
-        }
-    }
-    Some((end, dirs))
-}
-
 /// Where the overlay of the PE image at the start of `d` starts (past the end of `d` where it
-/// has none); `d` need only hold the headers.
+/// has none; not clamped to `d`); `d` need only hold the headers.
 pub(crate) fn pe_overlay(d: &[u8]) -> Option<u64> {
-    pe_sections(d).map(|s| s.0)
+    PeImage::parse(d)?.sections_end()
 }
 
 /// The chunks up to `IEND`.

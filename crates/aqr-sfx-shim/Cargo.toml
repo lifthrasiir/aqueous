@@ -12,6 +12,7 @@ path = "src/main.rs"
 [dependencies]
 aqr-sfx.workspace = true
 aqr-archive.workspace = true
+aqr-pe.workspace = true
 aqr-l10n.workspace = true
 aqr-win-common.workspace = true
 
