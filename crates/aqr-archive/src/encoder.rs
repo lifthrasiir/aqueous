@@ -209,6 +209,20 @@ impl Drop for Encoder {
     }
 }
 
+/// Whether every slice of `f` lies within its stream, of `len_of(stream)` bytes (`None`: no such
+/// stream), or the error.
+fn slices_within(f: &Formula, len_of: impl Fn(usize) -> Option<u64>) -> Result<()> {
+    let mut slices = Ok(());
+    f.visit(&mut |n| {
+        if let &Node::Slice { stream, start, len } = n
+            && len_of(stream).is_none_or(|l| start.checked_add(len).is_none_or(|e| e > l))
+        {
+            slices = Err(Error::new(format!("slice [{start}, +{len}) out of stream #{stream}")));
+        }
+    });
+    slices
+}
+
 impl Encoder {
     pub fn new(level: Level) -> Encoder {
         Encoder::with_threads(level, 1)
@@ -642,15 +656,7 @@ impl Encoder {
             true => Some(total(streams[s])),
             false => sunk.get(s - own).map(|s| s.len as usize),
         };
-        let mut slices = Ok(());
-        f.visit(&mut |n| {
-            if let &Node::Slice { stream, start, len } = n
-                && len_of(stream).is_none_or(|l| start.checked_add(len).is_none_or(|e| e > l as u64))
-            {
-                slices = Err(Error::new(format!("slice [{start}, +{len}) out of stream #{stream}")));
-            }
-        });
-        slices?;
+        slices_within(f, |s| len_of(s).map(|l| l as u64))?;
 
         out.put(&HEADER_MAGIC);
         let blocks = out.len();
@@ -688,13 +694,7 @@ impl Encoder {
                 }
                 self.precompress_blocks(blocks, true)?;
             }
-            for &m in &modules {
-                self.write_module(out, m, level)?;
-            }
-            for r in resources {
-                self.resource_block(out, r)?;
-            }
-            formula_block(out, 1, &always_compressed(&mut self.cctx(), &[&data], level, self.threads)?);
+            self.write_head(out, &modules, resources, &data, level)?;
             for (s, used) in used.iter().enumerate() {
                 if s >= own {
                     for (b, _) in sunk[s - own].blocks.iter().zip(used).filter(|(_, u)| **u) {
@@ -789,15 +789,7 @@ impl Encoder {
         }
         let mut nodes: Vec<&Node> = f.shared.iter().flat_map(|s| s.inputs()).collect();
         nodes.push(&f.root);
-        let mut slices = Ok(());
-        f.visit(&mut |n| {
-            if let &Node::Slice { stream, start, len } = n
-                && sunk.get(stream).is_none_or(|s| start.checked_add(len).is_none_or(|e| e > s.len))
-            {
-                slices = Err(Error::new(format!("slice [{start}, +{len}) out of stream #{stream}")));
-            }
-        });
-        slices?;
+        slices_within(f, |s| sunk.get(s).map(|s| s.len))?;
         let used = sliced(f.streams.len(), |s| sunk[s].len as usize, nodes);
         let mut ordinals: Vec<Vec<Option<u64>>> = Vec::with_capacity(sunk.len());
         let mut next = 0;
@@ -819,14 +811,28 @@ impl Encoder {
             out.extend_from_slice(&SIZE_HINT_PLACEHOLDER);
         }
         let level = self.base_level();
-        for &m in &modules {
-            self.write_module(&mut out, m, level)?;
+        self.write_head(&mut out, &modules, resources, &data, level)?;
+        Ok(out)
+    }
+
+    /// The module and resource blocks, then the formula block of the formula data `data`, written
+    /// to `out`.
+    fn write_head(
+        &self,
+        out: &mut impl Out,
+        modules: &[Module],
+        resources: Vec<&Resource>,
+        data: &[u8],
+        level: i32,
+    ) -> Result<()> {
+        for &m in modules {
+            self.write_module(out, m, level)?;
         }
         for r in resources {
-            self.resource_block(&mut out, r)?;
+            self.resource_block(out, r)?;
         }
-        formula_block(&mut out, 1, &always_compressed(&mut self.cctx(), &[&data], level, self.threads)?);
-        Ok(out)
+        formula_block(out, 1, &always_compressed(&mut self.cctx(), &[data], level, self.threads)?);
+        Ok(())
     }
 
     /// Bytes of the module block of `m` in an archive, as [`Encoder::direct_head`] writes it.
@@ -1069,18 +1075,20 @@ impl Encoder {
     /// two of Zstandard's jobs, each on up to `LARGE_THREADS` beforehand: for the blocks of
     /// them written next, the same bytes as one after another.
     pub fn precompress(&self, streams: &[&aqr_formula::Stream]) -> Result<()> {
-        let blocks =
-            streams.iter().flat_map(|s| block_ranges(s.data.len()).map(move |r| (vec![&s.data[r]], self.how(s))));
-        self.precompress_blocks(blocks.collect(), false)
+        self.precompress_streams(streams, false)
     }
 
     /// [`Encoder::precompress`], but each block of more than one of Zstandard's jobs on as many
     /// workers as are free for its jobs, the largest first (as each block written alone is):
     /// for streams that are all there is to compress, nothing else made meanwhile.
     pub fn precompress_wide(&self, streams: &[&aqr_formula::Stream]) -> Result<()> {
+        self.precompress_streams(streams, true)
+    }
+
+    fn precompress_streams(&self, streams: &[&aqr_formula::Stream], wide: bool) -> Result<()> {
         let blocks =
             streams.iter().flat_map(|s| block_ranges(s.data.len()).map(move |r| (vec![&s.data[r]], self.how(s))));
-        self.precompress_blocks(blocks.collect(), true)
+        self.precompress_blocks(blocks.collect(), wide)
     }
 
     /// [`Encoder::precompress`] of `blocks` (each its bytes in pieces, and how it is compressed),
@@ -1150,14 +1158,14 @@ impl Encoder {
     /// compressing `d`; for [`Level::Of`], `d` is compressed at most at its base level
     /// to be compared.
     pub fn smaller(&self, f: &Formula, d: &[u8]) -> Result<bool> {
-        self.smaller_of(f, None, &[], d)
+        self.smaller_but(f, None, &[], d)
     }
 
     /// [`Encoder::smaller`], with stream `s` of `f` the bytes of `pieces` one after the other
     /// rather than its data (which is not read): a stream yet to be put together, sized as it
     /// will be archived.
     pub fn smaller_with(&self, f: &Formula, s: usize, pieces: &[&[u8]], d: &[u8]) -> Result<bool> {
-        self.smaller_of(f, Some((s, pieces)), &[], d)
+        self.smaller_but(f, Some((s, pieces)), &[], d)
     }
 
     /// [`Encoder::smaller`] (or [`Encoder::smaller_with`] the stream of `stand_in`), the
@@ -1170,33 +1178,13 @@ impl Encoder {
         free: &[usize],
         d: &[u8],
     ) -> Result<bool> {
-        self.smaller_of(f, stand_in, free, d)
+        self.sizes_but(f, stand_in, free, d).map(|(n, raw)| n < raw)
     }
 
     /// [`Encoder::smaller_but`] as sizes: what the formula archives in (`free` taken off), and
     /// what `d` does as it is (where the formula is at most half of an estimate of it, that
     /// estimate).
     pub fn sizes_but(
-        &self,
-        f: &Formula,
-        stand_in: Option<(usize, &[&[u8]])>,
-        free: &[usize],
-        d: &[u8],
-    ) -> Result<(usize, usize)> {
-        self.sizes_of(f, stand_in, free, d)
-    }
-
-    pub(crate) fn smaller_of(
-        &self,
-        f: &Formula,
-        stand_in: Option<(usize, &[&[u8]])>,
-        free: &[usize],
-        d: &[u8],
-    ) -> Result<bool> {
-        self.sizes_of(f, stand_in, free, d).map(|(n, raw)| n < raw)
-    }
-
-    pub(crate) fn sizes_of(
         &self,
         f: &Formula,
         stand_in: Option<(usize, &[&[u8]])>,
