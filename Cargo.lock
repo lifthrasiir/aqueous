@@ -88,6 +88,7 @@ dependencies = [
  "libc",
  "memmap2",
  "serde_json",
+ "sha2",
  "unicode-normalization",
  "windows-sys",
  "zstd",

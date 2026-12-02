@@ -38,6 +38,7 @@ windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_Storage
 
 [dev-dependencies]
 encoding_rs.workspace = true
+sha2.workspace = true
 
 [build-dependencies]
 aqr-version.workspace = true

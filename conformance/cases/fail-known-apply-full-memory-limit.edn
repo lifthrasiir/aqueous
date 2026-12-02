@@ -5,7 +5,7 @@
   "title": "A known module over its memory limit, from its bytes",
   "spec": ["#M8"],
   "level": 1,
-  "requires": [h'2d07cd639eadb1f671367f73a37ef64270dc4e1b324604832ea22cb5194bb9c2'],
+  "requires": [h'03edba114f80d37879576ab8191741f1ac276a33d9b23996d0042b946fcc6c2c'],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [
