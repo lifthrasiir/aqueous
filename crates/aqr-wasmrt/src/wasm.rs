@@ -16,6 +16,8 @@ use wasmparser as wp;
 mod both;
 #[cfg(feature = "wasmtime")]
 mod engine;
+#[cfg(feature = "wasmtime")]
+mod runtime;
 #[cfg(feature = "wah")]
 mod wah_engine;
 #[cfg(all(feature = "wasmtime", feature = "wah"))]
