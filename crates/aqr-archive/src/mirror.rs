@@ -1391,11 +1391,7 @@ fn repair_from(a: &[u8], c: &Check, salvage: bool, erased: &[Range<usize>], roun
             b.extend_from_slice(&(f.len() as u16).to_le_bytes())?;
             // (a size hint block of a padded LEB128, as an encrypted archive's payload begins)
             if let Some(at) = first {
-                let mut v = (e - HEADER_MAGIC.len()) as u64;
-                for (i, x) in b[at..at + 10].iter_mut().enumerate() {
-                    *x = (v & 0x7f) as u8 | if i < 9 { 0x80 } else { 0 };
-                    v >>= 7;
-                }
+                crate::envelope::put_padded_leb10(&mut b[at..at + 10], (e - HEADER_MAGIC.len()) as u64);
             }
             footer = true;
         }

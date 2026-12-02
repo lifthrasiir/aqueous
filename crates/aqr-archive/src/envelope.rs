@@ -354,9 +354,7 @@ impl<W: Write + Seek> Sealer<W> {
     /// Chunk `m` of `d` sealed, the last or not.
     fn seal(&self, m: u64, last: bool, d: &[u8]) -> Vec<u8> {
         let mut c = Vec::with_capacity(d.len() + 16);
-        c.extend_from_slice(d);
-        let tag = self.cipher.encrypt_in_place_detached(&chunk_nonce(m, last), &[], &mut c).expect("a chunk");
-        c.extend_from_slice(&tag);
+        seal_into(&self.cipher, m, last, d, &mut c);
         c
     }
 
@@ -395,11 +393,7 @@ impl<W: Write + Seek> Sealer<W> {
         {
             return Err(bad("no size hint block of 10 bytes first"));
         }
-        let mut v = hint;
-        for (i, b) in self.first[at + 2..at + 12].iter_mut().enumerate() {
-            *b = (v & 0x7f) as u8 | if i < 9 { 0x80 } else { 0 };
-            v >>= 7;
-        }
+        put_padded_leb10(&mut self.first[at + 2..at + 12], hint);
         let only = self.m == 1 && self.chunk.is_empty();
         if !only {
             self.put_chunk(true)?;
@@ -586,10 +580,7 @@ impl Placed {
         {
             c.extend_from_slice(&fields.mirror(k));
         }
-        let from = c.len();
-        c.extend_from_slice(d);
-        let tag = cipher.encrypt_in_place_detached(&chunk_nonce(m, false), &[], &mut c[from..]).expect("a chunk");
-        c.extend_from_slice(&tag);
+        seal_into(cipher, m, false, d, &mut c);
         self.at.write_at(chunk_with_mirror_at(m, self.mirrored), &c)
     }
 
@@ -660,6 +651,23 @@ pub struct Unlocked<'c> {
     /// The payload's key, for chunks that do not authenticate ([`Unlocked::decrypt_lossy`]).
     key: Key,
     chunks: Vec<&'c [u8]>,
+}
+
+/// Chunk `m` of plaintext `d` (the last or not) sealed under `cipher`, appended to `c`.
+fn seal_into(cipher: &ChaCha20Poly1305, m: u64, last: bool, d: &[u8], c: &mut Vec<u8>) {
+    let from = c.len();
+    c.extend_from_slice(d);
+    let tag = cipher.encrypt_in_place_detached(&chunk_nonce(m, last), &[], &mut c[from..]).expect("a chunk");
+    c.extend_from_slice(&tag);
+}
+
+/// `v` as a LEB128 padded to the 10 bytes of `out`.
+pub(crate) fn put_padded_leb10(out: &mut [u8], mut v: u64) {
+    debug_assert_eq!(out.len(), 10);
+    for (i, b) in out.iter_mut().enumerate() {
+        *b = (v & 0x7f) as u8 | if i < 9 { 0x80 } else { 0 };
+        v >>= 7;
+    }
 }
 
 /// Encrypted archive `c` parsed, its header checked (but for the passphrase).
@@ -818,6 +826,9 @@ impl<'c> Envelope<'c> {
     }
 }
 
+/// Chunks decrypted by a task: 4 MiB.
+const TASK: usize = 64;
+
 impl<'c> Unlocked<'c> {
     /// The chunks sealed, each its bytes and tag (for the fuzz targets' mutator).
     #[cfg(any(fuzzing, test))]
@@ -834,6 +845,19 @@ impl<'c> Unlocked<'c> {
         self.len() == 0
     }
 
+    /// `task` run on each part of `out` (of [`Unlocked::len`] bytes) of [`TASK`] chunks, by the
+    /// index of the part, on up to `threads` threads.
+    fn par_tasks<R: Send>(
+        &self,
+        out: &mut [u8],
+        threads: usize,
+        task: impl Fn(usize, &mut [u8]) -> R + Sync,
+    ) -> Vec<R> {
+        assert_eq!(out.len(), self.len());
+        let parts: Vec<std::sync::Mutex<&mut [u8]>> = out.chunks_mut(CHUNK * TASK).map(std::sync::Mutex::new).collect();
+        aqr_common::pool::par_map(parts.len(), threads, |t| task(t, &mut parts[t].lock().unwrap()))
+    }
+
     /// The payload decrypted into `out` (of [`Unlocked::len`] bytes), on up to `threads`
     /// threads.
     pub fn decrypt_into(&self, out: &mut [u8], threads: usize) -> Decoded<()> {
@@ -843,13 +867,8 @@ impl<'c> Unlocked<'c> {
     /// [`Unlocked::decrypt_into`], `read` told of the bytes of the archive decrypted (several
     /// chunks, and the mirrored headers between them) as it goes: to let go of a mapping's pages.
     pub fn decrypt_into_then(&self, out: &mut [u8], threads: usize, read: &(dyn Fn(&[u8]) + Sync)) -> Decoded<()> {
-        assert_eq!(out.len(), self.len());
-        /// Chunks decrypted by a task: 4 MiB.
-        const TASK: usize = 64;
         let last = self.chunks.len() - 1;
-        let parts: Vec<std::sync::Mutex<&mut [u8]>> = out.chunks_mut(CHUNK * TASK).map(std::sync::Mutex::new).collect();
-        let r = aqr_common::pool::par_map(parts.len(), threads, |t| {
-            let mut part = parts[t].lock().unwrap();
+        let r = self.par_tasks(out, threads, |t, part| {
             for (i, d) in part.chunks_mut(CHUNK).enumerate() {
                 let m = t * TASK + i;
                 let c = self.chunks[m];
@@ -875,13 +894,9 @@ impl<'c> Unlocked<'c> {
     /// authenticates only as not the last: the payload cut short after it, what came after it
     /// lost, though all of what is there is as it was sealed.
     pub fn decrypt_lossy(&self, out: &mut [u8], threads: usize) -> (Vec<usize>, bool) {
-        assert_eq!(out.len(), self.len());
-        const TASK: usize = 64;
         let last = self.chunks.len() - 1;
-        let parts: Vec<std::sync::Mutex<&mut [u8]>> = out.chunks_mut(CHUNK * TASK).map(std::sync::Mutex::new).collect();
         let cut = std::sync::atomic::AtomicBool::new(false);
-        let failed = aqr_common::pool::par_map(parts.len(), threads, |t| {
-            let mut part = parts[t].lock().unwrap();
+        let failed = self.par_tasks(out, threads, |t, part| {
             let mut failed = Vec::new();
             for (i, d) in part.chunks_mut(CHUNK).enumerate() {
                 let m = t * TASK + i;
