@@ -246,33 +246,6 @@ impl Program<'_> {
         c
     }
 
-    /// Whether a Checksum instruction covers each output: the item on top of the stack as it
-    /// runs, the same item as Swap instructions move it (spec, "Checksum instruction").
-    pub(crate) fn outputs_checked(&self) -> bool {
-        let mut st: Vec<bool> = Vec::new();
-        let replace = |st: &mut Vec<bool>, n: usize, m: usize| {
-            st.truncate(st.len() - n);
-            st.resize(st.len() + m, false);
-        };
-        for insn in &self.insns {
-            match insn {
-                Insn::Nop => {}
-                Insn::Literal(_) | Insn::Slice { .. } => st.push(false),
-                &Insn::Swap(d) => {
-                    let top = st.len() - 1;
-                    st.swap(top, top - d);
-                }
-                Insn::Apply(a) => replace(&mut st, a.num_inputs, a.output_sizes.len()),
-                &Insn::Concat(n) | &Insn::Pack(n) => replace(&mut st, n, 1),
-                Insn::Split(sizes) => replace(&mut st, 1, sizes.len()),
-                Insn::Patch(_) => replace(&mut st, 2, 1),
-                Insn::Drop => replace(&mut st, 1, 0),
-                Insn::Checksum(_) => *st.last_mut().expect("checked when read") = true,
-            }
-        }
-        st.iter().all(|&c| c)
-    }
-
     /// The checksum each output is to have, where a Checksum instruction covers it (the item
     /// on top of the stack as it runs, the same item as Swap instructions move it): the last of
     /// those covering it.
@@ -921,29 +894,27 @@ pub(crate) type Taker<'a> = dyn FnMut(&[u8]) -> Decoded<()> + 'a;
 /// only modules that the reserved Apply instruction ([`APPLY_OLD`]) is valid for.
 fn released(w: &[u8]) -> bool {
     use sha2::Digest;
-    let sum = sha2::Sha512_256::digest(w);
-    let hex: String = sum.iter().map(|b| format!("{b:02x}")).collect();
-    crate::released::RELEASED.contains(&hex.as_str()) || cfg!(test) && tests_released(&hex)
+    let sum: [u8; 32] = sha2::Sha512_256::digest(w).into();
+    is_released(&sum) || cfg!(test) && tests_released(&sum)
 }
 
 /// Whether a Wasm module of SHA-512/256 `hash` is of a release ([`crate::released::RELEASED`]):
 /// the modules the reserved Apply instruction is valid for, which a host runs by the rules
 /// before the current ones (an `aqr_spawn` of two parameters, no task limits).
 pub fn is_released(hash: &[u8; 32]) -> bool {
-    let hex: String = hash.iter().map(|b| format!("{b:02x}")).collect();
-    crate::released::RELEASED.contains(&hex.as_str())
+    crate::released::RELEASED.binary_search(hash).is_ok()
 }
 
 #[cfg(test)]
-pub(crate) static TEST_RELEASED: Mutex<Vec<String>> = Mutex::new(Vec::new());
+pub(crate) static TEST_RELEASED: Mutex<Vec<[u8; 32]>> = Mutex::new(Vec::new());
 
 #[cfg(test)]
-fn tests_released(hex: &str) -> bool {
-    TEST_RELEASED.lock().unwrap().iter().any(|h| h == hex)
+fn tests_released(hash: &[u8; 32]) -> bool {
+    TEST_RELEASED.lock().unwrap().contains(hash)
 }
 
 #[cfg(not(test))]
-fn tests_released(_: &str) -> bool {
+fn tests_released(_: &[u8; 32]) -> bool {
     false
 }
 

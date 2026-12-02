@@ -828,7 +828,7 @@ impl<'c, 'n> Archive<'c, 'n> {
                     let d = decoded_with(d, true, true, dict.map(|d| &blocks.dictionaries[d]))?;
                     let (env, end) = blocks.env(leaf, &self.loaded, self.runner);
                     let p = read(&d, outputs, &env, end, &mut used)?;
-                    a.unchecked_formulas += !p.outputs_checked() as usize;
+                    a.unchecked_formulas += !p.output_sums().iter().all(Option::is_some) as usize;
                 }
             }
         }

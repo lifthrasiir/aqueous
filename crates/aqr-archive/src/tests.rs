@@ -2423,15 +2423,15 @@ fn earlier_apply_of_released_modules() {
     let other = stand_in(REV);
     assert_eq!(old(&other, 1), invalid("module block 0: the reserved Apply instruction of a module not released"));
     let sum = sha2::Digest::finalize(sha2::Digest::chain_update(sha2::Sha512_256::default(), &released_module));
-    TEST_RELEASED.lock().unwrap().push(sum.iter().map(|b| format!("{b:02x}")).collect());
+    TEST_RELEASED.lock().unwrap().push(sum.into());
     // (the limit of 1 byte is not enforced)
     assert_eq!(old(&released_module, 1).unwrap(), b"cbcba");
     assert_eq!(old(&other, 1), invalid("module block 0: the reserved Apply instruction of a module not released"));
-    // the real list: hexadecimal hashes, sorted, none repeated
+    // the real list: sorted (it is bisected), none repeated
     let list = crate::released::RELEASED;
     assert!(list.len() > 100);
-    assert!(list.iter().all(|h| h.len() == 64 && h.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))));
     assert!(list.windows(2).all(|w| w[0] < w[1]));
+    assert!(list.iter().all(|h| crate::program::is_released(h)));
 }
 
 /// An application of a module of classes of tasks takes a task limit for each: the bound

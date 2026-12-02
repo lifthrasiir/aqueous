@@ -44,10 +44,8 @@ fn fixture(path: &str) -> Vec<u8> {
 fn released_modules_not_current() {
     poison();
     for h in aqr_archive::released::RELEASED {
-        let current = aqr_modules::KNOWN
-            .iter()
-            .find(|k| k.sha512_256.iter().map(|b| format!("{b:02x}")).collect::<String>() == *h);
-        assert!(current.is_none(), "{h}: {:?} is current", current.map(|k| k.name));
+        let current = aqr_modules::KNOWN.iter().find(|k| k.sha512_256 == *h);
+        assert!(current.is_none(), "{}: {:?} is current", aqr_common::text::hex(h), current.map(|k| k.name));
     }
 }
 
