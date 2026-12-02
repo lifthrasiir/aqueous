@@ -1344,8 +1344,16 @@ fn git_pack_with_indexes() {
     let (_, r) = archived(&[("p.idx", other), ("p.pack", pack.clone())], &Options::default());
     assert!(sets(&r).is_empty());
     // without the reverse index
-    let (_, r) = archived(&[("p.idx", idx), ("p.pack", pack)], &Options::default());
+    let (_, r) = archived(&[("p.idx", idx.clone()), ("p.pack", pack.clone())], &Options::default());
     assert_eq!(sets(&r), [vec![0, 1]]);
+    // members of a tar, whose pack's formula has its memory declared before it is joined with its
+    // indexes: the index module's limit is its own, not the pack module's (decoded within it)
+    let tarred = tar(&[("p.pack", &pack), ("p.idx", &idx), ("p.rev", &rev)]);
+    let (_, r) = archived(&[("p.tar", tarred.clone())], &Options::default());
+    assert!(r.files[0].modules.iter().any(|m| m.name == "git-pack-index-recons"), "{:?}", r.files[0]);
+    // (and the tar archived alone, every recompression kept)
+    let a = aqr_compress::compress(&tarred, &Options { smaller: false, ..Options::default() });
+    assert_eq!(aqr_decompress::decompress(&a, 1).expect("decoded within its limits"), tarred);
 }
 
 /// A PE32+ image of x86-64 code: calls to a few functions and loads, of constants at random

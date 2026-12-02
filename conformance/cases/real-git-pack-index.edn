@@ -1,0 +1,264 @@
+# conformance/cases/data/real/git-pack-index/content.tar as aqr archived it alone on 2026-12-02, -Z no-smaller: the modules it applied
+# run as they were then. Made by tools/real-cases.py; make it again rather than edit it.
+{
+  "title": "Real modules: bundle-recons@2, flate-set@5, git-pack-index-recons@2, log-recons@1",
+  "spec": ["#F34", "#M50", "#G3"],
+  "level": 2,
+  "archive": {
+    "header_magic": "HEADER_MAGIC",
+    "blocks": [
+      {
+        "type": 0x62,
+        "data": {
+          "compressed_data": {
+            "compression_params": {"window_descriptor": 0x20},
+            "data": {"decoded": 80003("data/modules/bundle-recons@2.wasm")},
+          },
+        },
+      },
+      {
+        "type": 0x62,
+        "data": {
+          "compressed_data": {
+            "compression_params": {"window_descriptor": 0x38},
+            "data": {"decoded": 80003("data/modules/log-recons@1.wasm")},
+          },
+        },
+      },
+      {
+        "type": 0x62,
+        "data": {
+          "compressed_data": {
+            "compression_params": {"window_descriptor": 0x40},
+            "data": {"decoded": 80003("data/modules/flate-set@5.wasm")},
+          },
+        },
+      },
+      {
+        "type": 0x62,
+        "data": {
+          "compressed_data": {
+            "compression_params": {"window_descriptor": 0x28},
+            "data": {"decoded": 80003("data/modules/git-pack-index-recons@2.wasm")},
+          },
+        },
+      },
+      {
+        "type": 0x66,
+        "data": {
+          "compressed_data": {
+            "compression_params": {"window_descriptor": 0x0},
+            "data": {"decoded": 80003("data/real/git-pack-index/resource4.bin")},
+          },
+        },
+      },
+      {
+        "type": 0x66,
+        "data": {
+          "compressed_data": {
+            "compression_params": {"window_descriptor": 0x28},
+            "data": {"decoded": 80003("data/real/git-pack-index/resource5.bin")},
+          },
+        },
+      },
+      {
+        "type": 0x72,
+        "data": {
+          "formula_data": {
+            "compression_params": {"window_descriptor": 0x0},
+            "data": {
+              "decoded": {
+                "block_ordinal_deltas": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+                "resource_indices": [0, 1],
+                "module_indices": [0, 1, 2, 3],
+                "instructions": [
+                  {"opcode": "Slice", "slice_block": 1, "slice_start": 0, "slice_length": 1146},
+                  {"opcode": "Slice", "slice_block": 2, "slice_start": 0, "slice_length": 1407},
+                  {"opcode": "Concatenate", "concat_count": 0},
+                  {"opcode": "Slice", "slice_block": 3, "slice_start": 0, "slice_length": 17},
+                  {"opcode": "Slice", "slice_block": 4, "slice_start": 0, "slice_length": 10},
+                  {"opcode": "Concatenate", "concat_count": 0},
+                  {"opcode": "Slice", "slice_block": 5, "slice_start": 0, "slice_length": 2816},
+                  {"opcode": "Concatenate", "concat_count": 0},
+                  {"opcode": "Slice", "slice_block": 6, "slice_start": 0, "slice_length": 2814},
+                  {"opcode": "Slice", "slice_block": 7, "slice_start": 0, "slice_length": 6},
+                  {
+                    "opcode": "Apply",
+                    "apply_module": 1,
+                    "apply_resources": [],
+                    "apply_params": h'00010202',
+                    "apply_memory_limit": 1703936,
+                    "apply_task_limits": [],
+                    "apply_num_inputs": 9,
+                    "apply_output_sizes": [26465],
+                  },
+                  {"opcode": "Slice", "slice_block": 8, "slice_start": 0, "slice_length": 204},
+                  {"opcode": "Slice", "slice_block": 9, "slice_start": 0, "slice_length": 119},
+                  {"opcode": "Slice", "slice_block": 8, "slice_start": 204, "slice_length": 102},
+                  {"opcode": "Slice", "slice_block": 9, "slice_start": 119, "slice_length": 129},
+                  {"opcode": "Slice", "slice_block": 8, "slice_start": 306, "slice_length": 102},
+                  {"opcode": "Slice", "slice_block": 9, "slice_start": 248, "slice_length": 116},
+                  {"opcode": "Slice", "slice_block": 8, "slice_start": 408, "slice_length": 102},
+                  {"opcode": "Slice", "slice_block": 9, "slice_start": 364, "slice_length": 126},
+                  {"opcode": "Slice", "slice_block": 8, "slice_start": 510, "slice_length": 102},
+                  {"opcode": "Slice", "slice_block": 9, "slice_start": 490, "slice_length": 126},
+                  {"opcode": "Concatenate", "concat_count": 12},
+                  {"opcode": "Slice", "slice_block": 10, "slice_start": 0, "slice_length": 313},
+                  {"opcode": "Slice", "slice_block": 11, "slice_start": 0, "slice_length": 107},
+                  {
+                    "opcode": "Apply",
+                    "apply_module": 2,
+                    "apply_resources": [0, 1],
+                    "apply_params": h'03',
+                    "apply_memory_limit": 1703936,
+                    "apply_task_limits": [1441792],
+                    "apply_num_inputs": 3,
+                    "apply_output_sizes": [5319],
+                  },
+                  {"opcode": "Split", "split_sizes": [4719, 600]},
+                  {"opcode": "Swap", "swap_depth": 1},
+                  {"opcode": "Swap", "swap_depth": 1},
+                  {"opcode": "Slice", "slice_block": 12, "slice_start": 0, "slice_length": 62},
+                  {"opcode": "Slice", "slice_block": 13, "slice_start": 0, "slice_length": 12},
+                  {
+                    "opcode": "Literal",
+                    "literal_data": 80003("data/real/git-pack-index/f6.lit0.bin"),
+                  },
+                  {
+                    "opcode": "Apply",
+                    "apply_module": 3,
+                    "apply_resources": [],
+                    "apply_params": h'01a027',
+                    "apply_memory_limit": 1769472,
+                    "apply_task_limits": [],
+                    "apply_num_inputs": 5,
+                    "apply_output_sizes": [7108],
+                  },
+                  {"opcode": "Split", "split_sizes": [5024, 1912, 172]},
+                  {"opcode": "Swap", "swap_depth": 1},
+                  {"opcode": "Swap", "swap_depth": 1},
+                  {"opcode": "Swap", "swap_depth": 2},
+                  {"opcode": "Swap", "swap_depth": 1},
+                  {"opcode": "Swap", "swap_depth": 2},
+                  {"opcode": "Concatenate", "concat_count": 3},
+                  {"opcode": "Slice", "slice_block": 0, "slice_start": 0, "slice_length": 1551},
+                  {
+                    "opcode": "Apply",
+                    "apply_module": 0,
+                    "apply_resources": [],
+                    "apply_params": h'',
+                    "apply_memory_limit": 1441792,
+                    "apply_task_limits": [],
+                    "apply_num_inputs": 2,
+                    "apply_output_sizes": [10240],
+                  },
+                  {"opcode": "Checksum", "checksum_value": h'4dc4127d279c25f8'},
+                ],
+              },
+            },
+          },
+        },
+      },
+      {
+        "type": 0x46,
+        "data": {
+          "compressed_data": {
+            "compression_params": {"window_descriptor": 0x8},
+            "data": {"decoded": 80003("data/real/git-pack-index/data0.bin")},
+          },
+        },
+      },
+      {
+        "type": 0x46,
+        "data": {
+          "compressed_data": {
+            "compression_params": {"window_descriptor": 0x8},
+            "data": {"decoded": 80003("data/real/git-pack-index/data1.bin")},
+          },
+        },
+      },
+      {
+        "type": 0x46,
+        "data": {
+          "compressed_data": {
+            "compression_params": {"window_descriptor": 0x8},
+            "data": {"decoded": 80003("data/real/git-pack-index/data2.bin")},
+          },
+        },
+      },
+      {"type": 0x42, "data": {"uncompressed_data": {"data": h'03206c696e65206f662066696c6520030a'}}},
+      {"type": 0x42, "data": {"uncompressed_data": {"data": h'0101810b030001ff0a03'}}},
+      {
+        "type": 0x46,
+        "data": {
+          "compressed_data": {
+            "compression_params": {"window_descriptor": 0x10},
+            "data": {"decoded": 80003("data/real/git-pack-index/data5.bin")},
+          },
+        },
+      },
+      {
+        "type": 0x46,
+        "data": {
+          "compressed_data": {
+            "compression_params": {"window_descriptor": 0x10},
+            "data": {"decoded": 80003("data/real/git-pack-index/data6.bin")},
+          },
+        },
+      },
+      {"type": 0x42, "data": {"uncompressed_data": {"data": h'000000000000'}}},
+      {
+        "type": 0x46,
+        "data": {
+          "compressed_data": {
+            "compression_params": {"window_descriptor": 0x0},
+            "data": {"decoded": 80003("data/real/git-pack-index/data8.bin")},
+          },
+        },
+      },
+      {
+        "type": 0x46,
+        "data": {
+          "compressed_data": {
+            "compression_params": {"window_descriptor": 0x0},
+            "data": {"decoded": 80003("data/real/git-pack-index/data9.bin")},
+          },
+        },
+      },
+      {
+        "type": 0x46,
+        "data": {
+          "compressed_data": {
+            "compression_params": {"window_descriptor": 0x0},
+            "data": {"decoded": 80003("data/real/git-pack-index/data10.bin")},
+          },
+        },
+      },
+      {
+        "type": 0x46,
+        "data": {
+          "compressed_data": {
+            "compression_params": {"window_descriptor": 0x0},
+            "data": {
+              "decoded": h'c7010c8301c7010c8301c7010c8201c7010c8301c7010c840197010c658f220cf203f7440cd407db670cca0b660a5a660a5a190a1b200b223e0a23660a5a190a1b2a091e3e0a23660a5b190a1b2a091e310a24660a5a190a1b2a091e3b0921660a5b190a1b2a091e3b0921',
+            },
+          },
+        },
+      },
+      {
+        "type": 0x46,
+        "data": {
+          "compressed_data": {
+            "compression_params": {"window_descriptor": 0x0},
+            "data": {
+              "decoded": h'1e012929292929292b2b2b2a2a2e976f2e94192e8c682a2e80602e80602e805c2a2e805d2e805d2e805d2a2e805d2e805d2e805d2a2e805b2e805b2e805b',
+            },
+          },
+        },
+      },
+      {"type": 0x42, "data": {"uncompressed_data": {"data": h'5041434b000000020000001e'}}},
+    ],
+    "footer_magic": "FOOTER_MAGIC",
+  },
+  "interpreted": {"root": {"content": 80003("data/real/git-pack-index/content.tar")}},
+}

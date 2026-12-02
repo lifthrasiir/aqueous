@@ -361,6 +361,8 @@ pub fn with_index(pack_formula: Formula, ids: Vec<u8>, idx_len: usize, rev_len: 
     a.params = vec![if rev_len.is_some() { crate::module::WITH_REV } else { 0 }];
     aqr_common::varint::put(&mut a.params, pack_len);
     a.inputs.push(ids);
+    // (the pack's limits, where they were declared, are not the index module's: worked out again)
+    (a.memory_limit, a.task_limits) = (aqr_formula::NO_LIMIT, Vec::new());
     let sizes = [Some(pack_len as usize), Some(idx_len), rev_len].into_iter().flatten().map(|n| n as u64).collect();
     f.root = Node::Concat(f.split(a, sizes));
     f

@@ -105,6 +105,7 @@ SOURCES = {
     "sqlite": ("conformance/cases/data/real/sqlite/content.db", ["sqlite-recons"]),  # 300 rows by Python"s sqlite3, pages of 1 KiB, an index
     "asar": ("conformance/cases/data/real/asar/content.asar", ["asar-recons"]),  # an Electron asar with SHA-256 integrity
     "fits-table": ("conformance/cases/data/real/fits-table/content.fits", ["fits-recons-table"]),  # a BINTABLE of 100 rows (J, E, D, 8A)
+    "git-pack-index": ("conformance/cases/data/real/git-pack-index/content.tar", ["git-pack-index-recons"]),  # a tar of a pack, its .idx and .rev by git repack -ad
     "zstd-frames": ("conformance/cases/data/real/zstd-frames/content.db", ["zstd-frames"]),  # SQLite of 16 blobs, zstd frames of level 3
     "bvx": ("conformance/cases/data/real/bvx/content.dmg", ["bvx-recons"]),  # a ULFO DMG of HFS+ by hdiutil, one text file
     "ntfs": ("conformance/cases/data/real/ntfs/content.img", ["lznt1-recons", "xpress-recons"]),  # an NTFS volume of an LZNT1 file and 3 WOF files (XPRESS 4K, 8K, 16K)
