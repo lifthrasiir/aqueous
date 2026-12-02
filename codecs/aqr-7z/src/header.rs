@@ -19,29 +19,29 @@ pub const LZMA2: &[u8] = &[0x21];
 
 /// Property ids.
 pub mod id {
-    pub const END: u64 = 0;
-    pub const HEADER: u64 = 1;
-    pub const ARCHIVE_PROPERTIES: u64 = 2;
-    pub const ADDITIONAL_STREAMS: u64 = 3;
-    pub const MAIN_STREAMS: u64 = 4;
-    pub const FILES: u64 = 5;
-    pub const PACK_INFO: u64 = 6;
-    pub const UNPACK_INFO: u64 = 7;
-    pub const SUBSTREAMS: u64 = 8;
-    pub const SIZE: u64 = 9;
-    pub const CRC: u64 = 10;
-    pub const FOLDER: u64 = 11;
-    pub const UNPACK_SIZE: u64 = 12;
-    pub const NUM_UNPACK_STREAM: u64 = 13;
-    pub const EMPTY_STREAM: u64 = 14;
-    pub const EMPTY_FILE: u64 = 15;
-    pub const ANTI: u64 = 16;
-    pub const NAME: u64 = 17;
-    pub const CTIME: u64 = 18;
-    pub const ATIME: u64 = 19;
-    pub const MTIME: u64 = 20;
-    pub const WIN_ATTRIBUTES: u64 = 21;
-    pub const ENCODED_HEADER: u64 = 23;
+    pub const END: u8 = 0;
+    pub const HEADER: u8 = 1;
+    pub const ARCHIVE_PROPERTIES: u8 = 2;
+    pub const ADDITIONAL_STREAMS: u8 = 3;
+    pub const MAIN_STREAMS: u8 = 4;
+    pub const FILES: u8 = 5;
+    pub const PACK_INFO: u8 = 6;
+    pub const UNPACK_INFO: u8 = 7;
+    pub const SUBSTREAMS: u8 = 8;
+    pub const SIZE: u8 = 9;
+    pub const CRC: u8 = 10;
+    pub const FOLDER: u8 = 11;
+    pub const UNPACK_SIZE: u8 = 12;
+    pub const NUM_UNPACK_STREAM: u8 = 13;
+    pub const EMPTY_STREAM: u8 = 14;
+    pub const EMPTY_FILE: u8 = 15;
+    pub const ANTI: u8 = 16;
+    pub const NAME: u8 = 17;
+    pub const CTIME: u8 = 18;
+    pub const ATIME: u8 = 19;
+    pub const MTIME: u8 = 20;
+    pub const WIN_ATTRIBUTES: u8 = 21;
+    pub const ENCODED_HEADER: u8 = 23;
 }
 
 use aqr_common::bytes::le32;
@@ -211,6 +211,11 @@ impl Reader<'_> {
 
     /// A NUMBER: the first byte's high 1 bits count the bytes after it (little-endian), the
     /// rest of it the high part.
+    /// A property id: a NUMBER, `u8::MAX` (none is defined) where it is above a byte.
+    fn id(&mut self) -> Option<u8> {
+        Some(u8::try_from(self.number()?).unwrap_or(u8::MAX))
+    }
+
     fn number(&mut self) -> Option<u64> {
         let first = self.byte()?;
         let mut v = 0u64;
@@ -244,8 +249,8 @@ impl Reader<'_> {
             .collect()
     }
 
-    fn expect(&mut self, id: u64) -> Option<()> {
-        (self.number()? == id).then_some(())
+    fn expect(&mut self, id: u8) -> Option<()> {
+        (self.id()? == id).then_some(())
     }
 
     fn folder(&mut self) -> Option<Folder> {
@@ -285,7 +290,7 @@ impl Reader<'_> {
     fn streams(&mut self) -> Option<Streams> {
         let mut s = Streams::default();
         loop {
-            match self.number()? {
+            match self.id()? {
                 id::END => {
                     // (without substreams info, a substream for each folder)
                     if s.subs.is_empty() {
@@ -303,7 +308,7 @@ impl Reader<'_> {
                     s.pack_pos = self.number()?;
                     let n = self.count()?;
                     loop {
-                        match self.number()? {
+                        match self.id()? {
                             id::END => break,
                             id::SIZE => s.pack_sizes = (0..n).map(|_| self.number()).collect::<Option<_>>()?,
                             id::CRC => drop(self.digests(n)?),
@@ -327,7 +332,7 @@ impl Reader<'_> {
                         f.sizes = (0..outs).map(|_| self.number()).collect::<Option<_>>()?;
                     }
                     loop {
-                        match self.number()? {
+                        match self.id()? {
                             id::END => break,
                             id::CRC => {
                                 let crcs = self.digests(n)?;
@@ -345,12 +350,12 @@ impl Reader<'_> {
 
     fn substreams(&mut self, s: &mut Streams) -> Option<()> {
         let mut counts = vec![1usize; s.folders.len()];
-        let mut t = self.number()?;
+        let mut t = self.id()?;
         if t == id::NUM_UNPACK_STREAM {
             for c in &mut counts {
                 *c = self.count()?;
             }
-            t = self.number()?;
+            t = self.id()?;
         }
         let sized = t == id::SIZE;
         s.subs = Vec::with_capacity(s.folders.len());
@@ -373,7 +378,7 @@ impl Reader<'_> {
             s.subs.push(sizes);
         }
         if sized {
-            t = self.number()?;
+            t = self.id()?;
         }
         // (the CRC-32 of a folder of one substream is the folder's, where given)
         let unknown = |f: &Folder, n: usize| if n == 1 && f.crc.is_some() { 0 } else { n };
@@ -387,7 +392,7 @@ impl Reader<'_> {
                 }
                 _ => return None,
             }
-            t = self.number()?;
+            t = self.id()?;
         }
         let mut crcs = crcs.into_iter();
         s.sub_crcs = Vec::new();
@@ -426,7 +431,7 @@ impl Reader<'_> {
         let mut empty = vec![false; n];
         let (mut empty_file, mut anti) = (Vec::new(), Vec::new());
         loop {
-            let t = self.number()?;
+            let t = self.id()?;
             if t == id::END {
                 break;
             }
@@ -471,10 +476,10 @@ impl Reader<'_> {
     fn header(&mut self) -> Option<Header> {
         let mut h = Header::default();
         loop {
-            match self.number()? {
+            match self.id()? {
                 id::END => return Some(h),
                 id::ARCHIVE_PROPERTIES => loop {
-                    if self.number()? == id::END {
+                    if self.id()? == id::END {
                         break;
                     }
                     let n = self.number()?;
@@ -493,7 +498,7 @@ impl Reader<'_> {
 /// not parse, or the files with data are not as many as the substreams.
 pub fn parse(d: &[u8]) -> Option<Top> {
     let mut r = Reader { d, at: 0 };
-    match r.number()? {
+    match r.id()? {
         id::HEADER => {
             let h = r.header()?;
             let subs: usize = h.main.subs.iter().map(Vec::len).sum();

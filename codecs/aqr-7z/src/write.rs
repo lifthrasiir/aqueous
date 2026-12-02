@@ -6,8 +6,8 @@ use aqr_common::crc32;
 
 use crate::header::{MAGIC, SIGNATURE};
 
-fn number(out: &mut Vec<u8>, v: u64) {
-    // (the first byte's high 1 bits count the bytes after it, little-endian)
+/// A NUMBER: the first byte's high 1 bits count the bytes after it, little-endian.
+pub fn number(out: &mut Vec<u8>, v: u64) {
     let n = (0..8).find(|&n| v < 1u64 << (7 * (n + 1))).unwrap_or(8);
     let first = if n == 8 { 0xff } else { (0xff00u16 >> n) as u8 | (v >> (8 * n)) as u8 };
     out.push(first);

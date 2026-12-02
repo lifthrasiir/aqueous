@@ -33,33 +33,8 @@ use aqr_foreign::attrs::{DOS_DIR, DOS_READ_ONLY, S_IFDIR, S_IFLNK, S_IFREG, UNIX
 use aqr_foreign::crypt::SEVENZ_AES_ID;
 use aqr_foreign::{crypt, time};
 
-use aqr_7z::header::{COPY, LZMA2, MAGIC, SIGNATURE};
-
-/// Property ids, as bytes.
-mod id {
-    use aqr_7z::header::id;
-
-    pub const END: u8 = id::END as u8;
-    pub const HEADER: u8 = id::HEADER as u8;
-    pub const MAIN_STREAMS: u8 = id::MAIN_STREAMS as u8;
-    pub const FILES: u8 = id::FILES as u8;
-    pub const PACK_INFO: u8 = id::PACK_INFO as u8;
-    pub const UNPACK_INFO: u8 = id::UNPACK_INFO as u8;
-    pub const SUBSTREAMS: u8 = id::SUBSTREAMS as u8;
-    pub const SIZE: u8 = id::SIZE as u8;
-    pub const CRC: u8 = id::CRC as u8;
-    pub const FOLDER: u8 = id::FOLDER as u8;
-    pub const UNPACK_SIZE: u8 = id::UNPACK_SIZE as u8;
-    pub const NUM_UNPACK_STREAM: u8 = id::NUM_UNPACK_STREAM as u8;
-    pub const EMPTY_STREAM: u8 = id::EMPTY_STREAM as u8;
-    pub const EMPTY_FILE: u8 = id::EMPTY_FILE as u8;
-    pub const NAME: u8 = id::NAME as u8;
-    pub const CTIME: u8 = id::CTIME as u8;
-    pub const ATIME: u8 = id::ATIME as u8;
-    pub const MTIME: u8 = id::MTIME as u8;
-    pub const WIN_ATTRIBUTES: u8 = id::WIN_ATTRIBUTES as u8;
-    pub const ENCODED_HEADER: u8 = id::ENCODED_HEADER as u8;
-}
+use aqr_7z::header::{COPY, LZMA2, MAGIC, SIGNATURE, id};
+use aqr_7z::write::number;
 
 /// A coder of a folder: its id and properties.
 struct Coder {
@@ -74,14 +49,6 @@ aqr_common::zopt! {
     /// The longest part, in dictionaries of the level.
     static SEVENZ_PART_DICTS: Opt<usize> =
         Opt::value("pack:7z-part-dicts", 4, "longest part of a 7z folder made on a thread, in dictionaries");
-}
-
-/// A NUMBER: the first byte's high 1 bits count the bytes after it, little-endian.
-fn number(out: &mut Vec<u8>, v: u64) {
-    let n = (0..8).find(|&n| v < 1u64 << (7 * (n + 1))).unwrap_or(8);
-    let first = if n == 8 { 0xff } else { (0xff00u16 >> n) as u8 | (v >> (8 * n)) as u8 };
-    out.push(first);
-    out.extend(&v.to_le_bytes()[..n]);
 }
 
 /// The bits of `v`, highest first.

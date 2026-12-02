@@ -113,6 +113,11 @@ fn number(h: &[u8], p: &mut usize) -> Result<u64, String> {
     Ok(v)
 }
 
+/// A property id: a NUMBER, `u8::MAX` (none is defined) where it is above a byte.
+fn ident(h: &[u8], p: &mut usize) -> Result<u8, String> {
+    Ok(u8::try_from(number(h, p)?).unwrap_or(u8::MAX))
+}
+
 fn byte(h: &[u8], p: &mut usize) -> Result<u8, String> {
     let b = *h.get(*p).ok_or("a header cut")?;
     *p += 1;
@@ -132,7 +137,7 @@ struct PackInfo {
 
 /// The PackInfo that starts the streams info at `p` of `h`.
 fn pack_info(h: &[u8], mut p: usize) -> Result<PackInfo, String> {
-    if number(h, &mut p)? != id::PACK_INFO {
+    if ident(h, &mut p)? != id::PACK_INFO {
         return Err("no packed streams' info first".into());
     }
     let at = p;
@@ -141,7 +146,7 @@ fn pack_info(h: &[u8], mut p: usize) -> Result<PackInfo, String> {
     let n = usize::try_from(number(h, &mut p)?).ok().filter(|&n| n <= h.len()).ok_or("a header cut")?;
     let (mut sizes, mut crc) = (p..p, None);
     loop {
-        match number(h, &mut p)? {
+        match ident(h, &mut p)? {
             id::END => break,
             id::SIZE => {
                 let s = p;
@@ -202,13 +207,13 @@ fn splice(h: &[u8], edits: Vec<(Range<usize>, Vec<u8>)>) -> Vec<u8> {
 /// (its position stays: the streams begin at 0).
 fn patch_plain(h: &[u8], packs: &[&[u8]]) -> Result<Vec<u8>, String> {
     let mut p = 0;
-    if number(h, &mut p)? != id::HEADER {
+    if ident(h, &mut p)? != id::HEADER {
         return Err("not a header".into());
     }
     loop {
-        match number(h, &mut p)? {
+        match ident(h, &mut p)? {
             id::ARCHIVE_PROPERTIES => loop {
-                if number(h, &mut p)? == id::END {
+                if ident(h, &mut p)? == id::END {
                     break;
                 }
                 let n = number(h, &mut p)?;
@@ -242,11 +247,11 @@ fn patch_encoded(h: &[u8], pos: u64, packed: &[u8], plain: &[u8]) -> Result<Vec<
     let pi = pack_info(h, p)?;
     p = pi.crc.as_ref().map_or(pi.sizes.end, |c| c.end);
     // (the end of the packed streams' info)
-    if number(h, &mut p)? != id::END || number(h, &mut p)? != id::UNPACK_INFO {
+    if ident(h, &mut p)? != id::END || ident(h, &mut p)? != id::UNPACK_INFO {
         return Err("an encoded header not as it is written".into());
     }
     let expect = |ok: bool| ok.then_some(()).ok_or_else(|| "an encoded header not as it is written".to_string());
-    expect(number(h, &mut p)? == id::FOLDER && number(h, &mut p)? == 1 && byte(h, &mut p)? == 0)?;
+    expect(ident(h, &mut p)? == id::FOLDER && number(h, &mut p)? == 1 && byte(h, &mut p)? == 0)?;
     expect(number(h, &mut p)? == 1)?;
     let flags = byte(h, &mut p)?;
     expect(flags & 0xd0 == 0)?;
@@ -255,7 +260,7 @@ fn patch_encoded(h: &[u8], pos: u64, packed: &[u8], plain: &[u8]) -> Result<Vec<
         let n = number(h, &mut p)?;
         p += usize::try_from(n).map_err(|_| "a header cut")?;
     }
-    expect(number(h, &mut p)? == id::UNPACK_SIZE)?;
+    expect(ident(h, &mut p)? == id::UNPACK_SIZE)?;
     let at = p;
     number(h, &mut p)?;
     let size = at..p;
@@ -272,7 +277,7 @@ fn patch_encoded(h: &[u8], pos: u64, packed: &[u8], plain: &[u8]) -> Result<Vec<
     }
     // (the folder's CRC-32 after the sizes: the property, defined for the one folder)
     loop {
-        match number(h, &mut p)? {
+        match ident(h, &mut p)? {
             id::END => break,
             id::CRC => {
                 let all = byte(h, &mut p)? != 0;
