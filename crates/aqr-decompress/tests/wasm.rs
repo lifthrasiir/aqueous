@@ -2464,7 +2464,7 @@ fn slotted(waiting: Option<usize>) -> String {
 /// an eighth do; with 2 slots, 2 tasks waiting for a third do not.
 #[test]
 fn task_slots() {
-    // (not poisoned: the task reads the spec's zeros past its regions)
+    poison();
     let input: Vec<u8> = (0..16).map(|b| b + 0x41).collect();
     let all = slotted(None);
     // 4 pages for the module's memories, 1 a task running and the messages queued (16 tasks at
@@ -2499,8 +2499,9 @@ fn regions(nested: Option<u32>) -> String {
             (import "aqr" "aqr_take" (func $take (param i32 i32 i32 i32)))
             (func (export "aqr_task") (param $arg i32) (param $i i32)
                 (if (i32.ne (memory.size 0) (i32.const 4)) (then unreachable))
-                ;; the spawner's bytes at 0x100 are not there
-                (if (i32.ne (i32.load8_u (i32.const 0x100)) (i32.const 0)) (then unreachable))
+                ;; the spawner's bytes at 0x100 are not there (zeros, or poisoned: not the input's,
+                ;; which the region placed at 0x30000)
+                (if (i32.eq (i32.load8_u (i32.const 0x100)) (i32.load8_u (i32.const 0x30000))) (then unreachable))
                 {inner}
                 (i32.store8 (i32.const 0x8000)
                     (i32.add (i32.load8_u (i32.add (i32.const 0x30000) (local.get $i))) (i32.const 1)))
@@ -2527,7 +2528,7 @@ fn regions(nested: Option<u32>) -> String {
 /// (and not in the instance's), spawning only classes above their own.
 #[test]
 fn tasks_of_regions() {
-    // (not poisoned: the task reads the spec's zeros past its regions)
+    poison();
     let m = regions(None);
     assert_eq!(apply_v2(&m, &[b"abc"], &[3], u64::MAX, &[u64::MAX, u64::MAX]).unwrap(), [b"bcd"]);
     // a task is 4 pages, the instance 4 (its working memory, and the parameters, input and output a
