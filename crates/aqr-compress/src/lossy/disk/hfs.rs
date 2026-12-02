@@ -237,10 +237,7 @@ pub(super) fn free(d: &[u8]) -> Result<Vec<Range<usize>>, String> {
     let mut out: Vec<Range<usize>> = Vec::new();
     for b in (0..total).filter(|&b| !used(b) && !kept(b)) {
         let r = b * bs..(b + 1) * bs;
-        match out.last_mut() {
-            Some(l) if l.end == r.start => l.end = r.end,
-            _ => out.push(r),
-        }
+        super::extend(&mut out, r);
     }
     Ok(out)
 }

@@ -16,6 +16,14 @@ use aqr_disk::{FileSystem, Plain, Sub};
 
 use crate::Options;
 
+/// Appends `r` to `out`, joined to the last range where it begins where that ends.
+fn extend(out: &mut Vec<Range<usize>>, r: Range<usize>) {
+    match out.last_mut() {
+        Some(l) if l.end == r.start => l.end = r.end,
+        _ => out.push(r),
+    }
+}
+
 mod ext;
 mod fat;
 mod hfs;
@@ -79,13 +87,7 @@ pub(super) fn slack(d: &[u8], _: &Options) -> Result<Option<Vec<u8>>, String> {
     if meets(&files, &free) {
         return Err("free bytes holding a file's, as its file system tells".into());
     }
-    let mut r: Option<Vec<u8>> = None;
-    for f in &free {
-        if d[f.clone()].iter().any(|&b| b != 0) {
-            r.get_or_insert_with(|| d.to_vec())[f.clone()].fill(0);
-        }
-    }
-    Ok(r)
+    Ok(super::zeroed(d, free.iter().cloned()))
 }
 
 /// The file systems of aqr-compress, for the check.

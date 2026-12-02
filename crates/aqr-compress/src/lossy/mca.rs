@@ -22,14 +22,9 @@ pub(super) fn slack(d: &[u8], _: &Options) -> Result<Option<Vec<u8>>, String> {
         live.push(at..at + 4 + len);
     }
     // (in the order of their sectors, apart: [`region::parse`] tells)
-    let mut r: Option<Vec<u8>> = None;
-    let mut from = 0;
-    for gap in live.iter().map(|l| l.start).skip(1).chain([d.len()]).zip(&live).map(|(next, l)| l.end..next) {
-        debug_assert!(gap.start >= from);
-        from = gap.end;
-        if d[gap.clone()].iter().any(|&b| b != 0) {
-            r.get_or_insert_with(|| d.to_vec())[gap].fill(0);
-        }
-    }
-    Ok(r)
+    let gaps = live.iter().map(|l| l.start).skip(1).chain([d.len()]).zip(&live).map(|(next, l)| {
+        debug_assert!(l.end <= next);
+        l.end..next
+    });
+    Ok(super::zeroed(d, gaps))
 }

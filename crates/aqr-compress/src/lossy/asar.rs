@@ -55,13 +55,11 @@ pub(super) fn slack(d: &[u8], _: &Options) -> Result<Option<Vec<u8>>, String> {
     let mut live = Vec::new();
     take(text, files, start, d.len(), &mut live)?;
     live.sort_unstable_by_key(|r| r.start);
-    let mut r: Option<Vec<u8>> = None;
     let mut at = start;
-    for l in live.iter().cloned().chain(std::iter::once(d.len()..d.len())) {
-        if l.start > at && d[at..l.start].iter().any(|&b| b != 0) {
-            r.get_or_insert_with(|| d.to_vec())[at..l.start].fill(0);
-        }
+    let gaps = live.iter().cloned().chain(std::iter::once(d.len()..d.len())).filter_map(|l| {
+        let gap = (l.start > at).then_some(at..l.start);
         at = at.max(l.end);
-    }
-    Ok(r)
+        gap
+    });
+    Ok(super::zeroed(d, gaps))
 }

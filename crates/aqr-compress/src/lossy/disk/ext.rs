@@ -253,10 +253,7 @@ pub(super) fn free(d: &[u8]) -> Result<Vec<Range<usize>>, String> {
                 return Err(format!("block {b} is free but is of a structure"));
             }
             let r = b as usize * bs..(b as usize + 1) * bs;
-            match out.last_mut() {
-                Some(l) if l.end == r.start => l.end = r.end,
-                _ => out.push(r),
-            }
+            super::extend(&mut out, r);
         }
     }
     Ok(out)

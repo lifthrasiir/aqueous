@@ -112,14 +112,7 @@ pub(super) fn slack(d: &[u8], _: &Options) -> Result<Option<Vec<u8>>, String> {
     for (first, rest) in chains {
         db.chain(first, rest)?;
     }
-    if db.zero.iter().all(|r| d[r.clone()].iter().all(|&b| b == 0)) {
-        return Ok(None);
-    }
-    let mut r = d.to_vec();
-    for z in db.zero {
-        r[z].fill(0);
-    }
-    Ok(Some(r))
+    Ok(super::zeroed(d, db.zero))
 }
 
 impl Db<'_> {

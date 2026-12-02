@@ -221,17 +221,17 @@ impl Mark {
     /// The extension key (`aqr_archive::Extension`) of the mark.
     pub fn extension(&self) -> aqr_archive::Extension {
         let mut v = vec![0xa2 + self.hash.is_some() as u8, 0x00];
-        cbor_head(&mut v, 4, self.classes.len() as u64);
+        aqr_archive::cbor::head(&mut v, 4, self.classes.len() as u64);
         for c in &self.classes {
-            cbor_head(&mut v, 3, c.len() as u64);
+            aqr_archive::cbor::head(&mut v, 3, c.len() as u64);
             v.extend_from_slice(c.as_bytes());
         }
         v.push(0x01);
-        cbor_head(&mut v, 0, self.size);
+        aqr_archive::cbor::head(&mut v, 0, self.size);
         if let Some(h) = &self.hash {
             v.push(0x02);
-            cbor_head(&mut v, 6, SHA512_256_TAG);
-            cbor_head(&mut v, 2, 32);
+            aqr_archive::cbor::head(&mut v, 6, SHA512_256_TAG);
+            aqr_archive::cbor::head(&mut v, 2, 32);
             v.extend_from_slice(h);
         }
         (KEY.as_bytes().into(), v.into())
@@ -308,24 +308,16 @@ impl Mark {
 }
 
 /// The head of a CBOR data item of major type `major` and argument `n`, shortest.
-fn cbor_head(v: &mut Vec<u8>, major: u8, n: u64) {
-    let m = major << 5;
-    match n {
-        0..24 => v.push(m | n as u8),
-        24..0x100 => v.extend([m | 24, n as u8]),
-        0x100..0x1_0000 => {
-            v.push(m | 25);
-            v.extend((n as u16).to_be_bytes());
-        }
-        0x1_0000..0x1_0000_0000 => {
-            v.push(m | 26);
-            v.extend((n as u32).to_be_bytes());
-        }
-        _ => {
-            v.push(m | 27);
-            v.extend(n.to_be_bytes());
+/// `d` with `ranges` zeroed, copied only if one of them holds a byte that is not zero already:
+/// None where they are all zero (the rewriters' "slack").
+fn zeroed(d: &[u8], ranges: impl IntoIterator<Item = Range<usize>>) -> Option<Vec<u8>> {
+    let mut r: Option<Vec<u8>> = None;
+    for z in ranges {
+        if d[z.clone()].iter().any(|&b| b != 0) {
+            r.get_or_insert_with(|| d.to_vec())[z].fill(0);
         }
     }
+    r
 }
 
 /// The head of the CBOR data item at `p` of `v` (definite lengths only): its major type and

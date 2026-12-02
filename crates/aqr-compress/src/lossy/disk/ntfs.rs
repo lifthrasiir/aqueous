@@ -326,10 +326,7 @@ pub(super) fn free(d: &[u8]) -> Result<Vec<Range<usize>>, String> {
         }
         if bitmap[(c / 8) as usize] >> (c % 8) & 1 == 0 {
             let (s, e) = (c as usize * cluster, (c as usize + 1) * cluster);
-            match out.last_mut() {
-                Some(l) if l.end == s => l.end = e,
-                _ => out.push(s..e),
-            }
+            super::extend(&mut out, s..e);
         }
         c += 1;
     }
