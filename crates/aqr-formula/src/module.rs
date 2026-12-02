@@ -179,9 +179,10 @@ impl Module {
     pub fn plan_for(&self, usage: &Usage<'_>) -> Option<Plan> {
         let page = |n: u64| n.div_ceil(PAGE) * PAGE;
         // (lengths a hostile archive declares, near 2^64, would overflow the plans' sums)
-        let sum = |lens: &[u64]| lens.iter().try_fold(0u64, |a, &n| a.checked_add(n));
-        let lens = [&[usage.params.len() as u64][..], usage.resources, usage.inputs].concat();
-        if sum(&lens).zip(sum(usage.outputs)).is_none_or(|(c, o)| c > MOST_PLANNED || o > MOST_PLANNED) {
+        let add = |a: u64, &n: &u64| a.checked_add(n);
+        let params = usage.params.len() as u64;
+        let lens = std::iter::once(&params).chain(usage.resources).chain(usage.inputs).try_fold(0, add);
+        if lens.zip(usage.outputs.iter().try_fold(0, add)).is_none_or(|(c, o)| c > MOST_PLANNED || o > MOST_PLANNED) {
             return None;
         }
         let p = match self.plan? {

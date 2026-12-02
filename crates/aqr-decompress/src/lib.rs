@@ -39,8 +39,9 @@ pub mod sandbox {
 
     impl Runner for Sandboxed<'_> {
         fn load(&self, wasm: &[u8]) -> aqr_archive::Decoded<Box<dyn Loaded + '_>> {
-            match crate::known(wasm) {
-                Some(_) => self.native.load(wasm),
+            let hash = crate::hash(wasm);
+            match crate::known_hash(&hash) {
+                Some(_) => self.native.load_hashed(wasm, hash),
                 None => self.sandbox.load(wasm),
             }
         }
@@ -604,8 +605,17 @@ pub fn decompress_value(c: &[u8], threads: usize) -> std::result::Result<aqr_arc
 
 /// The module of Wasm module `wasm` among those of this crate, if aqr-modules built it.
 pub fn known(wasm: &[u8]) -> Option<Module> {
-    let hash: [u8; 32] = Sha512_256::digest(wasm).into();
-    let k = aqr_modules::KNOWN.iter().find(|k| k.sha512_256 == hash)?;
+    known_hash(&hash(wasm))
+}
+
+/// The SHA-512/256 of Wasm module `wasm`, which names it.
+fn hash(wasm: &[u8]) -> [u8; 32] {
+    Sha512_256::digest(wasm).into()
+}
+
+/// [`known`] of the module of SHA-512/256 `hash`.
+fn known_hash(hash: &[u8; 32]) -> Option<Module> {
+    let k = aqr_modules::KNOWN.iter().find(|k| &k.sha512_256 == hash)?;
     MODULES.iter().copied().find(|m| m.name == k.name && m.version == k.version)
 }
 
@@ -692,7 +702,7 @@ pub fn needed_by(
     let fit = |n: u64, window: Option<u64>| n.div_ceil(PAGE).min(window.unwrap_or(u64::MAX)).saturating_mul(PAGE);
     let window = |output: bool, i: usize| windows.iter().find(|w| (w.0, w.1 as usize) == (output, i)).map(|w| w.2);
     // (of lengths an archive tells: past 2^64, as much as there is)
-    let imported: u64 = ([&[params.len() as u64][..], resources].concat().iter().map(|&n| fit(n, None)))
+    let imported: u64 = (std::iter::once(params.len() as u64).chain(resources.iter().copied()).map(|n| fit(n, None)))
         .chain(inputs.iter().enumerate().map(|(k, &n)| fit(n, window(false, k))))
         .chain(outputs.iter().enumerate().map(|(j, &n)| fit(n, window(true, j))))
         .fold(0, u64::saturating_add);
@@ -738,7 +748,7 @@ pub struct Wasm;
 #[cfg(feature = "wasm")]
 impl Runner for Wasm {
     fn load(&self, wasm: &[u8]) -> aqr_archive::Decoded<Box<dyn Loaded + '_>> {
-        wasm::load(wasm, Sha512_256::digest(wasm).into())
+        wasm::load(wasm, hash(wasm))
     }
 
     fn registered(&self, hash: &[u8; 32]) -> aqr_archive::Decoded<Vec<u8>> {
@@ -756,7 +766,7 @@ pub struct WasmBounded(pub u64);
 #[cfg(feature = "wasm")]
 impl Runner for WasmBounded {
     fn load(&self, wasm: &[u8]) -> aqr_archive::Decoded<Box<dyn Loaded + '_>> {
-        wasm::load_bounded(wasm, Sha512_256::digest(wasm).into(), self.0)
+        wasm::load_bounded(wasm, hash(wasm), self.0)
     }
 
     fn registered(&self, hash: &[u8; 32]) -> aqr_archive::Decoded<Vec<u8>> {
@@ -839,10 +849,14 @@ fn metered<R>(m: Module, params: &[u8], inputs: &[u64], sizes: &[u64], f: impl F
 /// A module run natively.
 struct NativeLoaded<'a> {
     native: &'a Native,
+    /// How it runs natively.
+    entry: &'static Known,
     module: Module,
     /// Its Wasm module, which runs where the plan of an application cannot be worked out, as the
-    /// memory limit is enforced there only.
+    /// memory limit is enforced there only, and its hash.
     wasm: Vec<u8>,
+    #[cfg_attr(not(feature = "wasm"), allow(dead_code))]
+    hash: [u8; 32],
     fallback: std::sync::OnceLock<aqr_archive::Decoded<Box<dyn Loaded + 'a>>>,
 }
 
@@ -953,15 +967,15 @@ impl aqr_formula::Contents for Slices<'_> {
 }
 
 impl<'a> NativeLoaded<'a> {
-    fn new(native: &'a Native, module: Module, wasm: &[u8]) -> Self {
-        NativeLoaded { native, module, wasm: wasm.to_vec(), fallback: Default::default() }
+    fn new(native: &'a Native, entry: &'static Known, wasm: &[u8], hash: [u8; 32]) -> Self {
+        NativeLoaded { native, entry, module: entry.module, wasm: wasm.to_vec(), hash, fallback: Default::default() }
     }
 
     /// The module as WebAssembly.
     fn wasm(&self) -> aqr_archive::Decoded<&(dyn Loaded + 'a)> {
         #[cfg(feature = "wasm")]
         {
-            let w = self.fallback.get_or_init(|| Wasm.load(&self.wasm));
+            let w = self.fallback.get_or_init(|| wasm::load(&self.wasm, self.hash));
             w.as_ref().map(|b| &**b).map_err(Failure::clone)
         }
         #[cfg(not(feature = "wasm"))]
@@ -1008,10 +1022,10 @@ impl<'a> NativeLoaded<'a> {
 
     /// The entry point of its code as a part module, where it is one.
     fn part(&self) -> Option<aqr_api::emu::Entry> {
-        native_of(self.module).and_then(|e| match e.run {
+        match self.entry.run {
             Run::Part(entry, _) => Some(entry),
             Run::Whole(_) | Run::Threaded(..) | Run::Streamed(..) => None,
-        })
+        }
     }
 }
 
@@ -1088,8 +1102,8 @@ impl Loaded for NativeLoaded<'_> {
     /// A module streamed where its application is long ([`Run::Streamed`]) is, of its output
     /// alone (its inputs' lengths are not told here).
     fn is_part_of(&self, sizes: &[u64]) -> bool {
-        match native_of(self.module).map(|e| e.run) {
-            Some(Run::Streamed(_, _, streamed)) => streamed(&[], sizes.iter().sum()),
+        match self.entry.run {
+            Run::Streamed(_, _, streamed) => streamed(&[], sizes.iter().sum()),
             _ => self.is_part(),
         }
     }
@@ -1104,8 +1118,8 @@ impl Loaded for NativeLoaded<'_> {
         memory_limit: u64,
         task_limits: &[u64],
     ) -> aqr_archive::Decoded<()> {
-        let entry = match native_of(self.module).map(|e| e.run) {
-            Some(Run::Part(entry, _) | Run::Streamed(entry, ..)) => entry,
+        let entry = match self.entry.run {
+            Run::Part(entry, _) | Run::Streamed(entry, ..) => entry,
             _ => return Err(Failure::Resource("not a part module".into())),
         };
         let lens: Vec<u64> = inputs.iter().map(|i| i.len()).collect();
@@ -1161,7 +1175,8 @@ impl Loaded for NativeLoaded<'_> {
         }
         let resources: Vec<&[u8]> = resources.iter().map(|r| &r[..]).collect();
         let total: u64 = sizes.iter().sum();
-        let out = self.native.run(self.module, params, &resources, inputs, total).map_err(|e| Failure::Invalid(e.0))?;
+        let out =
+            self.native.run_known(self.entry, params, &resources, inputs, total).map_err(|e| Failure::Invalid(e.0))?;
         // (a module of several outputs gives them one after another, as its whole `decode` does)
         split_outputs(self.module, out, sizes).map_err(Failure::Invalid)
     }
@@ -1171,16 +1186,7 @@ impl Loaded for NativeLoaded<'_> {
 /// built ([`known`]), and any other module as WebAssembly (with the feature `wasm`).
 impl Runner for Native {
     fn load(&self, wasm: &[u8]) -> aqr_archive::Decoded<Box<dyn Loaded + '_>> {
-        if let Some(module) = known(wasm) {
-            // (a module `-Z native:MODULE=off` is run as WebAssembly)
-            if !cfg!(feature = "wasm") || NATIVE_MODULE.get(module.name) != Some(false) {
-                return Ok(Box::new(NativeLoaded::new(self, module, wasm)));
-            }
-        }
-        #[cfg(feature = "wasm")]
-        return Wasm.load(wasm);
-        #[cfg(not(feature = "wasm"))]
-        Err(Failure::Resource("a module not known, which runs only as WebAssembly (the feature wasm)".into()))
+        self.load_hashed(wasm, hash(wasm))
     }
 
     fn registered(&self, hash: &[u8; 32]) -> aqr_archive::Decoded<Vec<u8>> {
@@ -1189,12 +1195,35 @@ impl Runner for Native {
 }
 
 impl Native {
+    /// [`Runner::load`] of `wasm` of SHA-512/256 `hash`.
+    fn load_hashed(&self, wasm: &[u8], hash: [u8; 32]) -> aqr_archive::Decoded<Box<dyn Loaded + '_>> {
+        if let Some(e) = known_hash(&hash).and_then(native_of) {
+            // (a module `-Z native:MODULE=off` is run as WebAssembly)
+            if !cfg!(feature = "wasm") || NATIVE_MODULE.get(e.module.name) != Some(false) {
+                return Ok(Box::new(NativeLoaded::new(self, e, wasm, hash)));
+            }
+        }
+        #[cfg(feature = "wasm")]
+        return wasm::load(wasm, hash);
+        #[cfg(not(feature = "wasm"))]
+        Err(Failure::Resource("a module not known, which runs only as WebAssembly (the feature wasm)".into()))
+    }
+
     /// The output of `m` on `inputs` with `resources` (see [`Modules::apply`]).
     pub fn run(&self, m: Module, params: &[u8], resources: &[&[u8]], inputs: &[&[u8]], len: u64) -> Result<Vec<u8>> {
+        match native_of(m) {
+            Some(e) => self.run_known(e, params, resources, inputs, len),
+            None => Err(Error::new(format!("{m}: unknown module"))),
+        }
+    }
+
+    /// [`Native::run`] of the module `e` runs.
+    fn run_known(&self, e: &Known, params: &[u8], resources: &[&[u8]], inputs: &[&[u8]], len: u64) -> Result<Vec<u8>> {
+        let m = e.module;
         let _s = aqr_common::trace::span(m.name);
         let lens: Vec<u64> = inputs.iter().map(|i| i.len() as u64).collect();
         metered(m, params, &lens, &[len], || {
-            catch_unwind(AssertUnwindSafe(|| self.run_unchecked(m, params, resources, inputs, len)))
+            catch_unwind(AssertUnwindSafe(|| self.run_unchecked(e, params, resources, inputs, len)))
                 .unwrap_or_else(|_| Err("panicked".into()))
                 .map_err(|e| Error::new(format!("{m}: {e}")))
         })
@@ -1202,13 +1231,12 @@ impl Native {
 
     fn run_unchecked(
         &self,
-        m: Module,
+        e: &Known,
         params: &[u8],
         resources: &[&[u8]],
         inputs: &[&[u8]],
         len: u64,
     ) -> std::result::Result<Vec<u8>, String> {
-        let e = native_of(m).ok_or("unknown module")?;
         if !e.resources && !resources.is_empty() {
             return Err("resources given".into());
         }
