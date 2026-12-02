@@ -290,7 +290,7 @@ fn deflate_zeros(n: usize) -> Vec<u8> {
 fn bodies() -> Vec<E> {
     use aqr_zip::zip as z;
     let d = data("tree.zip");
-    let (base, cd) = z::find_end(&d).unwrap();
+    let (base, cd, _) = z::find_end(&d).unwrap();
     let mut out = Vec::new();
     let mut p = cd.start;
     while p < cd.end {

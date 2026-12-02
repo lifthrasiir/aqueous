@@ -215,8 +215,9 @@ pub fn resolve<const N: usize>(fields: [u32; N], z: &[u8]) -> [u64; N] {
 }
 
 /// The end of central directory record found from the end of `d` whose directory starts with a
-/// central header: where the directory is, and its base (where offset 0 is in `d`).
-pub fn find_end(d: &[u8]) -> Option<(i64, Range<usize>)> {
+/// central header: its base (where offset 0 is in `d`), where the directory is, and the archive's
+/// comment (as far as `d` goes: it may be cut short, or followed by other bytes).
+pub fn find_end(d: &[u8]) -> Option<(i64, Range<usize>, Range<usize>)> {
     let last = d.len().checked_sub(4 + END_FIXED)?;
     let low = last.saturating_sub(0xffff + 0x10000);
     let mut p = d.len();
@@ -239,7 +240,9 @@ pub fn find_end(d: &[u8]) -> Option<(i64, Range<usize>)> {
         }
         let Some(start) = usize::try_from(size).ok().and_then(|s| end.checked_sub(s)) else { continue };
         if size == 0 || d[start..].starts_with(&CENTRAL) {
-            return Some(((start as i64).wrapping_sub(off as i64), start..end));
+            let comment_at = q + 4 + END_FIXED;
+            let comment = comment_at..(comment_at + u16_at(d, comment_at - 2) as usize).min(d.len());
+            return Some(((start as i64).wrapping_sub(off as i64), start..end, comment));
         }
     }
     None
@@ -249,7 +252,7 @@ pub fn find_end(d: &[u8]) -> Option<(i64, Range<usize>)> {
 /// `d` tells, unchecked against local headers: `d` may be the end of an archive alone, holding
 /// the directory.
 pub fn entry_sums(d: &[u8]) -> Vec<(u32, u64)> {
-    let Some((_, cd)) = find_end(d) else { return Vec::new() };
+    let Some((_, cd, _)) = find_end(d) else { return Vec::new() };
     let (mut out, mut p) = (Vec::new(), cd.start);
     while p < cd.end
         && let Some(c) = central_at(d, p)
@@ -266,7 +269,7 @@ pub fn entry_sums(d: &[u8]) -> Vec<(u32, u64)> {
 /// and 0, the one putting more of the entries on local headers is taken, and only the entries
 /// it puts on one are kept.
 pub fn directory(d: &[u8]) -> (i64, BTreeMap<usize, Info>) {
-    let Some((base, cd)) = find_end(d) else { return (0, BTreeMap::new()) };
+    let Some((base, cd, _)) = find_end(d) else { return (0, BTreeMap::new()) };
     let mut entries = Vec::new();
     let mut p = cd.start;
     while p < cd.end
@@ -468,7 +471,7 @@ pub fn extent(d: &[u8]) -> Option<usize> {
         p = r.end();
         last = Some(r);
     }
-    let Some((_, cd)) = find_end(d) else {
+    let Some((_, cd, _)) = find_end(d) else {
         return last.is_some_and(|r| cut_at(d, p, &r)).then_some(d.len());
     };
     let at = cd.end + 4 + END_FIXED;

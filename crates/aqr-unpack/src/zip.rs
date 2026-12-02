@@ -183,24 +183,6 @@ fn entry_comment(raw: &[u8], flags: u16, central: &[u8]) -> Named {
     }
 }
 
-/// The comment of the end of central directory record of `d`, where it is there and not empty:
-/// of the last record whose comment ends the archive, else of the last whose comment is within it.
-fn end_comment(d: &[u8]) -> Option<&[u8]> {
-    let low = d.len().saturating_sub(0xffff + 22);
-    let mut found = None;
-    let mut p = d.len();
-    while let Some(q) = d[low..p].windows(4).rposition(|w| w == z::END).map(|q| low + q) {
-        p = q;
-        let Some(n) = d.get(q + 20..q + 22).map(|n| u16::from_le_bytes([n[0], n[1]]) as usize) else { continue };
-        match q + 22 + n {
-            e if e == d.len() => return Some(&d[q + 22..e]).filter(|c| !c.is_empty()),
-            e if e < d.len() && found.is_none() => found = Some(&d[q + 22..e]),
-            _ => {}
-        }
-    }
-    found.filter(|c| !c.is_empty())
-}
-
 /// The path of a central header: UTF-8 where flagged, else that of Info-ZIP's Unicode path
 /// field where it is of this path, else of no declared encoding (spec, "Entry names from ZIP").
 fn entry_name(raw: &[u8], flags: u16, central: &[u8]) -> Named {
@@ -223,7 +205,8 @@ fn entry_name(raw: &[u8], flags: u16, central: &[u8]) -> Named {
 impl<'d> Listing<'d> {
     /// Archive `d`, its names of no declared encoding taken as `choice` asks.
     pub fn read(d: &'d [u8], choice: &Choice) -> Result<Listing<'d>, String> {
-        let (base, cd) = z::find_end(d).ok_or("ZIP: no central directory (not a ZIP archive, or cut short)")?;
+        let (base, cd, comment) =
+            z::find_end(d).ok_or("ZIP: no central directory (not a ZIP archive, or cut short)")?;
         let mut headers = Vec::new();
         let mut p = cd.start;
         while p < cd.end {
@@ -246,7 +229,7 @@ impl<'d> Listing<'d> {
             pass: None,
             sealed: Vec::new(),
             undeclared,
-            comment: end_comment(d).map(<[u8]>::to_vec),
+            comment: Some(&d[comment]).filter(|c| !c.is_empty()).map(<[u8]>::to_vec),
         };
         for (c, name) in &headers {
             l.entry(c, name, base)?;
