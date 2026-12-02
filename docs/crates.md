@@ -12,7 +12,8 @@ more there.
   (`src/serve.rs`, `docs/win-shell-ext-design.md`). `--format sfx` (`src/sfx.rs`, Windows x86-64)
   makes a self-extracting program: see "Self-extracting programs" below.
 - `aqr-ipc` — the frontends' side of `--ipc`: the frame (`wire`, aqr's too), a run of `aqr` on
-  the paths and what it tells taken (`Job`), the archives browsed (`serve::Served`).
+  the paths and what it tells taken (`Job`), its process run, stopped and its questions
+  answered as the frontends do (`RunningJob`), the archives browsed (`serve::Served`).
 - `aqr-win` — Explorer's verbs and a progress window over `aqr --ipc` (Windows).
 - `aqr-win-shell` — `aqr-shell.dll` (cargo's `aqr_shell.dll`, renamed as it is copied), `.aqr`
   files browsed in Explorer as folders (a shell namespace extension, thin: it asks `aqr-win

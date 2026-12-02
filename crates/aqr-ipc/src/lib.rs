@@ -1,8 +1,9 @@
 //! The protocol of `aqr --ipc` (`man/aqripc.7`, the frame: [`wire`]), as the frontends speak
 //! it: a run of `aqr` on the paths given ([`command`], [`Run`]), what it tells taken into a
 //! [`State`] by threads reading it ([`Job::read_out`], [`Job::read_err`]), questions answered
-//! and the work stopped ([`Job::answer`], [`Job::cancel`]); the archives browsed ([`serve`]).
-//! What is shown, and how, is the frontend's (aqr-win's window, aqr-mac's Finder progress).
+//! and the work stopped ([`Job::answer`], [`Job::cancel`]); its process run, read, answered and
+//! stopped as the frontends do ([`RunningJob`]); the archives browsed ([`serve`]). What is
+//! shown, and how, is the frontend's (aqr-win's window, aqr-mac's Finder progress).
 
 use std::collections::{HashMap, VecDeque};
 use std::ffi::OsString;
@@ -15,9 +16,12 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
+pub mod running;
 pub mod serve;
 pub mod shell;
 pub mod wire;
+
+pub use running::RunningJob;
 
 /// The version of the protocol.
 pub const VERSION: u64 = wire::VERSION;

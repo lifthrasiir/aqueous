@@ -10,7 +10,7 @@ use std::cell::{Cell, RefCell};
 use std::ffi::OsStr;
 use std::os::windows::ffi::OsStrExt;
 use std::path::Path;
-use std::process::{Child, ExitStatus};
+use std::process::ExitStatus;
 use std::time::{Duration, Instant};
 
 use serde_json::Value;
@@ -40,7 +40,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 };
 use windows_sys::core::{BOOL, HRESULT, PCWSTR};
 
-use aqr_ipc::{Job, Verb, done, file_name};
+use aqr_ipc::{RunningJob, Verb, done, file_name};
 use aqr_l10n::{common, integer, percent, size, win};
 
 /// `s` as a string of NULs.
@@ -184,16 +184,12 @@ const LINES: usize = 3;
 
 /// What the window of a job keeps, on the thread of the dialog (its callback).
 struct Window<'a> {
-    job: &'a Job,
-    child: RefCell<&'a mut Child>,
-    /// When the stop was asked for, and whether the dialog is to close (all done).
-    stopping: Cell<Option<Instant>>,
+    job: &'a RunningJob,
+    /// Whether the dialog is to close (all done).
     closing: Cell<bool>,
     status: Cell<Option<ExitStatus>>,
     /// A question being asked (no other then).
     asking: Cell<bool>,
-    /// The answers given to all of a kind.
-    always: RefCell<Vec<(String, Value)>>,
     /// The texts shown, not set again where they are the same.
     shown: RefCell<(String, String)>,
     /// The dialog's progress bar, painted by [`paint`].
@@ -250,33 +246,24 @@ unsafe extern "system" fn waiting_callback(hwnd: HWND, msg: u32, _: WPARAM, _: L
     S_OK
 }
 
-/// Shows `job` as it goes, `child` being its `aqr`, until it is done: what it ended with
-/// (`None`: unknown).
-pub fn progress(job: &Job, child: &mut Child) -> Option<ExitStatus> {
+/// Shows `job` as it goes until it is done: what it ended with (`None`: unknown).
+pub fn progress(job: &RunningJob) -> Option<ExitStatus> {
     // (no window for a job of a moment)
     let start = Instant::now();
     while start.elapsed() < UNSEEN {
-        {
-            let s = job.state.lock().unwrap();
-            if !s.questions.is_empty() {
-                break;
-            }
-            if s.eof
-                && let Ok(Some(st)) = child.try_wait()
-            {
-                return Some(st);
-            }
+        if !job.ipc.state.lock().unwrap().questions.is_empty() {
+            break;
+        }
+        if let Some(st) = job.done() {
+            return Some(st);
         }
         std::thread::sleep(Duration::from_millis(20));
     }
     let w = Window {
         job,
-        child: RefCell::new(child),
-        stopping: Cell::new(None),
         closing: Cell::new(false),
         status: Cell::new(None),
         asking: Cell::new(false),
-        always: RefCell::default(),
         shown: RefCell::default(),
         bar: Cell::new(std::ptr::null_mut()),
     };
@@ -290,12 +277,8 @@ pub fn progress(job: &Job, child: &mut Child) -> Option<ExitStatus> {
     d.c.lpCallbackData = &w as *const Window as isize;
     *w.shown.borrow_mut() = (main, content);
     d.show();
-    w.status.get().or_else(|| {
-        // (closed some other way: stopped)
-        let mut c = w.child.borrow_mut();
-        _ = c.kill();
-        c.wait().ok()
-    })
+    // (closed some other way: stopped)
+    w.status.get().or_else(|| job.kill())
 }
 
 unsafe extern "system" fn callback(hwnd: HWND, msg: u32, wparam: WPARAM, _: LPARAM, data: isize) -> HRESULT {
@@ -321,9 +304,8 @@ unsafe extern "system" fn callback(hwnd: HWND, msg: u32, wparam: WPARAM, _: LPAR
             if w.closing.get() {
                 return S_OK;
             }
-            if w.stopping.get().is_none() {
-                w.stopping.set(Some(Instant::now()));
-                w.job.cancel();
+            if !w.job.stopping() {
+                w.job.stop();
                 // SAFETY: the dialog's own messages
                 unsafe { SendMessageW(hwnd, TDM_SET_PROGRESS_BAR_STATE as u32, PBST_PAUSED as usize, 0) };
                 w.tick(hwnd);
@@ -342,14 +324,7 @@ impl Window<'_> {
         if self.asking.get() || self.closing.get() {
             return;
         }
-        let eof = self.job.state.lock().unwrap().eof;
-        if let Some(t) = self.stopping.get()
-            && t.elapsed() > aqr_ipc::STOP
-        {
-            _ = self.child.borrow_mut().kill();
-        }
-        let done = if eof { self.child.borrow_mut().try_wait().ok().flatten() } else { None };
-        if let Some(st) = done {
+        if let Some(st) = self.job.done() {
             self.status.set(Some(st));
             self.closing.set(true);
             // SAFETY: the dialog's own message, handled once this callback is done
@@ -369,20 +344,16 @@ impl Window<'_> {
             }
         }
         drop(shown);
-        let f = self.job.share();
+        let f = self.job.ipc.share();
         // SAFETY: the dialog's own message
         unsafe { SendMessageW(hwnd, TDM_SET_PROGRESS_BAR_POS as u32, (f * 1000.0) as usize, 0) };
         if !self.bar.get().is_null() {
             // SAFETY: the dialog's bar
             unsafe { InvalidateRect(self.bar.get(), std::ptr::null(), 0) };
         }
-        let question = self.job.state.lock().unwrap().questions.pop_front();
-        if let Some(q) = question {
-            self.asking.set(true);
-            let answer = self.ask(hwnd, &q);
-            self.asking.set(false);
-            self.job.answer(&q, answer);
-        }
+        self.asking.set(true);
+        self.job.answer_next(|q| self.ask(hwnd, q));
+        self.asking.set(false);
     }
 
     /// The shares of the phases done, as the bar overlays them (the one before never behind
@@ -390,10 +361,10 @@ impl Window<'_> {
     /// the files are listed, as on a terminal), the analysis and the compression; decoding,
     /// none, the decompression and the evaluation.
     fn phases(&self) -> [f64; 4] {
-        let s = self.job.state.lock().unwrap();
+        let s = self.job.ipc.state.lock().unwrap();
         let Some(p) = &s.progress else { return [0.0; 4] };
         let of = |k: &str| done(p, k);
-        match self.job.verb {
+        match self.job.ipc.verb {
             Verb::Compress if p["read"].is_u64() => [0.0, of_files(p), 0.0, 0.0],
             Verb::Compress if p["listed"].is_array() => {
                 // (a quarter of the bar, there and back every 4 s)
@@ -412,20 +383,20 @@ impl Window<'_> {
 
     /// The main instruction and the content, as of what `aqr` told last.
     fn texts(&self) -> (String, String) {
-        let f = self.job.share();
-        let s = self.job.state.lock().unwrap();
-        let mut main = self.job.verb.doing(&s.name());
-        if self.job.count > 1 && s.begun > 0 {
-            main = win::of_archives(main, integer(s.begun as u64), integer(self.job.count as u64));
+        let f = self.job.ipc.share();
+        let s = self.job.ipc.state.lock().unwrap();
+        let mut main = self.job.ipc.verb.doing(&s.name());
+        if self.job.ipc.count > 1 && s.begun > 0 {
+            main = win::of_archives(main, integer(s.begun as u64), integer(self.job.ipc.count as u64));
         }
-        if self.stopping.get().is_some() {
+        if self.job.stopping() {
             main = win::stopping().into();
         }
         let mut lines = Vec::new();
         if let Some(p) = &s.progress {
             let pair = |k: &str| (p[k][0].as_f64().unwrap_or(0.0), p[k][1].as_f64().unwrap_or(0.0));
             let bytes = |(done, total): (f64, f64)| win::bytes_of(size(done), size(total));
-            lines.push(match self.job.verb {
+            lines.push(match self.job.ipc.verb {
                 Verb::Compress => {
                     let (probe, analysis, compression) = (pair("probe"), pair("analysis"), pair("compression"));
                     if p["listed"].is_array() {
@@ -476,14 +447,11 @@ impl Window<'_> {
         (main, content)
     }
 
-    /// The answer to question `q`, asked over the window `hwnd` (or given before for all).
-    fn ask(&self, hwnd: HWND, q: &Value) -> Value {
-        let kind = q["kind"].as_str().unwrap_or("");
-        if let Some((_, a)) = self.always.borrow().iter().find(|(k, _)| k == kind) {
-            return a.clone();
-        }
-        match kind {
-            "overwrite" => {
+    /// The answer to question `q`, asked over the window `hwnd`, and whether it goes for all of
+    /// its kind ([`RunningJob::answer_next`]: a passphrase not given, null, gives up the job).
+    fn ask(&self, hwnd: HWND, q: &Value) -> (Value, bool) {
+        match q["kind"].as_str().unwrap_or("") {
+            aqr_ipc::ask::OVERWRITE => {
                 let path = q["path"].as_str().unwrap_or("");
                 let dir = Path::new(path).is_dir();
                 let main = common::is_there_already(file_name(Path::new(path)));
@@ -491,30 +459,20 @@ impl Window<'_> {
                 let mut d = Config::new(hwnd, Some(Icon::Warning), &main, &content);
                 d.c.dwCommonButtons = TDCBF_YES_BUTTON | TDCBF_NO_BUTTON;
                 d.c.nDefaultButton = IDYES;
-                if self.job.count > 1 {
+                if self.job.ipc.count > 1 {
                     d.c.pszVerificationText = d.keep(common::same_for_others());
                 }
                 let (button, all) = d.show();
-                let answer = Value::Bool(button == IDYES);
-                if all {
-                    self.always.borrow_mut().push((kind.into(), answer.clone()));
-                }
-                answer
+                (Value::Bool(button == IDYES), all)
             }
-            "passphrase" => {
+            aqr_ipc::ask::PASSPHRASE => {
                 let file = q["path"].as_str().map(|p| file_name(Path::new(p)));
                 let compress = q["mode"] == "compress";
                 let (again, confirm) = (q["again"].as_bool() == Some(true), q["confirm"].as_bool() == Some(true));
-                match crate::passphrase::ask(hwnd, file.as_deref(), compress, again, confirm) {
-                    Some(p) => Value::String(p),
-                    None => {
-                        // (given up: aqr's error for it is not told)
-                        self.job.state.lock().unwrap().cancelled = true;
-                        Value::Null
-                    }
-                }
+                let p = crate::passphrase::ask(hwnd, file.as_deref(), compress, again, confirm);
+                (p.map_or(Value::Null, Value::String), false)
             }
-            _ => Value::Null,
+            _ => (Value::Null, false),
         }
     }
 }
@@ -556,7 +514,7 @@ unsafe extern "system" fn paint(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM, id
                 let w = &*(data as *const Window);
                 let mut ps: PAINTSTRUCT = std::mem::zeroed();
                 let hdc = BeginPaint(hwnd, &mut ps);
-                draw(hwnd, hdc, w.phases(), w.stopping.get().is_some());
+                draw(hwnd, hdc, w.phases(), w.job.stopping());
                 EndPaint(hwnd, &ps);
             }
             return 0;

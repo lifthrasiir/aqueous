@@ -43,7 +43,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     WS_OVERLAPPED, WS_POPUP, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL, WindowFromPoint,
 };
 
-use aqr_ipc::Job;
+use aqr_ipc::RunningJob;
 use aqr_l10n::options as t;
 
 use crate::dialog::wide;
@@ -448,7 +448,7 @@ struct App {
     open: bool,
     cpus: usize,
     /// With a session of `aqr`: what the dialog tells it ([`run`]); none in the preview.
-    job: Option<Arc<Job>>,
+    job: Option<Arc<RunningJob>>,
     /// The inputs, as `aqr` is given them and as they are shown, and the name (without its
     /// extension) and folder of the archive made.
     inputs: Vec<String>,
@@ -475,7 +475,7 @@ impl App {
         let Some(job) = &self.job else {
             return t::summary(14208, name, aqr_l10n::size(38.4e9));
         };
-        let found = job.state.lock().unwrap().inventory.clone().filter(|i| i.id == self.req);
+        let found = job.ipc.state.lock().unwrap().inventory.clone().filter(|i| i.id == self.req);
         match found {
             None => t::summary_none(name),
             Some(i) if i.error.is_some() => t::summary_error(name, i.error.unwrap_or_default()),
@@ -665,7 +665,7 @@ fn target(paths: &[PathBuf]) -> (String, PathBuf) {
 /// Shows the dialog on `paths` (a preview on examples where there are none), with the session
 /// of `aqr` that finds out what they are as `job` where there is one: the arguments to
 /// compress with, once the user is done; none where the dialog is cancelled.
-pub fn open(job: Option<Arc<Job>>, paths: Vec<PathBuf>) -> Option<Vec<String>> {
+pub fn open(job: Option<Arc<RunningJob>>, paths: Vec<PathBuf>) -> Option<Vec<String>> {
     // SAFETY: plain Win32 calls on this thread; every pointer passed lives through its call
     unsafe {
         InitCommonControlsEx(&INITCOMMONCONTROLSEX {
@@ -1077,7 +1077,7 @@ fn refresh(a: &mut App) {
         && gather != a.req_args
     {
         a.req += 1;
-        job.request_inventory(a.req, &gather);
+        job.ipc.request_inventory(a.req, &gather);
         a.req_args = gather;
     }
     let aqr = o.aqr();

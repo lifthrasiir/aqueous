@@ -1,11 +1,10 @@
-//! The work: `aqr --ipc` run on the paths (a `run`), what it tells taken into a [`Job`] (aqr-ipc) that
-//! the window shows ([`crate::dialog::progress`]), and what came of it shown at the end.
+//! The work: `aqr --ipc` run on the paths (a `run`), what it tells taken into a [`RunningJob`] (aqr-ipc)
+//! that the window shows ([`crate::dialog::progress`]), and what came of it shown at the end.
 
-use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use aqr_ipc::{Job, Outcome, Point, Verb, outcome};
+use aqr_ipc::{Outcome, Point, RunningJob, Verb, outcome};
 
 use crate::dialog::{self, Icon};
 use crate::options;
@@ -57,78 +56,47 @@ pub fn run_add(archive: &Path, dir: &str, paths: &[PathBuf]) -> ExitCode {
 pub fn run_options(mut paths: Vec<PathBuf>) -> ExitCode {
     paths.sort();
     let cmd = aqr_ipc::session_command(&aqr_ipc::aqr(), paths[0].parent());
-    let (mut child, job) = match spawn(Verb::Compress, cmd, 1) {
-        Ok(c) => c,
-        Err(code) => return code,
+    let job = match RunningJob::spawn(Verb::Compress, cmd, 1) {
+        Ok(j) => j,
+        Err(e) => return not_run(Verb::Compress, &e),
     };
-    let job = std::sync::Arc::new(job);
-    let (out, err) = (child.stdout.take().expect("piped"), child.stderr.take().expect("piped"));
-    let status = std::thread::scope(|s| {
-        let reading = &job;
-        s.spawn(move || reading.read_out(out));
-        s.spawn(move || reading.read_err(err));
-        let status = match options::open(Some(job.clone()), paths) {
-            Some(args) => {
-                job.run(&args);
-                dialog::progress(&job, &mut child)
-            }
-            // (given up: nothing to wait for)
-            None => {
-                job.cancel();
-                None
-            }
-        };
-        job.close();
-        _ = child.wait();
-        status
-    });
-    let Ok(job) = std::sync::Arc::try_unwrap(job) else { return ExitCode::FAILURE };
-    conclude(Verb::Compress, job, status, 1)
-}
-
-/// Starts `cmd` (of `count` archives): the process and its job, or the failure shown.
-fn spawn(verb: Verb, mut cmd: std::process::Command, count: usize) -> Result<(std::process::Child, Job), ExitCode> {
-    /// `CREATE_NO_WINDOW`: no console for it.
-    const NO_WINDOW: u32 = 0x0800_0000;
-    cmd.creation_flags(NO_WINDOW);
-    let mut child = match cmd.spawn() {
-        Ok(c) => c,
-        Err(e) => {
-            let what = aqr_l10n::common::not_run(cmd.get_program().to_string_lossy(), e);
-            dialog::message(Icon::Error, &verb.failed(""), &what, None);
-            return Err(ExitCode::FAILURE);
+    let status = match options::open(Some(job.clone()), paths) {
+        Some(args) => {
+            job.ipc.run(&args);
+            dialog::progress(&job)
+        }
+        // (given up: nothing to wait for)
+        None => {
+            job.ipc.cancel();
+            job.wait()
         }
     };
-    let job = Job::new(verb, count, child.stdin.take());
-    Ok((child, job))
+    conclude(&job, status)
+}
+
+/// Tells that `aqr` of `verb` did not run, as `what`.
+fn not_run(verb: Verb, what: &str) -> ExitCode {
+    dialog::message(Icon::Error, &verb.failed(""), what, None);
+    ExitCode::FAILURE
 }
 
 /// Runs `run`, the window of how far it is shown and what came of it.
 fn drive(verb: Verb, run: aqr_ipc::Run) -> ExitCode {
-    let count = run.count;
-    let (mut child, job) = match spawn(verb, run.command, count) {
-        Ok(c) => c,
-        Err(code) => return code,
-    };
-    job.run(&run.args);
-    let (out, err) = (child.stdout.take().expect("piped"), child.stderr.take().expect("piped"));
-    let status = std::thread::scope(|s| {
-        let job = &job;
-        s.spawn(move || job.read_out(out));
-        s.spawn(move || job.read_err(err));
-        let status = dialog::progress(job, &mut child);
-        job.close();
-        status
-    });
-    conclude(verb, job, status, count)
+    match RunningJob::start(verb, run) {
+        Ok(job) => {
+            let status = dialog::progress(&job);
+            conclude(&job, status)
+        }
+        Err(e) => not_run(verb, &e),
+    }
 }
 
-/// What came of `job` (of `count` archives), which ended with `status`: shown where it failed
-/// (or, testing, what was found).
-fn conclude(verb: Verb, job: Job, status: Option<std::process::ExitStatus>, count: usize) -> ExitCode {
-    let s = job.state.into_inner().unwrap();
+/// What came of `job`, which ended with `status`: shown where it failed (or, testing, what was
+/// found).
+fn conclude(job: &RunningJob, status: Option<std::process::ExitStatus>) -> ExitCode {
+    let s = job.ipc.state.lock().unwrap();
     let name = s.name();
-    match outcome(verb, count, &s, status, &name) {
+    match outcome(job.ipc.verb, job.ipc.count, &s, status, &name) {
         Outcome::Failed { main, text, log } => {
             dialog::message(Icon::Error, &main, &text, log.as_deref());
             ExitCode::FAILURE
