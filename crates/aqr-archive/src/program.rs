@@ -367,19 +367,7 @@ impl Program<'_> {
         }
         c.outputs = on;
         ranges.sort_unstable();
-        let mut last: Option<(usize, u64, u64)> = None;
-        for (b, s, e) in ranges {
-            match &mut last {
-                Some(l) if l.0 == b && s <= l.2 => l.2 = l.2.max(e),
-                _ => {
-                    if let Some(l) = last {
-                        add(&mut c.distinct, l.2 - l.1);
-                    }
-                    last = Some((b, s, e));
-                }
-            }
-        }
-        add(&mut c.distinct, last.map_or(0, |l| l.2 - l.1));
+        c.distinct = aqr_formula::distinct_len(ranges);
         c
     }
 

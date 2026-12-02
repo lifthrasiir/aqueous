@@ -48,6 +48,34 @@ use std::borrow::Cow;
 use std::fmt;
 use std::sync::Arc;
 
+/// The ranges `(start, end)` of `sorted` (by start) merged: those overlapping or touching are one.
+pub fn merge_ranges(sorted: impl IntoIterator<Item = (u64, u64)>) -> Vec<(u64, u64)> {
+    let mut merged: Vec<(u64, u64)> = Vec::new();
+    for (a, b) in sorted {
+        match merged.last_mut() {
+            Some(m) if a <= m.1 => m.1 = m.1.max(b),
+            _ => merged.push((a, b)),
+        }
+    }
+    merged
+}
+
+/// The bytes of the ranges `(key, start, end)` of `sorted` (by key, then start) in all, the
+/// overlapping ones of a key counted once; saturating.
+pub fn distinct_len<K: Eq + Copy>(sorted: impl IntoIterator<Item = (K, u64, u64)>) -> u64 {
+    let (mut total, mut last): (u64, Option<(K, u64, u64)>) = (0, None);
+    for (k, a, b) in sorted {
+        match &mut last {
+            Some(l) if l.0 == k && a <= l.2 => l.2 = l.2.max(b),
+            _ => {
+                total = total.saturating_add(last.map_or(0, |l| l.2 - l.1));
+                last = Some((k, a, b));
+            }
+        }
+    }
+    total.saturating_add(last.map_or(0, |l| l.2 - l.1))
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Error(pub String);
 
@@ -66,3 +94,16 @@ impl fmt::Display for Error {
 impl std::error::Error for Error {}
 
 pub type Result<T> = std::result::Result<T, Error>;
+
+#[cfg(test)]
+mod range_tests {
+    use super::*;
+
+    #[test]
+    fn merging_ranges() {
+        assert_eq!(merge_ranges([(0, 3), (2, 5), (5, 6), (8, 9)]), [(0, 6), (8, 9)]);
+        assert_eq!(merge_ranges([]), []);
+        assert_eq!(distinct_len([(0, 0, 4), (0, 2, 6), (1, 0, 3), (1, 3, 4)]), 10);
+        assert_eq!(distinct_len::<u8>([]), 0);
+    }
+}

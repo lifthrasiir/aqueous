@@ -364,18 +364,7 @@ pub fn formula_work(f: &Formula) -> (u64, u64) {
     let out = f.root.len();
     w = w.saturating_add(out);
     spans.sort_unstable();
-    let mut distinct = 0u64;
-    let mut last: Option<(usize, u64, u64)> = None;
-    for (st, a, b) in spans {
-        match &mut last {
-            Some(l) if l.0 == st && a <= l.2 => l.2 = l.2.max(b),
-            _ => {
-                distinct = distinct.saturating_add(last.map_or(0, |l| l.2 - l.1));
-                last = Some((st, a, b));
-            }
-        }
-    }
-    distinct = distinct.saturating_add(last.map_or(0, |l| l.2 - l.1));
+    let distinct = aqr_formula::distinct_len(spans);
     (w, out.saturating_add(distinct).saturating_add(own))
 }
 

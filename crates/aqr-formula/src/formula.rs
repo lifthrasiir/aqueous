@@ -372,13 +372,8 @@ impl Formula {
                 continue;
             }
             r.sort_unstable();
-            let mut merged: Vec<(u64, u64, u64)> = Vec::new();
-            for &(a, b, _) in r.iter() {
-                match merged.last_mut() {
-                    Some(m) if a <= m.1 => m.1 = m.1.max(b),
-                    _ => merged.push((a, b, 0)),
-                }
-            }
+            let mut merged: Vec<(u64, u64, u64)> =
+                crate::merge_ranges(r.iter().map(|&(a, b, _)| (a, b))).into_iter().map(|(a, b)| (a, b, 0)).collect();
             let mut at = 0;
             for m in &mut merged {
                 m.2 = at;

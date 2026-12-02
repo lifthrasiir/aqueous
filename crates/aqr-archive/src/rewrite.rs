@@ -915,13 +915,7 @@ fn pack(
         decoded_with(data, zstd, true, dict.map(|i| &blocks.dictionaries[i])).map_err(|f| Error::new(f.to_string()))?;
     sliced.retain(|r| r.0 < r.1);
     sliced.sort_unstable();
-    let mut merged: Vec<(u64, u64)> = Vec::new();
-    for &(s, e) in sliced.iter() {
-        match merged.last_mut() {
-            Some(m) if s <= m.1 => m.1 = m.1.max(e),
-            _ => merged.push((s, e)),
-        }
-    }
+    let merged = aqr_formula::merge_ranges(sliced.iter().copied());
     if merged == [(0, d.len() as u64)] {
         return Ok(None);
     }
