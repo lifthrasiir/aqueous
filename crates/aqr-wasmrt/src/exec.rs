@@ -337,11 +337,15 @@ mod tests {
                         }
                         Poll::<()>::Pending
                     }));
-                    // waiting for the other to be polled (its waker kept), then keeping none
+                    // waiting for the other to be polled (its waker kept), then keeping none; told
+                    // so under the other's lock, which the other takes before `later` (polled at
+                    // once on two threads, the other would otherwise take `later` empty before
+                    // this kept its waker there: never woken, a deadlock of the test's own)
                     let (w, o) = (WakeOnDrop(other.clone()), other.clone());
                     exec.spawn(poll_fn(move |cx| {
                         let _ = &w;
-                        if o.lock().unwrap().is_none() {
+                        let o = o.lock().unwrap();
+                        if o.is_none() {
                             *later.lock().unwrap() = Some(cx.waker().clone());
                         }
                         Poll::<()>::Pending
