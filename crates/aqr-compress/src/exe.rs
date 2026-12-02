@@ -615,6 +615,33 @@ pub(crate) fn plan(files: &[&[u8]], threads: usize, min: usize) -> Remaps {
 
 /// The code stream `code` of a section at `va` of an image of `delta`, in `f`: in pieces apart
 /// of the root's, or coded against it in pieces; as it is otherwise.
+/// The application of `module` (ARM64's, with or without remaps) to the `streams` of a section at `va`,
+/// its first the code (against `delta`, if it is of this section), the others by `names`.
+fn arm64_apply(
+    f: &mut Formula,
+    module: aqr_formula::Module,
+    streams: &[Vec<u8>],
+    names: &[&str],
+    va: u64,
+    delta: Option<&Option<Delta>>,
+    size: u64,
+) -> Node {
+    let delta = delta.and_then(Option::as_ref);
+    let inputs = std::iter::zip(streams, names)
+        .enumerate()
+        .map(|(i, (s, name))| match i {
+            0 => code_stream(f, s, va, delta),
+            _ => f.push(format!("arm64/{name}"), s.clone()),
+        })
+        .collect();
+    Node::apply(module, va.to_le_bytes().to_vec(), inputs, size)
+}
+
+/// Orders `sections` by offset, a CIL section before those within it.
+fn sort_sections(sections: &mut [(u64, usize, usize, Arch)]) {
+    sections.sort_by_key(|s| (s.1, !matches!(s.3, Arch::Cil(_))));
+}
+
 fn code_stream(f: &mut Formula, code: &[u8], va: u64, delta: Option<&Delta>) -> Node {
     match delta.filter(|d| d.va == va) {
         Some(d) => against(f, code, d, CODE, "arm64-delta"),
@@ -738,7 +765,7 @@ fn filtered(
     // In file order, a CIL section before those within it; sections overlapping an earlier
     // one are left in the rest.
     sections.retain(|s| s.2 > 0);
-    sections.sort_by_key(|s| (s.1, !matches!(s.3, Arch::Cil(_))));
+    sort_sections(&mut sections);
 
     let mut f = Formula::default();
     f.push_content(class, Kind::Unknown, Vec::new());
@@ -753,7 +780,7 @@ fn filtered(
             sections.push((0, off, size, Arch::Output(outputs.len())));
             outputs.push(Some(node));
         }
-        sections.sort_by_key(|s| (s.1, !matches!(s.3, Arch::Cil(_))));
+        sort_sections(&mut sections);
     }
     let (mut rest, mut parts, mut at) = (Vec::new(), Vec::new(), 0);
     // (where each part is in `d`; and where the relocations go in `parts`)
@@ -1129,27 +1156,11 @@ fn code_apply(
         }
         Arch::Arm64(k) if let Some(Remap::Arm64(r)) = remaps.get(k).and_then(Option::as_deref) => {
             let st = arm64::remap::encode(section, va, r);
-            let delta = deltas.get(k).and_then(Option::as_ref);
-            let inputs = std::iter::zip(st.streams(), arm64::remap::STREAM_NAMES)
-                .enumerate()
-                .map(|(i, (s, name))| match i {
-                    0 => code_stream(f, s, va, delta),
-                    _ => f.push(format!("arm64/{name}"), s.clone()),
-                })
-                .collect();
-            Node::apply(ARM64_REMAP, va.to_le_bytes().to_vec(), inputs, size)
+            arm64_apply(f, ARM64_REMAP, st.streams(), &arm64::remap::STREAM_NAMES, va, deltas.get(k), size)
         }
         Arch::Arm64(k) => {
             let st = arm64::encode(section, va);
-            let delta = deltas.get(k).and_then(Option::as_ref);
-            let inputs = std::iter::zip(st.streams(), arm64::STREAM_NAMES)
-                .enumerate()
-                .map(|(i, (s, name))| match i {
-                    0 => code_stream(f, s, va, delta),
-                    _ => f.push(format!("arm64/{name}"), s.clone()),
-                })
-                .collect();
-            Node::apply(ARM64, va.to_le_bytes().to_vec(), inputs, size)
+            arm64_apply(f, ARM64, st.streams(), &arm64::STREAM_NAMES, va, deltas.get(k), size)
         }
         Arch::Table(TableKind::Reloc) => {
             // (8 first: blocks padded to 8 bytes are valid padded to 4, with more entries)
@@ -1232,7 +1243,7 @@ fn symbols(f: &mut Formula, d: &[u8], sections: &mut Vec<(u64, usize, usize, Arc
         true
     });
     sections.extend(strtabs);
-    sections.sort_by_key(|s| (s.1, !matches!(s.3, Arch::Cil(_))));
+    sort_sections(sections);
     outputs
 }
 
