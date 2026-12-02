@@ -366,7 +366,7 @@ pub(crate) fn footer_fields(p: Payload) -> Decoded<(usize, usize, u64, u64)> {
 }
 
 /// [`footer_fields`] of a standalone archive, or of an overlay archive where `overlay`.
-fn footer_fields_as(p: Payload, overlay: bool) -> Decoded<(usize, usize, u64, u64)> {
+pub(crate) fn footer_fields_as(p: Payload, overlay: bool) -> Decoded<(usize, usize, u64, u64)> {
     let (header, footer) = match overlay {
         true => (OVERLAY_HEADER_MAGIC, OVERLAY_FOOTER_MAGIC),
         false => (HEADER_MAGIC, FOOTER_MAGIC),

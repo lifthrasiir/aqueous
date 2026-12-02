@@ -66,6 +66,21 @@ fn header_at(d: &[u8], at: usize) -> Option<[u8; 6]> {
     }
 }
 
+/// Where the footer ending `a` starts, where it is whole as the generic structure has it: a
+/// footer magic, and its length told at both of its ends.
+fn footer_start(a: &[u8]) -> Option<usize> {
+    let n = u16_at(a, a.len().checked_sub(2)?)?;
+    let f = a.len().checked_sub(n + 10)?;
+    (is_footer(a, f) && u16_at(a, f + 6)? == n).then_some(f)
+}
+
+/// The backward offset of the last metadata block, of the footer of `a` at `f` (0: none).
+fn footer_back(a: &[u8], f: usize) -> Option<usize> {
+    let mut at = f + 8;
+    let _size_hint = leb(a, &mut at).ok()?;
+    usize::try_from(leb(a, &mut at).ok()?).ok()
+}
+
 /// Whether `d` has a footer magic at `at`.
 fn is_footer(d: &[u8], at: usize) -> bool {
     d.get(at..at + 6).is_some_and(|m| m == FOOTER_MAGIC || m == OVERLAY_FOOTER_MAGIC)
@@ -84,11 +99,7 @@ fn footer_end(d: &[u8], e: usize) -> Option<usize> {
 /// Where the archive ending at the end of `file` starts (its header magic), as the footer there
 /// tells (the step 2).
 fn from_end(file: &[u8]) -> Option<usize> {
-    let n = u16_at(file, file.len().checked_sub(2)?)?;
-    let f = file.len().checked_sub(n + 10)?;
-    if !is_footer(file, f) || u16_at(file, f + 6)? != n {
-        return None;
-    }
+    let f = footer_start(file)?;
     let mut at = f + 8;
     let s = usize::try_from(leb(file, &mut at).ok()?).ok()?;
     let h = f.checked_sub(s)?.checked_sub(6)?;
@@ -130,14 +141,8 @@ pub(super) fn metadata(ty: u64) -> bool {
 /// footer is, and where its last metadata block is (none where it has none).
 pub fn footer_of(a: &[u8]) -> Option<(Range<usize>, Option<usize>)> {
     header_at(a, 0)?;
-    let n = u16_at(a, a.len().checked_sub(2)?)?;
-    let f = a.len().checked_sub(n + 10)?;
-    if !is_footer(a, f) || u16_at(a, f + 6)? != n {
-        return None;
-    }
-    let mut at = f + 8;
-    let _size_hint = leb(a, &mut at).ok()?;
-    let back = usize::try_from(leb(a, &mut at).ok()?).ok()?;
+    let f = footer_start(a)?;
+    let back = footer_back(a, f)?;
     let metadata = match back {
         0 => None,
         b => Some((f + 8).checked_sub(b)?),
@@ -153,11 +158,8 @@ pub fn trim(a: &[u8]) -> usize {
 }
 
 fn trimmed(a: &[u8]) -> Option<usize> {
-    let n = u16_at(a, a.len().checked_sub(2)?)?;
-    let f = a.len().checked_sub(n + 10)?;
-    let mut at = f + 8;
-    let _size_hint = leb(a, &mut at).ok()?;
-    let back = usize::try_from(leb(a, &mut at).ok()?).ok()?;
+    let f = footer_start(a)?;
+    let back = footer_back(a, f)?;
     if back == 0 {
         return None;
     }

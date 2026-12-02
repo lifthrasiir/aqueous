@@ -16,8 +16,8 @@ use super::listing::{graph, module_names};
 use super::tree::{self, Kind, Member, Shape};
 pub use super::tree::{Fate, Origin};
 use super::{
-    Blocks, Decoded, Extra, FOOTER_MAGIC, Failure, HEADER_MAGIC, LeafBlock, OVERLAY_FOOTER_MAGIC, OVERLAY_HEADER_MAGIC,
-    critical, frame, invalid, leb, parse,
+    Blocks, Decoded, Extra, FOOTER_MAGIC, HEADER_MAGIC, LeafBlock, OVERLAY_HEADER_MAGIC, Payload, critical,
+    footer_fields_as, frame, invalid, leb, parse,
 };
 
 /// An archive inspected.
@@ -200,25 +200,7 @@ pub fn inspect<'c>(
     if !overlay && !c.starts_with(&HEADER_MAGIC) {
         return invalid("bad header magic");
     }
-    let footer_magic = if overlay { OVERLAY_FOOTER_MAGIC } else { FOOTER_MAGIC };
-    let u16_at = |at: usize| u16::from_le_bytes([c[at], c[at + 1]]) as usize;
-    let (fields_start, archive_end) = c
-        .len()
-        .checked_sub(2)
-        .and_then(|copy| {
-            let fields = copy.checked_sub(u16_at(copy))?;
-            Some((fields, fields.checked_sub(8).filter(|&end| end >= HEADER_MAGIC.len())?))
-        })
-        .ok_or_else(|| Failure::Invalid("truncated footer".into()))?;
-    if c[archive_end..archive_end + 6] != footer_magic || u16_at(archive_end + 6) != u16_at(c.len() - 2) {
-        return invalid("bad footer");
-    }
-    let fields = &c[fields_start..c.len() - 2];
-    let mut at = 0;
-    let (size_hint, metadata_back) = (leb(fields, &mut at)?, leb(fields, &mut at)?);
-    if at != fields.len() || size_hint != (archive_end - HEADER_MAGIC.len()) as u64 {
-        return invalid("bad footer");
-    }
+    let (fields_start, archive_end, size_hint, metadata_back) = footer_fields_as(Payload::Plain(c), overlay)?;
     let d = &c[HEADER_MAGIC.len()..archive_end];
     let framed = frame(d)?;
 
