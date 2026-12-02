@@ -162,7 +162,7 @@ pub static KNOWN: &[Known] = &[
     Known {
         name: "clip-recons",
         version: 3,
-        sha512_256: hex("824494d73ecacf98b1e60e26b994b028a98ce862f30affb6414af27410a9894d"),
+        sha512_256: hex("26af30cf1890e02c26d32319261238c92a0f5d3bec8dbce2270e5f53b14598e5"),
         block: include_bytes!("../wasm/clip-recons.block"),
     },
     Known {
@@ -174,7 +174,7 @@ pub static KNOWN: &[Known] = &[
     Known {
         name: "dh-lods",
         version: 1,
-        sha512_256: hex("c82026835c16d89b80a3302bdbb9c9f3c40682d9f6ccea6b8261bf48a33da24c"),
+        sha512_256: hex("a794c0bea93d31fc5f25d4cec3690d9f776313e89faba92f4ed8d948501b2be5"),
         block: include_bytes!("../wasm/dh-lods.block"),
     },
     Known {
@@ -186,13 +186,13 @@ pub static KNOWN: &[Known] = &[
     Known {
         name: "dwarf-apple",
         version: 1,
-        sha512_256: hex("c3d361d8628a066c4e3f602a6c42413af2c4501c59f437fa0e687ab22f07a795"),
+        sha512_256: hex("e901ac0de25e1bfdb82c6aa70dc801790c4f741bd65305ac2585ba11098f1af6"),
         block: include_bytes!("../wasm/dwarf-apple.block"),
     },
     Known {
         name: "dwarf-info",
         version: 2,
-        sha512_256: hex("e2923bc9641abd6b0e691063dfec62b3ebda9a0ebc793fab41e3059c4332fb1f"),
+        sha512_256: hex("579b7eb30754db570db3de765a7872b10fdbf22a4f47d2454855eff6931cf0c5"),
         block: include_bytes!("../wasm/dwarf-info.block"),
     },
     Known {
@@ -294,7 +294,7 @@ pub static KNOWN: &[Known] = &[
     Known {
         name: "flate-set",
         version: 5,
-        sha512_256: hex("f9156a388a8c81557e85c66717f0d789f8d0fcca7d58bbf54c704ab68bc44f87"),
+        sha512_256: hex("deb0561d41a197284846410583d6a7dba9eb518d955a7b017db4623496a4a782"),
         block: include_bytes!("../wasm/flate-set.block"),
     },
     Known {
@@ -342,7 +342,7 @@ pub static KNOWN: &[Known] = &[
     Known {
         name: "jpeg-recons",
         version: 3,
-        sha512_256: hex("23d1995870a2a4faa2e94b78c7ada8a3bd4e2250242a2bf4160c2adedffbf773"),
+        sha512_256: hex("cb106e797e2d1714b7ec06dd5af1c2424f994d5513a53ddd8852288b5713a16f"),
         block: include_bytes!("../wasm/jpeg-recons.block"),
     },
     Known {
@@ -360,7 +360,7 @@ pub static KNOWN: &[Known] = &[
     Known {
         name: "lha-recons",
         version: 2,
-        sha512_256: hex("8c8ec00215a39b615228950cd158d6c3333fc02836440d7e2b613df445dffb1a"),
+        sha512_256: hex("2d2c79fc049d802447d5ef2267e1ac3e6141ee0ee69a9b8413f7c6e799fc1918"),
         block: include_bytes!("../wasm/lha-recons.block"),
     },
     Known {
@@ -396,7 +396,7 @@ pub static KNOWN: &[Known] = &[
     Known {
         name: "lznt1-recons",
         version: 1,
-        sha512_256: hex("d58f39a5401a1dd9a3e845b92b9d28d700f99dfbd971ba89145458637c56f002"),
+        sha512_256: hex("2818996e531da26026505ff7f8893157a796f0a426e98745b816bf3fed5d1b22"),
         block: include_bytes!("../wasm/lznt1-recons.block"),
     },
     Known {
@@ -408,7 +408,7 @@ pub static KNOWN: &[Known] = &[
     Known {
         name: "lzx-recons",
         version: 3,
-        sha512_256: hex("83ee383febd9a1257430a75ae54ed4673defe61fa0e214bfa19feb36f939ff83"),
+        sha512_256: hex("19225b9cdbbbda5bade03d603d4ad60276dcbf6752d083f8eae5f3d69fd01508"),
         block: include_bytes!("../wasm/lzx-recons.block"),
     },
     Known {
@@ -444,7 +444,7 @@ pub static KNOWN: &[Known] = &[
     Known {
         name: "ogg-recons",
         version: 1,
-        sha512_256: hex("cec0091efa6c0fa378c20957ac202d465ad0989ec3d67d81c25ab59fe005a0a6"),
+        sha512_256: hex("69857703553ae96e2455fe733ca6292c3cf86bf6bf2f00dee6717a9661125aa7"),
         block: include_bytes!("../wasm/ogg-recons.block"),
     },
     Known {
@@ -456,13 +456,13 @@ pub static KNOWN: &[Known] = &[
     Known {
         name: "pdb-msf",
         version: 1,
-        sha512_256: hex("fe782f2257762163902793604d40241f5abed7362297033c4e5185a24b5c7b2c"),
+        sha512_256: hex("d62b24e01accbdfa1ab3c80df10bdb617b220cf5244049b0fa0e281db68ce763"),
         block: include_bytes!("../wasm/pdb-msf.block"),
     },
     Known {
         name: "pdb-symbols",
         version: 2,
-        sha512_256: hex("5d51339e5e7eb92dade2a3f6e54f3082c2a5c73531ea1fa66e3f5b3d0904d8fd"),
+        sha512_256: hex("7caa089710e5a5bbffadb5af38f8230d02cb856400325d7197098dcccc0b5b4a"),
         block: include_bytes!("../wasm/pdb-symbols.block"),
     },
     Known {
@@ -474,25 +474,25 @@ pub static KNOWN: &[Known] = &[
     Known {
         name: "pdf-recons",
         version: 3,
-        sha512_256: hex("cc67f2c125fb90b056eb1c4bf20467ae0e9a9f0ac1be75f32c778934a37c79d4"),
+        sha512_256: hex("26098611fc52068fc9639b77e7a72e2cd4b1dd1ef57f7c343d1b5a9d59bc6727"),
         block: include_bytes!("../wasm/pdf-recons.block"),
     },
     Known {
         name: "png-against",
         version: 2,
-        sha512_256: hex("269f5762cd7d5fa563c2687a65a0cb23e8350cfc2501a1bbebe94d9b25255227"),
+        sha512_256: hex("cce6deba8683414093ea22ed094f83591d389977fe190ac2309c823ac4579263"),
         block: include_bytes!("../wasm/png-against.block"),
     },
     Known {
         name: "png-recons",
         version: 5,
-        sha512_256: hex("1ecd03947097e152545d5f607849052e419d46b6a82e8eda6b57736c2ba15605"),
+        sha512_256: hex("263f85867a0ee92ed42ae739b0c9e2b4a45617472c94445fd5f0dbc661caf026"),
         block: include_bytes!("../wasm/png-recons.block"),
     },
     Known {
         name: "png-set",
         version: 3,
-        sha512_256: hex("9b840a01c6ee03cb1d51be2af9fe5f957bec86d62f1908bd2190241c2546d654"),
+        sha512_256: hex("9dc9b313b4b1d37f763710c3aa0015d60853326d5b17d116d1b3afd4763be6b6"),
         block: include_bytes!("../wasm/png-set.block"),
     },
     Known {
@@ -504,7 +504,7 @@ pub static KNOWN: &[Known] = &[
     Known {
         name: "psd-recons",
         version: 1,
-        sha512_256: hex("547ae0987877b42eb049785167ee44f74e4a975916833d71f55c928b46aaae0c"),
+        sha512_256: hex("a26fe72c861706a9eab8478ac8e50e6289e7c225248056a8ee04e132cb59cf6f"),
         block: include_bytes!("../wasm/psd-recons.block"),
     },
     Known {
@@ -516,13 +516,13 @@ pub static KNOWN: &[Known] = &[
     Known {
         name: "rar3-recons",
         version: 2,
-        sha512_256: hex("b4f2fea157fd47a6268efaf0d17291d9e86b6b0ac39aab3a94a22b64037b7509"),
+        sha512_256: hex("85f5b3f4f821885d50515619bf1c420374b60d854b7530e014f47b7f386a5e2b"),
         block: include_bytes!("../wasm/rar3-recons.block"),
     },
     Known {
         name: "rar5-recons",
         version: 2,
-        sha512_256: hex("e617e39c8908d98c64879de7d6a2660ffa18cfd84626529b19a298d650a7d41e"),
+        sha512_256: hex("687841b2199a94fc49d48654690c1261572a7ac844ae3fb86d618d820217d780"),
         block: include_bytes!("../wasm/rar5-recons.block"),
     },
     Known {
@@ -564,7 +564,7 @@ pub static KNOWN: &[Known] = &[
     Known {
         name: "sqlite-recons",
         version: 2,
-        sha512_256: hex("dcb94b4e6ff08a5879dd8e03d63f2ccecf17b603c7cfffe668a49fcf05ec24b2"),
+        sha512_256: hex("666b6fdf69d8cf019aacf5ef06b3afd7da48a5afc0901f81277fb0fe9a9c1d0f"),
         block: include_bytes!("../wasm/sqlite-recons.block"),
     },
     Known {
@@ -606,7 +606,7 @@ pub static KNOWN: &[Known] = &[
     Known {
         name: "xpress-recons",
         version: 1,
-        sha512_256: hex("c59c08104ee62d3e7d086697a12bbac880a887eeb9c90f995887a2e9f710478d"),
+        sha512_256: hex("2295a3e43720f375fcf40670e5ef3394ee5537fad2a44793a260569d377bc8e8"),
         block: include_bytes!("../wasm/xpress-recons.block"),
     },
     Known {

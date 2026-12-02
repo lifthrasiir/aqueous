@@ -4,30 +4,12 @@
 use aqr_api::Memory;
 use aqr_api::stream::{In, Pull, Put, Reader, Slice, Written};
 use aqr_common::arith::PIECE;
-use aqr_common::varint;
+use aqr_common::streams;
 
 use crate::lzx::{self, Variant};
 use crate::{Error, Result, corrupt, recons};
 
-/// A stream of the output: the bytes kept before it, and the bytes of its data and of its
-/// record.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Part {
-    pub kept: usize,
-    pub data: usize,
-    pub record: usize,
-}
-
-/// The index of `parts`: for each, its three lengths as varints.
-pub fn index(parts: &[Part]) -> Vec<u8> {
-    let mut out = Vec::new();
-    for p in parts {
-        varint::put(&mut out, p.kept as u64);
-        varint::put(&mut out, p.data as u64);
-        varint::put(&mut out, p.record as u64);
-    }
-    out
-}
+pub use aqr_common::streams::{Part, index3 as index};
 
 /// What `index` cuts the inputs into: for each stream, the bytes kept before it, its data and
 /// its record; and the bytes kept after the last.
@@ -38,40 +20,15 @@ pub(crate) fn cut<'a>(
     kept: &'a [u8],
     index: &[u8],
 ) -> Result<(Vec<(&'a [u8], &'a [u8], &'a [u8])>, &'a [u8])> {
-    let (lens, _) = cut_lens(index, [kept.len(), data.len(), records.len()])?;
-    let (mut k, mut d, mut r) = (kept, data, records);
-    let mut out = Vec::with_capacity(lens.len());
-    for [nk, nd, nr] in lens {
-        let take = |from: &mut &'a [u8], n: usize| {
-            let (a, b) = from.split_at(n);
-            *from = b;
-            a
-        };
-        out.push((take(&mut k, nk), take(&mut d, nd), take(&mut r, nr)));
-    }
-    Ok((out, k))
+    streams::cut3(data, records, kept, index, corrupt)
 }
 
 /// [`cut`] by lengths alone: of the inputs `lens` (bytes kept, data, records) long, the lengths
 /// of each stream's bytes kept, data and record; and of the bytes kept after the last. A plan
 /// takes this, as the data may not be at hand when it is made.
+#[cfg(feature = "encode")]
 pub(crate) fn cut_lens(index: &[u8], lens: [usize; 3]) -> Result<(Vec<[usize; 3]>, usize)> {
-    let (mut at, mut left) = (0, lens);
-    let mut out = Vec::new();
-    while at < index.len() {
-        let mut one = [0; 3];
-        // (the order of the index: kept, data, record; of the inputs': kept, data, record)
-        for (n, left) in one.iter_mut().zip(&mut left) {
-            let v = varint::get(index, &mut at).map_err(|_| corrupt())?;
-            *n = usize::try_from(v).ok().filter(|&v| v <= *left).ok_or_else(corrupt)?;
-            *left -= *n;
-        }
-        out.push(one);
-    }
-    if left[1] != 0 || left[2] != 0 {
-        return Err(corrupt());
-    }
-    Ok((out, left[0]))
+    streams::cut3_lens(index, lens, corrupt)
 }
 
 /// The variant of the streams that `params` tell: none for WIM's chunks, the window's bits for
