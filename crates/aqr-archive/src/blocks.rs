@@ -90,10 +90,11 @@ pub(crate) fn block_of(out: &mut impl Out, ty: u64, parts: &[&[u8]]) {
     let start = out.len();
     let len: usize = parts.iter().map(|p| p.len()).sum();
     let ss = size_class(ty, len);
-    let mut head = Vec::with_capacity(16);
-    varint::put(&mut head, ty + ss);
-    head.extend_from_slice(&(len as u64).to_le_bytes()[..1 << ss]);
-    out.put(&head);
+    // (a varint of at most ten bytes, a size field of at most eight)
+    let mut head = [0; 18];
+    let n = varint::put_into(&mut head, ty + ss);
+    head[n..n + (1 << ss)].copy_from_slice(&(len as u64).to_le_bytes()[..1 << ss]);
+    out.put(&head[..n + (1 << ss)]);
     parts.iter().for_each(|p| out.put(p));
     if (out.len() - start) % 2 == 1 {
         out.put(&[0]);
@@ -133,10 +134,10 @@ pub(crate) fn dictionary_block(out: &mut impl Out, data: &[u8]) {
 /// blocks").
 pub(crate) fn shorthand_block(out: &mut impl Out, ty: u64, hash: &[u8; 32]) {
     let start = out.len();
-    let mut head = Vec::with_capacity(2);
-    varint::put(&mut head, ty); // a 1-byte size follows (size class 0)
-    head.push(hash.len() as u8);
-    out.put(&head);
+    let mut head = [0; 11];
+    let n = varint::put_into(&mut head, ty); // a 1-byte size follows (size class 0)
+    head[n] = hash.len() as u8;
+    out.put(&head[..n + 1]);
     out.put(hash);
     if (out.len() - start) % 2 == 1 {
         out.put(&[0]);

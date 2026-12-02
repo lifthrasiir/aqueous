@@ -21,6 +21,20 @@ pub fn put(out: &mut Vec<u8>, mut v: u64) {
     out.push(v as u8);
 }
 
+/// Writes the encoding of `v` at the start of `buf` and returns its length; `buf` holds ten bytes
+/// at most that it needs, [`len`] of `v`.
+#[inline]
+pub fn put_into(buf: &mut [u8], mut v: u64) -> usize {
+    let mut n = 0;
+    while v >= 0x80 {
+        buf[n] = v as u8 | 0x80;
+        v >>= 7;
+        n += 1;
+    }
+    buf[n] = v as u8;
+    n + 1
+}
+
 #[inline]
 pub fn put_signed(out: &mut Vec<u8>, v: i64) {
     put(out, zz(v))
@@ -88,6 +102,17 @@ pub fn get_lenient(src: &[u8], at: &mut usize) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn put_into_matches_put() {
+        for v in [0u64, 1, 127, 128, 300, 16383, 16384, 1 << 35, u64::MAX - 1, u64::MAX] {
+            let mut want = Vec::new();
+            put(&mut want, v);
+            let mut buf = [0xaa; 10];
+            let n = put_into(&mut buf, v);
+            assert_eq!((&buf[..n], n), (&want[..], len(v)));
+        }
+    }
 
     #[test]
     fn roundtrip() {
