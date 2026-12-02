@@ -48,6 +48,44 @@ fn block<'p, 'a>(a: Ap<'p, 'a>) -> &'p Apply<'a> {
     }
 }
 
+/// How the Apply instructions of formula block `p` are run, in `env`.
+struct Runs<'r, 'a, 'x, 'n> {
+    p: &'r Program<'a>,
+    env: &'r Env<'x, 'n>,
+}
+
+impl Runs<'_, '_, '_, '_> {
+    /// The resources application `a` takes.
+    fn resources(&self, a: &Apply) -> Vec<Resource> {
+        a.resources.iter().map(|&i| self.env.resources[self.p.resources[i]].clone()).collect()
+    }
+
+    /// The module application `a` runs, loaded once.
+    fn loaded(&self, a: &Apply) -> Decoded<&dyn Loaded> {
+        let (p, env) = (self.p, self.env);
+        let m = p.modules[a.module];
+        let w = env.modules[m].wasm(env.runner)?;
+        env.loaded[m].get_or_init(|| env.runner.load(w)).as_ref().map(|l| &**l).map_err(Failure::clone)
+    }
+
+    fn apply(&self, a: Ap<'_, '_>, inputs: &[&[u8]]) -> Decoded<Vec<Vec<u8>>> {
+        let a = block(a);
+        super::apply(self.env, self.p.modules[a.module], a, inputs, &self.resources(a))
+    }
+
+    fn part(&self, a: Ap<'_, '_>) -> bool {
+        let a = block(a);
+        self.loaded(a).is_ok_and(|l| l.is_part_of(&a.output_sizes))
+    }
+
+    fn apply_part(&self, a: Ap<'_, '_>, ins: &mut [&mut dyn PartIn], outs: &mut [&mut dyn PartOut]) -> Decoded<()> {
+        let a = block(a);
+        super::within_limit(a, self.p.modules[a.module])?;
+        let l = self.loaded(a)?;
+        l.apply_part(a.params, &self.resources(a), ins, outs, &a.output_sizes, a.memory_limit, &a.task_limits)
+    }
+}
+
 impl<'p> Ap<'p, '_> {
     /// The sizes of its outputs.
     fn sizes(&self) -> &'p [u64] {
@@ -746,27 +784,11 @@ pub(super) fn run<'a>(
     threads: usize,
 ) -> Decoded<Vec<Vec<u8>>> {
     let g = Graph::of(&p, contents)?;
-    let resources = |a: &Apply<'a>| -> Vec<Resource> {
-        a.resources.iter().map(|&i| env.resources[p.resources[i]].clone()).collect()
-    };
-    let loaded = |a: &Apply<'a>| {
-        let m = p.modules[a.module];
-        let w = env.modules[m].wasm(env.runner)?;
-        env.loaded[m].get_or_init(|| env.runner.load(w)).as_ref().map_err(Failure::clone)
-    };
-    let apply = |a: Ap<'_, 'a>, inputs: &[&[u8]]| {
-        let a = block(a);
-        super::apply(env, p.modules[a.module], a, inputs, &resources(a))
-    };
-    let part = |a: Ap<'_, 'a>| {
-        let a = block(a);
-        loaded(a).is_ok_and(|l| l.is_part_of(&a.output_sizes))
-    };
-    let apply_part = |a: Ap<'_, 'a>, ins: &mut [&mut dyn PartIn], outs: &mut [&mut dyn PartOut]| {
-        let a = block(a);
-        super::within_limit(a, p.modules[a.module])?;
-        loaded(a)?.apply_part(a.params, &resources(a), ins, outs, &a.output_sizes, a.memory_limit, &a.task_limits)
-    };
+    let runs = Runs { p: &p, env };
+    let apply = |a: Ap<'_, 'a>, inputs: &[&[u8]]| runs.apply(a, inputs);
+    let part = |a: Ap<'_, 'a>| runs.part(a);
+    let apply_part =
+        |a: Ap<'_, 'a>, ins: &mut [&mut dyn PartIn], outs: &mut [&mut dyn PartOut]| runs.apply_part(a, ins, outs);
     let ev = Eval {
         g: &g,
         apply: &apply,
@@ -1390,26 +1412,11 @@ pub(super) fn hashed(
         sliced.extend(h?);
     }
     // what the hashes do not tell, evaluated as decoding does (the blocks decoded again)
-    let resources =
-        |a: &Apply| -> Vec<Resource> { a.resources.iter().map(|&i| env.resources[p.resources[i]].clone()).collect() };
-    let loaded = |a: &Apply| {
-        let m = p.modules[a.module];
-        let w = env.modules[m].wasm(env.runner)?;
-        env.loaded[m].get_or_init(|| env.runner.load(w)).as_ref().map_err(Failure::clone)
-    };
-    let apply = |a: Ap<'_, '_>, inputs: &[&[u8]]| {
-        let a = block(a);
-        super::apply(env, p.modules[a.module], a, inputs, &resources(a))
-    };
-    let part = |a: Ap<'_, '_>| {
-        let a = block(a);
-        loaded(a).is_ok_and(|l| l.is_part_of(&a.output_sizes))
-    };
-    let apply_part = |a: Ap<'_, '_>, ins: &mut [&mut dyn PartIn], outs: &mut [&mut dyn PartOut]| {
-        let a = block(a);
-        super::within_limit(a, p.modules[a.module])?;
-        loaded(a)?.apply_part(a.params, &resources(a), ins, outs, &a.output_sizes, a.memory_limit, &a.task_limits)
-    };
+    let runs = Runs { p, env };
+    let apply = |a: Ap<'_, '_>, inputs: &[&[u8]]| runs.apply(a, inputs);
+    let part = |a: Ap<'_, '_>| runs.part(a);
+    let apply_part =
+        |a: Ap<'_, '_>, ins: &mut [&mut dyn PartIn], outs: &mut [&mut dyn PartOut]| runs.apply_part(a, ins, outs);
     let fresh = Fresh { raw, dictionaries, cache: Mutex::default(), decoded: Condvar::new() };
     let ev = Eval {
         g: &g,
@@ -1569,7 +1576,7 @@ impl Hashing<'_, '_, '_> {
                 let ins = inputs.iter().map(|&i| self.need(i)).collect::<Decoded<Vec<Ch>>>()?;
                 let out = match self.made.remove(&v) {
                     Some(made) => made?,
-                    None => self.stream(v)?,
+                    None => stream_at(self.at, v)?,
                 };
                 if let Some(k) = (self.key)(a, &ins) {
                     self.records.learn(k, &[out]);
@@ -1581,7 +1588,7 @@ impl Hashing<'_, '_, '_> {
                 // would hold the pieces before it, of a file in pieces all over an image)
                 let pieces = match self.pieces.remove(&v.node) {
                     Some(made) => made?,
-                    None => self.split(x, sizes)?,
+                    None => split_at(self.at, x, sizes)?,
                 };
                 self.records.learn(crate::chash::split_key(joined(&pieces), sizes), &pieces);
                 let h = pieces[v.out];
@@ -1590,14 +1597,14 @@ impl Hashing<'_, '_, '_> {
             }
             Op::Apply(_, _, Some(_)) => {
                 // (all its outputs at once, by one run: pulled one by one, each would run it)
-                let outs = self.fanned(v.node)?;
+                let outs = fanned_at(self.at, v.node)?;
                 let h = outs[v.out];
                 self.vals[v.node] = outs.into_iter().map(|c| Some(vec![c])).collect();
                 return Ok(h);
             }
             _ => match self.made.remove(&v) {
                 Some(made) => made?,
-                None => self.stream(v)?,
+                None => stream_at(self.at, v)?,
             },
         };
         self.vals[v.node][v.out] = Some(vec![h]);
@@ -1683,22 +1690,6 @@ impl Hashing<'_, '_, '_> {
             }
         }
     }
-
-    /// The hashes of value `x` cut into pieces of `sizes`, evaluated, as it is pulled.
-    fn split(&self, x: Val, sizes: &[u64]) -> Decoded<Vec<Ch>> {
-        split_at(self.at, x, sizes)
-    }
-
-    /// The hash of value `v`, evaluated, as it is pulled.
-    fn stream(&self, v: Val) -> Decoded<Ch> {
-        stream_at(self.at, v)
-    }
-
-    /// The hashes of the outputs of application `node` of several, evaluated, as they are pulled
-    /// in turn (the module run once).
-    fn fanned(&self, node: usize) -> Decoded<Vec<Ch>> {
-        fanned_at(self.at, node)
-    }
 }
 
 /// `f` run on an evaluation of its own, as `at`'s but of states of nodes of several outputs not
@@ -1726,7 +1717,7 @@ fn apart<T>(at: At, from: &[Val], f: impl FnOnce(At) -> T) -> T {
     f(At { ev: &ev, ahead: at.ahead })
 }
 
-/// [`Hashing::split`] of `at`.
+/// The hashes of value `x` of `at` cut into pieces of `sizes`, evaluated, as it is pulled.
 fn split_at(at: At, x: Val, sizes: &[u64]) -> Decoded<Vec<Ch>> {
     apart(at, &[x], |at| {
         let mut s = at.ev.source(x);
@@ -1758,12 +1749,13 @@ fn split_at(at: At, x: Val, sizes: &[u64]) -> Decoded<Vec<Ch>> {
     })
 }
 
-/// [`Hashing::stream`] of `at`.
+/// The hash of value `v` of `at`, evaluated, as it is pulled.
 fn stream_at(at: At, v: Val) -> Decoded<Ch> {
     apart(at, &[v], |at| hash_of(at, v))
 }
 
-/// [`Hashing::fanned`] of `at`.
+/// The hashes of the outputs of application `node` of several (of `at`), evaluated, as they are
+/// pulled in turn (the module run once).
 fn fanned_at(at: At, node: usize) -> Decoded<Vec<Ch>> {
     let outs: Vec<Val> = (0..at.ev.g.out_count(node)).map(|out| Val { node, out }).collect();
     apart(at, &outs, |at| outs.iter().map(|&v| hash_of(at, v)).collect())
