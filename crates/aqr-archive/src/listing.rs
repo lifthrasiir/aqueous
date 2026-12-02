@@ -11,7 +11,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fmt::Write;
 use std::sync::OnceLock;
 
-use super::{Archive, Blocks, Decoded, Insn, LeafBlock, NoModules, decoded_with, invalid, read, stored_len};
+use super::{Archive, Blocks, Decoded, Insn, LeafBlock, NoModules, invalid, stored_len};
 
 /// Of a content of an archive ([`Archive::listing`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -483,10 +483,8 @@ pub(super) fn graph<'f>(blocks: &Blocks, name: &'f dyn Fn(usize) -> String) -> D
             LeafBlock::Unread => Vec::new(),
             LeafBlock::Bad(ref e) => return Err(e.clone()),
             LeafBlock::Formula { outputs, data, segment, .. } => {
-                let (d, dict) = blocks.formulas[data];
-                let d = decoded_with(d, true, true, dict.map(|d| &blocks.dictionaries[d]))?;
-                let (env, end) = blocks.env(leaf, &loaded, &NoModules);
-                let p = read(&d, outputs, &env, end, &mut used)?;
+                let d = blocks.formula_data(data)?;
+                let p = blocks.program(leaf, &d, &loaded, &NoModules, &mut used)?;
                 // (the program's modules and resources by their indices in the segment)
                 let seg = blocks.segments[segment].first;
                 let mut st: Vec<usize> = Vec::new();

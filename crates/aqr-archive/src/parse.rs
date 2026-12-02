@@ -189,6 +189,27 @@ impl Blocks<'_> {
         };
         (env, s.end.non_leaf)
     }
+
+    /// The decoded data of formula block `data` (by index among them).
+    pub(crate) fn formula_data(&self, data: usize) -> Decoded<Vec<u8>> {
+        let (d, dict) = self.formulas[data];
+        decoded_with(d, true, true, dict.map(|d| &self.dictionaries[d]))
+    }
+
+    /// The program of formula block `leaf` (a [`LeafBlock::Formula`]) from its decoded data `d`
+    /// ([`Blocks::formula_data`]), with `used` the non-leaf blocks referenced so far.
+    pub(crate) fn program<'a, 'n>(
+        &'a self,
+        leaf: &LeafBlock,
+        d: &'a [u8],
+        loaded: &'a [OnceLock<Decoded<Box<dyn Loaded + 'n>>>],
+        runner: &'n dyn Runner,
+        used: &mut [bool],
+    ) -> Decoded<Program<'a>> {
+        let &LeafBlock::Formula { outputs, .. } = leaf else { unreachable!("a formula block") };
+        let (env, end) = self.env(leaf, loaded, runner);
+        program::read(d, outputs, &env, end, used)
+    }
 }
 
 /// A non-leaf item (spec, "Content blocks"): the data of the non-leaf data block that holds it

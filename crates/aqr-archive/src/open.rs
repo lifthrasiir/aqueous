@@ -715,10 +715,7 @@ impl<'c, 'n> Archive<'c, 'n> {
         let env = |leaf: &LeafBlock| blocks.env(leaf, &self.loaded, self.runner);
         let formulas: Vec<Option<Vec<u8>>> = (blocks.leaves.iter())
             .map(|leaf| match *leaf {
-                LeafBlock::Formula { data, .. } => {
-                    let (d, dict) = blocks.formulas[data];
-                    decoded_with(d, true, true, dict.map(|d| &blocks.dictionaries[d])).map(Some)
-                }
+                LeafBlock::Formula { data, .. } => blocks.formula_data(data).map(Some),
                 _ => Ok(None),
             })
             .collect::<Decoded<_>>()?;
@@ -796,13 +793,12 @@ impl<'c, 'n> Archive<'c, 'n> {
                 LeafBlock::Stored(d, _, true, _) => {
                     vec![d.len().checked_sub(8).map(|e| u64::from_le_bytes(d[e..].try_into().unwrap()))]
                 }
-                ref leaf @ LeafBlock::Formula { outputs, data, .. } => {
-                    let (d, dict) = blocks.formulas[data];
-                    let Ok(d) = decoded_with(d, true, true, dict.map(|d| &blocks.dictionaries[d])) else {
-                        return Vec::new();
-                    };
-                    let (env, end) = blocks.env(leaf, &self.loaded, self.runner);
-                    read(&d, outputs, &env, end, &mut used).map(|p| p.output_sums()).unwrap_or_default()
+                ref leaf @ LeafBlock::Formula { data, .. } => {
+                    // (errors swallowed: a leaf whose formula does not read has no sums)
+                    let Ok(d) = blocks.formula_data(data) else { return Vec::new() };
+                    (blocks.program(leaf, &d, &self.loaded, self.runner, &mut used))
+                        .map(|p| p.output_sums())
+                        .unwrap_or_default()
                 }
                 _ => Vec::new(),
             });
@@ -823,11 +819,9 @@ impl<'c, 'n> Archive<'c, 'n> {
             match *leaf {
                 LeafBlock::Stored(_, _, checked, _) => a.unchecked_leaves += !checked as usize,
                 LeafBlock::Lost | LeafBlock::Unread | LeafBlock::Bad(_) => {}
-                LeafBlock::Formula { outputs, data, .. } => {
-                    let (d, dict) = blocks.formulas[data];
-                    let d = decoded_with(d, true, true, dict.map(|d| &blocks.dictionaries[d]))?;
-                    let (env, end) = blocks.env(leaf, &self.loaded, self.runner);
-                    let p = read(&d, outputs, &env, end, &mut used)?;
+                LeafBlock::Formula { data, .. } => {
+                    let d = blocks.formula_data(data)?;
+                    let p = blocks.program(leaf, &d, &self.loaded, self.runner, &mut used)?;
                     a.unchecked_formulas += !p.output_sums().iter().all(Option::is_some) as usize;
                 }
             }
@@ -848,13 +842,11 @@ impl<'c, 'n> Archive<'c, 'n> {
             }
         };
         for (l, leaf) in blocks.leaves.iter().enumerate() {
-            if let LeafBlock::Formula { outputs, data, .. } = *leaf {
-                let (stored, dict) = blocks.formulas[data];
-                let d = decoded_with(stored, true, true, dict.map(|d| &blocks.dictionaries[d]))?;
-                let (env, end) = blocks.env(leaf, &self.loaded, self.runner);
-                let p = read(&d, outputs, &env, end, &mut used)?;
+            if let LeafBlock::Formula { data, .. } = *leaf {
+                let d = blocks.formula_data(data)?;
+                let p = blocks.program(leaf, &d, &self.loaded, self.runner, &mut used)?;
                 let mut c = p.cost(&item_len);
-                (c.leaf, c.stored, c.data) = (l, stored.len() as u64, d.len() as u64);
+                (c.leaf, c.stored, c.data) = (l, blocks.formulas[data].0.len() as u64, d.len() as u64);
                 out.push(c);
             }
         }
@@ -898,11 +890,7 @@ impl<'c, 'n> Archive<'c, 'n> {
                 LeafBlock::Formula { data, .. } if taken(i) => {
                     match blocks.decoded_formulas.get(data).and_then(Option::as_deref) {
                         Some(d) => Ok(Some(std::borrow::Cow::Borrowed(d))),
-                        None => {
-                            let (d, dict) = blocks.formulas[data];
-                            decoded_with(d, true, true, dict.map(|d| &blocks.dictionaries[d]))
-                                .map(|d| Some(std::borrow::Cow::Owned(d)))
-                        }
+                        None => blocks.formula_data(data).map(|d| Some(std::borrow::Cow::Owned(d))),
                     }
                 }
                 _ => Ok(None),
