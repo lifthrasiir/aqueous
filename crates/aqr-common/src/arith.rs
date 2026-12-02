@@ -1,5 +1,5 @@
 //! Carry-less binary arithmetic coding (32-bit), and adaptive bits: the records of aqr-lzma,
-//! aqr-lzo, aqr-bvx and aqr-gif.
+//! aqr-lzo, aqr-bvx and aqr-gif (and the adaptive bits of most LZ and ADPCM codecs).
 
 use std::hint::select_unpredictable;
 

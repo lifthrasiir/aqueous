@@ -3,10 +3,12 @@
 //! - [`varint`]: LEB128 and zigzag, for the containers' own streams.
 //! - [`cursor`]: reading those streams, every read checked.
 //! - [`rans64`]: alias rANS with static per-context tables, eight interleaved 64-bit states
-//!   (aqr-mp3, aqr-flac).
+//!   (aqr-mp3, aqr-flac, aqr-raw, aqr-vorbis).
 //! - [`rans32`]: rANS with per-file tables stored as quantised logarithms, four interleaved
-//!   32-bit states and byte output, with its LSB-first bit I/O (aqr-png, aqr-psd, aqr-pdf).
-//! - [`msb`]: MSB-first bit I/O of the formats themselves (MP3, FLAC).
+//!   32-bit states and byte output, with its LSB-first bit I/O (aqr-png, aqr-psd, aqr-pdf,
+//!   aqr-clip, aqr-raw, aqr-vorbis).
+//! - [`msb`]: MSB-first bit I/O of the formats themselves (aqr-mp3, aqr-flac, aqr-bz2, aqr-rar,
+//!   aqr-lha, aqr-fits, aqr-hdf5, aqr-prores, aqr-raw, aqr-pack).
 //! - [`mem`]: the global allocator of the binaries ([`mem::Mapped`]), a counting one, peak and
 //!   large-allocation probes, peak RSS.
 //! - [`allowance`]: the heap a recompression may take, and its giving up past it.
@@ -21,7 +23,9 @@
 //! - [`wire`]: values as bytes, for the results of tasks on WebAssembly.
 //! - [`crc32`]: CRC-32, without its tables in the modules.
 //! - [`adler32`]: Adler-32 (of zlib).
-//! - [`arith`]: binary arithmetic coding with adaptive bits (the records of aqr-lzma, aqr-lzo, aqr-bvx, aqr-gif).
+//! - [`arith`]: binary arithmetic coding with adaptive bits (the records of aqr-lzma, aqr-lzo,
+//!   aqr-bvx, aqr-gif, and the adaptive bits of aqr-lzx, aqr-xpress, aqr-lznt1, aqr-ima,
+//!   aqr-msadpcm, aqr-tex and others).
 //! - [`out`]: output made in order, into a vector or compared with what it should be.
 //! - [`streams`]: streams of data and records one after another, and their index.
 //! - [`lz`]: what the LZ parsers share (the length of a match).
