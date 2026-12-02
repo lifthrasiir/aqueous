@@ -236,8 +236,7 @@ fn spawn_record(
     n: usize,
 ) -> u32 {
     let top = crate::stack::top();
-    let mut rec = Record { run, data, f: core::ptr::null(), top };
-    rec.top = top;
+    let rec = Record { run, data, f: core::ptr::null(), top };
     let region = [0u32, top as u32, 0];
     let rec = core::hint::black_box(&rec);
     crate::sys::spawn(class, &region, rec, n)
