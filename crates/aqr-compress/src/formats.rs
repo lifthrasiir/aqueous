@@ -158,12 +158,40 @@ macro_rules! pack {
     };
 }
 
-/// The formats, each `Variant = "name" { recompressor: …, heap: …, other fields of Spec }`:
+/// A [`Spec`] from its fields: `recompressor: …, heap: …` and the others, or, of a game engine's
+/// pack, `pack: Pack` for a [`pack!`] recompressor of no heap, bundling (and the others).
+macro_rules! spec {
+    (pack: $pack:ident $(, $field:ident: $val:expr)* $(,)?) => {
+        Spec { recompressor: pack!($pack), heap: 0.0, bundle: true, $($field: $val,)* ..Spec::DEFAULT }
+    };
+    (recompressor: $rec:expr, heap: $heap:expr $(, $field:ident: $val:expr)* $(,)?) => {
+        Spec { recompressor: $rec, heap: $heap, $($field: $val,)* ..Spec::DEFAULT }
+    };
+}
+
+/// A [`Cx`] recompressor that only calls `path` with the data and some of what it is given: `cx!(path)`
+/// (the data), `cx!(path, opt)`, `cx!(path, opt, cx)` or `cx!(path, opt, depth, cx)`.
+macro_rules! cx {
+    ($f:path) => {
+        Cx(|d, _, _, _, _| $f(d))
+    };
+    ($f:path, opt) => {
+        Cx(|d, _, opt, _, _| $f(d, opt))
+    };
+    ($f:path, opt, cx) => {
+        Cx(|d, _, opt, _, cx| $f(d, opt, cx))
+    };
+    ($f:path, opt, depth, cx) => {
+        Cx(|d, _, opt, depth, cx| $f(d, opt, depth, cx))
+    };
+}
+
+/// The formats, each `Variant = "name" { recompressor: …, heap: …, other fields of Spec }` (or `pack: Pack`, see [`spec!`]):
 /// the enum, [`Format::ALL`], [`Format::name`] and [`Format::spec`].
 macro_rules! formats {
     ($(
         $(#[$doc:meta])*
-        $v:ident = $name:literal { recompressor: $rec:expr, heap: $heap:expr $(, $field:ident: $val:expr)* $(,)? }
+        $v:ident = $name:literal { $($spec:tt)* }
     )*) => {
         /// What [`detect`](crate::detect) recognises, by the recompressor that takes it.
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -187,14 +215,14 @@ macro_rules! formats {
         }
 
         static SPECS: [Spec; Format::ALL.len()] = [
-            $(Spec { recompressor: $rec, heap: $heap, $($field: $val,)* ..Spec::DEFAULT },)*
+            $(spec!($($spec)*),)*
         ];
     };
 }
 
 formats! {
     /// PE image of x86, x86-64 or ARM64 (aqr-exe on its executable sections).
-    Pe = "pe" { recompressor: Cx(|d, _, opt, depth, cx| crate::exe::pe(d, opt, depth, cx)), heap: 9.0, extent: extent::pe, cost: 160 }
+    Pe = "pe" { recompressor: cx!(crate::exe::pe, opt, depth, cx), heap: 9.0, extent: extent::pe, cost: 160 }
     /// Mach-O file, thin or universal (aqr-exe on the executable sections of its x86, x86-64
     /// and ARM64 images).
     MachO = "macho" {
@@ -313,7 +341,7 @@ formats! {
     }
     /// Stream of Apple's LZFSE and LZVN blocks (aqr-bvx on its data).
     Bvx = "bvx" {
-        recompressor: Cx(|d, _, opt, _, cx| crate::bvx(d, opt, cx)),
+        recompressor: cx!(crate::bvx, opt, cx),
         // the data decoded and its tokens kept (6 bytes each)
         heap: 36.0,
         exts: &["lzfse", "lzvn"],
@@ -456,7 +484,7 @@ formats! {
     LevelDb = "leveldb" { recompressor: Pure(aqr_snappy::formula::encode), heap: 9.0, exts: &["ldb"] }
     /// ZIP archive (aqr-zip, and aqr-flate on its DEFLATE bodies).
     Zip = "zip" {
-        recompressor: Cx(|d, _, opt, depth, cx| crate::zip::zip(d, opt, depth, cx)),
+        recompressor: cx!(crate::zip::zip, opt, depth, cx),
         // the bodies' data written out as it is decoded; in verification, zip-recons with the
         // bodies and the archive whole (enwik9.zip: 1.0); the tokens an adaptive profile keeps
         // (6 bytes each, 189 M for enwik9.zip, reserved at once as one for each byte of the
@@ -473,7 +501,7 @@ formats! {
     /// 7z archive (aqr-7z, and aqr-lzma on its folders of LZMA or LZMA2), known by its
     /// signature header.
     SevenZip = "7z" {
-        recompressor: Cx(|d, _, opt, _, cx| crate::sevenz(d, opt, cx)),
+        recompressor: cx!(crate::sevenz, opt, cx),
         heap: 12.0,
         exts: &["7z"],
         extent: aqr_7z::formula::extent,
@@ -483,7 +511,7 @@ formats! {
     /// CAB file (aqr-mszip, and aqr-flate on its MSZIP folders, aqr-lzx on its LZX folders),
     /// known by its header.
     Cab = "cab" {
-        recompressor: Cx(|d, _, opt, _, cx| crate::cab(d, opt, cx)),
+        recompressor: cx!(crate::cab, opt, cx),
         heap: 9.0,
         exts: &["cab"],
         extent: aqr_mszip::formula::extent,
@@ -491,14 +519,14 @@ formats! {
     /// CHM file (aqr-mszip, and aqr-lzx on its LZX section), known by its header: at the start of
     /// data only. Not known by its name: one known so and turned down would not be scanned.
     Chm = "chm" {
-        recompressor: Cx(|d, _, opt, _, cx| crate::chm(d, opt, cx)),
+        recompressor: cx!(crate::chm, opt, cx),
         heap: 9.0,
         // (its level is `-Z lzx-level`'s: [`Format::level`])
     }
     /// ALZ archive (aqr-alz, and aqr-flate on its DEFLATE bodies, aqr-bz2 on its bzip2 bodies),
     /// known by its header and the record after it.
     Alz = "alz" {
-        recompressor: Cx(|d, _, opt, depth, cx| crate::alz(d, opt, depth, cx)),
+        recompressor: cx!(crate::alz, opt, depth, cx),
         heap: 9.0,
         exts: &["alz"],
         extent: aqr_alz::formula::extent,
@@ -506,13 +534,13 @@ formats! {
     /// InstallShield cabinet of data (`data1.cab`, aqr-isc, and aqr-flate on its DEFLATE chunks),
     /// known by its header: at the start of data only.
     Isc = "isc" {
-        recompressor: Cx(|d, _, opt, _, cx| crate::isc(d, opt, cx)),
+        recompressor: cx!(crate::isc, opt, cx),
         heap: 9.0,
     }
     /// EGG archive (aqr-egg, and aqr-flate on its DEFLATE blocks, aqr-bz2 on its bzip2 blocks,
     /// aqr-lzma on its LZMA blocks), known by its header and the record after it.
     Egg = "egg" {
-        recompressor: Cx(|d, _, opt, depth, cx| crate::egg(d, opt, depth, cx)),
+        recompressor: cx!(crate::egg, opt, depth, cx),
         heap: 9.0,
         exts: &["egg"],
         extent: aqr_egg::formula::extent,
@@ -520,7 +548,7 @@ formats! {
     /// LHA archive (aqr-lha, which splits its streams of `-lh4-` to `-lh7-`), known by its first
     /// header (no signature at its start): at the start of data only.
     Lha = "lha" {
-        recompressor: Cx(|d, _, opt, _, cx| crate::lha(d, opt, cx)),
+        recompressor: cx!(crate::lha, opt, cx),
         heap: 9.0,
         exts: &["lzh", "lha"],
         extent: aqr_lha::formula::extent,
@@ -528,7 +556,7 @@ formats! {
     /// RAR archive, RAR5 or RAR 1.5–4.x (aqr-rar, which splits its streams), known by its
     /// signature and headers: found in other data too (self-extracting programs).
     Rar = "rar" {
-        recompressor: Cx(|d, _, opt, _, cx| crate::rar(d, opt, cx)),
+        recompressor: cx!(crate::rar, opt, cx),
         heap: 9.0,
         exts: &["rar"],
         extent: aqr_rar::formula::extent,
@@ -537,7 +565,7 @@ formats! {
     /// and resources shared with the archive holding it and the data of uncompressed blocks
     /// contents (`aqueous`). At the start of data only.
     Aqr = "aqr" {
-        recompressor: Cx(|d, _, _, _, _| crate::aqueous::archive(d)),
+        recompressor: cx!(crate::aqueous::archive),
         // slices of the input
         heap: 0.0,
         exts: &["aqr"],
@@ -545,7 +573,7 @@ formats! {
     /// git pack (aqr-git, and aqr-flate on its entries' zlib streams), a whole file: not
     /// looked for in other data.
     GitPack = "git-pack" {
-        recompressor: Cx(|d, _, opt, depth, cx| crate::git::pack(d, opt, depth, cx)),
+        recompressor: cx!(crate::git::pack, opt, depth, cx),
         heap: 12.0,
         extent: aqr_git::pack::extent,
     }
@@ -656,7 +684,7 @@ formats! {
     /// HDF5 file (aqr-hdf5, and aqr-flate on its deflated chunks), known by its superblock;
     /// after a user block, at the start of a file only.
     Hdf5 = "hdf5" {
-        recompressor: Cx(|d, _, opt, depth, cx| crate::hdf5::file(d, opt, depth, cx)),
+        recompressor: cx!(crate::hdf5::file, opt, depth, cx),
         heap: 9.0,
         exts: &["h5", "hdf5", "he5", "h5ad", "nwb"],
         extent: aqr_hdf5::formula::extent,
@@ -670,7 +698,7 @@ formats! {
     }
     /// ar archive (aqr-bundle).
     Ar = "ar" {
-        recompressor: Cx(|d, _, _, _, _| crate::bundle::bundle(d)),
+        recompressor: cx!(crate::bundle::bundle),
         // entries made apart
         heap: 0.0,
         extent: |d| extent::bundle(aqr_bundle::formula::Format::Ar, d),
@@ -680,7 +708,7 @@ formats! {
     /// tar archive (aqr-bundle), known by its first header's checksum: not looked for in other
     /// data.
     Tar = "tar" {
-        recompressor: Cx(|d, _, _, _, _| crate::bundle::bundle(d)),
+        recompressor: cx!(crate::bundle::bundle),
         heap: 0.0,
         exts: &["tar"],
         extent: |d| extent::bundle(aqr_bundle::formula::Format::Tar, d),
@@ -688,7 +716,7 @@ formats! {
     }
     /// cpio archive (aqr-bundle); of the binary forms, not looked for in other data.
     Cpio = "cpio" {
-        recompressor: Cx(|d, _, _, _, _| crate::bundle::bundle(d)),
+        recompressor: cx!(crate::bundle::bundle),
         heap: 0.0,
         extent: |d| extent::bundle(aqr_bundle::formula::Format::Cpio, d),
         bundle: true,
@@ -701,7 +729,7 @@ formats! {
     /// container of compressed chunks (qcow2's compressed clusters, a streamOptimized VMDK, an
     /// EWF-E01 segment file: aqr-compress's `chunked`): at the start of data only.
     Disk = "disk" {
-        recompressor: Cx(|d, _, opt, _, cx| crate::disk(d, opt, cx)),
+        recompressor: cx!(crate::disk, opt, cx),
         // slices of the input, or chunks
         heap: 0.0,
         exts: &["iso", "img", "vhd", "vhdx", "vmdk", "qcow2", "vdi"],
@@ -711,7 +739,7 @@ formats! {
     /// disk a content), known by its trailer: all of the data only. (One of raw chunks is a
     /// container of [`Format::Disk`].)
     Dmg = "dmg" {
-        recompressor: Cx(|d, _, opt, _, cx| crate::chunked::dmg(d, opt, cx)),
+        recompressor: cx!(crate::chunked::dmg, opt, cx),
         // chunks
         heap: 0.0,
         exts: &["dmg"],
@@ -727,7 +755,7 @@ formats! {
     /// Electron's asar archive (aqr-asar), known by its pickles and the start of its JSON: at the
     /// start of data only.
     Asar = "asar" {
-        recompressor: Cx(|d, _, _, _, _| crate::bundle::asar(d)),
+        recompressor: cx!(crate::bundle::asar),
         // slices of the input
         heap: 0.0,
         exts: &["asar"],
@@ -736,10 +764,8 @@ formats! {
     /// Godot's pack (`.pck`, aqr-bundle's `packs`), known by its header: at the start of data
     /// only.
     GodotPck = "godot-pck" {
-        recompressor: pack!(GodotPck),
+        pack: GodotPck,
         // slices of the input
-        heap: 0.0,
-        bundle: true,
     }
     /// Unity's AssetBundle (`UnityFS`, aqr-bundle's `packs`): the nodes in blocks stored as they
     /// are, known by its header: at the start of data only.
@@ -756,15 +782,13 @@ formats! {
     /// Unreal Engine's `.pak` (aqr-bundle's `packs`), known by its footer: all of the data
     /// only.
     UnrealPak = "unreal-pak" {
-        recompressor: pack!(UnrealPak),
+        pack: UnrealPak,
         // slices of the input, and the names of the index
-        heap: 0.0,
-        bundle: true,
     }
     /// Unreal Engine 3's packages (`.upk`, `.u`, `.umap`) and texture caches (`.tfc`): exports,
     /// thumbnails, or compressed chunks (aqr-bundle's `packs`): at the start of data only.
     UnrealUpk = "unreal-upk" {
-        recompressor: Cx(|d, _, opt, _, _| crate::bundle::unreal_upk(d, opt)),
+        recompressor: cx!(crate::bundle::unreal_upk, opt),
         // slices of the input; or LZO1X blocks rebuilt (as Lzo's)
         heap: 9.0,
         bundle: true,
@@ -772,26 +796,20 @@ formats! {
     /// FMOD Studio's banks (`.bank`, RIFF `FEV `): the FSB5 banks of their sound data (aqr-bundle's
     /// `packs`): at the start of data only.
     FmodBank = "fmod-bank" {
-        recompressor: pack!(FmodBank),
+        pack: FmodBank,
         // slices of the input
-        heap: 0.0,
-        bundle: true,
     }
     /// Audiokinetic Wwise's SoundBanks (`.bnk`): the media of `DIDX`/`DATA` (aqr-bundle's `packs`):
     /// at the start of data only.
     WwiseBnk = "wwise-bnk" {
-        recompressor: pack!(WwiseBnk),
+        pack: WwiseBnk,
         // slices of the input
-        heap: 0.0,
-        bundle: true,
     }
     /// Audiokinetic Wwise's file packages (`.pck`, `AKPK`): banks and streamed files (aqr-bundle's
     /// `packs`): at the start of data only.
     WwisePck = "wwise-pck" {
-        recompressor: pack!(WwisePck),
+        pack: WwisePck,
         // slices of the input
-        heap: 0.0,
-        bundle: true,
     }
     /// Microsoft XACT's wave banks (`.xwb`): the waves' play regions (aqr-bundle's `packs`): at the
     /// start of data only.
@@ -807,84 +825,62 @@ formats! {
     /// CRI's AFS2 archives (`.awb`): HCA and ADX streams (aqr-bundle's `packs`): at the start of
     /// data only.
     CriAwb = "cri-awb" {
-        recompressor: pack!(CriAwb),
+        pack: CriAwb,
         // slices of the input
-        heap: 0.0,
-        bundle: true,
     }
     /// CRI's cue sheets (`.acb`, `@UTF`): the streams of the AFS2 archive they hold (aqr-bundle's
     /// `packs`): at the start of data only.
     CriAcb = "cri-acb" {
-        recompressor: pack!(CriAcb),
+        pack: CriAcb,
         // slices of the input
-        heap: 0.0,
-        bundle: true,
     }
     /// CRI's CPK archives: files of their `TOC` (or `ITOC`), CRILAYLA ones compressed (aqr-bundle's
     /// `packs`): at the start of data only.
     CriCpk = "cri-cpk" {
-        recompressor: pack!(CriCpk),
+        pack: CriCpk,
         // slices of the input
-        heap: 0.0,
-        bundle: true,
     }
     /// CRI's old AFS archives (aqr-bundle's `packs`): at the start of data only.
     CriAfs = "cri-afs" {
-        recompressor: pack!(CriAfs),
+        pack: CriAfs,
         // slices of the input
-        heap: 0.0,
-        bundle: true,
     }
     /// Bethesda's BSA archives (Morrowind, versions 103 to 105) (aqr-bundle's `packs`): at the
     /// start of data only.
     BethesdaBsa = "bethesda-bsa" {
-        recompressor: pack!(BethesdaBsa),
+        pack: BethesdaBsa,
         // slices of the input
-        heap: 0.0,
-        bundle: true,
     }
     /// Bethesda's BA2 archives (`BTDX`, `GNRL` and `DX10`) (aqr-bundle's `packs`): at the start of
     /// data only.
     BethesdaBa2 = "bethesda-ba2" {
-        recompressor: pack!(BethesdaBa2),
+        pack: BethesdaBa2,
         // slices of the input
-        heap: 0.0,
-        bundle: true,
     }
     /// EA's BIG archives (`BIGF`, `BIG4`) (aqr-bundle's `packs`): at the start of data only.
     EaBig = "ea-big" {
-        recompressor: pack!(EaBig),
+        pack: EaBig,
         // slices of the input
-        heap: 0.0,
-        bundle: true,
     }
     /// Ren'Py's archives (`RPA-3.0`, `RPA-2.0`) (aqr-bundle's `packs`): at the start of data only.
     RenpyRpa = "renpy-rpa" {
-        recompressor: pack!(RenpyRpa),
+        pack: RenpyRpa,
         // slices of the input
-        heap: 0.0,
-        bundle: true,
     }
     /// Kirikiri's XP3 archives (aqr-bundle's `packs`): at the start of data only.
     KirikiriXp3 = "kirikiri-xp3" {
-        recompressor: pack!(KirikiriXp3),
+        pack: KirikiriXp3,
         // slices of the input
-        heap: 0.0,
-        bundle: true,
     }
     /// Capcom MT Framework's ARC archives (aqr-bundle's `packs`): at the start of data only.
     MtfArc = "mtf-arc" {
-        recompressor: pack!(MtfArc),
+        pack: MtfArc,
         // slices of the input
-        heap: 0.0,
-        bundle: true,
     }
     /// Sony's PSARC archives (`PSAR`) (aqr-bundle's `packs`): at the start of data only.
     SonyPsarc = "sony-psarc" {
-        recompressor: pack!(SonyPsarc),
+        pack: SonyPsarc,
         // slices of the input
-        heap: 0.0,
-        bundle: true,
     }
     /// Unity's serialized files (`.assets`, `globalgamemanagers`, `levelN`, versions 9 to 22):
     /// their objects (aqr-bundle's `packs`): at the start of data only.
@@ -901,54 +897,40 @@ formats! {
     /// Unity's `.resource` files: FSB5 banks and videos back to back (aqr-bundle's `packs`): at the
     /// start of data only.
     UnityResource = "unity-resource" {
-        recompressor: pack!(UnityResource),
+        pack: UnityResource,
         // slices of the input
-        heap: 0.0,
-        bundle: true,
     }
     /// GameMaker's `data.win` and `audiogroupN.dat` (`FORM`): textures and sounds (aqr-bundle's
     /// `packs`): at the start of data only.
     GamemakerWin = "gamemaker-win" {
-        recompressor: pack!(GamemakerWin),
+        pack: GamemakerWin,
         // slices of the input
-        heap: 0.0,
-        bundle: true,
     }
     /// id Software's Quake and Quake II packs (`PACK`) (aqr-bundle's `packs`): at the start of data
     /// only.
     QuakePak = "quake-pak" {
-        recompressor: pack!(QuakePak),
+        pack: QuakePak,
         // slices of the input
-        heap: 0.0,
-        bundle: true,
     }
     /// id Software's Doom WADs (`IWAD`, `PWAD`) (aqr-bundle's `packs`): at the start of data only.
     DoomWad = "doom-wad" {
-        recompressor: pack!(DoomWad),
+        pack: DoomWad,
         // slices of the input
-        heap: 0.0,
-        bundle: true,
     }
     /// Quake's texture WADs (`WAD2`) (aqr-bundle's `packs`): at the start of data only.
     QuakeWad = "quake-wad2" {
-        recompressor: pack!(QuakeWad),
+        pack: QuakeWad,
         // slices of the input
-        heap: 0.0,
-        bundle: true,
     }
     /// Half-Life's texture WADs (`WAD3`) (aqr-bundle's `packs`): at the start of data only.
     HlWad = "hl-wad3" {
-        recompressor: pack!(HlWad),
+        pack: HlWad,
         // slices of the input
-        heap: 0.0,
-        bundle: true,
     }
     /// Garry's Mod's addons (`GMAD`) (aqr-bundle's `packs`): at the start of data only.
     GmodGma = "gmod-gma" {
-        recompressor: pack!(GmodGma),
+        pack: GmodGma,
         // slices of the input
-        heap: 0.0,
-        bundle: true,
     }
     /// Unity's resource file (`.resS`): the blocks of the textures that the serialized file beside
     /// it streams from it, rebuilt by aqr-tex ([`crate::siblings`]: never detected).
