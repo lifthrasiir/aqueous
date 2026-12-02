@@ -1300,21 +1300,21 @@ impl Modules for Native {
 
 /// The outputs of `module` of `sizes` bytes, cut from `all`, the outputs one after another (what
 /// the whole `decode` of a module of several outputs gives).
-fn split_outputs(module: Module, mut all: Vec<u8>, sizes: &[u64]) -> std::result::Result<Vec<Vec<u8>>, String> {
+fn split_outputs(module: Module, all: Vec<u8>, sizes: &[u64]) -> std::result::Result<Vec<Vec<u8>>, String> {
     if let &[_] = sizes {
         return Ok(vec![all]);
     }
     if all.len() as u64 != sizes.iter().sum::<u64>() {
         return Err(format!("{module}: output of another length"));
     }
-    let mut rest = &mut all[..];
-    let mut outs = Vec::with_capacity(sizes.len());
-    for &n in sizes {
-        let (a, b) = std::mem::take(&mut rest).split_at_mut(n as usize);
-        outs.push(a.to_vec());
-        rest = b;
-    }
-    Ok(outs)
+    let mut at = 0;
+    Ok(sizes
+        .iter()
+        .map(|&n| {
+            at += n as usize;
+            all[at - n as usize..at].to_vec()
+        })
+        .collect())
 }
 
 #[cfg(test)]
