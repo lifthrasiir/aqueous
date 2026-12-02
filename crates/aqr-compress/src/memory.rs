@@ -133,7 +133,7 @@ pub(crate) fn bound_of(bound: Option<u64>, module: Module) -> u64 {
 /// A recompression not used, or an application kept, for its minimal bound over the bound; or a
 /// recompression given up for the heap it took ([`Fallback::heap`]) or for a panic
 /// ([`Fallback::panicked`]): what [`fallbacks`] tells.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Fallback {
     /// The module of the application; of a recompression given up for its heap, the format.
     pub module: &'static str,
@@ -201,31 +201,13 @@ pub(crate) fn exceeding(f: &Formula, m: &(impl Modules + Sync), bound: Option<u6
 
 /// Records a recompression given up for the data of `bytes` bytes.
 pub(crate) fn gave_up(module: Module, needed: u64, bytes: u64) {
-    FALLBACKS.lock().unwrap().push(Fallback {
-        module: module.name,
-        needed,
-        bytes,
-        kept: false,
-        heap: false,
-        panicked: false,
-        work: false,
-        message: String::new(),
-    });
+    FALLBACKS.lock().unwrap().push(Fallback { module: module.name, needed, bytes, ..Default::default() });
 }
 
 /// Records a recompression as `format` (its name) given up for its heap, of `used` bytes as it
 /// did, for the data of `bytes` bytes.
 pub(crate) fn gave_up_heap(format: &'static str, used: u64, bytes: u64) {
-    FALLBACKS.lock().unwrap().push(Fallback {
-        module: format,
-        needed: used,
-        bytes,
-        kept: false,
-        heap: true,
-        panicked: false,
-        work: false,
-        message: String::new(),
-    });
+    FALLBACKS.lock().unwrap().push(Fallback { module: format, needed: used, bytes, heap: true, ..Default::default() });
 }
 
 /// Records a recompression as `format` (its name) that panicked with `message`, for the data of
@@ -235,27 +217,16 @@ pub(crate) fn panicked(format: &'static str, message: String, bytes: u64) {
         module: format,
         needed: 0,
         bytes,
-        kept: false,
-        heap: false,
         panicked: true,
-        work: false,
         message,
+        ..Default::default()
     });
 }
 
 /// Records a recompression as `format` (its name) given up for its formula work of `work` bytes
 /// (past the spec's floor, F57), for the data of `bytes` bytes.
 pub(crate) fn gave_up_work(format: &'static str, work: u64, bytes: u64) {
-    FALLBACKS.lock().unwrap().push(Fallback {
-        module: format,
-        needed: work,
-        bytes,
-        kept: false,
-        heap: false,
-        panicked: false,
-        work: true,
-        message: String::new(),
-    });
+    FALLBACKS.lock().unwrap().push(Fallback { module: format, needed: work, bytes, work: true, ..Default::default() });
 }
 
 /// Records the applications of `f`, whose limits are declared, that are over the bound under
@@ -270,10 +241,7 @@ pub(crate) fn note_kept(f: &Formula, bound: Option<u64>, bytes: u64) {
                 needed,
                 bytes: a.len.min(bytes),
                 kept: true,
-                heap: false,
-                panicked: false,
-                work: false,
-                message: String::new(),
+                ..Default::default()
             });
         }
     }
