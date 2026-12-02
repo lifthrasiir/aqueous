@@ -27,6 +27,5 @@ pub(crate) fn file(d: &[u8], opt: &Options, _depth: u32, cx: &Cx) -> Option<Form
         hopt.trial = false;
         e = aqr_hdf5::formula::encode_with(d, &hopt)?;
     }
-    cx.inflate(e.inflated);
-    Some(e.formula)
+    cx.charged(e.inflated, e.formula)
 }

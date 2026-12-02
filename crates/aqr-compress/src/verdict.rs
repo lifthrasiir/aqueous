@@ -198,7 +198,7 @@ pub(crate) fn verdict_as(
     // to be taken off: the code filtered, it is smaller)
     let against = f.streams.iter().any(|s| s.class == exe::REFERENCE);
     // (a file keeping DEFLATE streams that files archived along with it are made of)
-    let inflated = cx.bodies.as_ref().is_some_and(|b| b.holds_streams(d));
+    let inflated = cx.shared.bodies.as_ref().is_some_and(|b| b.holds_streams(d));
     let smaller = !opt.smaller
         || bundled
         || covered

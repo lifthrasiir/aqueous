@@ -57,32 +57,24 @@ pub(crate) fn cost(d: &[u8]) -> u64 {
 /// made from: the prevalidator, what the files archived together hold, their remaps and words,
 /// the text noted and coded once, and whether module blocks are sized.
 pub(crate) struct Apart {
+    pub(crate) shared: Shared,
     pub(crate) pre: Option<Arc<verify::Prevalidator>>,
-    pub(crate) held: Option<Arc<Held>>,
-    pub(crate) bodies: Option<Arc<inflated::Bodies>>,
-    pub(crate) rewritten: Option<Arc<crate::lossy::Rewritten>>,
     pub(crate) remaps: Option<Arc<exe::Remaps>>,
     pub(crate) words: Option<Arc<aqr_wrt::formula::Shared>>,
     /// What was noted before it was made ([`Cx::coded_held`]), for each context made of it.
     pub(crate) coded_held: Arc<HashSet<(usize, u64)>>,
-    pub(crate) once: Arc<Once>,
     pub(crate) shares_modules: bool,
-    pub(crate) siblings: Option<Arc<siblings::Placed>>,
 }
 
 impl Cx {
     pub(crate) fn apart(&self) -> Apart {
         Apart {
+            shared: self.shared.clone(),
             pre: self.pre.clone(),
-            held: self.held.clone(),
-            bodies: self.bodies.clone(),
-            rewritten: self.rewritten.clone(),
             remaps: self.remaps.clone(),
             words: self.words.borrow().clone(),
             coded_held: Arc::new(self.coded_held.borrow().clone()),
-            once: self.once.clone(),
             shares_modules: self.enc.shares_modules(),
-            siblings: self.siblings.clone(),
         }
     }
 }
@@ -94,15 +86,11 @@ impl Apart {
         if self.shares_modules {
             own.enc.share_modules();
         }
+        own.shared = self.shared.clone();
         own.pre = self.pre.clone();
-        own.held = self.held.clone();
-        own.bodies = self.bodies.clone();
-        own.rewritten = self.rewritten.clone();
         own.remaps = self.remaps.clone();
         own.share_words(self.words.clone());
         own.coded_held = RefCell::new((*self.coded_held).clone());
-        own.once = self.once.clone();
-        own.siblings = self.siblings.clone();
         own
     }
 }

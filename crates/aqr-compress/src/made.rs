@@ -76,7 +76,7 @@ fn made_by(format: Format, d: &[u8], opt: &Options, depth: u32, cx: &Cx) -> Opti
 pub(crate) fn made_alone(d: &[u8], opt: &Options, depth: u32, how: Nest, cx: &Cx) -> Option<Made> {
     // (the data of a DEFLATE stream archived along with it, kept as it is: made of it)
     if depth < opt.depth
-        && let Some(f) = cx.bodies.as_ref().and_then(|b| b.formula(d))
+        && let Some(f) = cx.shared.bodies.as_ref().and_then(|b| b.formula(d))
     {
         return Some(Made::from(f));
     }
@@ -543,7 +543,7 @@ fn recompress_sealed(
     // (the hint of the data, of what its entries are, for its recompressor)
     let entered = crate::hints::enter(d, cx);
     let words = cx.words.borrow().clone();
-    let (words, held) = (words.as_deref(), cx.held.as_deref());
+    let (words, held) = (words.as_deref(), cx.shared.held.as_deref());
     // (the undos of this recompressor's formula, those of formulas within it its own)
     let outer = cx.undo.take();
     let f = match ready {
@@ -557,7 +557,7 @@ fn recompress_sealed(
                 let (seal, pre) = (order.as_deref(), cx.pre.as_deref());
                 let hint = crate::hints::within(d, cx);
                 let hint = hint.as_deref();
-                pure(format, d, &Pure { opt, depth, words, once: &cx.once, held, seal, pre, hint }).flatten()
+                pure(format, d, &Pure { opt, depth, words, once: &cx.shared.once, held, seal, pre, hint }).flatten()
             }
         },
     };
@@ -597,7 +597,7 @@ fn recompress_sealed(
                 .job(shared.clone(), d)
                 .into_iter()
                 .for_each(|j| cx.deferred.borrow_mut().push((d.as_ptr() as usize, j))),
-            false if format == Format::Text && !cx.once.evaluated(d) => {}
+            false if format == Format::Text && !cx.shared.once.evaluated(d) => {}
             false => pre.submit(shared.clone(), d),
         }
     }

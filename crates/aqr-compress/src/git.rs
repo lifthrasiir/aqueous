@@ -24,7 +24,7 @@ pub(crate) fn pack(d: &[u8], opt: &Options, depth: u32, cx: &Cx) -> Option<Formu
         zlib: aqr_flate::ZLIB.get(),
         limit: cx.inflate_left(),
         probe: crate::probe(opt, depth),
-        held: cx.held.clone().map(|h| {
+        held: cx.shared.held.clone().map(|h| {
             let except = h.owner(d);
             (h, except)
         }),
@@ -39,8 +39,7 @@ pub(crate) fn pack(d: &[u8], opt: &Options, depth: u32, cx: &Cx) -> Option<Formu
         gopt.trial = false;
         e = aqr_git::formula::encode_with(d, &gopt)?;
     }
-    cx.inflate(e.inflated);
-    Some(e.formula)
+    cx.charged(e.inflated, e.formula)
 }
 
 /// The packs among the contents `children` of `f` (each its slice and its formula) with their

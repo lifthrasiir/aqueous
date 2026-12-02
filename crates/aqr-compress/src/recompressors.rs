@@ -216,9 +216,8 @@ pub(crate) fn alz(d: &[u8], opt: &Options, depth: u32, cx: &Cx) -> Option<Formul
         limit: cx.inflate_left(),
         kind: crate::hints::kinds(),
     };
-    let e = aqr_alz::formula::encode_with(d, &o, &mut bz2_pays(d, opt, depth, cx.held.as_deref()))?;
-    cx.inflate(e.inflated);
-    Some(e.formula)
+    let e = aqr_alz::formula::encode_with(d, &o, &mut bz2_pays(d, opt, depth, cx.shared.held.as_deref()))?;
+    cx.charged(e.inflated, e.formula)
 }
 
 /// aqr-isc's formula of an InstallShield cabinet, the contents of its files a content of the
@@ -233,8 +232,7 @@ pub(crate) fn isc(d: &[u8], opt: &Options, cx: &Cx) -> Option<Formula> {
         limit: cx.inflate_left(),
     };
     let e = aqr_isc::formula::encode_with(d, &o)?;
-    cx.inflate(e.inflated);
-    Some(e.formula)
+    cx.charged(e.inflated, e.formula)
 }
 
 /// aqr-egg's formula of an EGG archive, the contents of its files a content of the
@@ -251,9 +249,8 @@ pub(crate) fn egg(d: &[u8], opt: &Options, depth: u32, cx: &Cx) -> Option<Formul
         limit: cx.inflate_left(),
         kind: crate::hints::kinds(),
     };
-    let e = aqr_egg::formula::encode_with(d, &o, &mut bz2_pays(d, opt, depth, cx.held.as_deref()))?;
-    cx.inflate(e.inflated);
-    Some(e.formula)
+    let e = aqr_egg::formula::encode_with(d, &o, &mut bz2_pays(d, opt, depth, cx.shared.held.as_deref()))?;
+    cx.charged(e.inflated, e.formula)
 }
 
 /// aqr-lha's formula of an LHA archive, the contents of its files a content of the application
@@ -263,8 +260,7 @@ pub(crate) fn egg(d: &[u8], opt: &Options, depth: u32, cx: &Cx) -> Option<Formul
 pub(crate) fn lha(d: &[u8], opt: &Options, cx: &Cx) -> Option<Formula> {
     let o = aqr_lha::formula::Options { threads: opt.threads, limit: cx.inflate_left(), kind: crate::hints::kinds() };
     let e = aqr_lha::formula::encode_with(d, &o)?;
-    cx.inflate(e.inflated);
-    Some(e.formula)
+    cx.charged(e.inflated, e.formula)
 }
 
 /// aqr-rar's formula of a RAR archive, the contents of its files a content of the application
@@ -279,8 +275,7 @@ pub(crate) fn rar(d: &[u8], opt: &Options, cx: &Cx) -> Option<Formula> {
         ppmd: ppmd_on(opt),
     };
     let e = aqr_rar::formula::encode_with(d, &o)?;
-    cx.inflate(e.inflated);
-    Some(e.formula)
+    cx.charged(e.inflated, e.formula)
 }
 
 /// aqr-7z's formula, the contents of the files a content of the applications (or of the formula,
@@ -295,8 +290,7 @@ pub(crate) fn sevenz(d: &[u8], opt: &Options, cx: &Cx) -> Option<Formula> {
         ..Default::default()
     };
     let e = aqr_7z::formula::encode_with(d, &o)?;
-    cx.inflate(e.inflated);
-    Some(e.formula)
+    cx.charged(e.inflated, e.formula)
 }
 
 /// aqr-mszip's formula of a CAB file, the contents of the files a content of the applications,
@@ -314,8 +308,7 @@ pub(crate) fn cab(d: &[u8], opt: &Options, cx: &Cx) -> Option<Formula> {
         lzx: lzx_on(opt),
     };
     let e = aqr_mszip::formula::encode_with(d, &o)?;
-    cx.inflate(e.inflated);
-    Some(e.formula)
+    cx.charged(e.inflated, e.formula)
 }
 
 /// aqr-mszip's formula of a CHM file, the files of its LZX section a content of the application,
@@ -329,8 +322,7 @@ pub(crate) fn chm(d: &[u8], opt: &Options, cx: &Cx) -> Option<Formula> {
         ..Default::default()
     };
     let e = aqr_mszip::formula::encode_chm_with(d, &o)?;
-    cx.inflate(e.inflated);
-    Some(e.formula)
+    cx.charged(e.inflated, e.formula)
 }
 
 /// aqr-pdf's options at the level of `opt`: the records of its DEFLATE streams of the profile
@@ -450,8 +442,8 @@ pub(crate) fn prepare(f: &Formula, opt: &Options, depth: u32, cx: &Cx) -> (Vec<(
         opt,
         depth,
         words: words.as_deref(),
-        once: &cx.once,
-        held: cx.held.as_deref(),
+        once: &cx.shared.once,
+        held: cx.shared.held.as_deref(),
         seal: None,
         pre: None,
         hint: None,

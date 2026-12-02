@@ -3,13 +3,40 @@
 
 use super::*;
 
+/// What a context shares as it is with the contexts of data made apart from it ([`Apart`]), as
+/// `cx.shared.held` ([`Cx::shared`]); the prevalidator and the remaps, which a context made apart
+/// takes or replaces by itself, are fields of the context.
+#[derive(Clone, Default)]
+pub(crate) struct Shared {
+    /// What the files archived together hold ([`Held`]), for an archive of several.
+    pub(crate) held: Option<Arc<Held>>,
+    /// The DEFLATE streams of the files archived together, kept as they are, that files holding
+    /// their data are made of ([`inflated`]), for an archive of several below level 3.
+    pub(crate) bodies: Option<Arc<inflated::Bodies>>,
+    /// The files archived together that `--lossy` rewrote ([`crate::lossy::Rewritten`]), whose
+    /// DEFLATE streams are zlib's at level 6, coded so.
+    pub(crate) rewritten: Option<Arc<crate::lossy::Rewritten>>,
+    /// The text of the files of an archive that others hold as contents, coded once ([`Once`]).
+    /// Shared with the contexts of the files made apart.
+    pub(crate) once: Arc<Once>,
+    /// The files of no header to take apart by others archived along (a VPK's archives, Unity's
+    /// resource files), by where their data is ([`siblings::plan`]). Shared with the contexts of
+    /// the files.
+    pub(crate) siblings: Option<Arc<siblings::Placed>>,
+}
+
 /// What recompressing a file carries along: the encoder sizing formulas, and the bytes that
 /// DEFLATE, LZFSE and LZVN streams may still inflate to ([`Options::expansion`]).
 pub(crate) struct Cx {
     pub(crate) enc: Encoder,
-    pub(crate) inflate: Cell<u64>,
+    /// What the context shares with those made apart from it ([`Apart`]).
+    pub(crate) shared: Shared,
+    /// The remaps of the ARM64 and x86 images of the Mach-O and ELF files archived together
+    /// ([`exe::plan`]).
+    pub(crate) remaps: Option<Arc<exe::Remaps>>,
     /// Where the formulas recompressors make are evaluated beforehand, for [`compress`].
     pub(crate) pre: Option<Arc<verify::Prevalidator>>,
+    pub(crate) inflate: Cell<u64>,
     /// Formulas made beforehand (of [`pure`] formats), by the data (where it is, its length)
     /// and the format.
     pub(crate) ready: RefCell<HashMap<(usize, usize, Format), Option<Formula>>>,
@@ -35,17 +62,6 @@ pub(crate) struct Cx {
     /// The files of an archive to make (each its index among the contents, its slice and how),
     /// at once once all are known ([`nested`]).
     pub(crate) later: RefCell<Vec<(usize, Node, Nest)>>,
-    /// What the files archived together hold ([`Held`]), for an archive of several.
-    pub(crate) held: Option<Arc<Held>>,
-    /// The DEFLATE streams of the files archived together, kept as they are, that files holding
-    /// their data are made of ([`inflated`]), for an archive of several below level 3.
-    pub(crate) bodies: Option<Arc<inflated::Bodies>>,
-    /// The files archived together that `--lossy` rewrote ([`crate::lossy::Rewritten`]), whose
-    /// DEFLATE streams are zlib's at level 6, coded so.
-    pub(crate) rewritten: Option<Arc<crate::lossy::Rewritten>>,
-    /// The remaps of the ARM64 and x86 images of the Mach-O and ELF files archived together
-    /// ([`exe::plan`]).
-    pub(crate) remaps: Option<Arc<exe::Remaps>>,
     /// The dictionary that the text archived together is coded with (aqr-wrt), for an archive
     /// of several: made of the files that are text, so that text holding other text codes to
     /// what holds the other's code; and for the contents of a formula of JSON lines, its
@@ -61,16 +77,9 @@ pub(crate) struct Cx {
     /// ([`Cx::adopt_notes`]): not shared as they are made, so that what one sees of another
     /// does not depend on which of them a worker took first (the archive on the threads).
     pub(crate) coded_held: RefCell<HashSet<(usize, u64)>>,
-    /// The text of the files of an archive that others hold as contents, coded once ([`Once`]).
-    /// Shared with the contexts of the files made apart.
-    pub(crate) once: Arc<Once>,
     /// The files of an archive (the contents of a formula 0 formats deep), to tell as they are
     /// made. Not shared with the contexts of the files.
     pub(crate) files: Option<Arc<progress::Files>>,
-    /// The files of no header to take apart by others archived along (a VPK's archives, Unity's
-    /// resource files), by where their data is ([`siblings::plan`]). Shared with the contexts of
-    /// the files.
-    pub(crate) siblings: Option<Arc<siblings::Placed>>,
     /// The decodings that the recompressor of this data asks to be undone where nothing is
     /// made of their data ([`Undo`]): taken by [`recompress_with`] as the recompressor gives its
     /// formula, those of formulas made within it put aside meanwhile.
@@ -215,8 +224,10 @@ impl Cx {
         let inflate = opt.expansion.saturating_mul(n as u64).saturating_add(EXPANSION_SLACK.get() as u64);
         Cx {
             enc: encoder(opt),
-            inflate: Cell::new(inflate),
+            shared: Shared::default(),
+            remaps: None,
             pre: None,
+            inflate: Cell::new(inflate),
             ready: Default::default(),
             deferred: Default::default(),
             sealing: Default::default(),
@@ -224,15 +235,9 @@ impl Cx {
             skip: Default::default(),
             top_sets: None,
             later: Default::default(),
-            held: None,
-            bodies: None,
-            rewritten: None,
-            remaps: None,
             words: Default::default(),
             coded_held: Default::default(),
-            once: Default::default(),
             files: None,
-            siblings: None,
             undo: Default::default(),
             defers: Cell::new(false),
             defer_for: Cell::new(None),
@@ -248,7 +253,7 @@ impl Cx {
     /// it is in a file that `--lossy` rewrote, whose streams are zlib's
     /// ([`crate::lossy::Rewritten::flate`]); None where it is as [`Options::flate_profile`] tells.
     pub(crate) fn rewritten(&self, d: &[u8], opt: &Options) -> Option<(u16, aqr_flate::Hints)> {
-        self.rewritten.as_ref()?.flate(d, opt)
+        self.shared.rewritten.as_ref()?.flate(d, opt)
     }
 
     /// The most bytes of files of a set of the contents of a formula `depth` formats deep.
@@ -269,6 +274,13 @@ impl Cx {
         fits
     }
 
+    /// The formula `f` of an encoder that inflated `n` bytes, which are taken from the budget
+    /// ([`Cx::inflate`]; the formula is kept whether or not they fit).
+    pub(crate) fn charged(&self, n: u64, f: Formula) -> Option<Formula> {
+        self.inflate(n);
+        Some(f)
+    }
+
     pub(crate) fn inflate_left(&self) -> u64 {
         self.inflate.get()
     }
@@ -276,7 +288,7 @@ impl Cx {
     /// Whether the files archived together hold `data` ([`Held`]), but for the one `within`
     /// is part of.
     pub(crate) fn held_by_others(&self, data: &[u8], within: &[u8]) -> bool {
-        self.held.as_ref().is_some_and(|h| h.holds(data, h.owner(within)))
+        self.shared.held.as_ref().is_some_and(|h| h.holds(data, h.owner(within)))
     }
 
     /// Codes the text archived with `words` ([`Cx::words`]), their resources sized as nothing.

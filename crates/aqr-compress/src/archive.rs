@@ -2392,26 +2392,26 @@ fn analyze(
         let found = crate::caught("inflated", files.iter().map(|f| f.len()).sum(), || {
             crate::inflated::Bodies::of(&files, raw, opt.threads)
         });
-        cx.bodies = Some(std::sync::Arc::new(found.unwrap_or_default()));
+        cx.shared.bodies = Some(std::sync::Arc::new(found.unwrap_or_default()));
     }
     let regions: Vec<&[u8]> = f.streams.iter().map(|s| &s.data[..]).collect();
     // (the files rewritten by --lossy, by where their data is: their streams coded as zlib's)
     let rewritten = (files.iter().zip(&regions).enumerate())
         .filter(|(k, (file, _))| file.rewritten && !raw.contains(k))
         .map(|(_, (_, d))| d.as_ptr_range());
-    cx.rewritten = crate::lossy::Rewritten::of(rewritten).map(std::sync::Arc::new);
+    cx.shared.rewritten = crate::lossy::Rewritten::of(rewritten).map(std::sync::Arc::new);
     // (nothing to tell where nothing is recompressed)
-    cx.held = opt.recompresses().then(|| std::sync::Arc::new(Held::of(&regions, opt.threads)));
+    cx.shared.held = opt.recompresses().then(|| std::sync::Arc::new(Held::of(&regions, opt.threads)));
     cx.share_words(words(&regions, files, raw, opt).map(std::sync::Arc::new));
     // (the text of a file found in another coded once, for both)
-    cx.once = std::sync::Arc::new(Once::of(
+    cx.shared.once = std::sync::Arc::new(Once::of(
         files.iter().enumerate().filter(|(k, f)| f.entry && !raw.contains(k)).map(|(_, f)| (f.len, f.hash)),
     ));
     cx.pre = opt.verify.then(|| std::sync::Arc::new(verify::Prevalidator::spawn(opt.threads, &regions)));
     let bases: Vec<usize> = f.streams.iter().map(|s| s.data.as_ptr() as usize).collect();
     let contents = files.iter().zip(&f.streams).map(|(file, s)| (file.c, &s.data[..]));
     cx.files = Some(std::sync::Arc::new(Files::of(notes, contents)));
-    cx.siblings = siblings
+    cx.shared.siblings = siblings
         .map(|p| p.placed(files.iter().zip(&f.streams).map(|(file, s)| (file.c, &s.data[..]))))
         .filter(|p| !p.is_empty())
         .map(std::sync::Arc::new);
@@ -2435,7 +2435,7 @@ fn analyze(
     // an archive, both kept as they are; files none of which is recompressed too)
     f.share_slices(SLICE_MIN.get());
     // (a text formula kept that none took)
-    cx.once = Default::default();
+    cx.shared.once = Default::default();
     let deferred: Vec<_> = cx.deferred.borrow_mut().drain(..).collect();
     if let Some(pre) = &cx.pre {
         deferred.into_iter().filter(|(at, _)| !taken.contains(at)).for_each(|(_, j)| pre.send(j));

@@ -24,12 +24,11 @@ pub(crate) fn zip(d: &[u8], opt: &Options, depth: u32, cx: &Cx) -> Option<Formul
         limit: if crate::inflated::on(opt) { 0 } else { cx.inflate_left() },
         kind: crate::hints::kinds(),
         probe: crate::probe(opt, depth).filter(|_| rewritten.is_none()),
-        held: cx.held.clone().map(|h| {
+        held: cx.shared.held.clone().map(|h| {
             let except = h.owner(d);
             (h, except)
         }),
     };
     let e = aqr_zip::formula::encode_with(d, &zopt)?;
-    cx.inflate(e.inflated);
-    Some(e.formula)
+    cx.charged(e.inflated, e.formula)
 }

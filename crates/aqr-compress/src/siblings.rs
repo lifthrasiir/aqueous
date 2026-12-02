@@ -70,7 +70,7 @@ impl Placed {
 
 /// The format of `d` where it is a content planned ([`plan`]).
 pub(crate) fn format(d: &[u8], cx: &Cx) -> Option<Format> {
-    Some(match cx.siblings.as_ref()?.get(d)? {
+    Some(match cx.shared.siblings.as_ref()?.get(d)? {
         Planned::Vpk(_) => Format::SourceVpk,
         Planned::Ress(_) => Format::UnityRess,
     })
@@ -133,7 +133,7 @@ pub(crate) fn plan<S: Source + ?Sized>(src: &S) -> Plan {
 
 /// The formula of a content planned ([`plan`]); else of a VPK's directory file.
 pub(crate) fn encode(d: &[u8], _: Kind, opt: &Options, _: u32, cx: &Cx) -> Option<Formula> {
-    match cx.siblings.as_ref().and_then(|p| p.get(d)) {
+    match cx.shared.siblings.as_ref().and_then(|p| p.get(d)) {
         Some(Planned::Vpk(files)) => aqr_bundle::packs::encode_files(Pack::SourceVpk, d, files, &crate::hints::kinds()),
         Some(Planned::Ress(textures)) => unity_assets::encode_resource(d, textures, opt.threads),
         None => aqr_bundle::packs::encode_with(Pack::SourceVpk, d, &crate::hints::kinds()),
