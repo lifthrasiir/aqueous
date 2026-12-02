@@ -1,6 +1,34 @@
 //! Byte slices compared: natively the slices' `==` (the C library's `memcmp`, in SIMD); in
 //! WebAssembly 16 bytes at a time in SIMD128, where `==` would be compiler-builtins' `memcmp`, a
-//! byte at a time (the modules are not built for SIMD).
+//! byte at a time (the modules are not built for SIMD). Also the fixed-width integers of the
+//! formats' fields ([`le32`], [`try_le32`], ...).
+
+macro_rules! fixed {
+    ($($name:ident, $try:ident, $ty:ty, $from:ident;)*) => {$(
+        /// The integer at `b[p..]`; panics where `b` is too short (for the decoders' own streams, and
+        /// the callers that have checked their structures' sizes).
+        #[inline]
+        pub fn $name(b: &[u8], p: usize) -> $ty {
+            <$ty>::$from(b[p..p + size_of::<$ty>()].try_into().unwrap())
+        }
+
+        /// The integer at `b[p..]`, or `None` where `b` is too short (for the parsers of the files
+        /// to be recompressed, which are not trusted).
+        #[inline]
+        pub fn $try(b: &[u8], p: usize) -> Option<$ty> {
+            Some(<$ty>::$from(*b.get(p..)?.first_chunk()?))
+        }
+    )*};
+}
+
+fixed! {
+    le16, try_le16, u16, from_le_bytes;
+    le32, try_le32, u32, from_le_bytes;
+    le64, try_le64, u64, from_le_bytes;
+    be16, try_be16, u16, from_be_bytes;
+    be32, try_be32, u32, from_be_bytes;
+    be64, try_be64, u64, from_be_bytes;
+}
 
 /// Whether `a` and `b` are the same bytes.
 #[cfg(not(target_family = "wasm"))]
@@ -57,5 +85,28 @@ mod tests {
             }
             assert!(!super::same(&a[..n], &a[..n + 1]));
         }
+    }
+}
+
+#[cfg(test)]
+mod fixed_tests {
+    use super::*;
+
+    #[test]
+    fn fixed_width_readers() {
+        let d = [9, 1, 2, 3, 4, 5, 6, 7, 8];
+        assert_eq!((le16(&d, 1), be16(&d, 1)), (0x0201, 0x0102));
+        assert_eq!((le32(&d, 1), be32(&d, 1)), (0x0403_0201, 0x0102_0304));
+        assert_eq!((le64(&d, 1), be64(&d, 1)), (0x0807_0605_0403_0201, 0x0102_0304_0506_0708));
+        assert_eq!(try_le32(&d, 5), Some(0x0807_0605));
+        assert_eq!(try_be16(&d, 8), None);
+        assert_eq!(try_le64(&d, 2), None);
+        assert_eq!(try_be32(&d, usize::MAX), None);
+    }
+
+    #[test]
+    #[should_panic]
+    fn panicking_reader_past_the_end() {
+        le32(&[1, 2, 3], 0);
     }
 }

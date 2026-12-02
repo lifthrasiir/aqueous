@@ -11,11 +11,11 @@ use crate::coef::{self, Tail};
 use crate::{Error, Result};
 
 fn be16(d: &[u8], at: usize) -> usize {
-    u16::from_be_bytes([d[at], d[at + 1]]) as usize
+    aqr_common::bytes::be16(d, at) as usize
 }
 
 fn be32(d: &[u8], at: usize) -> usize {
-    u32::from_be_bytes(d[at..at + 4].try_into().unwrap()) as usize
+    aqr_common::bytes::be32(d, at) as usize
 }
 
 fn bad(what: &'static str) -> Error {

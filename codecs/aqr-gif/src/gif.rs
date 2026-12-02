@@ -26,10 +26,7 @@ pub struct Gif {
     pub end: usize,
 }
 
-pub fn le16(d: &[u8], p: usize) -> u16 {
-    u16::from_le_bytes([d[p], d[p + 1]])
-}
-
+pub use aqr_common::bytes::le16;
 /// Bytes of a color table of the flags `packed` (its size in the low 3 bits, if bit 7 is set).
 pub fn table_len(packed: u8) -> usize {
     if packed & 0x80 != 0 { 3 << ((packed & 7) + 1) } else { 0 }

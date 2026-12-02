@@ -21,10 +21,7 @@ const CODE_DIRECTORY: u32 = 0xfade_0c02;
 /// Blobs of a SuperBlob that a mask tells of at most.
 const MOST_BLOBS: usize = 64;
 
-fn be32(d: &[u8], p: usize) -> Option<u32> {
-    Some(u32::from_be_bytes(*d.get(p..)?.first_chunk()?))
-}
-
+use aqr_common::bytes::try_be32 as be32;
 /// What the code slots of a CodeDirectory are: where they start (in the signature), their
 /// count, the code limit, the hash, its size and the page size (0: one page, to the limit).
 #[derive(Clone, PartialEq)]

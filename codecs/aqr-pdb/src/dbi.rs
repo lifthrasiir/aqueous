@@ -1,14 +1,8 @@
 //! What the DBI stream (stream 3) tells of the modules: each module's stream and the bytes of
 //! its symbols and lines in it.
 
-fn u16le(d: &[u8], at: usize) -> Option<u16> {
-    Some(u16::from_le_bytes(*d.get(at..)?.first_chunk()?))
-}
-
-fn u32le(d: &[u8], at: usize) -> Option<u32> {
-    Some(u32::from_le_bytes(*d.get(at..)?.first_chunk()?))
-}
-
+use aqr_common::bytes::try_le16 as u16le;
+use aqr_common::bytes::try_le32 as u32le;
 /// A module's stream, and the bytes of what it holds from its start: its symbols (from the
 /// signature), its C11 lines and its C13 lines, one after another.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

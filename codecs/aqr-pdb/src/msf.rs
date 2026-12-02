@@ -19,10 +19,7 @@ pub fn starts(d: &[u8]) -> bool {
     d.starts_with(MAGIC)
 }
 
-fn u32le(d: &[u8], at: usize) -> Option<u32> {
-    Some(u32::from_le_bytes(*d.get(at..)?.first_chunk()?))
-}
-
+use aqr_common::bytes::try_le32 as u32le;
 /// The bytes of the file as the superblock's fields tell: its blocks.
 pub fn extent(d: &[u8]) -> Option<usize> {
     if !starts(d) {

@@ -168,27 +168,11 @@ fn slashes(name: &mut [u8]) {
     }
 }
 
-/// Little-endian reads of `d` at `at`, None past its end.
-fn u16le(d: &[u8], at: usize) -> Option<u16> {
-    Some(u16::from_le_bytes(d.get(at..at.checked_add(2)?)?.try_into().ok()?))
-}
-
-fn u32le(d: &[u8], at: usize) -> Option<u32> {
-    Some(u32::from_le_bytes(d.get(at..at.checked_add(4)?)?.try_into().ok()?))
-}
-
-fn u64le(d: &[u8], at: usize) -> Option<u64> {
-    Some(u64::from_le_bytes(d.get(at..at.checked_add(8)?)?.try_into().ok()?))
-}
-
-fn u32be(d: &[u8], at: usize) -> Option<u32> {
-    Some(u32::from_be_bytes(d.get(at..at.checked_add(4)?)?.try_into().ok()?))
-}
-
-fn u64be(d: &[u8], at: usize) -> Option<u64> {
-    Some(u64::from_be_bytes(d.get(at..at.checked_add(8)?)?.try_into().ok()?))
-}
-
+use aqr_common::bytes::try_be32 as u32be;
+use aqr_common::bytes::try_be64 as u64be;
+use aqr_common::bytes::try_le16 as u16le;
+use aqr_common::bytes::try_le32 as u32le;
+use aqr_common::bytes::try_le64 as u64le;
 /// `start..start + len` as a range of `usize` within `d`, if it fits.
 fn within(d: &[u8], start: u64, len: u64) -> Option<std::ops::Range<usize>> {
     let end = start.checked_add(len)?;

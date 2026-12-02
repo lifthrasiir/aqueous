@@ -42,10 +42,7 @@ impl Found {
     }
 }
 
-fn u64le(d: &[u8], p: usize) -> Option<u64> {
-    Some(u64::from_le_bytes(*d.get(p..)?.first_chunk()?))
-}
-
+use aqr_common::bytes::try_le64 as u64le;
 /// The bytes of the blocks of each mipmap of `l`'s surfaces, from the largest.
 fn surface_bytes(l: &Layout) -> Vec<usize> {
     l.mip_surfaces().map(|s| s.blocks() * l.format.block_bytes()).collect()

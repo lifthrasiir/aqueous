@@ -36,14 +36,7 @@ const ENTRIES: usize = 1 << 20;
 /// Most bytes of the FAT read: 4 bytes to a sector, for a file of 64 GiB at 512 bytes a sector.
 const FAT_BYTES: usize = 1 << 28;
 
-fn le16(b: &[u8], p: usize) -> u16 {
-    u16::from_le_bytes([b[p], b[p + 1]])
-}
-
-fn le32(b: &[u8], p: usize) -> u32 {
-    u32::from_le_bytes(b[p..p + 4].try_into().unwrap())
-}
-
+use aqr_disk::bytes::{le16, le32};
 /// What the header tells of a file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Header {

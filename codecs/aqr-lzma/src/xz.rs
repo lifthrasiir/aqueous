@@ -32,10 +32,7 @@ pub struct Streams {
 /// The bytes of the check of each type.
 pub const CHECK: [usize; 16] = [0, 4, 4, 4, 8, 8, 8, 16, 16, 16, 32, 32, 32, 64, 64, 64];
 
-fn le32(f: &[u8], at: usize) -> Option<u32> {
-    Some(u32::from_le_bytes(f.get(at..at + 4)?.try_into().unwrap()))
-}
-
+use aqr_common::bytes::try_le32 as le32;
 /// Whether `d` starts with a stream header (its magic, flags and their CRC-32).
 pub fn starts(d: &[u8]) -> bool {
     d.len() >= HEADER && d[..6] == MAGIC && d[6] == 0 && d[7] < 16 && le32(d, 8) == Some(crc32::hash(&d[6..8]))

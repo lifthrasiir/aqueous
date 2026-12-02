@@ -33,17 +33,11 @@ impl Arch {
 }
 
 fn le16(d: &[u8], i: usize) -> u32 {
-    u16::from_le_bytes([d[i], d[i + 1]]) as u32
+    bytes::le16(d, i) as u32
 }
 
-fn le32(d: &[u8], i: usize) -> u32 {
-    u32::from_le_bytes(d[i..i + 4].try_into().unwrap())
-}
-
-fn be32(d: &[u8], i: usize) -> u32 {
-    u32::from_be_bytes(d[i..i + 4].try_into().unwrap())
-}
-
+use aqr_common::bytes::be32;
+use aqr_common::bytes::{self, le32};
 fn set_le16(d: &mut [u8], i: usize, v: u32) {
     d[i..i + 2].copy_from_slice(&(v as u16).to_le_bytes());
 }

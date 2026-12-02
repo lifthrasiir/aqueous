@@ -80,10 +80,7 @@ impl Table<'_> {
     }
 }
 
-fn u16be(d: &[u8], at: usize) -> Option<u16> {
-    Some(u16::from_be_bytes(d.get(at..at.checked_add(2)?)?.try_into().ok()?))
-}
-
+use aqr_common::bytes::try_be16 as u16be;
 /// Whether `d` starts a table, plain or masked.
 pub fn starts(d: &[u8]) -> bool {
     d.starts_with(MAGIC) || masked(d)

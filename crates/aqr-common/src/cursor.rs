@@ -12,6 +12,34 @@ pub fn take<'a>(d: &'a [u8], at: &mut usize, n: usize) -> Result<&'a [u8], Corru
     Ok(s)
 }
 
+/// What the readers of the front of a slice fail with (one message: the modules are small).
+const CORRUPT: Corrupt = Corrupt("corrupt input");
+
+/// The first `n` bytes of `s`, which moves past them.
+#[inline]
+pub fn take_front<'a>(s: &mut &'a [u8], n: u64) -> Result<&'a [u8], Corrupt> {
+    let (a, b) = usize::try_from(n).ok().and_then(|n| s.split_at_checked(n)).ok_or(CORRUPT)?;
+    *s = b;
+    Ok(a)
+}
+
+/// A varint at the front of `s`, which moves past it.
+#[inline]
+pub fn front_uv(s: &mut &[u8]) -> Result<u64, Corrupt> {
+    let mut at = 0;
+    let v = varint::get(s, &mut at).map_err(|_| CORRUPT)?;
+    *s = &s[at..];
+    Ok(v)
+}
+
+/// The first byte of `s`, which moves past it.
+#[inline]
+pub fn front_u8(s: &mut &[u8]) -> Result<u8, Corrupt> {
+    let (&b, rest) = s.split_first().ok_or(CORRUPT)?;
+    *s = rest;
+    Ok(b)
+}
+
 /// A cursor over one of the streams.
 #[derive(Clone, Copy, Default, Debug)]
 pub struct Cursor<'a> {
@@ -103,5 +131,10 @@ mod tests {
         assert_eq!(c.bytes(2), Ok(&b"ef"[..]));
         assert!(c.at_end() && c.u8().is_err() && c.uv().is_err());
         assert!(take(&d, &mut 1, usize::MAX).is_err());
+        let mut s = &[5, 1, 2, 3, 0x81][..];
+        assert_eq!((front_u8(&mut s), front_uv(&mut s)), (Ok(5), Ok(1)));
+        assert_eq!(take_front(&mut s, 2), Ok(&[2, 3][..]));
+        assert!(take_front(&mut s, 2).is_err() && front_uv(&mut s).is_err());
+        assert_eq!((front_u8(&mut s), front_u8(&mut s)), (Ok(0x81), Err(CORRUPT)));
     }
 }

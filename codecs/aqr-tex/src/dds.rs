@@ -65,10 +65,7 @@ const DDSCAPS2_VOLUME: u32 = 0x20_0000;
 const DIMENSION_TEXTURE2D: u32 = 3;
 const RESOURCE_MISC_TEXTURECUBE: u32 = 0x4;
 
-pub(crate) fn u32le(d: &[u8], p: usize) -> Option<u32> {
-    Some(u32::from_le_bytes(*d.get(p..)?.first_chunk()?))
-}
-
+pub(crate) use aqr_common::bytes::try_le32 as u32le;
 /// Whether `d` starts like a DDS file.
 pub fn starts(d: &[u8]) -> bool {
     d.starts_with(MAGIC) && u32le(d, 4) == Some(124)

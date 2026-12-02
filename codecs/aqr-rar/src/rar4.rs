@@ -57,14 +57,8 @@ pub fn starts(d: &[u8]) -> bool {
     h[2] == 0x73 && size >= 7 && d.get(at..at + size).is_some_and(|hd| crc32::hash(&hd[2..]) as u16 == le16(h, 0))
 }
 
-fn le16(d: &[u8], at: usize) -> u16 {
-    u16::from_le_bytes([d[at], d[at + 1]])
-}
-
-fn le32(d: &[u8], at: usize) -> u32 {
-    u32::from_le_bytes(d[at..at + 4].try_into().unwrap())
-}
-
+use aqr_common::bytes::le16;
+use aqr_common::bytes::le32;
 /// Reads the archive at the start of `d`. None where it is none, or its headers are encrypted
 /// or damaged before any file.
 pub fn parse(d: &[u8]) -> Option<Rar4> {

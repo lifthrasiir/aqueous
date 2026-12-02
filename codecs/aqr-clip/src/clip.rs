@@ -24,14 +24,8 @@ pub struct Chunk<'a> {
     pub body: &'a [u8],
 }
 
-fn u32be(d: &[u8], p: usize) -> Option<u32> {
-    Some(u32::from_be_bytes(*d.get(p..)?.first_chunk()?))
-}
-
-fn u64be(d: &[u8], p: usize) -> Option<u64> {
-    Some(u64::from_be_bytes(*d.get(p..)?.first_chunk()?))
-}
-
+use aqr_common::bytes::try_be32 as u32be;
+use aqr_common::bytes::try_be64 as u64be;
 /// The chunks of a `.clip` file, if its structure holds to its end.
 pub fn chunks(d: &[u8]) -> Option<Vec<Chunk<'_>>> {
     if !d.starts_with(b"CSFCHUNK") {

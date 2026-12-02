@@ -42,10 +42,7 @@ pub struct File {
     pub len: usize,
 }
 
-fn be32(d: &[u8], p: usize) -> Option<u32> {
-    Some(u32::from_be_bytes(*d.get(p..)?.first_chunk()?))
-}
-
+use aqr_common::bytes::try_be32 as be32;
 /// The lzop file at the start of `d`, by its structure (checksums are not checked); None
 /// where it does not hold or a method other than LZO1X is used.
 pub fn parse(d: &[u8]) -> Option<File> {

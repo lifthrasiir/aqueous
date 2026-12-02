@@ -51,10 +51,7 @@ pub struct Video {
     pub mp3: bool,
 }
 
-fn u32le(d: &[u8], at: usize) -> Option<u32> {
-    Some(u32::from_le_bytes(d.get(at..at + 4)?.try_into().ok()?))
-}
-
+use aqr_common::bytes::try_le32 as u32le;
 /// Where the contents of the top-level list of type `kind` (`hdrl`, `movi`) start in the RIFF file `d`: its chunks are
 /// walked, so that the type's four letters in a string of the headers are not taken for it (if the walk finds none,
 /// the first place of the four letters).

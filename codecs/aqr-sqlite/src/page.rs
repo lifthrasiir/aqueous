@@ -19,14 +19,10 @@ pub fn is_btree(t: u8) -> bool {
 
 #[inline]
 pub fn be16(b: &[u8], i: usize) -> usize {
-    u16::from_be_bytes([b[i], b[i + 1]]) as usize
+    aqr_common::bytes::be16(b, i) as usize
 }
 
-#[inline]
-pub fn be32(b: &[u8], i: usize) -> u32 {
-    u32::from_be_bytes(b[i..i + 4].try_into().unwrap())
-}
-
+pub use aqr_common::bytes::be32;
 /// Page geometry and the database-wide facts the codings depend on.
 #[derive(Clone, Copy, Debug)]
 pub struct Geom {

@@ -265,14 +265,8 @@ impl Inlinees {
     }
 }
 
-fn u32le(d: &[u8], at: usize) -> Option<u32> {
-    Some(u32::from_le_bytes(*d.get(at..)?.first_chunk()?))
-}
-
-fn u16le(d: &[u8], at: usize) -> Option<u16> {
-    Some(u16::from_le_bytes(*d.get(at..)?.first_chunk()?))
-}
-
+use aqr_common::bytes::try_le16 as u16le;
+use aqr_common::bytes::try_le32 as u32le;
 /// The params and the streams of the modules' streams `mods` (each with what the DBI stream
 /// tells of it), or `None` where they are not rebuilt as they are. A module's C13 lines are coded
 /// by their subsections; its C11 lines and what follows (its global references) go to `lines`

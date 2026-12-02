@@ -148,29 +148,7 @@ pub fn decode(params: &[u8], inputs: &[&[u8]], len: u64, _threads: usize) -> Res
     build(&p, layout, raw, templates, parts, len)
 }
 
-/// Takes the first `n` bytes of `s`.
-fn take<'a>(s: &mut &'a [u8], n: u64) -> Result<&'a [u8]> {
-    let n = usize::try_from(n).map_err(|_| corrupt())?;
-    if n > s.len() {
-        return Err(corrupt());
-    }
-    let (a, b) = s.split_at(n);
-    *s = b;
-    Ok(a)
-}
-
-fn get(s: &mut &[u8]) -> Result<u64> {
-    let mut at = 0;
-    let v = varint::get(s, &mut at).map_err(|_| corrupt())?;
-    *s = &s[at..];
-    Ok(v)
-}
-
-fn byte(s: &mut &[u8]) -> Result<u8> {
-    let (&b, rest) = s.split_first().ok_or_else(corrupt)?;
-    *s = rest;
-    Ok(b)
-}
+use aqr_common::cursor::{front_u8 as byte, front_uv as get, take_front as take};
 
 /// The streams the columns' parts are taken from.
 struct Parts<'a> {

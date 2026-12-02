@@ -44,14 +44,8 @@ pub mod id {
     pub const ENCODED_HEADER: u64 = 23;
 }
 
-fn le32(d: &[u8], at: usize) -> u32 {
-    u32::from_le_bytes(d[at..at + 4].try_into().unwrap())
-}
-
-fn le64(d: &[u8], at: usize) -> u64 {
-    u64::from_le_bytes(d[at..at + 8].try_into().unwrap())
-}
-
+use aqr_common::bytes::le32;
+use aqr_common::bytes::le64;
 /// The span of the header that the signature header at the start of `d` tells, and its CRC-32.
 /// None where `d` does not start with one (its magic, version 0.x and the CRC-32 of the rest).
 pub fn signature(d: &[u8]) -> Option<(Range<u64>, u32)> {

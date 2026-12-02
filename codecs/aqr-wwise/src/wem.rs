@@ -2,14 +2,8 @@
 
 use std::ops::Range;
 
-fn u16le(d: &[u8], at: usize) -> Option<u16> {
-    Some(u16::from_le_bytes(d.get(at..at + 2)?.try_into().ok()?))
-}
-
-pub fn u32le(d: &[u8], at: usize) -> Option<u32> {
-    Some(u32::from_le_bytes(d.get(at..at + 4)?.try_into().ok()?))
-}
-
+use aqr_common::bytes::try_le16 as u16le;
+pub use aqr_common::bytes::try_le32 as u32le;
 /// A medium's stream.
 #[derive(Debug, Clone)]
 pub struct Wem {

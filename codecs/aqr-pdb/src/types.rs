@@ -825,14 +825,8 @@ fn encode_record(st: &mut Streams, own: Space, me: u32, begin: u32, fprev: &mut 
     st[RAW].extend_from_slice(&rec[4..]);
 }
 
-fn u32le(d: &[u8], at: usize) -> Option<u32> {
-    Some(u32::from_le_bytes(*d.get(at..)?.first_chunk()?))
-}
-
-fn u16le(d: &[u8], at: usize) -> Option<u16> {
-    Some(u16::from_le_bytes(*d.get(at..)?.first_chunk()?))
-}
-
+use aqr_common::bytes::try_le16 as u16le;
+use aqr_common::bytes::try_le32 as u32le;
 /// The records of the stream `d` after its header: where each is.
 fn records(d: &[u8]) -> Option<Vec<std::ops::Range<usize>>> {
     let mut out = Vec::new();

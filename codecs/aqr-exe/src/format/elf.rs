@@ -72,18 +72,9 @@ impl Image {
     }
 }
 
-fn u16le(d: &[u8], p: usize) -> Option<u16> {
-    Some(u16::from_le_bytes(*d.get(p..)?.first_chunk()?))
-}
-
-fn u32le(d: &[u8], p: usize) -> Option<u32> {
-    Some(u32::from_le_bytes(*d.get(p..)?.first_chunk()?))
-}
-
-fn u64le(d: &[u8], p: usize) -> Option<u64> {
-    Some(u64::from_le_bytes(*d.get(p..)?.first_chunk()?))
-}
-
+use aqr_common::bytes::try_le16 as u16le;
+use aqr_common::bytes::try_le32 as u32le;
+use aqr_common::bytes::try_le64 as u64le;
 /// The fields of a little-endian ELF header.
 struct Header {
     wide: bool,

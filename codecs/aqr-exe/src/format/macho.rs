@@ -83,22 +83,10 @@ impl Image {
     }
 }
 
-fn u32le(d: &[u8], p: usize) -> Option<u32> {
-    Some(u32::from_le_bytes(*d.get(p..)?.first_chunk()?))
-}
-
-fn u64le(d: &[u8], p: usize) -> Option<u64> {
-    Some(u64::from_le_bytes(*d.get(p..)?.first_chunk()?))
-}
-
-fn u32be(d: &[u8], p: usize) -> Option<u32> {
-    Some(u32::from_be_bytes(*d.get(p..)?.first_chunk()?))
-}
-
-fn u64be(d: &[u8], p: usize) -> Option<u64> {
-    Some(u64::from_be_bytes(*d.get(p..)?.first_chunk()?))
-}
-
+use aqr_common::bytes::try_be32 as u32be;
+use aqr_common::bytes::try_be64 as u64be;
+use aqr_common::bytes::try_le32 as u32le;
+use aqr_common::bytes::try_le64 as u64le;
 /// Whether `d` starts with a Mach-O header, of either byte order.
 fn thin_magic(d: &[u8]) -> bool {
     [u32le(d, 0), u32be(d, 0)].into_iter().flatten().any(|m| m == MH_MAGIC || m == MH_MAGIC_64)
