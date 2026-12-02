@@ -186,8 +186,8 @@ fn pe_clr_header_beyond_the_file() {
     put(sect + 12, &0x1000u32.to_le_bytes()); // RVA
     put(sect + 16, &0xf000_0000u32.to_le_bytes()); // stored size
     put(sect + 20, &0x200u32.to_le_bytes()); // offset
-    let (r, most) = big_alloc::largest(|| format::pe::locate_code(&mut std::io::Cursor::new(&d)));
-    assert!(r.is_ok());
+    let (r, most) = big_alloc::largest(|| format::pe::locate_code(&d));
+    assert!(r.is_some());
     assert!(most < LIMIT, "{most} bytes reserved");
 }
 

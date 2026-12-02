@@ -184,6 +184,13 @@ impl<'a> PeImage<'a> {
         Some(Sections { table })
     }
 
+    /// Its section headers as far as the bytes hold them (a file may be cut short, or its count lie).
+    pub fn sections_present(&self) -> Sections<'a> {
+        let table = self.section_table_offset().and_then(|at| self.data.get(at..)).unwrap_or_default();
+        let n = (table.len() / SECTION_HEADER_LEN).min(self.section_count());
+        Sections { table: &table[..n * SECTION_HEADER_LEN] }
+    }
+
     /// Where the data of its headers and sections end in the file, which is where the overlay
     /// starts: the end of the headers (`SizeOfHeaders`, at least the section table) or of the raw
     /// data of the last section, whichever is further. Not clamped to the bytes (a file may be

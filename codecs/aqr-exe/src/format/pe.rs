@@ -1,6 +1,8 @@
 use alloc::{vec, vec::Vec};
 
-use crate::util::{to_u16, to_u32, to_u64};
+use aqr_pe::PeImage;
+
+use crate::util::{to_u16, to_u32};
 
 /// Executable sections of a PE image, as located by [`locate_code`].
 #[derive(Debug, Clone)]
@@ -32,100 +34,45 @@ aqr_common::zopt! {
     static FUNCTION_GAP: Opt<u32> = Opt::value("exe:pe-function-gap", 64, "PE runtime functions closer than this are taken in one extent");
 }
 
-/// Locates the executable sections of the PE image in `f`.
-pub fn locate_code<R: std::io::Read + std::io::Seek>(f: &mut R) -> std::io::Result<Code> {
-    use std::io::{self, BufReader, Read, SeekFrom};
+/// The data directory of the CLR header.
+const DIR_COM_DESCRIPTOR: usize = 14;
 
-    f.seek(SeekFrom::Start(0))?;
-    let mut r = BufReader::new(f);
-
-    // MZ header
-    let mut buf = [0u8; 0x40];
-    r.read_exact(&mut buf)?;
-    let sig = to_u16(&buf[0..2]);
-    if sig != 0x5a4d {
-        return Err(io::Error::other(format!("bad MZ signature {sig:#x}")));
+/// Locates the executable sections of the PE image `d`, `None` where it is none (or its headers
+/// are not whole).
+pub fn locate_code(d: &[u8]) -> Option<Code> {
+    let pe = PeImage::parse(d).filter(|p| p.pe_offset() >= 0x40)?;
+    let (machine, is64) = (pe.machine(), pe.is_plus());
+    // (the optional header is whole, and holds its data directories)
+    let opt_size = pe.optional_size();
+    d.get(pe.optional_offset()..pe.optional_offset().checked_add(opt_size)?)?;
+    let dirs_offset = if is64 { 0x70 } else { 0x60 };
+    if opt_size < dirs_offset {
+        return None;
     }
-    let pe_offset = to_u32(&buf[0x3c..0x40]);
-    if pe_offset < 0x40 {
-        return Err(io::Error::other(format!("too low offset to PE header {pe_offset:#x}")));
-    }
-
-    r.seek_relative(pe_offset as i64 - 0x40)?;
-
-    // PE header
-    let mut buf = [0u8; 0x18];
-    r.read_exact(&mut buf)?;
-    let sig = to_u32(&buf[0..4]);
-    if sig != 0x4550 {
-        return Err(io::Error::other(format!("bad PE signature {sig:#x}")));
-    }
-    let machine = to_u16(&buf[4..6]);
-    let num_sections = to_u16(&buf[6..8]);
-    let opt_header_size = to_u16(&buf[0x14..0x16]) as usize;
-
-    // PE optional header
-    let mut opt_header = vec![0u8; opt_header_size];
-    r.read_exact(&mut opt_header)?;
-    let Some(magic) = opt_header.first_chunk().map(|m| u16::from_le_bytes(*m)) else {
-        return Err(io::Error::other(format!("PE optional header too small ({opt_header_size:#x} < 0x2)")));
-    };
-    // offsets to ImageBase and NumberOfRvaAndSizes; data directories follow the latter
-    let (is64, image_base_offset, num_data_dirs_offset) = match magic {
-        0x10b => (false, 0x1c, 0x5c), // IMAGE_OPTIONAL_HEADER32
-        0x20b => (true, 0x18, 0x6c),  // IMAGE_OPTIONAL_HEADER64
-        _ => return Err(io::Error::other(format!("bad PE optional header magic {magic:#x}"))),
-    };
-
-    let dirs_offset = num_data_dirs_offset + 4;
-    if opt_header_size < dirs_offset {
-        return Err(io::Error::other(format!(
-            "PE optional header too small ({opt_header_size:#x} < {dirs_offset:#x})"
-        )));
-    }
-    let image_base = if is64 {
-        to_u64(&opt_header[image_base_offset..image_base_offset + 8])
-    } else {
-        to_u32(&opt_header[image_base_offset..image_base_offset + 4]) as u64
-    };
+    let image_base = pe.image_base()?;
     // (an address is an RVA from it)
-    if image_base.checked_add(u32::MAX as u64).is_none() {
-        return Err(io::Error::other(format!("bad PE image base {image_base:#x}")));
-    }
-    let num_data_dirs = to_u32(&opt_header[num_data_dirs_offset..dirs_offset]) as usize;
-    let min_size = dirs_offset + num_data_dirs * 8;
-    if opt_header_size < min_size {
-        return Err(io::Error::other(format!("PE optional header too small ({opt_header_size:#x} < {min_size:#x})")));
+    image_base.checked_add(u32::MAX as u64)?;
+    let num_data_dirs = pe.directory_count()? as usize;
+    if opt_size < dirs_offset + num_data_dirs * 8 {
+        return None;
     }
 
-    // data directories:
-    // EXPORT, IMPORT, RESOURCE, EXCEPTION, SECURITY, BASERELOC, DEBUG, COPYRIGHT,
-    // GLOBALPTR, TLS, LOAD_CONFIG, BOUND_IMPORT, IAT, DELAY_IMPORT, COM_DESCRIPTOR, -
-
-    // section headers
     let mut sections = Vec::new();
     let mut headers = Vec::new();
-    for _ in 0..num_sections {
-        let mut buf = [0u8; 40];
-        r.read_exact(&mut buf)?;
-        let rva = to_u32(&buf[12..16]);
-        let stored_size = to_u32(&buf[16..20]);
-        let stored_offset = to_u32(&buf[20..24]);
-        let flags = to_u32(&buf[36..40]);
-        headers.push((rva, stored_offset, stored_size));
-        if flags & 0x20 != 0 {
-            sections.push((image_base + rva as u64, stored_offset as u64, stored_size as usize));
+    for s in pe.sections()? {
+        headers.push((s.virtual_address, s.raw_ptr, s.raw_size));
+        if s.characteristics & 0x20 != 0 {
+            sections.push((image_base + s.virtual_address as u64, s.raw_ptr as u64, s.raw_size as usize));
         }
     }
 
     let mut cli = None;
-    if num_data_dirs > 14 {
-        let dir = &opt_header[dirs_offset + 14 * 8..dirs_offset + 15 * 8];
-        let mut image = Image { r: &mut r, headers: &headers };
-        if let Some(clr) = image.read(to_u32(&dir[0..4]), to_u32(&dir[4..8])).filter(|c| c.len() >= 72) {
-            cli = image.cli(&clr);
+    if let Some((rva, size)) = pe.directory(DIR_COM_DESCRIPTOR) {
+        let image = Image { d, headers: &headers };
+        if let Some(clr) = image.read(rva, size).filter(|c| c.len() >= 72) {
+            cli = image.cli(clr);
             if machine == 0x8664 {
-                if let Some(native) = image.ready_to_run_code(&clr) {
+                if let Some(native) = image.ready_to_run_code(clr) {
                     let va = |(rva, off, size)| (image_base + rva as u64, off, size);
                     sections = native.into_iter().map(va).collect();
                 }
@@ -136,7 +83,7 @@ pub fn locate_code<R: std::io::Read + std::io::Seek>(f: &mut R) -> std::io::Resu
         sections.retain(|s| s.0 != image_base + rva as u64);
     }
 
-    Ok(Code { machine, is64, sections, cli })
+    Some(Code { machine, is64, sections, cli })
 }
 
 /// A table of a PE image that aqr-compress codes by its layout: `len` bytes at `off` in the file.
@@ -170,36 +117,13 @@ struct Layout<'a> {
 impl<'a> Layout<'a> {
     /// The headers of `d`, `None` where it is no PE image.
     fn of(d: &'a [u8]) -> Option<Self> {
-        let get = |at: usize, n: usize| d.get(at..at.checked_add(n)?);
-        let u16_at = |at: usize| get(at, 2).map(to_u16);
-        let u32_at = |at: usize| get(at, 4).map(to_u32);
-        let pe = u32_at(0x3c)? as usize;
-        if get(0, 2)? != b"MZ" || get(pe, 4)? != b"PE\0\0" {
-            return None;
-        }
-        let machine = u16_at(pe + 4)?;
-        let num_sections = u16_at(pe + 6)? as usize;
-        let opt = pe + 0x18;
-        let opt_size = u16_at(pe + 0x14)? as usize;
-        let (is64, num_dirs_at) = match u16_at(opt)? {
-            0x10b => (false, 0x5c),
-            0x20b => (true, 0x6c),
-            _ => return None,
-        };
-        let num_dirs = (u32_at(opt + num_dirs_at)? as usize).min(16).min(opt_size.saturating_sub(num_dirs_at + 4) / 8);
-        let dirs = (0..num_dirs)
-            .map(|i| {
-                let at = opt + num_dirs_at + 4 + 8 * i;
-                Some((u32_at(at)?, u32_at(at + 4)?)).filter(|&(rva, size)| rva != 0 && size != 0)
-            })
-            .collect();
-        let headers = (0..num_sections)
-            .map_while(|i| {
-                let h = get(opt + opt_size + 40 * i, 40)?;
-                Some((to_u32(&h[12..16]), to_u32(&h[20..24]), to_u32(&h[16..20])))
-            })
-            .collect();
-        Some(Layout { d, machine, is64, dirs, headers })
+        let img = PeImage::parse(d)?;
+        let opt_size = img.optional_size();
+        let dirs_at = if img.is_plus() { 0x70 } else { 0x60 };
+        let num_dirs = (img.directory_count()? as usize).min(16).min(opt_size.saturating_sub(dirs_at) / 8);
+        let dirs = (0..num_dirs).map(|i| img.directory(i).filter(|&(rva, size)| rva != 0 && size != 0)).collect();
+        let headers = img.sections_present().map(|s| (s.virtual_address, s.raw_ptr, s.raw_size)).collect();
+        Some(Layout { d, machine: img.machine(), is64: img.is_plus(), dirs, headers })
     }
 
     fn u32_at(&self, at: usize) -> Option<u32> {
@@ -352,12 +276,12 @@ pub fn resources(d: &[u8]) -> Vec<core::ops::Range<usize>> {
 }
 
 /// A PE image being read, its sections' `(RVA, file offset, stored size)` known.
-struct Image<'a, R> {
-    r: &'a mut R,
+struct Image<'a> {
+    d: &'a [u8],
     headers: &'a [(u32, u32, u32)],
 }
 
-impl<R: std::io::Read + std::io::Seek> Image<'_, R> {
+impl<'a> Image<'a> {
     /// The section holding `rva..rva + size` in its stored data.
     fn find(&self, rva: u32, size: u32) -> Option<(u32, u32, u32)> {
         self.headers.iter().copied().find(|&(s_rva, _, s_size)| {
@@ -365,18 +289,16 @@ impl<R: std::io::Read + std::io::Seek> Image<'_, R> {
         })
     }
 
-    fn read(&mut self, rva: u32, size: u32) -> Option<Vec<u8>> {
+    /// The `size` bytes at `rva`, where the file holds them (the stored data may lie past it).
+    fn read(&self, rva: u32, size: u32) -> Option<&'a [u8]> {
         let (s_rva, s_off, _) = self.find(rva, size)?;
-        self.r.seek(std::io::SeekFrom::Start(s_off as u64 + (rva - s_rva) as u64)).ok()?;
-        // (read as far as the file goes: `size` is a header's, and the stored data may lie past it)
-        let mut buf = Vec::new();
-        std::io::Read::read_to_end(&mut std::io::Read::take(&mut *self.r, size as u64), &mut buf).ok()?;
-        (buf.len() == size as usize).then_some(buf)
+        let at = s_off as usize + (rva - s_rva) as usize;
+        self.d.get(at..at.checked_add(size as usize)?)
     }
 
     /// The metadata that the CLR header `clr` (`IMAGE_COR20_HEADER`) points to, where the
     /// image is of IL alone (`COMIMAGE_FLAGS_ILONLY`) or ReadyToRun.
-    fn cli(&mut self, clr: &[u8]) -> Option<Cli> {
+    fn cli(&self, clr: &[u8]) -> Option<Cli> {
         let (rva, size, flags) = (to_u32(&clr[8..12]), to_u32(&clr[12..16]), to_u32(&clr[16..20]));
         if flags & 1 == 0 && self.ready_to_run(clr).is_none() {
             return None;
@@ -387,7 +309,7 @@ impl<R: std::io::Read + std::io::Seek> Image<'_, R> {
 
     /// The sections `(type, RVA, size)` of the ReadyToRun header that the CLR header `clr`
     /// points to (its ManagedNativeHeader), if any.
-    fn ready_to_run(&mut self, clr: &[u8]) -> Option<Vec<(u32, u32, u32)>> {
+    fn ready_to_run(&self, clr: &[u8]) -> Option<Vec<(u32, u32, u32)>> {
         let (rtr_rva, rtr_size) = (to_u32(&clr[64..68]), to_u32(&clr[68..72]));
         // READYTORUN_HEADER: signature, version, flags, number of sections, then sections
         if rtr_rva == 0 || rtr_size < 16 {
@@ -413,7 +335,7 @@ impl<R: std::io::Read + std::io::Seek> Image<'_, R> {
     /// x86-64, from the runtime functions of its ReadyToRun header, which the CLR header
     /// `clr` points to; `None` where there are none, or one is not within the stored data of
     /// a section.
-    fn ready_to_run_code(&mut self, clr: &[u8]) -> Option<Vec<(u32, u64, usize)>> {
+    fn ready_to_run_code(&self, clr: &[u8]) -> Option<Vec<(u32, u64, usize)>> {
         // READYTORUN_SECTION_RUNTIME_FUNCTIONS; RUNTIME_FUNCTION of x86-64: begin, end, unwind data
         let (_, funcs_rva, funcs_size) = self.ready_to_run(clr)?.into_iter().find(|s| s.0 == 102)?;
         let funcs = self.read(funcs_rva, funcs_size / 12 * 12)?;
@@ -462,7 +384,7 @@ mod tests {
             put(&mut d, 0x40, b"PE\0\0");
             put(&mut d, 0x44, &0x8664u16.to_le_bytes());
             put(&mut d, 0x54, &size.to_le_bytes());
-            assert!(locate_code(&mut std::io::Cursor::new(&d)).is_err(), "size {size}");
+            assert!(locate_code(&d).is_none(), "size {size}");
         }
     }
 
@@ -506,7 +428,7 @@ mod tests {
 
     #[test]
     fn il_only_whole_section() {
-        let code = locate_code(&mut std::io::Cursor::new(image(None))).unwrap();
+        let code = locate_code(&image(None)).unwrap();
         assert_eq!(code.sections, [(0x1_8000_1000, 0x200, 0x1000)]);
     }
 
@@ -515,7 +437,7 @@ mod tests {
         let mut d = image(None);
         // metadata at RVA 0x1500, COMIMAGE_FLAGS_ILONLY
         put(&mut d, 0x208, &[0x1500u32, 0x100, 1].map(u32::to_le_bytes).concat());
-        let code = locate_code(&mut std::io::Cursor::new(d)).unwrap();
+        let code = locate_code(&d).unwrap();
         assert_eq!(code.cli, Some(Cli { section: (0x1000, 0x200, 0x1000), metadata: 0x500 }));
         assert_eq!(code.sections, []);
     }
@@ -524,7 +446,7 @@ mod tests {
     fn ready_to_run_native_code() {
         // out of order, the first two merged over their gap
         let functions = [(0x1800, 0x1900), (0x1400, 0x1480), (0x1490, 0x1500)];
-        let code = locate_code(&mut std::io::Cursor::new(image(Some(&functions)))).unwrap();
+        let code = locate_code(&image(Some(&functions))).unwrap();
         assert_eq!(code.sections, [(0x1_8000_1400, 0x600, 0x100), (0x1_8000_1800, 0xa00, 0x100)]);
         assert_eq!(code.cli, None);
     }
@@ -534,7 +456,7 @@ mod tests {
         let functions = [(0x1400, 0x1480)];
         let mut d = image(Some(&functions));
         put(&mut d, 0x208, &[0x1500u32, 0x100, 0].map(u32::to_le_bytes).concat());
-        let code = locate_code(&mut std::io::Cursor::new(d)).unwrap();
+        let code = locate_code(&d).unwrap();
         assert_eq!(code.cli, Some(Cli { section: (0x1000, 0x200, 0x1000), metadata: 0x500 }));
         assert_eq!(code.sections, [(0x1_8000_1400, 0x600, 0x80)]);
     }
@@ -543,7 +465,7 @@ mod tests {
     fn ready_to_run_out_of_section() {
         // a function past the section's stored data: the section is taken whole
         let functions = [(0x1400, 0x1480), (0x1f00, 0x2100)];
-        let code = locate_code(&mut std::io::Cursor::new(image(Some(&functions)))).unwrap();
+        let code = locate_code(&image(Some(&functions))).unwrap();
         assert_eq!(code.sections, [(0x1_8000_1000, 0x200, 0x1000)]);
     }
 

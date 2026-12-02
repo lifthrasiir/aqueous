@@ -5,11 +5,12 @@ edition = "2021"
 
 [features]
 default = ["encode", "decode"]
-encode = []
+encode = ["dep:aqr-pe"]
 decode = []
 
 [dependencies]
 aqr-common.workspace = true
+aqr-pe = { workspace = true, optional = true }
 aqr-api = { workspace = true, features = ["alloc"] }
 sha1.workspace = true
 sha2.workspace = true

@@ -191,7 +191,7 @@ fn run(name: &str, path: &Path, level: Option<i32>, cache: &mut RawCache, all: &
     let mut f = File::open(path)?;
     let meta = f.metadata()?;
     let mtime = meta.modified()?.duration_since(UNIX_EPOCH).unwrap().as_secs();
-    let code = locate_code(&mut f)?;
+    let code = locate_code(&std::fs::read(path)?).ok_or_else(|| io::Error::other("not a PE image"))?;
 
     let mut t = Totals::default();
     for &(va, offset, size) in &code.sections {

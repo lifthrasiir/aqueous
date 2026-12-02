@@ -6,7 +6,6 @@
 
 use aqr_exe::format::{elf, macho, pe};
 use aqr_testkit::{damaged, Refusing};
-use std::io::Cursor;
 use std::time::Duration;
 
 #[global_allocator]
@@ -63,8 +62,8 @@ fn pe_image(len: usize, machine: u16, magic: u16, dirs: u32, set: &[(usize, u32,
 const CODE: u32 = 0x6000_0020;
 const DATA: u32 = 0x4000_0040;
 
-fn locate(d: &[u8]) -> std::io::Result<pe::Code> {
-    pe::locate_code(&mut Cursor::new(d))
+fn locate(d: &[u8]) -> Option<pe::Code> {
+    pe::locate_code(d)
 }
 
 /// Every PE reader on `d`: none panics, the tables and resources lie within the file.
@@ -108,7 +107,7 @@ fn pe_sections_past_the_file_overlapping_or_at_zero() {
     // 65535 sections' headers, past the file
     let mut many = pe_image(0x200, 0x8664, 0x20b, 16, &[], &[]);
     put(&mut many, 0x46, &0xffffu16.to_le_bytes());
-    assert!(locate(&many).is_err());
+    assert!(locate(&many).is_none());
     pe_all(&many);
 }
 
@@ -127,7 +126,7 @@ fn pe_data_directories_none_or_many() {
         if dirs > 16 {
             put(&mut d, 0x58 + 0x6c, &dirs.to_le_bytes());
         }
-        assert_eq!(locate(&d).is_err(), dirs > 16, "{dirs} directories");
+        assert_eq!(locate(&d).is_none(), dirs > 16, "{dirs} directories");
         pe_all(&d);
     }
     for dirs in [0u32, 14, 15, 16] {

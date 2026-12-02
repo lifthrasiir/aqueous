@@ -39,7 +39,6 @@ use remap::*;
 pub(crate) use remap::{Delta, REFERENCE, Remap, Remaps, plan, resolve, resources_apart};
 
 use std::collections::{HashMap, HashSet};
-use std::io::Cursor;
 use std::sync::{Arc, OnceLock};
 
 use aqr_decompress::{ARM64, ARM64_DELTA, ARM64_REMAP, CIL, MACHO_CODESIGN, MACHO_SYMTAB, PE_RELOC, X86, X86_REMAP};
@@ -157,7 +156,7 @@ aqr_common::zopt! {
 }
 
 pub(crate) fn pe(d: &[u8], opt: &crate::Options, depth: u32, cx: &crate::Cx) -> Option<Formula> {
-    let code = locate_code(&mut Cursor::new(d)).ok()?;
+    let code = locate_code(d)?;
     let arch = match code.machine {
         0x14c | 0x8664 => Some(Arch::X86(code.is64, 0)),
         0xaa64 => Some(Arch::Arm64(0)),
