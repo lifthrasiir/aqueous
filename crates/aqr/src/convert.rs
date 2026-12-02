@@ -47,6 +47,7 @@ use std::time::Instant;
 use aqr_archive::envelope;
 use aqr_archive::{History, Layers, Tree};
 
+use crate::decompress::bytes_of;
 use crate::{Args, exit, pass, plural, stop};
 
 /// The most bytes of an archive converted held in memory: a damaged encrypted archive's payload
@@ -166,7 +167,7 @@ fn convert_aqr(a: &Args, input: &Path, file: &fs::File, map: &[u8]) -> Result<()
                 if map.len() as u64 > IN_MEMORY {
                     return Err(err(&format!(
                         "a damaged encrypted archive over {} is not repaired yet",
-                        bytes(IN_MEMORY)
+                        bytes_of(IN_MEMORY)
                     )));
                 }
                 let u = d.unlocked();
@@ -188,12 +189,12 @@ fn convert_aqr(a: &Args, input: &Path, file: &fs::File, map: &[u8]) -> Result<()
             Some(r) if r.start > 0 => {
                 return Err(err(&format!(
                     "an archive after {} of other data (a self-extracting program's, say) is not converted",
-                    bytes(r.start as u64)
+                    bytes_of(r.start as u64)
                 )));
             }
             Some(r) => {
                 if r.end < map.len() {
-                    let n = bytes((map.len() - r.end) as u64);
+                    let n = bytes_of((map.len() - r.end) as u64);
                     tell(&format!("{n} after the archive left out (an append not committed)"));
                 }
                 &map[r]
@@ -215,7 +216,7 @@ fn convert_aqr(a: &Args, input: &Path, file: &fs::File, map: &[u8]) -> Result<()
         false => aqr_archive::mirror::check(plain),
     };
     if !check.walked && plain.len() as u64 > IN_MEMORY {
-        return Err(err(&format!("a damaged archive over {} is not repaired yet", bytes(IN_MEMORY))));
+        return Err(err(&format!("a damaged archive over {} is not repaired yet", bytes_of(IN_MEMORY))));
     }
     let restored = aqr_archive::mirror::repair(plain, &check, false, &erased)
         .map_err(|e| err(&format!("repairing: {}", exit::seen(e))))?;
@@ -226,7 +227,7 @@ fn convert_aqr(a: &Args, input: &Path, file: &fs::File, map: &[u8]) -> Result<()
             let n: usize = r.lost.iter().map(|l| l.len()).sum();
             return Err(err(&format!(
                 "damaged, {} lost (aqr -d salvages what is left): not converted",
-                bytes(n as u64)
+                bytes_of(n as u64)
             )));
         }
         if r.header {
@@ -419,10 +420,6 @@ fn convert_aqr(a: &Args, input: &Path, file: &fs::File, map: &[u8]) -> Result<()
 /// The bytes of file `p` (0 where it is not read).
 fn out_len(p: &Path) -> u64 {
     fs::metadata(p).map_or(0, |m| m.len())
-}
-
-fn bytes(n: u64) -> String {
-    crate::decompress::bytes_of(n)
 }
 
 /// What an archive converted is to hold, as it is read back ([`checked`]): the input's tree (its
