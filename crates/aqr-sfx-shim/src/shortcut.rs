@@ -66,48 +66,39 @@ fn system_folder(_: ShortcutAt, _: bool) -> Result<PathBuf, String> {
 /// Saves a shortcut at `at` to `target`, of working directory `dir`, `args` and `description`.
 #[cfg(windows)]
 fn save(at: &Path, target: &Path, dir: &Path, args: &[String], description: Option<&str>) -> Result<(), String> {
-    use std::os::windows::ffi::OsStrExt;
-    let wide = |s: &std::ffi::OsStr| s.encode_wide().chain([0]).collect::<Vec<u16>>();
-    let text = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
+    use aqr_win_common::com::{Guid, P, apartment, slot};
+    use aqr_win_common::wide;
+
+    const CLSID_SHELL_LINK: Guid = Guid::from_u128(0x00021401_0000_0000_c000_000000000046);
+    const IID_SHELL_LINK_W: Guid = Guid::from_u128(0x000214f9_0000_0000_c000_000000000046);
+    const IID_PERSIST_FILE: Guid = Guid::from_u128(0x0000010b_0000_0000_c000_000000000046);
+    type Set = unsafe extern "system" fn(P, *const u16) -> i32;
+
     let line: Vec<String> = args.iter().map(|a| crate::run::quote(a)).collect();
     let check = |hr: i32, what: &str| if hr < 0 { Err(format!("{what} ({hr:#x})")) } else { Ok(()) };
-    // SAFETY: COM of this thread (initialised here, apartment-threaded), the interfaces' vtables
-    // of their documented layouts, each released once
-    unsafe {
-        let init = sys::CoInitializeEx(std::ptr::null_mut(), 0x2);
-        let mut link: *mut *const sys::ShellLinkVtbl = std::ptr::null_mut();
-        let hr = sys::CoCreateInstance(
-            &sys::CLSID_SHELL_LINK,
-            std::ptr::null_mut(),
-            0x1,
-            &sys::IID_SHELL_LINK_W,
-            (&raw mut link).cast(),
-        );
-        let r = check(hr, "no shell link").and_then(|()| {
-            let v = &**link;
-            check((v.set_path)(link, wide(target.as_os_str()).as_ptr()), "its target not set")?;
-            check((v.set_working_directory)(link, wide(dir.as_os_str()).as_ptr()), "its directory not set")?;
-            check((v.set_arguments)(link, text(&line.join(" ")).as_ptr()), "its arguments not set")?;
+    // (each interface made held, released once)
+    apartment(|held| {
+        let link = held.create(&CLSID_SHELL_LINK, &IID_SHELL_LINK_W).ok_or("no shell link")?;
+        // SAFETY: the interfaces' methods at the slots of their documented vtables (ShObjIdl_core.h:
+        // IShellLinkW's SetDescription 7, SetWorkingDirectory 9, SetArguments 11, SetPath 20;
+        // IUnknown's QueryInterface 0; IPersistFile's Save 6), of strings ending in NUL
+        unsafe {
+            check(slot::<Set>(link, 20)(link, wide(target).as_ptr()), "its target not set")?;
+            check(slot::<Set>(link, 9)(link, wide(dir).as_ptr()), "its directory not set")?;
+            check(slot::<Set>(link, 11)(link, wide(line.join(" ")).as_ptr()), "its arguments not set")?;
             if let Some(d) = description {
-                check((v.set_description)(link, text(d).as_ptr()), "its description not set")?;
+                check(slot::<Set>(link, 7)(link, wide(d).as_ptr()), "its description not set")?;
             }
-            let mut file: *mut *const sys::PersistFileVtbl = std::ptr::null_mut();
+            let mut file: P = std::ptr::null_mut();
+            type Query = unsafe extern "system" fn(P, *const Guid, *mut P) -> i32;
+            check(slot::<Query>(link, 0)(link, &IID_PERSIST_FILE, &mut file), "not saved")?;
+            let file = held.hold(file);
             check(
-                (v.unknown.query_interface)(link.cast(), &sys::IID_PERSIST_FILE, (&raw mut file).cast()),
+                slot::<unsafe extern "system" fn(P, *const u16, i32) -> i32>(file, 6)(file, wide(at).as_ptr(), 1),
                 "not saved",
-            )?;
-            let r = check(((**file).save)(file, wide(at.as_os_str()).as_ptr(), 1), "not saved");
-            ((**file).unknown.release)(file.cast());
-            r
-        });
-        if !link.is_null() {
-            ((**link).unknown.release)(link.cast());
+            )
         }
-        if init >= 0 {
-            sys::CoUninitialize();
-        }
-        r
-    }
+    })
 }
 
 #[cfg(not(windows))]
@@ -118,69 +109,6 @@ fn save(_: &Path, _: &Path, _: &Path, _: &[String], _: Option<&str>) -> Result<(
 #[cfg(windows)]
 mod sys {
     use core::ffi::c_void;
-
-    #[repr(C)]
-    pub struct Guid(pub u32, pub u16, pub u16, pub [u8; 8]);
-
-    pub const CLSID_SHELL_LINK: Guid = Guid(0x0002_1401, 0, 0, [0xc0, 0, 0, 0, 0, 0, 0, 0x46]);
-    pub const IID_SHELL_LINK_W: Guid = Guid(0x0002_14f9, 0, 0, [0xc0, 0, 0, 0, 0, 0, 0, 0x46]);
-    pub const IID_PERSIST_FILE: Guid = Guid(0x0000_010b, 0, 0, [0xc0, 0, 0, 0, 0, 0, 0, 0x46]);
-
-    type Unused = usize;
-
-    #[repr(C)]
-    pub struct UnknownVtbl {
-        pub query_interface: unsafe extern "system" fn(*mut c_void, *const Guid, *mut *mut c_void) -> i32,
-        pub add_ref: Unused,
-        pub release: unsafe extern "system" fn(*mut c_void) -> u32,
-    }
-
-    /// `IShellLinkW`, in its order.
-    #[repr(C)]
-    pub struct ShellLinkVtbl {
-        pub unknown: UnknownVtbl,
-        pub get_path: Unused,
-        pub get_id_list: Unused,
-        pub set_id_list: Unused,
-        pub get_description: Unused,
-        pub set_description: unsafe extern "system" fn(*mut *const ShellLinkVtbl, *const u16) -> i32,
-        pub get_working_directory: Unused,
-        pub set_working_directory: unsafe extern "system" fn(*mut *const ShellLinkVtbl, *const u16) -> i32,
-        pub get_arguments: Unused,
-        pub set_arguments: unsafe extern "system" fn(*mut *const ShellLinkVtbl, *const u16) -> i32,
-        pub get_hotkey: Unused,
-        pub set_hotkey: Unused,
-        pub get_show_cmd: Unused,
-        pub set_show_cmd: Unused,
-        pub get_icon_location: Unused,
-        pub set_icon_location: Unused,
-        pub set_relative_path: Unused,
-        pub resolve: Unused,
-        pub set_path: unsafe extern "system" fn(*mut *const ShellLinkVtbl, *const u16) -> i32,
-    }
-
-    /// `IPersistFile`, in its order.
-    #[repr(C)]
-    pub struct PersistFileVtbl {
-        pub unknown: UnknownVtbl,
-        pub get_class_id: Unused,
-        pub is_dirty: Unused,
-        pub load: Unused,
-        pub save: unsafe extern "system" fn(*mut *const PersistFileVtbl, *const u16, i32) -> i32,
-    }
-
-    #[link(name = "ole32")]
-    unsafe extern "system" {
-        pub fn CoInitializeEx(reserved: *mut c_void, model: u32) -> i32;
-        pub fn CoUninitialize();
-        pub fn CoCreateInstance(
-            clsid: *const Guid,
-            outer: *mut c_void,
-            context: u32,
-            iid: *const Guid,
-            out: *mut *mut c_void,
-        ) -> i32;
-    }
 
     #[link(name = "shell32")]
     unsafe extern "system" {

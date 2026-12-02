@@ -218,7 +218,7 @@ fn superseded(clsid: &GUID) -> bool {
 
 /// The name of the event that has every server of the session end at once ([`quit_all`]; the
 /// installer, aqr-win-install, sets it too, by the same name).
-const QUIT: &str = "Local\\Aqueous.Serve.Quit";
+const QUIT: &str = aqr_win_common::SERVE_QUIT;
 
 /// [`QUIT`], or for tests another (`AQR_SERVE_QUIT_EVENT`: the servers of the user's not ended).
 fn quit_name() -> String {

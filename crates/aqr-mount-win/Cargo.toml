@@ -12,6 +12,7 @@ path = "src/main.rs"
 [dependencies]
 aqr-ipc.workspace = true
 aqr-mount.workspace = true
+aqr-win-common.workspace = true
 serde_json.workspace = true
 
 [target.'cfg(windows)'.dependencies]

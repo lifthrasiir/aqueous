@@ -1485,6 +1485,7 @@ version = "0.1.0"
 dependencies = [
  "aqr-ipc",
  "aqr-mount",
+ "aqr-win-common",
  "serde_json",
  "windows-sys",
  "winfsp",
@@ -1821,6 +1822,7 @@ dependencies = [
  "aqr-formula",
  "aqr-l10n",
  "aqr-sfx",
+ "aqr-win-common",
 ]
 
 [[package]]
@@ -1971,10 +1973,15 @@ dependencies = [
  "aqr-ipc",
  "aqr-l10n",
  "aqr-version",
+ "aqr-win-common",
  "embed-resource",
  "serde_json",
  "windows-sys",
 ]
+
+[[package]]
+name = "aqr-win-common"
+version = "0.1.0"
 
 [[package]]
 name = "aqr-win-install"
@@ -1983,6 +1990,7 @@ dependencies = [
  "aqr-exe",
  "aqr-l10n",
  "aqr-version",
+ "aqr-win-common",
  "embed-resource",
  "liblzma",
  "windows-sys",
@@ -1994,6 +2002,7 @@ version = "0.1.0"
 dependencies = [
  "aqr-ipc",
  "aqr-l10n",
+ "aqr-win-common",
  "serde_json",
  "windows 0.62.2",
  "windows-core 0.62.2",

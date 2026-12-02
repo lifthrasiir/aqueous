@@ -47,8 +47,8 @@ none of it.
 The DLL is delay-loaded (`build.rs`: a dependency's `rustc-link-arg` reaches only its own
 targets), so the program starts without WinFsp and says it is missing. `src/load.rs` loads the
 DLL by the full path in `HKLM\SOFTWARE\WOW6432Node\WinFsp\InstallDir` (`SOFTWARE\WinFsp` on
-ARM64) before the bindings would load it by its bare name, so that a DLL planted beside the
-program is never taken.
+ARM64; aqr-win-common's `winfsp_dir`) before the bindings would load it by its bare name, so
+that a DLL planted beside the program is never taken.
 
 ## Building
 

@@ -700,9 +700,9 @@ pub fn open(job: Option<Arc<RunningJob>>, paths: Vec<PathBuf>) -> Option<Vec<Str
             inst,
             null(),
         );
-        let dpi = crate::dpi::for_window(main) as i32;
+        let dpi = aqr_win_common::dpi::for_window(main) as i32;
         let mut lf: LOGFONTW = std::mem::zeroed();
-        crate::dpi::parameters(
+        aqr_win_common::dpi::parameters(
             SPI_GETICONTITLELOGFONT,
             size_of::<LOGFONTW>() as u32,
             (&mut lf as *mut LOGFONTW).cast(),
@@ -816,10 +816,9 @@ type WndProc = unsafe extern "system" fn(HWND, u32, WPARAM, LPARAM) -> LRESULT;
 /// The outer size of the window, with the pane open or not.
 fn frame(a: &App, open: bool) -> (i32, i32) {
     let w = a.cx.s(MAIN_W + if open { PANE_W } else { 0 });
-    let mut r = RECT { left: 0, top: 0, right: w, bottom: a.cx.s(H) };
     // (the style the window was made with)
-    crate::dpi::adjust(&mut r, WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX, 0, a.cx.dpi as u32);
-    (r.right - r.left, r.bottom - r.top)
+    let style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
+    aqr_win_common::dpi::outer(w, a.cx.s(H), style, 0, a.cx.dpi as u32)
 }
 
 fn center(h: HWND) {

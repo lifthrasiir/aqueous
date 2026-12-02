@@ -26,8 +26,8 @@ recompressors' code; native decoding is an optimization picked by hash.
   `aqr-compress`, `aqr-decompress`, `aqr-native`), other formats (`aqr-unpack`, `aqr-pack`,
   `aqr-foreign`), modules and their runtimes (`aqr-api`, `aqr-ld`, `aqr-modules`, `aqr-wasmrt`,
   `aqr-blob`, `aqr-interp`, `aqr-dll`), self-extracting programs (`aqr-sfx`, `aqr-sfx-shim`),
-  frontends (`aqr-ipc`, `aqr-win`, `aqr-win-shell`, `aqr-win-install`, `aqr-mac`, `aqr-l10n`,
-  `aqr-mount-win`, `aqr-mount-fuse`) and shared parts (`aqr-common`, `aqr-testkit`,
+  frontends (`aqr-ipc`, `aqr-win`, `aqr-win-shell`, `aqr-win-install`, `aqr-win-common`,
+  `aqr-mac`, `aqr-l10n`, `aqr-mount-win`, `aqr-mount-fuse`) and shared parts (`aqr-common`, `aqr-testkit`,
   `aqr-num`, `aqr-walk`, `aqr-version`, `aqr-bincache`, `aqr-mount`). One line each and more in `docs/crates.md`.
 - `codecs/` — the recompressor crates `aqr-*`, each with a `README.md` and a `FORMAT.md`; a crate
   with a `FORMAT.md` belongs here. `aqr-flate` underlies everything that uses DEFLATE.

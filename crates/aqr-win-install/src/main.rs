@@ -120,12 +120,12 @@ fn install(dir: &std::path::Path) -> Result<bool, String> {
 }
 
 /// Has every server of the archives browsed (`aqr-win --serve`) of the session end at once, by
-/// the event they watch (crates/aqr-win/src/serve.rs, `QUIT`): whether there was one.
+/// the event they watch (aqr-win-common's `SERVE_QUIT`): whether there was one.
 #[cfg(windows)]
 fn quit_servers() -> bool {
     use windows_sys::Win32::Foundation::CloseHandle;
     use windows_sys::Win32::System::Threading::{EVENT_MODIFY_STATE, OpenEventW, SetEvent};
-    let name: Vec<u16> = r"Local\Aqueous.Serve.Quit".encode_utf16().chain([0]).collect();
+    let name: Vec<u16> = aqr_win_common::SERVE_QUIT.encode_utf16().chain([0]).collect();
     // SAFETY: a name ended by 0; the event set and its handle closed
     unsafe {
         let h = OpenEventW(EVENT_MODIFY_STATE, 0, name.as_ptr());

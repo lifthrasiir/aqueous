@@ -21,8 +21,6 @@
 
 #[cfg(windows)]
 mod banner;
-#[cfg(windows)]
-mod folder;
 mod run;
 mod shortcut;
 mod ui;

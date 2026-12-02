@@ -60,28 +60,6 @@ fn ask(pipe: &str, q: &Value) -> std::io::Result<Value> {
     serde_json::from_str(&line).map_err(std::io::Error::other)
 }
 
-/// The file system of the volume at `root` (`Q:\`), where it tells one.
-fn file_system(root: &str) -> Option<String> {
-    use windows_sys::Win32::Storage::FileSystem::GetVolumeInformationW;
-    let root = crate::dialog::wide(root);
-    let mut name = [0u16; 64];
-    // SAFETY: a root ending in NUL, and a buffer of its length for the name
-    let ok = unsafe {
-        GetVolumeInformationW(
-            root.as_ptr(),
-            std::ptr::null_mut(),
-            0,
-            std::ptr::null_mut(),
-            std::ptr::null_mut(),
-            std::ptr::null_mut(),
-            name.as_mut_ptr(),
-            name.len() as u32,
-        )
-    };
-    let n = name.iter().position(|&c| c == 0).unwrap_or(0);
-    (ok != 0).then(|| String::from_utf16_lossy(&name[..n]))
-}
-
 /// The drives of aqr-mount's, each with its control's status.
 fn mounts() -> Vec<(char, Value)> {
     // SAFETY: of no arguments
@@ -89,7 +67,7 @@ fn mounts() -> Vec<(char, Value)> {
     (0..26u8)
         .filter(|i| used & (1 << i) != 0)
         .map(|i| (b'A' + i) as char)
-        .filter(|&l| file_system(&format!(r"{l}:\")).as_deref() == Some("aqr"))
+        .filter(|&l| aqr_win_common::file_system(&format!(r"{l}:\")).as_deref() == Some("aqr"))
         .filter_map(|l| ask(&pipe(l), &json!({"status": true})).ok().map(|s| (l, s)))
         .collect()
 }

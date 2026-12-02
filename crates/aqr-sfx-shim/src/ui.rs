@@ -293,8 +293,9 @@ fn dialog(title: &str, text: &str, asking: Asking, banner: Option<&[u8]>) -> Opt
                         let n = sys::GetDlgItemTextW(h, 100, buf.as_mut_ptr(), buf.len() as i32);
                         let path = String::from_utf16_lossy(&buf[..n.max(0) as usize]);
                         if id == 3 {
-                            if let Some(p) = crate::folder::pick(h, &path) {
-                                let p: Vec<u16> = p.encode_utf16().chain([0]).collect();
+                            let start = std::path::Path::new(path.trim());
+                            if let Some(p) = aqr_win_common::folder::pick(h, Some(start), None, None) {
+                                let p = aqr_win_common::wide(p);
                                 sys::SetDlgItemTextW(h, 100, p.as_ptr());
                             }
                             return 1;

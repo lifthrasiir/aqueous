@@ -51,11 +51,9 @@
 #[cfg(windows)]
 mod dialog;
 #[cfg(windows)]
-mod dpi;
 #[cfg(windows)]
 mod drop;
 #[cfg(windows)]
-mod folder;
 #[cfg(windows)]
 mod gather;
 #[cfg(windows)]

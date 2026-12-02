@@ -1,0 +1,6 @@
+[package]
+name = "aqr-win-common"
+version = "0.1.0"
+edition = "2024"
+description = "What the Windows programs share of the system (aqr-win, aqr-win-shell, aqr-win-install, aqr-mount-win, the self-extracting stub): a folder picked, the DPI of a window, WinFsp found, a volume's file system; of no dependency (the stub's size), declaring what it calls of Windows itself"
+publish = false

@@ -13,6 +13,7 @@ path = "src/main.rs"
 aqr-sfx.workspace = true
 aqr-archive.workspace = true
 aqr-l10n.workspace = true
+aqr-win-common.workspace = true
 
 [dev-dependencies]
 aqr-sfx = { workspace = true, features = ["encode"] }

@@ -85,20 +85,7 @@ fn state(c: &IExplorerCommand, path: &str, slow: bool) -> windows::core::Result<
 }
 
 fn winfsp() -> bool {
-    use windows::Win32::System::Registry::{HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ, RegGetValueW};
-    // SAFETY: names ending in NUL
-    unsafe {
-        RegGetValueW(
-            HKEY_LOCAL_MACHINE,
-            windows::core::w!(r"SOFTWARE\WOW6432Node\WinFsp"),
-            windows::core::w!("InstallDir"),
-            RRF_RT_REG_SZ,
-            None,
-            None,
-            None,
-        )
-    }
-    .is_ok()
+    aqr_win_common::winfsp_dir().is_some()
 }
 
 fn archive(d: &Path) -> PathBuf {

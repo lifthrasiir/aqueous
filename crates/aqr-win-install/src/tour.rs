@@ -45,7 +45,7 @@ use windows_sys::Win32::Graphics::Gdi::{
     SetTextColor, TRANSPARENT,
 };
 use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_NORMAL;
-use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
+use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::Accessibility::NotifyWinEvent;
 use windows_sys::Win32::UI::Controls::{
     CloseThemeData, DrawThemeBackground, DrawThemeText, GetThemeInt, GetThemeMargins, GetThemePartSize, HTHEME,
@@ -62,9 +62,9 @@ use windows_sys::Win32::UI::Shell::{
     SHFILEINFOW, SHGFI_SYSICONINDEX, SHGFI_USEFILEATTRIBUTES, SHGetFileInfoW, SHGetImageList,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    AdjustWindowRectEx, BS_DEFPUSHBUTTON, CW_USEDEFAULT, CreateWindowExW, DI_NORMAL, DLGC_WANTARROWS, DLGC_WANTTAB,
-    DefWindowProcW, DestroyIcon, DestroyWindow, DispatchMessageW, DrawIconEx, GetClientRect, GetCursorPos, GetMessageW,
-    HICON, ICON_BIG, ICON_SMALL, IDC_ARROW, IDCANCEL, IDOK, IMAGE_ICON, IsDialogMessageW, LR_DEFAULTCOLOR, LoadCursorW,
+    BS_DEFPUSHBUTTON, CW_USEDEFAULT, CreateWindowExW, DI_NORMAL, DLGC_WANTARROWS, DLGC_WANTTAB, DefWindowProcW,
+    DestroyIcon, DestroyWindow, DispatchMessageW, DrawIconEx, GetClientRect, GetCursorPos, GetMessageW, HICON,
+    ICON_BIG, ICON_SMALL, IDC_ARROW, IDCANCEL, IDOK, IMAGE_ICON, IsDialogMessageW, LR_DEFAULTCOLOR, LoadCursorW,
     LoadImageW, MSG, NONCLIENTMETRICSW, PostQuitMessage, RegisterClassExW, SPI_GETICONTITLELOGFONT,
     SPI_GETNONCLIENTMETRICS, SW_SHOW, SWP_NOACTIVATE, SWP_NOZORDER, SendMessageW, SetWindowPos, SetWindowTextW,
     ShowWindow, SystemParametersInfoW, TranslateMessage, WM_CLOSE, WM_COMMAND, WM_CTLCOLORSTATIC, WM_DESTROY,
@@ -371,7 +371,7 @@ const CANVAS: PCWSTR = w!("Aqueous.InstallerTour.Menus");
 /// WinFsp, lets archives be mounted), `held` where Explorer still runs the earlier shell
 /// extension.
 pub fn show(dir: &Path, held: bool) {
-    let mount = dir.join("aqr-mount.exe").is_file() && winfsp();
+    let mount = dir.join("aqr-mount.exe").is_file() && aqr_win_common::winfsp_dir().is_some();
     let win11 = aqr_l10n::windows_11_on() && std::env::var_os("AQR_TOUR_CLASSIC").is_none();
     let mut idle = l::installed_line().to_string();
     if aqr_l10n::windows_11_on() {
@@ -473,7 +473,7 @@ pub fn show(dir: &Path, held: bool) {
             scenes: scenes(mount),
             idle,
             win11,
-            dpi: dpi_of(main),
+            dpi: aqr_win_common::dpi::for_window(main),
             menu_font: null_mut(),
             bold_font: null_mut(),
             label_font: null_mut(),
@@ -515,62 +515,6 @@ const WM_MOUSELEAVE: u32 = 0x02a3;
 
 type WndProc = unsafe extern "system" fn(HWND, u32, WPARAM, LPARAM) -> LRESULT;
 
-/// Whether WinFsp is installed: its installer's `InstallDir` (aqr-win-shell's `mount::winfsp`).
-fn winfsp() -> bool {
-    use windows_sys::Win32::System::Registry::{HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ, RegGetValueW};
-    [w!(r"SOFTWARE\WOW6432Node\WinFsp"), w!(r"SOFTWARE\WinFsp")].iter().any(|&key| {
-        // SAFETY: names ending in NUL; the size of the value alone asked
-        unsafe {
-            RegGetValueW(HKEY_LOCAL_MACHINE, key, w!("InstallDir"), RRF_RT_REG_SZ, null_mut(), null_mut(), null_mut())
-                == 0
-        }
-    })
-}
-
-/// A function as `GetProcAddress` gives it.
-type Proc = unsafe extern "system" fn() -> isize;
-type GetDpiForWindow = unsafe extern "system" fn(HWND) -> u32;
-type SystemParametersInfoForDpi = unsafe extern "system" fn(u32, u32, *mut c_void, u32, u32) -> i32;
-type AdjustWindowRectExForDpi = unsafe extern "system" fn(*mut RECT, u32, i32, u32, u32) -> i32;
-
-/// A function of user32's, where it has it (Windows 10's, of the DPI).
-fn user32(name: &[u8]) -> Option<Proc> {
-    // SAFETY: user32.dll, loaded with the program; a name ending in NUL
-    unsafe {
-        let user32 = GetModuleHandleW(w!("user32.dll"));
-        if user32.is_null() { None } else { GetProcAddress(user32, name.as_ptr()) }
-    }
-}
-
-/// The DPI of window `h` (the system's before Windows 10 1607).
-fn dpi_of(h: HWND) -> u32 {
-    let dpi = match user32(b"GetDpiForWindow\0") {
-        // SAFETY: the function of that name, of that signature; a window
-        Some(f) => unsafe { std::mem::transmute::<Proc, GetDpiForWindow>(f)(h) },
-        // SAFETY: the screen's DC, released
-        None => unsafe {
-            let dc = GetDC(null_mut());
-            let d = windows_sys::Win32::Graphics::Gdi::GetDeviceCaps(dc, 90); // LOGPIXELSY
-            ReleaseDC(null_mut(), dc);
-            d.max(0) as u32
-        },
-    };
-    dpi.max(96)
-}
-
-/// `SystemParametersInfoW` at `dpi`, where the system has it (else at the system's).
-///
-/// # Safety
-/// As `SystemParametersInfoW`.
-unsafe fn parameters(action: u32, size: u32, param: *mut c_void, dpi: u32) -> bool {
-    unsafe {
-        match user32(b"SystemParametersInfoForDpi\0") {
-            Some(f) => std::mem::transmute::<Proc, SystemParametersInfoForDpi>(f)(action, size, param, 0, dpi) != 0,
-            None => SystemParametersInfoW(action, size, param, 0) != 0,
-        }
-    }
-}
-
 impl App {
     /// `v` pixels at 96 DPI at the window's.
     fn s(&self, v: i32) -> i32 {
@@ -590,9 +534,19 @@ impl App {
         unsafe {
             let mut ncm: NONCLIENTMETRICSW = std::mem::zeroed();
             ncm.cbSize = size_of::<NONCLIENTMETRICSW>() as u32;
-            parameters(SPI_GETNONCLIENTMETRICS, ncm.cbSize, &mut ncm as *mut _ as *mut c_void, self.dpi);
+            aqr_win_common::dpi::parameters(
+                SPI_GETNONCLIENTMETRICS,
+                ncm.cbSize,
+                &mut ncm as *mut _ as *mut c_void,
+                self.dpi,
+            );
             let mut icon_font: LOGFONTW = std::mem::zeroed();
-            parameters(SPI_GETICONTITLELOGFONT, size_of::<LOGFONTW>() as u32, &mut icon_font as *mut _ as _, self.dpi);
+            aqr_win_common::dpi::parameters(
+                SPI_GETICONTITLELOGFONT,
+                size_of::<LOGFONTW>() as u32,
+                &mut icon_font as *mut _ as _,
+                self.dpi,
+            );
             // (Windows 7 and 8 scale by the system's DPI alone, and so do their metrics)
             self.menu_font = CreateFontIndirectW(&ncm.lfMenuFont);
             let mut bold = ncm.lfMenuFont;
@@ -797,22 +751,14 @@ impl App {
                 SWP_NOZORDER | SWP_NOACTIVATE,
             );
             let style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
-            let mut r = RECT { left: 0, top: 0, right: width, bottom: height };
-            match user32(b"AdjustWindowRectExForDpi\0") {
-                Some(f) => {
-                    std::mem::transmute::<Proc, AdjustWindowRectExForDpi>(f)(&mut r, style, 0, 0, self.dpi);
-                }
-                None => {
-                    AdjustWindowRectEx(&mut r, style, 0, 0);
-                }
-            }
+            let (w, h) = aqr_win_common::dpi::outer(width, height, style, 0, self.dpi);
             SetWindowPos(
                 self.main,
                 null_mut(),
                 0,
                 0,
-                r.right - r.left,
-                r.bottom - r.top,
+                w,
+                h,
                 SWP_NOZORDER | SWP_NOACTIVATE | 0x2, // SWP_NOMOVE
             );
             InvalidateRect(self.canvas, null(), 0);

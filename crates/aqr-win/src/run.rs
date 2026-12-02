@@ -24,7 +24,12 @@ pub fn run_into(paths: Vec<PathBuf>) -> ExitCode {
         _ => aqr_l10n::win::extract_to_title_many(paths.len()),
     };
     let start = paths[0].parent();
-    let Some(into) = crate::folder::pick(start, &title, aqr_l10n::win::extract_to_button()) else {
+    let Some(into) = aqr_win_common::folder::pick(
+        std::ptr::null_mut(),
+        start,
+        Some(&title),
+        Some(aqr_l10n::win::extract_to_button()),
+    ) else {
         return ExitCode::SUCCESS;
     };
     drive(Verb::Extract, aqr_ipc::command_into(&aqr_ipc::aqr(), paths, &into))

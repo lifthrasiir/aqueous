@@ -8,6 +8,7 @@ publish = false
 [dependencies]
 aqr-ipc.workspace = true
 aqr-l10n.workspace = true
+aqr-win-common.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]

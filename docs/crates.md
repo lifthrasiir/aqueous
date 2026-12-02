@@ -19,6 +19,11 @@ more there.
   files browsed in Explorer as folders (a shell namespace extension, thin: it asks `aqr-win
   --serve`, a COM local server, which runs `aqr --ipc`; `docs/win-shell-ext-design.md`);
   `cargo aqr-win` keeps it beside aqr-win, `--register` registers it, the installer carries it.
+- `aqr-win-common` — what the Windows programs (the four above, aqr-mount-win, the stub
+  aqr-sfx-shim) share of the system, of no dependency (the stub takes it): COM objects called
+  by their vtables' slots in an apartment of their own (`com`), the folder picker (`folder`),
+  a window's DPI and the metrics at it (`dpi`), WinFsp's directory, a volume's file system and
+  the event that ends aqr-win's servers.
 - `aqr-win-install` — the installer carrying `target/dist/{aqr,aqr-win}.exe` and `aqr-shell.dll`,
   packed by its `build.rs` with aqr-exe's filters and solid LZMA2 (Windows).
 - `aqr-mount` — what the mounting programs share: a read-only tree of nodes (`Tree`: lookup in
@@ -192,7 +197,7 @@ WebAssembly.
   decodes the archive running the modules through the blobs, writes the files out, makes the
   shortcuts (`src/shortcut.rs`) and runs the program the settings tell (`src/run.rs`; its
   questions, messages and license dialog in boxes where it has no console, `src/ui.rs`, under the
-  settings' banner, `src/banner.rs`; the folder picked, `src/folder.rs`).
+  settings' banner, `src/banner.rs`; the folder picked, aqr-win-common's `folder`).
 
 ## Windows builds and the release
 

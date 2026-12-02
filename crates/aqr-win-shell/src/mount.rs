@@ -18,7 +18,7 @@ use windows::Win32::System::Com::IBindCtx;
 use windows::Win32::UI::Shell::{
     IEnumExplorerCommand, IExplorerCommand, IExplorerCommand_Impl, IShellItem2, IShellItemArray, SIGDN_FILESYSPATH,
 };
-use windows::core::{BOOL, GUID, HSTRING, Interface, PWSTR, Ref, implement};
+use windows::core::{BOOL, GUID, Interface, PWSTR, Ref, implement};
 
 use crate::com::{dup, paths, taken};
 
@@ -49,29 +49,7 @@ fn beside(name: &str) -> Option<PathBuf> {
 /// Whether archives may be mounted: aqr-mount.exe beside this library (aqr-win's folder, where
 /// `aqr-mount --install` copies it) and WinFsp installed. A file and a key: no process asked.
 pub fn available() -> bool {
-    beside("aqr-mount.exe").is_some_and(|p| p.is_file()) && winfsp()
-}
-
-/// Whether WinFsp is installed: its installer's `InstallDir` (of the 32-bit key on x64).
-fn winfsp() -> bool {
-    use windows::Win32::System::Registry::{HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ, RegGetValueW};
-    [windows::core::w!(r"SOFTWARE\WOW6432Node\WinFsp"), windows::core::w!(r"SOFTWARE\WinFsp")].iter().any(|&key| {
-        // SAFETY: names ending in NUL; the size of the value alone asked
-        unsafe {
-            RegGetValueW(HKEY_LOCAL_MACHINE, key, windows::core::w!("InstallDir"), RRF_RT_REG_SZ, None, None, None)
-        }
-        .is_ok()
-    })
-}
-
-/// The file system of the volume at `root` (`Q:\`), asked of the volume.
-fn volume_file_system(root: &str) -> Option<String> {
-    use windows::Win32::Storage::FileSystem::GetVolumeInformationW;
-    let mut name = [0u16; 64];
-    // SAFETY: a root ending in NUL, a buffer for the name
-    unsafe { GetVolumeInformationW(&HSTRING::from(root), None, None, None, None, Some(&mut name)) }.ok()?;
-    let n = name.iter().position(|&c| c == 0).unwrap_or(0);
-    Some(String::from_utf16_lossy(&name[..n]))
+    beside("aqr-mount.exe").is_some_and(|p| p.is_file()) && aqr_win_common::winfsp_dir().is_some()
 }
 
 /// Whether the drive item `i` is of aqr-mount's: put off (`E_PENDING`) where only the volume
@@ -87,7 +65,7 @@ fn of_aqr(items: &IShellItemArray, i: u32, slow: bool) -> windows::core::Result<
             return Err(E_PENDING.into());
         }
         let root = taken(item.GetDisplayName(SIGDN_FILESYSPATH)?).unwrap_or_default();
-        Ok(volume_file_system(&root).as_deref() == Some("aqr"))
+        Ok(aqr_win_common::file_system(&root).as_deref() == Some("aqr"))
     }
 }
 

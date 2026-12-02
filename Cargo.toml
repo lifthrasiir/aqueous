@@ -230,6 +230,7 @@ aqr-walk = { path = "crates/aqr-walk" }
 aqr-wasm = { path = "codecs/aqr-wasm", default-features = false }
 aqr-wasmrt = { path = "crates/aqr-wasmrt", default-features = false }
 aqr-wim = { path = "codecs/aqr-wim" }
+aqr-win-common = { path = "crates/aqr-win-common" }
 aqr-wrt = { path = "codecs/aqr-wrt", default-features = false }
 aqr-wwise = { path = "codecs/aqr-wwise" }
 aqr-xml = { path = "codecs/aqr-xml", default-features = false }
