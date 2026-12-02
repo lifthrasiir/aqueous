@@ -562,14 +562,8 @@ impl Inspection<'_> {
 /// block was written with (archives of about the same sizes join).
 #[doc(hidden)]
 pub fn join_segments(archives: &[&[u8]]) -> Vec<u8> {
+    use super::tree::width;
     use super::{block_of, checksum_of, decoded, footer_with};
-    let width = |n: u64| match n {
-        0 => 0,
-        1..0x100 => 1,
-        0x100..0x1_0000 => 2,
-        0x1_0000..0x1_0000_0000 => 4,
-        _ => 8,
-    };
     let mut out = HEADER_MAGIC.to_vec();
     let mut prev_meta = HEADER_MAGIC.len() - 1;
     for c in archives {

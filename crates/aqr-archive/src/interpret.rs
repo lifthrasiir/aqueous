@@ -366,18 +366,7 @@ fn edn_item(d: &[u8], at: &mut usize, depth: usize) -> Decoded<String> {
             22 => "null".into(),
             23 => "undefined".into(),
             0..=24 => format!("simple({v})"),
-            25..28 => {
-                let f = match ai {
-                    25 => tree::half(v as u16),
-                    26 => f32::from_bits(v as u32) as f64,
-                    _ => f64::from_bits(v),
-                };
-                match f {
-                    f if f.is_nan() => "NaN".into(),
-                    f if f.is_infinite() => if f > 0.0 { "Infinity" } else { "-Infinity" }.into(),
-                    f => format!("{f:?}"),
-                }
-            }
+            25..28 => tree::float_text(ai, v),
             _ => return invalid("bad CBOR"),
         },
         _ => return invalid("bad CBOR"),

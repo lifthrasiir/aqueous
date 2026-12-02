@@ -811,7 +811,7 @@ pub fn entry_len(e: &Entry) -> usize {
 }
 
 /// Bytes of `u(n)`.
-fn width(n: u64) -> usize {
+pub(crate) fn width(n: u64) -> usize {
     match n {
         0 => 0,
         1..0x100 => 1,
@@ -2083,26 +2083,28 @@ fn diag_item(d: &[u8], at: &mut usize, cut: Option<usize>, out: &mut String, dep
             21 => out.push_str("true"),
             22 => out.push_str("null"),
             23 => out.push_str("undefined"),
-            0..24 => _ = write!(out, "simple({v})"),
-            24 => _ = write!(out, "simple({v})"),
-            25..28 => {
-                let f = match ai {
-                    25 => half(v as u16),
-                    26 => f32::from_bits(v as u32) as f64,
-                    _ => f64::from_bits(v),
-                };
-                let s = match f {
-                    f if f.is_nan() => "NaN".into(),
-                    f if f.is_infinite() => if f > 0.0 { "Infinity" } else { "-Infinity" }.into(),
-                    f => format!("{f:?}"),
-                };
-                _ = write!(out, "{s}_{}", ai - 24);
-            }
+            0..=24 => _ = write!(out, "simple({v})"),
+            25..28 => _ = write!(out, "{}_{}", float_text(ai, v), ai - 24),
             _ => return invalid(""),
         },
         _ => return invalid(""),
     }
     Ok(())
+}
+
+/// The text of the float of additional information `ai` (25 to 27: half, single or double
+/// precision) and bits `v`: Rust's, but for the names of a NaN and the infinities.
+pub(crate) fn float_text(ai: u8, v: u64) -> String {
+    let f = match ai {
+        25 => half(v as u16),
+        26 => f32::from_bits(v as u32) as f64,
+        _ => f64::from_bits(v),
+    };
+    match f {
+        f if f.is_nan() => "NaN".into(),
+        f if f.is_infinite() => if f > 0.0 { "Infinity" } else { "-Infinity" }.into(),
+        f => format!("{f:?}"),
+    }
 }
 
 /// An IEEE 754 half-precision float's value.
