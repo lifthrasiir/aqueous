@@ -146,7 +146,7 @@ fn find(
             let piece = &d[p..p + n];
             let id = (piece.as_ptr() as usize, piece.len());
             let defer = cx.defers.get() && !(p == 0 && n == d.len() && sealing.is_some());
-            let outer = cx.defer_for.replace(defer.then_some(id));
+            let _for = crate::context::scoped(&cx.defer_for, defer.then_some(id));
             let child = match made.0.remove(&p) {
                 Some(a) => a.take(piece, cx),
                 None if p == 0 && n == d.len() => {
@@ -157,7 +157,7 @@ fn find(
                 }
                 None => recompress_as(format, piece, opt, depth, cx),
             };
-            cx.defer_for.set(outer);
+            drop(_for);
             let child = match (child, cx.closed.take().filter(|c| c.0 == id)) {
                 (Some(f), Some((_, sizes))) => {
                     close.push((p, n, f, sizes));

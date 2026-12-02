@@ -54,9 +54,10 @@ pub(crate) fn made_deferring(d: &[u8], opt: &Options, depth: u32, how: Nest, cx:
 }
 
 fn made_as(d: &[u8], opt: &Options, depth: u32, how: Nest, cx: &Cx, defers: bool) -> Option<Made> {
-    let outer = cx.defers.replace(defers);
-    let m = made_alone(d, opt, depth, how, cx);
-    cx.defers.set(outer);
+    let m = {
+        let _defers = crate::context::scoped(&cx.defers, defers);
+        made_alone(d, opt, depth, how, cx)
+    };
     // (where `d` is part of a file, that part is done)
     aqr_common::progress::done(d);
     m
@@ -66,9 +67,10 @@ fn made_as(d: &[u8], opt: &Options, depth: u32, how: Nest, cx: &Cx, defers: bool
 /// where it loses by little and that may be ([`Cx::defers`], [`Made::close`]).
 fn made_by(format: Format, d: &[u8], opt: &Options, depth: u32, cx: &Cx) -> Option<Made> {
     let id = (d.as_ptr() as usize, d.len());
-    let outer = cx.defer_for.replace(cx.defers.get().then_some(id));
-    let f = recompress_as(format, d, opt, depth, cx);
-    cx.defer_for.set(outer);
+    let f = {
+        let _for = crate::context::scoped(&cx.defer_for, cx.defers.get().then_some(id));
+        recompress_as(format, d, opt, depth, cx)
+    };
     let close = cx.closed.take().filter(|c| c.0 == id).map(|c| c.1);
     f.map(|f| Made { f, gaps: None, close })
 }

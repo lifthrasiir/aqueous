@@ -299,10 +299,8 @@ pub(crate) fn nest(i: u32, outer: Nest) -> Option<Nest> {
 /// recompressor of its format, and of the containers it is, see ([`within`]).
 pub(crate) fn made(i: u32, d: &[u8], opt: &Options, depth: u32, cx: &Cx) -> Option<Made> {
     let h = get(i);
-    let outer = cx.within.replace(Some((d.as_ptr() as usize, i)));
-    let m = made_hinted(&h, d, opt, depth, cx);
-    cx.within.set(outer);
-    m
+    let _within = crate::context::scoped(&cx.within, Some((d.as_ptr() as usize, i)));
+    made_hinted(&h, d, opt, depth, cx)
 }
 
 fn made_hinted(h: &Hint, d: &[u8], opt: &Options, depth: u32, cx: &Cx) -> Option<Made> {
@@ -316,21 +314,20 @@ fn made_hinted(h: &Hint, d: &[u8], opt: &Options, depth: u32, cx: &Cx) -> Option
                 None
             }
         };
-        let outer = cx.lost.replace(false);
+        let _lost = crate::context::scoped(&cx.lost, false);
         if let Some(at) = at.filter(|_| crate::format_on(format, opt)) {
             let m = match at {
                 0 => crate::made_alone(d, opt, depth, Nest::As(format), cx),
                 at => made_from(at, format, d, opt, depth, cx),
             };
             if let Some(m) = m {
-                cx.lost.set(outer);
                 if m.close.is_some() {
                     h.hints.report.lock().unwrap().close.insert((h.path(), format.name()));
                 }
                 return Some(m);
             }
         }
-        let lost = cx.lost.replace(outer);
+        let lost = cx.lost.get();
         let mut r = h.hints.report.lock().unwrap();
         r.turned_down.insert((h.path(), format.name(), lost));
     }
@@ -366,9 +363,10 @@ fn offset(v: &str) -> Option<usize> {
 fn made_from(at: usize, format: Format, d: &[u8], opt: &Options, depth: u32, cx: &Cx) -> Option<Made> {
     let (head, tail) = d.split_at(at);
     let hint = cx.within.get().map(|w| w.1);
-    let outer = cx.within.replace(hint.map(|i| (tail.as_ptr() as usize, i)));
-    let m = crate::made_alone(tail, opt, depth, Nest::As(format), cx);
-    cx.within.set(outer);
+    let m = {
+        let _within = crate::context::scoped(&cx.within, hint.map(|i| (tail.as_ptr() as usize, i)));
+        crate::made_alone(tail, opt, depth, Nest::As(format), cx)
+    };
     let tail = m?.cut(tail);
     let mut f = Formula::default();
     let head = match crate::made_alone(head, opt, depth, Nest::Scan, cx) {

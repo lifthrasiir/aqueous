@@ -103,6 +103,26 @@ pub(crate) struct Cx {
     pub(crate) lost: Cell<bool>,
 }
 
+/// What puts a [`Cell`] back as it was when dropped, a panic included: [`scoped`].
+pub(crate) struct Scoped<'a, T> {
+    cell: &'a Cell<T>,
+    outer: Option<T>,
+}
+
+/// `value` in `cell` until the guard is dropped, then what it held before.
+#[must_use = "the cell is put back when this is dropped"]
+pub(crate) fn scoped<T>(cell: &Cell<T>, value: T) -> Scoped<'_, T> {
+    Scoped { cell, outer: Some(cell.replace(value)) }
+}
+
+impl<T> Drop for Scoped<'_, T> {
+    fn drop(&mut self) {
+        if let Some(outer) = self.outer.take() {
+            self.cell.set(outer);
+        }
+    }
+}
+
 /// A decoding a recompressor asks to be undone ([`undo`]): the application at `coded` of the data,
 /// of its formula's root, whose data is the content stream `stream` (its record `record`
 /// bytes): put back as the bytes of `coded` (a stream of class `kept`) where nothing is made of
