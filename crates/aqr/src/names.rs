@@ -377,14 +377,7 @@ fn windows_wide(name: &[u16]) -> Option<Vec<u16>> {
         *last = b'_' as u16;
     }
     // (devices' names are of ASCII and superscripts, which surrogates do not change)
-    let s = String::from_utf16_lossy(&out);
-    let stem = s.split('.').next().unwrap_or("").trim_end_matches(' ').to_ascii_uppercase();
-    let device = matches!(&stem[..], "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$")
-        || stem.len() == 4
-            && (stem.starts_with("COM") || stem.starts_with("LPT"))
-            && matches!(stem.as_bytes()[3], b'1'..=b'9')
-        || (stem.starts_with("COM") || stem.starts_with("LPT")) && ["¹", "²", "³"].contains(&&stem[3..]);
-    if device {
+    if aqr_sfx::is_device(&String::from_utf16_lossy(&out)) {
         out.insert(0, b'_' as u16);
     }
     (out != name).then_some(out)

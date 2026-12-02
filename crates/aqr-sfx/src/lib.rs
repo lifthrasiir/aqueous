@@ -386,19 +386,36 @@ pub fn sanitized(name: &[u8]) -> String {
         s.pop();
         s.push('_');
     }
-    let stem = s.split('.').next().unwrap_or("").trim_end_matches(' ').to_ascii_uppercase();
-    let numbered = |p: &str| {
-        stem.strip_prefix(p).is_some_and(|n| matches!(n.as_bytes(), [b'1'..=b'9']) || ["¹", "²", "³"].contains(&n))
-    };
-    if matches!(&stem[..], "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$") || numbered("COM") || numbered("LPT") {
+    if is_device(&s) {
         s.insert(0, '_');
     }
     s
 }
 
+/// Whether Windows takes a file of `name` as a device: one of `CON`, `PRN`, `AUX`, `NUL`,
+/// `CONIN$`, `CONOUT$`, `COM1`–`COM9`, `LPT1`–`LPT9` (and `COM¹` … `LPT³`), in any case,
+/// whatever follows its first dot, spaces before that dot left out.
+pub fn is_device(name: &str) -> bool {
+    let stem = name.split('.').next().unwrap_or("").trim_end_matches(' ').to_ascii_uppercase();
+    let numbered = |p: &str| {
+        stem.strip_prefix(p).is_some_and(|n| matches!(n.as_bytes(), [b'1'..=b'9']) || ["¹", "²", "³"].contains(&n))
+    };
+    matches!(&stem[..], "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$") || numbered("COM") || numbered("LPT")
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{extract, sanitized};
+    use super::{extract, is_device, sanitized};
+
+    #[test]
+    fn devices() {
+        for n in ["CON", "nul.txt", "Com1", "lpt9.tar.gz", "COM¹", "lpt³.x", "conin$", "AUX .txt"] {
+            assert!(is_device(n), "{n}");
+        }
+        for n in ["CONX", "COM0", "COM10", "LPT", "xnul", "COM⁴", "a.CON", ""] {
+            assert!(!is_device(n), "{n}");
+        }
+    }
     use aqr_archive::{Entry, EntryNode, Extra, Tree, Value};
 
     /// A tree of a directory `sub` holding a file `x`.

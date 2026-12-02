@@ -327,12 +327,7 @@ fn win32_changes(name: &OsStr) -> bool {
     if n.ends_with(['.', ' ']) && n != "." && n != ".." {
         return true;
     }
-    let stem = n.split('.').next().unwrap_or("").trim_end_matches(' ').to_ascii_uppercase();
-    let numbered = |p: &str| {
-        stem.strip_prefix(p)
-            .is_some_and(|d| matches!(d.chars().collect::<Vec<_>>()[..], ['1'..='9' | '\u{b9}' | '\u{b2}' | '\u{b3}',]))
-    };
-    matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$") || numbered("COM") || numbered("LPT")
+    aqr_sfx::is_device(&n)
 }
 
 /// What `-x` (`--exclude`) leaves out of the inputs, with what is under it: the entries of a
