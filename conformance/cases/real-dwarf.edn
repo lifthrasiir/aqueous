@@ -1,0 +1,119 @@
+# conformance/cases/data/real/dwarf/content.bin as aqr archived it alone on 2026-12-02, -Z no-smaller: the modules it applied
+# run as they were then. Made by tools/real-cases.py; make it again rather than edit it.
+{
+  "title": "Real modules: dwarf-apple@1, dwarf-info@2",
+  "spec": ["#F34", "#M50", "#G3"],
+  "level": 2,
+  "archive": {
+    "header_magic": "HEADER_MAGIC",
+    "blocks": [
+      {
+        "type": 0x62,
+        "data": {
+          "compressed_data": {
+            "compression_params": {"window_descriptor": 0x28},
+            "data": {"decoded": 80003("data/modules/dwarf-info@2.wasm")},
+          },
+        },
+      },
+      {
+        "type": 0x62,
+        "data": {
+          "compressed_data": {
+            "compression_params": {"window_descriptor": 0x20},
+            "data": {"decoded": 80003("data/modules/dwarf-apple@1.wasm")},
+          },
+        },
+      },
+      {
+        "type": 0x72,
+        "data": {
+          "formula_data": {
+            "compression_params": {"window_descriptor": 0x10},
+            "data": {
+              "decoded": {
+                "block_ordinal_deltas": [0, 0, 0],
+                "resource_indices": [],
+                "module_indices": [0, 1],
+                "instructions": [
+                  {"opcode": "Slice", "slice_block": 0, "slice_start": 0, "slice_length": 27941},
+                  {
+                    "opcode": "Literal",
+                    "literal_data": h'011101251a1305031a827c1aef7f1a721710171b1ae17f19111b120673170000022e01111b1206e77f1940187a19031a3a0b3b0b271949133f19e17f1900000305000217031a3a0b3b0b491300000434001c0d031a3a0b3b0b49130000052400031a3e0b0b0b000000',
+                  },
+                  {"opcode": "Slice", "slice_block": 1, "slice_start": 0, "slice_length": 12316},
+                  {"opcode": "Literal", "literal_data": 80003("data/real/dwarf/f2.lit1.bin")},
+                  {"opcode": "Slice", "slice_block": 2, "slice_start": 0, "slice_length": 2111},
+                  {"opcode": "Literal", "literal_data": 80003("data/real/dwarf/f2.lit2.bin")},
+                  {
+                    "opcode": "Apply",
+                    "apply_module": 0,
+                    "apply_resources": [],
+                    "apply_params": h'd2019403029203',
+                    "apply_memory_limit": 1638400,
+                    "apply_task_limits": [],
+                    "apply_num_inputs": 5,
+                    "apply_output_sizes": [5825],
+                  },
+                  {
+                    "opcode": "Literal",
+                    "literal_data": h'011101251a1305031a827c1aef7f1a721710171b1ae17f19111b120673170000022e01111b1206e77f1940187a19031a3a0b3b0b271949133f19e17f1900000305000217031a3a0b3b0b491300000434001c0d031a3a0b3b0b49130000052400031a3e0b0b0b000000',
+                  },
+                  {"opcode": "Slice", "slice_block": 1, "slice_start": 0, "slice_length": 12316},
+                  {"opcode": "Slice", "slice_block": 0, "slice_start": 27941, "slice_length": 889},
+                  {"opcode": "Slice", "slice_block": 1, "slice_start": 0, "slice_length": 12316},
+                  {"opcode": "Literal", "literal_data": 80003("data/real/dwarf/f2.lit4.bin")},
+                  {"opcode": "Literal", "literal_data": 80003("data/real/dwarf/f2.lit5.bin")},
+                  {"opcode": "Literal", "literal_data": 80003("data/real/dwarf/f2.lit6.bin")},
+                  {"opcode": "Concatenate", "concat_count": 0},
+                  {
+                    "opcode": "Apply",
+                    "apply_module": 1,
+                    "apply_resources": [],
+                    "apply_params": h'485341480100000064000000c90000000c000000000000000100000001000600',
+                    "apply_memory_limit": 1835008,
+                    "apply_task_limits": [],
+                    "apply_num_inputs": 5,
+                    "apply_output_sizes": [5256],
+                  },
+                  {"opcode": "Slice", "slice_block": 0, "slice_start": 28830, "slice_length": 115},
+                  {"opcode": "Concatenate", "concat_count": 7},
+                  {"opcode": "Checksum", "checksum_value": h'9785ad902c9da655'},
+                ],
+              },
+            },
+          },
+        },
+      },
+      {
+        "type": 0x46,
+        "data": {
+          "compressed_data": {
+            "compression_params": {"window_descriptor": 0x28},
+            "data": {"decoded": 80003("data/real/dwarf/data0.bin")},
+          },
+        },
+      },
+      {
+        "type": 0x46,
+        "data": {
+          "compressed_data": {
+            "compression_params": {"window_descriptor": 0x20},
+            "data": {"decoded": 80003("data/real/dwarf/data1.bin")},
+          },
+        },
+      },
+      {
+        "type": 0x46,
+        "data": {
+          "compressed_data": {
+            "compression_params": {"window_descriptor": 0x10},
+            "data": {"decoded": 80003("data/real/dwarf/data2.bin")},
+          },
+        },
+      },
+    ],
+    "footer_magic": "FOOTER_MAGIC",
+  },
+  "interpreted": {"root": {"content": 80003("data/real/dwarf/content.bin")}},
+}

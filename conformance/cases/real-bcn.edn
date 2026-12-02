@@ -1,0 +1,58 @@
+# conformance/cases/data/real/bcn/content.dds as aqr archived it alone on 2026-12-02, -Z no-smaller: the modules it applied
+# run as they were then. Made by tools/real-cases.py; make it again rather than edit it.
+{
+  "title": "Real modules: bcn-recons@1",
+  "spec": ["#F34", "#M50", "#G3"],
+  "level": 2,
+  "archive": {
+    "header_magic": "HEADER_MAGIC",
+    "blocks": [
+      {
+        "type": 0x62,
+        "data": {
+          "compressed_data": {
+            "compression_params": {"window_descriptor": 0x30},
+            "data": {"decoded": 80003("data/modules/bcn-recons@1.wasm")},
+          },
+        },
+      },
+      {
+        "type": 0x72,
+        "data": {
+          "formula_data": {
+            "compression_params": {"window_descriptor": 0x0},
+            "data": {
+              "decoded": {
+                "block_ordinal_deltas": [],
+                "resource_indices": [],
+                "module_indices": [0],
+                "instructions": [
+                  {
+                    "opcode": "Literal",
+                    "literal_data": h'444453207c000000071008002000000020000000000200000000000001000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000020000000040000004458543100000000000000000000000000000000000000000010000000000000000000000000000000000000',
+                  },
+                  {"opcode": "Literal", "literal_data": 80003("data/real/bcn/f1.lit1.bin")},
+                  {"opcode": "Concatenate", "concat_count": 0},
+                  {
+                    "opcode": "Apply",
+                    "apply_module": 0,
+                    "apply_resources": [],
+                    "apply_params": h'0120200101',
+                    "apply_memory_limit": 2359296,
+                    "apply_task_limits": [0],
+                    "apply_num_inputs": 2,
+                    "apply_output_sizes": [512],
+                  },
+                  {"opcode": "Concatenate", "concat_count": 2},
+                  {"opcode": "Checksum", "checksum_value": h'27d326310e09a249'},
+                ],
+              },
+            },
+          },
+        },
+      },
+    ],
+    "footer_magic": "FOOTER_MAGIC",
+  },
+  "interpreted": {"root": {"content": 80003("data/real/bcn/content.dds")}},
+}

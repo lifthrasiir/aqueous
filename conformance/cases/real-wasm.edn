@@ -1,0 +1,77 @@
+# conformance/cases/data/real/wasm/content.wasm as aqr archived it alone on 2026-12-02, -Z no-smaller: the modules it applied
+# run as they were then. Made by tools/real-cases.py; make it again rather than edit it.
+{
+  "title": "Real modules: wasm-recons@1",
+  "spec": ["#F34", "#M50", "#G3"],
+  "level": 2,
+  "archive": {
+    "header_magic": "HEADER_MAGIC",
+    "blocks": [
+      {
+        "type": 0x62,
+        "data": {
+          "compressed_data": {
+            "compression_params": {"window_descriptor": 0x28},
+            "data": {"decoded": 80003("data/modules/wasm-recons@1.wasm")},
+          },
+        },
+      },
+      {
+        "type": 0x72,
+        "data": {
+          "formula_data": {
+            "compression_params": {"window_descriptor": 0x0},
+            "data": {
+              "decoded": {
+                "block_ordinal_deltas": [],
+                "resource_indices": [],
+                "module_indices": [0],
+                "instructions": [
+                  {
+                    "opcode": "Literal",
+                    "literal_data": h'0061736d01000000010603040503061907360a0003000000003d003d009401',
+                  },
+                  {
+                    "opcode": "Literal",
+                    "literal_data": h'0160017f017f03000000010011037f01418080c0000b7f00418082c0000b7f00418082c0000b06066d656d6f7279020003666962000002737100010373756d00020a5f5f646174615f656e6403010b5f5f686561705f626173650302',
+                  },
+                  {"opcode": "Literal", "literal_data": 80003("data/real/wasm/f1.lit2.bin")},
+                  {"opcode": "Literal", "literal_data": h'01017f0001067f'},
+                  {"opcode": "Literal", "literal_data": 80003("data/real/wasm/f1.lit4.bin")},
+                  {
+                    "opcode": "Literal",
+                    "literal_data": h'0204010101000100000100000001020200030104040400030001000501020600010000000304000505000601050001000000040000',
+                  },
+                  {"opcode": "Literal", "literal_data": h'000000000001'},
+                  {"opcode": "Concatenate", "concat_count": 0},
+                  {"opcode": "Literal", "literal_data": '@@@@@@'},
+                  {
+                    "opcode": "Literal",
+                    "literal_data": h'80c0800080c0800080c0800080c0800080c0800080c08000',
+                  },
+                  {"opcode": "Concatenate", "concat_count": 0},
+                  {"opcode": "Concatenate", "concat_count": 0},
+                  {"opcode": "Concatenate", "concat_count": 0},
+                  {"opcode": "Concatenate", "concat_count": 0},
+                  {
+                    "opcode": "Apply",
+                    "apply_module": 0,
+                    "apply_resources": [],
+                    "apply_params": h'',
+                    "apply_memory_limit": 1835008,
+                    "apply_task_limits": [],
+                    "apply_num_inputs": 14,
+                    "apply_output_sizes": [663],
+                  },
+                  {"opcode": "Checksum", "checksum_value": h'3c76dc6ae9bc10f7'},
+                ],
+              },
+            },
+          },
+        },
+      },
+    ],
+    "footer_magic": "FOOTER_MAGIC",
+  },
+  "interpreted": {"root": {"content": 80003("data/real/wasm/content.wasm")}},
+}

@@ -1,0 +1,127 @@
+# conformance/cases/data/real/obj/content.obj as aqr archived it alone on 2026-12-02, -Z no-smaller: the modules it applied
+# run as they were then. Made by tools/real-cases.py; make it again rather than edit it.
+{
+  "title": "Real modules: obj-recons@1",
+  "spec": ["#F34", "#M50", "#G3"],
+  "level": 2,
+  "archive": {
+    "header_magic": "HEADER_MAGIC",
+    "blocks": [
+      {
+        "type": 0x62,
+        "data": {
+          "compressed_data": {
+            "compression_params": {"window_descriptor": 0x38},
+            "data": {"decoded": 80003("data/modules/obj-recons@1.wasm")},
+          },
+        },
+      },
+      {
+        "type": 0x72,
+        "data": {
+          "formula_data": {
+            "compression_params": {"window_descriptor": 0x8},
+            "data": {
+              "decoded": {
+                "block_ordinal_deltas": [],
+                "resource_indices": [],
+                "module_indices": [0],
+                "instructions": [
+                  {
+                    "opcode": "Literal",
+                    "literal_data": h'dd3ed202800126020000d602d602d602000404783c28e801f801820200746c0000525454000000000000783c28',
+                  },
+                  {"opcode": "Concatenate", "concat_count": 0},
+                  {"opcode": "Literal", "literal_data": 80003("data/real/obj/f1.lit1.bin")},
+                  {
+                    "opcode": "Literal",
+                    "literal_data": h'100003002401200024012000240120010a0c01020024012000240120010a100203002401200024012000240120010a100403030001200300012003000120010a',
+                  },
+                  {"opcode": "Literal", "literal_data": h'232074696e79206d6573680a6f206d6573680a'},
+                  {"opcode": "Literal", "literal_data": h'00'},
+                  {"opcode": "Concatenate", "concat_count": 0},
+                  {"opcode": "Concatenate", "concat_count": 0},
+                  {"opcode": "Literal", "literal_data": 80003("data/real/obj/f1.lit5.bin")},
+                  {"opcode": "Literal", "literal_data": 80003("data/real/obj/f1.lit6.bin")},
+                  {"opcode": "Literal", "literal_data": 80003("data/real/obj/f1.lit7.bin")},
+                  {"opcode": "Concatenate", "concat_count": 0},
+                  {"opcode": "Literal", "literal_data": h'0401'},
+                  {"opcode": "Literal", "literal_data": h'0401'},
+                  {
+                    "opcode": "Literal",
+                    "literal_data": h'000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000',
+                  },
+                  {
+                    "opcode": "Literal",
+                    "literal_data": h'000000000000000000000000000000000000000000000000000000000000',
+                  },
+                  {"opcode": "Literal", "literal_data": h'0000000000000000000000000000000000000000'},
+                  {
+                    "opcode": "Literal",
+                    "literal_data": h'f151ae72cdb8018f01d648b99b028a0290298005e10fa8068d0bdf02b505c741c8648a13d106d073f0769202cb1084220bf1372eba019410e717b506c40bc101ec34e041a00c2ee5052c8d21d83ece03ea1fef02ea14ee01e740e9033280032af820cc069c31d831a104c732bf27cb02eb10920a',
+                  },
+                  {
+                    "opcode": "Literal",
+                    "literal_data": h'ea0dba199642888d01d52e0ce607ed3cd994028107e40df509b628b509e336a57ff632b128a429140b8305aa05d50ad00fc6a801ba25d76dcd55a6fe019d289f058b0396b101b507807a8cb001e91dec09aa10ed33f707df2acb27cd3ded55c002970fa730c32397449091018a158305e3149a1fc211c9189604d631',
+                  },
+                  {"opcode": "Literal", "literal_data": 80003("data/real/obj/f1.lit15.bin")},
+                  {"opcode": "Concatenate", "concat_count": 0},
+                  {
+                    "opcode": "Literal",
+                    "literal_data": h'cc41a04e8d8f01e28801cf458801e073f321db16a403f0729c2cd80396038e09a801a712019b03c032f40340cb32fc0809298a02e23ae946cd3d',
+                  },
+                  {
+                    "opcode": "Literal",
+                    "literal_data": h'fe3fcd27827be806dd05aa0ad3108d49955ffe06803eee04e72dda1f25f71eb70678df0106807cb219fc01b205ec4c910eef05127b2e',
+                  },
+                  {"opcode": "Concatenate", "concat_count": 0},
+                  {"opcode": "Concatenate", "concat_count": 0},
+                  {
+                    "opcode": "Literal",
+                    "literal_data": h'8718cf8301b22688e401a5a801b867943bc51cdf22a40f9a30e70f992ae3274c80569c1ed61c3a8504',
+                  },
+                  {
+                    "opcode": "Literal",
+                    "literal_data": h'bb08d182019e04c605b2478055ce55ba28f92ee614ae0ba207ed06b40ce40e8c30be34c774daa002bf02',
+                  },
+                  {
+                    "opcode": "Literal",
+                    "literal_data": h'b45681cb01fa8802d793018f2ffe027b8806fc4d008e16ff169819b502af9d01ef01f734bc22c316b524',
+                  },
+                  {"opcode": "Concatenate", "concat_count": 0},
+                  {"opcode": "Concatenate", "concat_count": 0},
+                  {"opcode": "Concatenate", "concat_count": 0},
+                  {"opcode": "Concatenate", "concat_count": 0},
+                  {"opcode": "Concatenate", "concat_count": 0},
+                  {"opcode": "Concatenate", "concat_count": 0},
+                  {
+                    "opcode": "Literal",
+                    "literal_data": h'00000002021114141402160610090907091f090211061c0b0e1405090c1a08131a04001b1f03000000170c0a1a0b0015010c05050111040d07030109',
+                  },
+                  {
+                    "opcode": "Literal",
+                    "literal_data": h'0000000000030303031111110800160c07090d0a0a191201070b0e06150b',
+                  },
+                  {"opcode": "Literal", "literal_data": h'00000000000004010101040a0401100505051712'},
+                  {
+                    "opcode": "Apply",
+                    "apply_module": 0,
+                    "apply_resources": [],
+                    "apply_params": h'',
+                    "apply_memory_limit": 5636096,
+                    "apply_task_limits": [],
+                    "apply_num_inputs": 37,
+                    "apply_output_sizes": [4014],
+                  },
+                  {"opcode": "Checksum", "checksum_value": h'9eef29325bba87b0'},
+                ],
+              },
+            },
+          },
+        },
+      },
+    ],
+    "footer_magic": "FOOTER_MAGIC",
+  },
+  "interpreted": {"root": {"content": 80003("data/real/obj/content.obj")}},
+}

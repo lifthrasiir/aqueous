@@ -1,0 +1,127 @@
+# conformance/cases/data/real/xml/content.xml as aqr archived it alone on 2026-12-02, -Z no-smaller: the modules it applied
+# run as they were then. Made by tools/real-cases.py; make it again rather than edit it.
+{
+  "title": "Real modules: log-recons@1, xml-recons@1",
+  "spec": ["#F34", "#M50", "#G3"],
+  "level": 2,
+  "archive": {
+    "header_magic": "HEADER_MAGIC",
+    "blocks": [
+      {
+        "type": 0x62,
+        "data": {
+          "compressed_data": {
+            "compression_params": {"window_descriptor": 0x20},
+            "data": {"decoded": 80003("data/modules/xml-recons@1.wasm")},
+          },
+        },
+      },
+      {
+        "type": 0x62,
+        "data": {
+          "compressed_data": {
+            "compression_params": {"window_descriptor": 0x38},
+            "data": {"decoded": 80003("data/modules/log-recons@1.wasm")},
+          },
+        },
+      },
+      {
+        "type": 0x72,
+        "data": {
+          "formula_data": {
+            "compression_params": {"window_descriptor": 0x0},
+            "data": {
+              "decoded": {
+                "block_ordinal_deltas": [0, 0, 0, 0, 0],
+                "resource_indices": [],
+                "module_indices": [0, 1],
+                "instructions": [
+                  {"opcode": "Slice", "slice_block": 0, "slice_start": 0, "slice_length": 33112},
+                  {"opcode": "Literal", "literal_data": h'00fa1000c25d00806900e515'},
+                  {"opcode": "Concatenate", "concat_count": 0},
+                  {"opcode": "Slice", "slice_block": 1, "slice_start": 0, "slice_length": 2718},
+                  {"opcode": "Concatenate", "concat_count": 0},
+                  {"opcode": "Slice", "slice_block": 2, "slice_start": 0, "slice_length": 13133},
+                  {"opcode": "Literal", "literal_data": h'0101b30d0301901cd004'},
+                  {"opcode": "Concatenate", "concat_count": 0},
+                  {"opcode": "Slice", "slice_block": 3, "slice_start": 0, "slice_length": 2307},
+                  {"opcode": "Concatenate", "concat_count": 0},
+                  {"opcode": "Slice", "slice_block": 4, "slice_start": 0, "slice_length": 1140},
+                  {"opcode": "Literal", "literal_data": h'000000'},
+                  {
+                    "opcode": "Apply",
+                    "apply_module": 1,
+                    "apply_resources": [],
+                    "apply_params": h'00ae040201',
+                    "apply_memory_limit": 1703936,
+                    "apply_task_limits": [],
+                    "apply_num_inputs": 9,
+                    "apply_output_sizes": [30369],
+                  },
+                  {
+                    "opcode": "Apply",
+                    "apply_module": 0,
+                    "apply_resources": [],
+                    "apply_params": h'040300',
+                    "apply_memory_limit": 1703936,
+                    "apply_task_limits": [],
+                    "apply_num_inputs": 4,
+                    "apply_output_sizes": [68619],
+                  },
+                  {"opcode": "Checksum", "checksum_value": h'5479900af37faad2'},
+                ],
+              },
+            },
+          },
+        },
+      },
+      {
+        "type": 0x46,
+        "data": {
+          "compressed_data": {
+            "compression_params": {"window_descriptor": 0x30},
+            "data": {"decoded": 80003("data/real/xml/data0.bin")},
+          },
+        },
+      },
+      {
+        "type": 0x46,
+        "data": {
+          "compressed_data": {
+            "compression_params": {"window_descriptor": 0x10},
+            "data": {"decoded": 80003("data/real/xml/data1.bin")},
+          },
+        },
+      },
+      {
+        "type": 0x46,
+        "data": {
+          "compressed_data": {
+            "compression_params": {"window_descriptor": 0x20},
+            "data": {"decoded": 80003("data/real/xml/data2.bin")},
+          },
+        },
+      },
+      {
+        "type": 0x46,
+        "data": {
+          "compressed_data": {
+            "compression_params": {"window_descriptor": 0x10},
+            "data": {"decoded": 80003("data/real/xml/data3.bin")},
+          },
+        },
+      },
+      {
+        "type": 0x46,
+        "data": {
+          "compressed_data": {
+            "compression_params": {"window_descriptor": 0x8},
+            "data": {"decoded": 80003("data/real/xml/data4.bin")},
+          },
+        },
+      },
+    ],
+    "footer_magic": "FOOTER_MAGIC",
+  },
+  "interpreted": {"root": {"content": 80003("data/real/xml/content.xml")}},
+}

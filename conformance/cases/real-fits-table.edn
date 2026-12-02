@@ -1,0 +1,73 @@
+# conformance/cases/data/real/fits-table/content.fits as aqr archived it alone on 2026-12-02, -Z no-smaller: the modules it applied
+# run as they were then. Made by tools/real-cases.py; make it again rather than edit it.
+{
+  "title": "Real modules: fits-recons-table@1",
+  "spec": ["#F34", "#M50", "#G3"],
+  "level": 2,
+  "archive": {
+    "header_magic": "HEADER_MAGIC",
+    "blocks": [
+      {
+        "type": 0x62,
+        "data": {
+          "compressed_data": {
+            "compression_params": {"window_descriptor": 0x18},
+            "data": {"decoded": 80003("data/modules/fits-recons-table@1.wasm")},
+          },
+        },
+      },
+      {
+        "type": 0x72,
+        "data": {
+          "formula_data": {
+            "compression_params": {"window_descriptor": 0x0},
+            "data": {
+              "decoded": {
+                "block_ordinal_deltas": [0, 0],
+                "resource_indices": [],
+                "module_indices": [0],
+                "instructions": [
+                  {"opcode": "Slice", "slice_block": 0, "slice_start": 0, "slice_length": 5760},
+                  {"opcode": "Slice", "slice_block": 1, "slice_start": 0, "slice_length": 2400},
+                  {
+                    "opcode": "Apply",
+                    "apply_module": 0,
+                    "apply_resources": [],
+                    "apply_params": h'640484040408880801',
+                    "apply_memory_limit": 1376256,
+                    "apply_task_limits": [],
+                    "apply_num_inputs": 1,
+                    "apply_output_sizes": [2400],
+                  },
+                  {"opcode": "Literal", "literal_data": 80003("data/real/fits-table/f1.lit0.bin")},
+                  {"opcode": "Concatenate", "concat_count": 3},
+                  {"opcode": "Checksum", "checksum_value": h'6c7d3a0322dae94b'},
+                ],
+              },
+            },
+          },
+        },
+      },
+      {
+        "type": 0x46,
+        "data": {
+          "compressed_data": {
+            "compression_params": {"window_descriptor": 0x18},
+            "data": {"decoded": 80003("data/real/fits-table/data0.bin")},
+          },
+        },
+      },
+      {
+        "type": 0x46,
+        "data": {
+          "compressed_data": {
+            "compression_params": {"window_descriptor": 0x10},
+            "data": {"decoded": 80003("data/real/fits-table/data1.bin")},
+          },
+        },
+      },
+    ],
+    "footer_magic": "FOOTER_MAGIC",
+  },
+  "interpreted": {"root": {"content": 80003("data/real/fits-table/content.fits")}},
+}

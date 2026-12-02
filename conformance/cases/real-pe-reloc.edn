@@ -1,0 +1,133 @@
+# conformance/cases/data/real/pe-reloc/content.exe as aqr archived it alone on 2026-12-02, -Z no-smaller: the modules it applied
+# run as they were then. Made by tools/real-cases.py; make it again rather than edit it.
+{
+  "title": "Real modules: exe-recons-pe-reloc@3, exe-recons-x86@6",
+  "spec": ["#F34", "#M50", "#G3"],
+  "level": 2,
+  "archive": {
+    "header_magic": "HEADER_MAGIC",
+    "blocks": [
+      {
+        "type": 0x62,
+        "data": {
+          "compressed_data": {
+            "compression_params": {"window_descriptor": 0x20},
+            "data": {"decoded": 80003("data/modules/exe-recons-pe-reloc@3.wasm")},
+          },
+        },
+      },
+      {
+        "type": 0x62,
+        "data": {
+          "compressed_data": {
+            "compression_params": {"window_descriptor": 0x28},
+            "data": {"decoded": 80003("data/modules/exe-recons-x86@6.wasm")},
+          },
+        },
+      },
+      {
+        "type": 0x66,
+        "data": {
+          "compressed_data": {
+            "compression_params": {"window_descriptor": 0x8},
+            "data": {"decoded": 80003("data/real/pe-reloc/resource2.bin")},
+          },
+        },
+      },
+      {
+        "type": 0x72,
+        "data": {
+          "formula_data": {
+            "compression_params": {"window_descriptor": 0x8},
+            "data": {
+              "decoded": {
+                "block_ordinal_deltas": [0, 0, 0],
+                "resource_indices": [0],
+                "module_indices": [0, 1],
+                "instructions": [
+                  {"opcode": "Slice", "slice_block": 1, "slice_start": 0, "slice_length": 3343},
+                  {"opcode": "Literal", "literal_data": 80003("data/real/pe-reloc/f3.lit0.bin")},
+                  {"opcode": "Concatenate", "concat_count": 0},
+                  {"opcode": "Concatenate", "concat_count": 0},
+                  {"opcode": "Concatenate", "concat_count": 0},
+                  {"opcode": "Concatenate", "concat_count": 0},
+                  {"opcode": "Concatenate", "concat_count": 0},
+                  {"opcode": "Literal", "literal_data": 80003("data/real/pe-reloc/f3.lit1.bin")},
+                  {"opcode": "Literal", "literal_data": h'f1'},
+                  {"opcode": "Concatenate", "concat_count": 0},
+                  {"opcode": "Literal", "literal_data": 80003("data/real/pe-reloc/f3.lit3.bin")},
+                  {"opcode": "Slice", "slice_block": 2, "slice_start": 0, "slice_length": 1216},
+                  {"opcode": "Concatenate", "concat_count": 0},
+                  {"opcode": "Concatenate", "concat_count": 0},
+                  {
+                    "opcode": "Apply",
+                    "apply_module": 1,
+                    "apply_resources": [0],
+                    "apply_params": h'00100040010000000001',
+                    "apply_memory_limit": 1900544,
+                    "apply_task_limits": [],
+                    "apply_num_inputs": 14,
+                    "apply_output_sizes": [5120, 0],
+                  },
+                  {"opcode": "Slice", "slice_block": 0, "slice_start": 0, "slice_length": 1024},
+                  {"opcode": "Swap", "swap_depth": 1},
+                  {"opcode": "Swap", "swap_depth": 2},
+                  {"opcode": "Swap", "swap_depth": 1},
+                  {"opcode": "Swap", "swap_depth": 2},
+                  {"opcode": "Slice", "slice_block": 0, "slice_start": 1024, "slice_length": 2560},
+                  {"opcode": "Literal", "literal_data": 80003("data/real/pe-reloc/f3.lit4.bin")},
+                  {"opcode": "Literal", "literal_data": 80003("data/real/pe-reloc/f3.lit5.bin")},
+                  {"opcode": "Concatenate", "concat_count": 0},
+                  {"opcode": "Concatenate", "concat_count": 0},
+                  {"opcode": "Concatenate", "concat_count": 0},
+                  {
+                    "opcode": "Apply",
+                    "apply_module": 0,
+                    "apply_resources": [],
+                    "apply_params": h'0200',
+                    "apply_memory_limit": 1441792,
+                    "apply_task_limits": [],
+                    "apply_num_inputs": 5,
+                    "apply_output_sizes": [388],
+                  },
+                  {"opcode": "Slice", "slice_block": 0, "slice_start": 3584, "slice_length": 124},
+                  {"opcode": "Concatenate", "concat_count": 6},
+                  {"opcode": "Checksum", "checksum_value": h'7b04efb24f42654f'},
+                ],
+              },
+            },
+          },
+        },
+      },
+      {
+        "type": 0x46,
+        "data": {
+          "compressed_data": {
+            "compression_params": {"window_descriptor": 0x10},
+            "data": {"decoded": 80003("data/real/pe-reloc/data0.bin")},
+          },
+        },
+      },
+      {
+        "type": 0x46,
+        "data": {
+          "compressed_data": {
+            "compression_params": {"window_descriptor": 0x10},
+            "data": {"decoded": 80003("data/real/pe-reloc/data1.bin")},
+          },
+        },
+      },
+      {
+        "type": 0x46,
+        "data": {
+          "compressed_data": {
+            "compression_params": {"window_descriptor": 0x8},
+            "data": {"decoded": 80003("data/real/pe-reloc/data2.bin")},
+          },
+        },
+      },
+    ],
+    "footer_magic": "FOOTER_MAGIC",
+  },
+  "interpreted": {"root": {"content": 80003("data/real/pe-reloc/content.exe")}},
+}

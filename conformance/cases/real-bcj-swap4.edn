@@ -1,0 +1,94 @@
+# conformance/cases/data/real/bcj-swap4/content.7z as aqr archived it alone on 2026-12-02, -Z no-smaller: the modules it applied
+# run as they were then. Made by tools/real-cases.py; make it again rather than edit it.
+{
+  "title": "Real modules: bcj-swap4@1, lzma-recons@4",
+  "spec": ["#F34", "#M50", "#G3"],
+  "level": 2,
+  "archive": {
+    "header_magic": "HEADER_MAGIC",
+    "blocks": [
+      {
+        "type": 0x62,
+        "data": {
+          "compressed_data": {
+            "compression_params": {"window_descriptor": 0x30},
+            "data": {"decoded": 80003("data/modules/lzma-recons@4.wasm")},
+          },
+        },
+      },
+      {
+        "type": 0x62,
+        "data": {
+          "compressed_data": {
+            "compression_params": {"window_descriptor": 0x8},
+            "data": {"decoded": 80003("data/modules/bcj-swap4@1.wasm")},
+          },
+        },
+      },
+      {
+        "type": 0x72,
+        "data": {
+          "formula_data": {
+            "compression_params": {"window_descriptor": 0x0},
+            "data": {
+              "decoded": {
+                "block_ordinal_deltas": [0],
+                "resource_indices": [],
+                "module_indices": [0, 1],
+                "instructions": [
+                  {
+                    "opcode": "Literal",
+                    "literal_data": h'377abcaf271c0004bd053df8e10a0000000000006a00000000000000506cecdb',
+                  },
+                  {"opcode": "Slice", "slice_block": 0, "slice_start": 0, "slice_length": 4096},
+                  {
+                    "opcode": "Apply",
+                    "apply_module": 1,
+                    "apply_resources": [],
+                    "apply_params": h'',
+                    "apply_memory_limit": 1245184,
+                    "apply_task_limits": [],
+                    "apply_num_inputs": 1,
+                    "apply_output_sizes": [4096],
+                  },
+                  {
+                    "opcode": "Literal",
+                    "literal_data": h'5d001000000000a526c6334bbe951dfb5f0ff5c09e7ade4d067e33',
+                  },
+                  {"opcode": "Concatenate", "concat_count": 0},
+                  {
+                    "opcode": "Apply",
+                    "apply_module": 0,
+                    "apply_resources": [],
+                    "apply_params": h'',
+                    "apply_memory_limit": 14614528,
+                    "apply_task_limits": [],
+                    "apply_num_inputs": 3,
+                    "apply_output_sizes": [2785],
+                  },
+                  {
+                    "opcode": "Literal",
+                    "literal_data": h'0104060001098ae100070b01000223030101055d001000000302030401000c9000900000080a01ad59a8c300000501190c000000000000000000000000110f00730077002e00620069006e000000190400000000140a010017246a381d82dd01150601002080a4810000',
+                  },
+                  {"opcode": "Concatenate", "concat_count": 3},
+                  {"opcode": "Checksum", "checksum_value": h'c3c9165a3bbfe8bd'},
+                ],
+              },
+            },
+          },
+        },
+      },
+      {
+        "type": 0x46,
+        "data": {
+          "compressed_data": {
+            "compression_params": {"window_descriptor": 0x10},
+            "data": {"decoded": 80003("data/real/bcj-swap4/data0.bin")},
+          },
+        },
+      },
+    ],
+    "footer_magic": "FOOTER_MAGIC",
+  },
+  "interpreted": {"root": {"content": 80003("data/real/bcj-swap4/content.7z")}},
+}

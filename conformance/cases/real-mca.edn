@@ -1,0 +1,65 @@
+# conformance/cases/data/real/mca/content.mca as aqr archived it alone on 2026-12-02, -Z no-smaller: the modules it applied
+# run as they were then. Made by tools/real-cases.py; make it again rather than edit it.
+{
+  "title": "Real modules: mca-recons@2",
+  "spec": ["#F34", "#M50", "#G3"],
+  "level": 2,
+  "archive": {
+    "header_magic": "HEADER_MAGIC",
+    "blocks": [
+      {
+        "type": 0x62,
+        "data": {
+          "compressed_data": {
+            "compression_params": {"window_descriptor": 0x30},
+            "data": {"decoded": 80003("data/modules/mca-recons@2.wasm")},
+          },
+        },
+      },
+      {
+        "type": 0x72,
+        "data": {
+          "formula_data": {
+            "compression_params": {"window_descriptor": 0x8},
+            "data": {
+              "decoded": {
+                "block_ordinal_deltas": [0],
+                "resource_indices": [],
+                "module_indices": [0],
+                "instructions": [
+                  {"opcode": "Slice", "slice_block": 0, "slice_start": 0, "slice_length": 8192},
+                  {"opcode": "Literal", "literal_data": h'b1e70cc401b1e70c6600'},
+                  {"opcode": "Literal", "literal_data": 80003("data/real/mca/f1.lit1.bin")},
+                  {"opcode": "Concatenate", "concat_count": 0},
+                  {"opcode": "Literal", "literal_data": 80003("data/real/mca/f1.lit2.bin")},
+                  {
+                    "opcode": "Apply",
+                    "apply_module": 0,
+                    "apply_resources": [],
+                    "apply_params": h'06000f08',
+                    "apply_memory_limit": 4915200,
+                    "apply_task_limits": [],
+                    "apply_num_inputs": 5,
+                    "apply_output_sizes": [16384],
+                  },
+                  {"opcode": "Checksum", "checksum_value": h'63d34cbc917b1b24'},
+                ],
+              },
+            },
+          },
+        },
+      },
+      {
+        "type": 0x46,
+        "data": {
+          "compressed_data": {
+            "compression_params": {"window_descriptor": 0x18},
+            "data": {"decoded": 80003("data/real/mca/data0.bin")},
+          },
+        },
+      },
+    ],
+    "footer_magic": "FOOTER_MAGIC",
+  },
+  "interpreted": {"root": {"content": 80003("data/real/mca/content.mca")}},
+}

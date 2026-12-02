@@ -1,0 +1,100 @@
+# conformance/cases/data/real/cil/content.dll as aqr archived it alone on 2026-12-02, -Z no-smaller: the modules it applied
+# run as they were then. Made by tools/real-cases.py; make it again rather than edit it.
+{
+  "title": "Real modules: exe-recons-cil@1",
+  "spec": ["#F34", "#M50", "#G3"],
+  "level": 2,
+  "archive": {
+    "header_magic": "HEADER_MAGIC",
+    "blocks": [
+      {
+        "type": 0x62,
+        "data": {
+          "compressed_data": {
+            "compression_params": {"window_descriptor": 0x28},
+            "data": {"decoded": 80003("data/modules/exe-recons-cil@1.wasm")},
+          },
+        },
+      },
+      {
+        "type": 0x72,
+        "data": {
+          "formula_data": {
+            "compression_params": {"window_descriptor": 0x10},
+            "data": {
+              "decoded": {
+                "block_ordinal_deltas": [],
+                "resource_indices": [],
+                "module_indices": [0],
+                "instructions": [
+                  {"opcode": "Literal", "literal_data": 80003("data/real/cil/f1.lit0.bin")},
+                  {"opcode": "Literal", "literal_data": 80003("data/real/cil/f1.lit1.bin")},
+                  {"opcode": "Literal", "literal_data": 80003("data/real/cil/f1.lit2.bin")},
+                  {"opcode": "Literal", "literal_data": 80003("data/real/cil/f1.lit3.bin")},
+                  {
+                    "opcode": "Literal",
+                    "literal_data": h'0036480065006c006c006f002000660072006f006d00200061002000740069006e007900200061007300730065006d0062006c0079000000',
+                  },
+                  {
+                    "opcode": "Literal",
+                    "literal_data": h'0008b77a5c561934e089040001010e0320000102060803000001050002080808',
+                  },
+                  {"opcode": "Literal", "literal_data": h'0102030405060708090a0b0c0d0e0f10'},
+                  {"opcode": "Literal", "literal_data": 80003("data/real/cil/f1.lit7.bin")},
+                  {
+                    "opcode": "Literal",
+                    "literal_data": h'00000000000101010101010101010001010100010101000101000000000000000000000000000000000000',
+                  },
+                  {"opcode": "Concatenate", "concat_count": 0},
+                  {
+                    "opcode": "Literal",
+                    "literal_data": h'4800020101030201010102010302010101020202010102010202030102010102010202010201020202',
+                  },
+                  {
+                    "opcode": "Literal",
+                    "literal_data": h'2e667a7a133008002100000000000000867a7a7a867a133008002100000000000000867a7a7a8686133008001e000000000000007a7a867a86861330080021000000000000007a867a7a867a133008001e00000000000000867a867a8686133008001e0000000000000086',
+                  },
+                  {"opcode": "Concatenate", "concat_count": 0},
+                  {"opcode": "Literal", "literal_data": 80003("data/real/cil/f1.lit11.bin")},
+                  {"opcode": "Literal", "literal_data": h'581c111e384d1a300a375a5e51501953282305'},
+                  {"opcode": "Concatenate", "concat_count": 0},
+                  {"opcode": "Literal", "literal_data": 80003("data/real/cil/f1.lit13.bin")},
+                  {"opcode": "Concatenate", "concat_count": 0},
+                  {"opcode": "Concatenate", "concat_count": 0},
+                  {"opcode": "Concatenate", "concat_count": 0},
+                  {
+                    "opcode": "Literal",
+                    "literal_data": h'700a0404040406040406040406040406040406040406040406040406040406040406040406040406040406040406040406040406040406040406040406040406040406040406040406040406040406040406040406040406040406040406040406040406040406040406040406040406040406040406040406',
+                  },
+                  {
+                    "opcode": "Literal",
+                    "literal_data": h'0000000101010001010101010001010201010101010001010001010001010201010301010001010001010701010601010201010001010001010001010901010001010501010001010201010301010001010001010001010001010701010101010001010f01010901010d01011001010f010100010100010113',
+                  },
+                  {"opcode": "Literal", "literal_data": h'02'},
+                  {"opcode": "Literal", "literal_data": h'02040406020206030c030a07172e190d2609240b'},
+                  {"opcode": "Literal", "literal_data": h'02'},
+                  {"opcode": "Concatenate", "concat_count": 0},
+                  {"opcode": "Concatenate", "concat_count": 0},
+                  {
+                    "opcode": "Apply",
+                    "apply_module": 0,
+                    "apply_resources": [],
+                    "apply_params": h'00200000e0050000',
+                    "apply_memory_limit": 2490368,
+                    "apply_task_limits": [],
+                    "apply_num_inputs": 26,
+                    "apply_output_sizes": [3072],
+                  },
+                  {"opcode": "Concatenate", "concat_count": 2},
+                  {"opcode": "Checksum", "checksum_value": h'dfaab3711eeed26a'},
+                ],
+              },
+            },
+          },
+        },
+      },
+    ],
+    "footer_magic": "FOOTER_MAGIC",
+  },
+  "interpreted": {"root": {"content": 80003("data/real/cil/content.dll")}},
+}

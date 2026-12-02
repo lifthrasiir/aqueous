@@ -1,0 +1,65 @@
+# conformance/cases/data/real/png/content.png as aqr archived it alone on 2026-12-02, -Z no-smaller: the modules it applied
+# run as they were then. Made by tools/real-cases.py; make it again rather than edit it.
+{
+  "title": "Real modules: png-recons@5",
+  "spec": ["#F34", "#M50", "#G3"],
+  "level": 2,
+  "archive": {
+    "header_magic": "HEADER_MAGIC",
+    "blocks": [
+      {
+        "type": 0x62,
+        "data": {
+          "compressed_data": {
+            "compression_params": {"window_descriptor": 0x40},
+            "data": {"decoded": 80003("data/modules/png-recons@5.wasm")},
+          },
+        },
+      },
+      {
+        "type": 0x72,
+        "data": {
+          "formula_data": {
+            "compression_params": {"window_descriptor": 0x0},
+            "data": {
+              "decoded": {
+                "block_ordinal_deltas": [],
+                "resource_indices": [],
+                "module_indices": [0],
+                "instructions": [
+                  {
+                    "opcode": "Literal",
+                    "literal_data": h'03494844520d000000004000000040080200000049444154ac030149454e44000000',
+                  },
+                  {"opcode": "Literal", "literal_data": h'9001'},
+                  {"opcode": "Literal", "literal_data": 80003("data/real/png/f1.lit2.bin")},
+                  {
+                    "opcode": "Literal",
+                    "literal_data": h'0000558d0300b5320c00e201aa08d5ad555519e75eb355555555f0645555555555555555494179465555555555555555555155516d9700500050',
+                  },
+                  {
+                    "opcode": "Literal",
+                    "literal_data": h'b907f5a01ed4837a500fea413da807f5a01ed4837a500fea413da807f5a01ed4837a500fea413da807f5a01ed4837a500fea413da807f5a01ed4837a500fea413da807f5a01ed4837a500fea413da807f5a01ed4837a500fea413da807f5a01ed4837a500fea41',
+                  },
+                  {
+                    "opcode": "Apply",
+                    "apply_module": 0,
+                    "apply_resources": [],
+                    "apply_params": h'',
+                    "apply_memory_limit": 2293760,
+                    "apply_task_limits": [0],
+                    "apply_num_inputs": 5,
+                    "apply_output_sizes": [485],
+                  },
+                  {"opcode": "Checksum", "checksum_value": h'118e1482cdc44388'},
+                ],
+              },
+            },
+          },
+        },
+      },
+    ],
+    "footer_magic": "FOOTER_MAGIC",
+  },
+  "interpreted": {"root": {"content": 80003("data/real/png/content.png")}},
+}

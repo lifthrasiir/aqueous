@@ -1,0 +1,56 @@
+# conformance/cases/data/real/astc/content.astc as aqr archived it alone on 2026-12-02, -Z no-smaller: the modules it applied
+# run as they were then. Made by tools/real-cases.py; make it again rather than edit it.
+{
+  "title": "Real modules: astc-recons@1",
+  "spec": ["#F34", "#M50", "#G3"],
+  "level": 2,
+  "archive": {
+    "header_magic": "HEADER_MAGIC",
+    "blocks": [
+      {
+        "type": 0x62,
+        "data": {
+          "compressed_data": {
+            "compression_params": {"window_descriptor": 0x38},
+            "data": {"decoded": 80003("data/modules/astc-recons@1.wasm")},
+          },
+        },
+      },
+      {
+        "type": 0x72,
+        "data": {
+          "formula_data": {
+            "compression_params": {"window_descriptor": 0x0},
+            "data": {
+              "decoded": {
+                "block_ordinal_deltas": [0],
+                "resource_indices": [],
+                "module_indices": [0],
+                "instructions": [
+                  {"opcode": "Literal", "literal_data": h'13aba15c040401200000200000010000'},
+                  {"opcode": "Slice", "slice_block": 0, "slice_start": 0, "slice_length": 1038},
+                  {"opcode": "Concatenate", "concat_count": 0},
+                  {
+                    "opcode": "Apply",
+                    "apply_module": 0,
+                    "apply_resources": [],
+                    "apply_params": h'30040420200101',
+                    "apply_memory_limit": 2031616,
+                    "apply_task_limits": [0],
+                    "apply_num_inputs": 2,
+                    "apply_output_sizes": [1024],
+                  },
+                  {"opcode": "Concatenate", "concat_count": 2},
+                  {"opcode": "Checksum", "checksum_value": h'70c808207b0d06fc'},
+                ],
+              },
+            },
+          },
+        },
+      },
+      {"type": 0x42, "data": {"uncompressed_data": {"data": 80003("data/real/astc/data0.bin")}}},
+    ],
+    "footer_magic": "FOOTER_MAGIC",
+  },
+  "interpreted": {"root": {"content": 80003("data/real/astc/content.astc")}},
+}

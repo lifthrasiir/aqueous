@@ -1,0 +1,229 @@
+# conformance/cases/data/real/arm64-remap/content.tar as aqr archived it alone on 2026-12-02, -Z no-smaller -b 16K: the modules it applied
+# run as they were then. Made by tools/real-cases.py; make it again rather than edit it.
+{
+  "title": "Real modules: bundle-recons@2, exe-recons-arm64-delta@1, exe-recons-arm64-remap@1, exe-recons-arm64@2, exe-recons-macho-codesign@2",
+  "spec": ["#F34", "#M50", "#G3"],
+  "level": 2,
+  "archive": {
+    "header_magic": "HEADER_MAGIC",
+    "blocks": [
+      {
+        "type": 0x62,
+        "data": {
+          "compressed_data": {
+            "compression_params": {"window_descriptor": 0x20},
+            "data": {"decoded": 80003("data/modules/bundle-recons@2.wasm")},
+          },
+        },
+      },
+      {
+        "type": 0x62,
+        "data": {
+          "compressed_data": {
+            "compression_params": {"window_descriptor": 0x30},
+            "data": {"decoded": 80003("data/modules/exe-recons-macho-codesign@2.wasm")},
+          },
+        },
+      },
+      {
+        "type": 0x62,
+        "data": {
+          "compressed_data": {
+            "compression_params": {"window_descriptor": 0x20},
+            "data": {"decoded": 80003("data/modules/exe-recons-arm64-remap@1.wasm")},
+          },
+        },
+      },
+      {
+        "type": 0x62,
+        "data": {
+          "compressed_data": {
+            "compression_params": {"window_descriptor": 0x18},
+            "data": {"decoded": 80003("data/modules/exe-recons-arm64-delta@1.wasm")},
+          },
+        },
+      },
+      {
+        "type": 0x62,
+        "data": {
+          "compressed_data": {
+            "compression_params": {"window_descriptor": 0x20},
+            "data": {"decoded": 80003("data/modules/exe-recons-arm64@2.wasm")},
+          },
+        },
+      },
+      {
+        "type": 0x72,
+        "data": {
+          "formula_data": {
+            "compression_params": {"window_descriptor": 0x0},
+            "data": {
+              "decoded": {
+                "block_ordinal_deltas": [0, 0, 0, 0, 0, 0, 0, 0, 0],
+                "resource_indices": [],
+                "module_indices": [0, 1, 2, 3, 4],
+                "instructions": [
+                  {"opcode": "Slice", "slice_block": 2, "slice_start": 0, "slice_length": 960},
+                  {"opcode": "Slice", "slice_block": 1, "slice_start": 0, "slice_length": 27460},
+                  {"opcode": "Slice", "slice_block": 3, "slice_start": 0, "slice_length": 6},
+                  {"opcode": "Concatenate", "concat_count": 0},
+                  {"opcode": "Concatenate", "concat_count": 0},
+                  {"opcode": "Concatenate", "concat_count": 0},
+                  {
+                    "opcode": "Apply",
+                    "apply_module": 3,
+                    "apply_resources": [],
+                    "apply_params": h'',
+                    "apply_memory_limit": 1900544,
+                    "apply_task_limits": [],
+                    "apply_num_inputs": 5,
+                    "apply_output_sizes": [27316],
+                  },
+                  {"opcode": "Concatenate", "concat_count": 0},
+                  {"opcode": "Concatenate", "concat_count": 0},
+                  {"opcode": "Concatenate", "concat_count": 0},
+                  {"opcode": "Concatenate", "concat_count": 0},
+                  {"opcode": "Concatenate", "concat_count": 0},
+                  {"opcode": "Concatenate", "concat_count": 0},
+                  {"opcode": "Concatenate", "concat_count": 0},
+                  {"opcode": "Concatenate", "concat_count": 0},
+                  {"opcode": "Concatenate", "concat_count": 0},
+                  {"opcode": "Concatenate", "concat_count": 0},
+                  {"opcode": "Slice", "slice_block": 4, "slice_start": 0, "slice_length": 22},
+                  {"opcode": "Slice", "slice_block": 5, "slice_start": 0, "slice_length": 13},
+                  {"opcode": "Slice", "slice_block": 6, "slice_start": 0, "slice_length": 29},
+                  {"opcode": "Slice", "slice_block": 7, "slice_start": 0, "slice_length": 1},
+                  {
+                    "opcode": "Apply",
+                    "apply_module": 2,
+                    "apply_resources": [],
+                    "apply_params": h'c003000001000000',
+                    "apply_memory_limit": 1638400,
+                    "apply_task_limits": [],
+                    "apply_num_inputs": 15,
+                    "apply_output_sizes": [27316],
+                  },
+                  {"opcode": "Slice", "slice_block": 2, "slice_start": 960, "slice_length": 8156},
+                  {"opcode": "Concatenate", "concat_count": 3},
+                  {"opcode": "Slice", "slice_block": 8, "slice_start": 0, "slice_length": 368},
+                  {
+                    "opcode": "Apply",
+                    "apply_module": 1,
+                    "apply_resources": [],
+                    "apply_params": h'0100d09c02f00201',
+                    "apply_memory_limit": 1507328,
+                    "apply_task_limits": [],
+                    "apply_num_inputs": 2,
+                    "apply_output_sizes": [36800],
+                  },
+                  {"opcode": "Slice", "slice_block": 2, "slice_start": 9116, "slice_length": 960},
+                  {"opcode": "Slice", "slice_block": 1, "slice_start": 0, "slice_length": 27460},
+                  {"opcode": "Concatenate", "concat_count": 0},
+                  {"opcode": "Concatenate", "concat_count": 0},
+                  {"opcode": "Concatenate", "concat_count": 0},
+                  {"opcode": "Concatenate", "concat_count": 0},
+                  {"opcode": "Concatenate", "concat_count": 0},
+                  {"opcode": "Concatenate", "concat_count": 0},
+                  {"opcode": "Concatenate", "concat_count": 0},
+                  {"opcode": "Concatenate", "concat_count": 0},
+                  {"opcode": "Concatenate", "concat_count": 0},
+                  {"opcode": "Concatenate", "concat_count": 0},
+                  {
+                    "opcode": "Apply",
+                    "apply_module": 4,
+                    "apply_resources": [],
+                    "apply_params": h'c003000001000000',
+                    "apply_memory_limit": 1507328,
+                    "apply_task_limits": [],
+                    "apply_num_inputs": 11,
+                    "apply_output_sizes": [27460],
+                  },
+                  {"opcode": "Slice", "slice_block": 2, "slice_start": 10076, "slice_length": 8172},
+                  {"opcode": "Concatenate", "concat_count": 3},
+                  {"opcode": "Slice", "slice_block": 8, "slice_start": 368, "slice_length": 368},
+                  {
+                    "opcode": "Apply",
+                    "apply_module": 1,
+                    "apply_resources": [],
+                    "apply_params": h'0100f09d02f00201',
+                    "apply_memory_limit": 1507328,
+                    "apply_task_limits": [],
+                    "apply_num_inputs": 2,
+                    "apply_output_sizes": [36960],
+                  },
+                  {"opcode": "Concatenate", "concat_count": 2},
+                  {"opcode": "Slice", "slice_block": 0, "slice_start": 0, "slice_length": 1037},
+                  {
+                    "opcode": "Apply",
+                    "apply_module": 0,
+                    "apply_resources": [],
+                    "apply_params": h'',
+                    "apply_memory_limit": 1572864,
+                    "apply_task_limits": [],
+                    "apply_num_inputs": 2,
+                    "apply_output_sizes": [76288],
+                  },
+                  {"opcode": "Checksum", "checksum_value": h'ab575a52d94114e0'},
+                ],
+              },
+            },
+          },
+        },
+      },
+      {
+        "type": 0x46,
+        "data": {
+          "compressed_data": {
+            "compression_params": {"window_descriptor": 0x8},
+            "data": {"decoded": 80003("data/real/arm64-remap/data0.bin")},
+          },
+        },
+      },
+      {
+        "type": 0x46,
+        "data": {
+          "compressed_data": {
+            "compression_params": {"window_descriptor": 0x28},
+            "data": {"decoded": 80003("data/real/arm64-remap/data1.bin")},
+          },
+        },
+      },
+      {
+        "type": 0x46,
+        "data": {
+          "compressed_data": {
+            "compression_params": {"window_descriptor": 0x28},
+            "data": {"decoded": 80003("data/real/arm64-remap/data2.bin")},
+          },
+        },
+      },
+      {"type": 0x42, "data": {"uncompressed_data": {"data": h'00a002ad3500'}}},
+      {
+        "type": 0x42,
+        "data": {"uncompressed_data": {"data": h'fffffffffffffffffffffffffffffffffffffffffffe'}},
+      },
+      {"type": 0x42, "data": {"uncompressed_data": {"data": h'fffffffffffffffffffffffff8'}}},
+      {
+        "type": 0x46,
+        "data": {
+          "compressed_data": {
+            "compression_params": {"window_descriptor": 0x0},
+            "data": {"decoded": h'4700000000000000000000000000000000000000000000000000000000'},
+          },
+        },
+      },
+      {"type": 0x42, "data": {"uncompressed_data": {"data": h'00'}}},
+      {
+        "type": 0x46,
+        "data": {
+          "compressed_data": {
+            "compression_params": {"window_descriptor": 0x0},
+            "data": {"decoded": 80003("data/real/arm64-remap/data8.bin")},
+          },
+        },
+      },
+    ],
+    "footer_magic": "FOOTER_MAGIC",
+  },
+  "interpreted": {"root": {"content": 80003("data/real/arm64-remap/content.tar")}},
+}

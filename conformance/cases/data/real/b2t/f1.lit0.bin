@@ -1,0 +1,16 @@
+From: a@example.invalid
+To: b@example.invalid
+Subject: attachment
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="XX"
+
+--XX
+Content-Type: text/plain
+
+See the attachment.
+--XX
+Content-Type: application/octet-stream
+Content-Transfer-Encoding: base64
+
+
+--XX--

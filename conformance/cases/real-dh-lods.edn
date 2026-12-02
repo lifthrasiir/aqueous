@@ -1,0 +1,102 @@
+# conformance/cases/data/real/dh-lods/content.sqlite as aqr archived it alone on 2026-12-02, -Z no-smaller: the modules it applied
+# run as they were then. Made by tools/real-cases.py; make it again rather than edit it.
+{
+  "title": "Real modules: dh-lods@1, zstd-frames@1",
+  "spec": ["#F34", "#M50", "#G3"],
+  "level": 2,
+  "archive": {
+    "header_magic": "HEADER_MAGIC",
+    "blocks": [
+      {
+        "type": 0x62,
+        "data": {
+          "compressed_data": {
+            "compression_params": {"window_descriptor": 0x30},
+            "data": {"decoded": 80003("data/modules/zstd-frames@1.wasm")},
+          },
+        },
+      },
+      {
+        "type": 0x62,
+        "data": {
+          "compressed_data": {
+            "compression_params": {"window_descriptor": 0x30},
+            "data": {"decoded": 80003("data/modules/dh-lods@1.wasm")},
+          },
+        },
+      },
+      {
+        "type": 0x72,
+        "data": {
+          "formula_data": {
+            "compression_params": {"window_descriptor": 0x0},
+            "data": {
+              "decoded": {
+                "block_ordinal_deltas": [0, 0],
+                "resource_indices": [],
+                "module_indices": [0, 1],
+                "instructions": [
+                  {"opcode": "Literal", "literal_data": 80003("data/real/dh-lods/f2.lit0.bin")},
+                  {"opcode": "Slice", "slice_block": 0, "slice_start": 0, "slice_length": 20215},
+                  {
+                    "opcode": "Literal",
+                    "literal_data": h'd4bd03802080208b02a807b407b707a907a6bc03802080208b02a107b007ac07ac078fbc03802080208b02b607c807b507a407f0bd03802080208b02bb07b307b907ac07c4b103802080208b029b079b07a0079c07',
+                  },
+                  {"opcode": "Literal", "literal_data": 80003("data/real/dh-lods/f2.lit2.bin")},
+                  {"opcode": "Slice", "slice_block": 1, "slice_start": 0, "slice_length": 276788},
+                  {
+                    "opcode": "Literal",
+                    "literal_data": h'00000002002d6d696e6563726166743a706c61696e735f44482d4253575f6d696e6563726166743a646972745f53544154455f002e6d696e6563726166743a706c61696e735f44482d4253575f6d696e6563726166743a73746f6e655f53544154455f',
+                  },
+                  {
+                    "opcode": "Apply",
+                    "apply_module": 1,
+                    "apply_resources": [],
+                    "apply_params": h'0505fd01cc890108e18501c0b608',
+                    "apply_memory_limit": 7471104,
+                    "apply_task_limits": [],
+                    "apply_num_inputs": 3,
+                    "apply_output_sizes": [344437],
+                  },
+                  {
+                    "opcode": "Apply",
+                    "apply_module": 0,
+                    "apply_resources": [],
+                    "apply_params": h'03f0bd03c05203',
+                    "apply_memory_limit": 2949120,
+                    "apply_task_limits": [],
+                    "apply_num_inputs": 4,
+                    "apply_output_sizes": [49152],
+                  },
+                  {"opcode": "Checksum", "checksum_value": h'3cdb33d9a8f4f61b'},
+                ],
+              },
+            },
+          },
+        },
+      },
+      {
+        "type": 0x46,
+        "data": {
+          "compressed_data": {
+            "compression_params": {"window_descriptor": 0x28},
+            "data": {"decoded": 80003("data/real/dh-lods/data0.bin")},
+          },
+        },
+      },
+      {
+        "type": 0x46,
+        "data": {
+          "compressed_data": {
+            "original_size_delta": 257722,
+            "compression_params": {"window_descriptor": 0x48},
+            "data": 80003("data/real/dh-lods/data1.zst"),
+            "checksum": h'7d2025c9d53716a6',
+          },
+        },
+      },
+    ],
+    "footer_magic": "FOOTER_MAGIC",
+  },
+  "interpreted": {"root": {"content": 80003("data/real/dh-lods/content.sqlite")}},
+}

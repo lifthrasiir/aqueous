@@ -1,0 +1,103 @@
+# conformance/cases/data/real/sqlite/content.db as aqr archived it alone on 2026-12-02, -Z no-smaller: the modules it applied
+# run as they were then. Made by tools/real-cases.py; make it again rather than edit it.
+{
+  "title": "Real modules: sqlite-recons@2",
+  "spec": ["#F34", "#M50", "#G3"],
+  "level": 2,
+  "archive": {
+    "header_magic": "HEADER_MAGIC",
+    "blocks": [
+      {
+        "type": 0x62,
+        "data": {
+          "compressed_data": {
+            "compression_params": {"window_descriptor": 0x38},
+            "data": {"decoded": 80003("data/modules/sqlite-recons@2.wasm")},
+          },
+        },
+      },
+      {
+        "type": 0x72,
+        "data": {
+          "formula_data": {
+            "compression_params": {"window_descriptor": 0x10},
+            "data": {
+              "decoded": {
+                "block_ordinal_deltas": [0, 0, 0, 0],
+                "resource_indices": [],
+                "module_indices": [0],
+                "instructions": [
+                  {"opcode": "Literal", "literal_data": h'0d05020d0d0d0d0d0d0d0d0d0a0a0a0a0a'},
+                  {"opcode": "Concatenate", "concat_count": 0},
+                  {
+                    "opcode": "Literal",
+                    "literal_data": h'0301000202000502000000020a0200000002030200000002020200020000000200000002620003010200ac02b10200000100ac02ac020004ac020000000000ac02000000b702a609ac0200e60af0070000ac0201fd06000000',
+                  },
+                  {"opcode": "Literal", "literal_data": 80003("data/real/sqlite/f1.lit2.bin")},
+                  {"opcode": "Literal", "literal_data": 80003("data/real/sqlite/f1.lit3.bin")},
+                  {"opcode": "Concatenate", "concat_count": 0},
+                  {"opcode": "Slice", "slice_block": 0, "slice_start": 0, "slice_length": 1210},
+                  {"opcode": "Slice", "slice_block": 1, "slice_start": 0, "slice_length": 2277},
+                  {"opcode": "Literal", "literal_data": 80003("data/real/sqlite/f1.lit4.bin")},
+                  {"opcode": "Literal", "literal_data": 80003("data/real/sqlite/f1.lit5.bin")},
+                  {"opcode": "Slice", "slice_block": 2, "slice_start": 0, "slice_length": 1303},
+                  {"opcode": "Literal", "literal_data": h'00010202020202020202020101010101'},
+                  {
+                    "opcode": "Literal",
+                    "literal_data": h'000200000008000000040000002600000026000000260000002500000025000000240000002400000024000000040000004600000046000000460000f307490200000d0000',
+                  },
+                  {"opcode": "Literal", "literal_data": h'0600000000000000000000000000'},
+                  {"opcode": "Literal", "literal_data": 'JLLJJHHH'},
+                  {"opcode": "Literal", "literal_data": 80003("data/real/sqlite/f1.lit10.bin")},
+                  {"opcode": "Concatenate", "concat_count": 0},
+                  {"opcode": "Slice", "slice_block": 3, "slice_start": 0, "slice_length": 4638},
+                  {
+                    "opcode": "Apply",
+                    "apply_module": 0,
+                    "apply_resources": [],
+                    "apply_params": h'80088008015704c30f',
+                    "apply_memory_limit": 2293760,
+                    "apply_task_limits": [1179648],
+                    "apply_num_inputs": 18,
+                    "apply_output_sizes": [17408],
+                  },
+                  {"opcode": "Checksum", "checksum_value": h'008e6cc185bfcf5a'},
+                ],
+              },
+            },
+          },
+        },
+      },
+      {
+        "type": 0x46,
+        "data": {
+          "compressed_data": {
+            "compression_params": {"window_descriptor": 0x8},
+            "data": {"decoded": 80003("data/real/sqlite/data0.bin")},
+          },
+        },
+      },
+      {"type": 0x42, "data": {"uncompressed_data": {"data": 80003("data/real/sqlite/data1.bin")}}},
+      {
+        "type": 0x46,
+        "data": {
+          "compressed_data": {
+            "compression_params": {"window_descriptor": 0x8},
+            "data": {"decoded": 80003("data/real/sqlite/data2.bin")},
+          },
+        },
+      },
+      {
+        "type": 0x46,
+        "data": {
+          "compressed_data": {
+            "compression_params": {"window_descriptor": 0x18},
+            "data": {"decoded": 80003("data/real/sqlite/data3.bin")},
+          },
+        },
+      },
+    ],
+    "footer_magic": "FOOTER_MAGIC",
+  },
+  "interpreted": {"root": {"content": 80003("data/real/sqlite/content.db")}},
+}
