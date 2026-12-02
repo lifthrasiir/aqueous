@@ -10,7 +10,7 @@ const SEVENZ: &str = "7zz";
 /// `n` bytes of source text (this crate's files, from a place `seed` picks).
 fn text(n: usize, seed: u64) -> Vec<u8> {
     let files: [&[u8]; 6] = [
-        include_bytes!("../archive.rs"),
+        include_bytes!("../archive/mod.rs"),
         include_bytes!("../tests.rs"),
         include_bytes!("../exe.rs"),
         include_bytes!("../formats.rs"),

@@ -166,7 +166,7 @@ hard link로 묶인 파일은 모델에서 각각 독립된 `file node`이고, �
 - 기본적으로 symlink를 따라가지 않는다(SHOULD). 따라가는 옵션(`tar -h`)을 줄 때 순환 감지는 compressor의 몫이다.
 - hard link는 `st_nlink > 1`이고 같은 `(st_dev, st_ino)`로 감지한다. 트리 바깥의 링크는 알 수 없어 그룹이 하나뿐인
   노드가 생길 수 있다.
-- 덧붙이는 aqr-compress는 기존 트리의 번호를 피해 archive-wide(음수) 번호를 새로 매긴다(`crates/aqr-compress/src/archive.rs`,
+- 덧붙이는 aqr-compress는 기존 트리의 번호를 피해 archive-wide(음수) 번호를 새로 매긴다(`crates/aqr-compress/src/archive/`,
   `Appending`). 기존 그룹을 모르는 compressor가 segment-local 번호를 써도 묶이지 않을 뿐 틀린 결과는 없다.
 
 ### 6.4 해제

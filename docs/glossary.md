@@ -157,7 +157,7 @@ choose once the batch is laid out (`choose.rs`, `docs/cross-file-design.md` §4.
 solid blocks by class and kind.
 
 **together** — Two senses:
-- In `archive.rs`, files that may hold each other (a file and a gzip of it) are put in one
+- In `archive/together.rs`, files that may hold each other (a file and a gzip of it) are put in one
   batch.
 - `-Z together:always` puts every stream of a batch into one solid stream.
 

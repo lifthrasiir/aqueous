@@ -26,7 +26,7 @@
 |---|---|---|
 | (a) `Probe::pays` (aqr-formula `probe.rs`) | 코딩된 스트림을 풀지 (zlib, LZMA, `inno_pays`) | `held_by_others`의 0/1뿐(원본 입력의 앵커 99%) |
 | (b) `smaller` 판정 (aqr-compress `verdict.rs`) | 만든 formula를 받을지 | 원본 입력에 99% 든 스트림만 공짜 |
-| (c) `laid`의 `compresses_each` (`archive.rs`) | 4 KiB 이상 스트림을 `Compressed`로 강등 | 4.1의 압축 시험으로 본다 |
+| (c) `laid`의 `compresses_each` (`archive/analyze.rs`) | 4 KiB 이상 스트림을 `Compressed`로 강등 | 4.1의 압축 시험으로 본다 |
 | (d) `merge_plan` (aqr-formula) | 같은 class·kind의 스트림을 블록에 합침 | `Compressed`는 제외 |
 
 요구 조건(지금도 설계를 묶는다): **결정성**(같은 입력과 옵션이면 같은 아카이브; 배치의 파일은 병렬로
@@ -39,7 +39,7 @@
 
 ### 4.1 친족: 강등 예외 [구현]
 
-`archive.rs`의 `kin`(`-Z kin:trial`). 강등 후보마다 같은 class·kind의 다른 스트림 샘플을 raw prefix로
+`archive/analyze.rs`의 `kin`(`-Z kin:trial`). 강등 후보마다 같은 class·kind의 다른 스트림 샘플을 raw prefix로
 두고(가까운 것부터 최대 `kin:prefix` 4 MiB, 가장 가까운 것을 샘플 바로 앞에) 샘플이 레벨 3
 (`kin:level`)에서 1/32 이상 줄면 강등하지 않는다. 면한 스트림은 `Unknown`으로 남아 `merge_plan`이 기존
 키로 합친다(다른 class끼리의 합치기는 하지 않는다).

@@ -10,7 +10,7 @@ use std::io::{Read, Write};
 /// opcode here and there for the BCJ filter.
 fn text(n: usize, seed: u64) -> Vec<u8> {
     let files: [&[u8]; 7] = [
-        include_bytes!("../archive.rs"),
+        include_bytes!("../archive/mod.rs"),
         include_bytes!("../tests.rs"),
         include_bytes!("../exe.rs"),
         include_bytes!("../formats.rs"),
