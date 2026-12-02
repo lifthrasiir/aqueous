@@ -6,6 +6,91 @@ pub(crate) fn leb(d: &[u8], at: &mut usize) -> Decoded<u64> {
     varint::get(d, at).map_err(|e| Failure::Invalid(e.0.into()))
 }
 
+/// Why a block's head or extent is not by the generic structure (spec, "Block"): each reader
+/// tells whether the bytes ended (more may come, or the block is cut) from them being wrong.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum FrameErr {
+    /// The type is not a varint.
+    Leb(aqr_common::Corrupt),
+    /// The type is not in the shortest encoding.
+    NotShortest,
+    /// The size field, the data or the padding runs past the end.
+    Truncated,
+}
+
+impl From<FrameErr> for Failure {
+    fn from(e: FrameErr) -> Failure {
+        Failure::Invalid(match e {
+            FrameErr::Leb(e) => e.0.into(),
+            FrameErr::NotShortest => "a block type not in the shortest encoding".into(),
+            FrameErr::Truncated => "truncated block".into(),
+        })
+    }
+}
+
+/// The type of the block of `d` at `at` and where its size field starts: it is a varint in the
+/// shortest encoding.
+pub(crate) fn frame_type(d: &[u8], at: usize) -> std::result::Result<(u64, usize), FrameErr> {
+    let mut p = at;
+    let ty = varint::get(d, &mut p).map_err(FrameErr::Leb)?;
+    if p - at != varint::len(ty) {
+        return Err(FrameErr::NotShortest);
+    }
+    Ok((ty, p))
+}
+
+/// The head of a block by the generic structure: its type, the width of its size field (a
+/// power of two by the type), the size, and where the data starts (in the coordinates of the
+/// bytes it was read from).
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Head {
+    pub ty: u64,
+    pub size: u64,
+    pub data: usize,
+}
+
+impl Head {
+    /// The head of the block of type `ty` of `d` whose size field starts at `p` ([`frame_type`]).
+    pub(crate) fn read(d: &[u8], ty: u64, p: usize) -> std::result::Result<Head, FrameErr> {
+        let width = 1 << (ty % 4);
+        let size = d.get(p..p + width).ok_or(FrameErr::Truncated)?;
+        let size = u64::from_le_bytes(std::array::from_fn(|i| size.get(i).copied().unwrap_or(0)));
+        Ok(Head { ty, size, data: p + width })
+    }
+
+    /// Where the data is, the block ending by `end` at most.
+    pub(crate) fn data_in(&self, end: usize) -> std::result::Result<std::ops::Range<usize>, FrameErr> {
+        let data_end = usize::try_from(self.size)
+            .ok()
+            .and_then(|n| self.data.checked_add(n))
+            .filter(|&e| e <= end)
+            .ok_or(FrameErr::Truncated)?;
+        Ok(self.data..data_end)
+    }
+
+    /// Where the data of the block starting at `at` is and where the next block starts (after
+    /// the block's padding, to the odd byte), the block ending by `end` at most, its padding
+    /// too.
+    pub(crate) fn extent(
+        &self,
+        at: usize,
+        end: usize,
+    ) -> std::result::Result<(std::ops::Range<usize>, usize), FrameErr> {
+        let data = self.data_in(end)?;
+        let next = data.end + (data.end - at) % 2;
+        if next > end {
+            return Err(FrameErr::Truncated);
+        }
+        Ok((data, next))
+    }
+}
+
+/// The head of the block of `d` at `at` by the generic structure.
+pub(crate) fn frame_head(d: &[u8], at: usize) -> std::result::Result<Head, FrameErr> {
+    let (ty, p) = frame_type(d, at)?;
+    Head::read(d, ty, p)
+}
+
 /// A module block's module: its Wasm bytes, or a shorthand block's hash, whose module the runner
 /// reconstructs from the modules it knows on first use (spec/shorthand.bs, "Shorthand
 /// blocks"). A shorthand block carries no module bytes, so none are decompressed or hashed.
@@ -536,27 +621,10 @@ pub(crate) fn frame(d: &[u8]) -> Decoded<Vec<Framed<'_>>> {
     let mut at = 0;
     while at < d.len() {
         let start = at;
-        let ty = leb(d, &mut at)?;
-        if at - start != varint::len(ty) {
-            return invalid("a block type not in the shortest encoding");
-        }
-        let width = 1 << (ty % 4);
-        let size = d.get(at..at + width).ok_or_else(|| Failure::Invalid("truncated block".into()))?;
-        at += width;
-        let size = u64::from_le_bytes(std::array::from_fn(|i| size.get(i).copied().unwrap_or(0)));
-        let data = usize::try_from(size)
-            .ok()
-            .and_then(|n| d.get(at..at.checked_add(n)?))
-            .ok_or_else(|| Failure::Invalid("truncated block".into()))?;
-        at += data.len();
-        // the padding, of any value: only compressors have to zero it
-        if (at - start) % 2 == 1 {
-            if at == d.len() {
-                return invalid("truncated block");
-            }
-            at += 1;
-        }
-        framed.push((start, ty, data, (at - start) as u64));
+        let head = frame_head(d, at)?;
+        let (data, next) = head.extent(at, d.len())?;
+        framed.push((start, head.ty, &d[data], (next - start) as u64));
+        at = next;
     }
     Ok(framed)
 }

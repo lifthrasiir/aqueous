@@ -1417,17 +1417,13 @@ pub fn cut_segment(a: &[u8], cut: &Range<usize>, erased: &[Range<usize>]) -> Opt
     let mut at = cut.start;
     let mut leaves = 0;
     while at < a.len() {
-        let mut p = at;
-        let Ok(ty) = varint::get(a, &mut p) else { break };
-        if p - at != varint::len(ty) || ty == FOOTER_TYPE || ty == OVERLAY_FOOTER_TYPE {
+        let Ok(head) = super::parse::frame_head(a, at) else { break };
+        let ty = head.ty;
+        if ty == FOOTER_TYPE || ty == OVERLAY_FOOTER_TYPE {
             break;
         }
-        let width = 1 << (ty % 4);
-        let Some(size) = a.get(p..p + width) else { break };
-        let size = u64::from_le_bytes(std::array::from_fn(|i| size.get(i).copied().unwrap_or(0)));
-        let Some(end) = usize::try_from(size).ok().and_then(|n| (p + width).checked_add(n)) else { break };
-        let end = end + (end - at) % 2;
-        if end > a.len() || erased.iter().any(|e| overlap(e, &(at..end))) {
+        let Ok((_, end)) = head.extent(at, a.len()) else { break };
+        if erased.iter().any(|e| overlap(e, &(at..end))) {
             break;
         }
         leaves += matches!(ty, 0x20..=0x37 | 0x70..=0x77) as usize;
@@ -1471,17 +1467,14 @@ fn erased_blocks(a: &[u8], untrusted: &[Range<usize>], known: &[usize]) -> (Span
             None => false,
         };
         let block = (!astray && at < a.len()).then(|| {
-            let mut p = at;
-            let ty = varint::get(a, &mut p).ok().filter(|&ty| p - at == varint::len(ty))?;
+            let (ty, p) = super::parse::frame_type(a, at).ok()?;
             if ty == FOOTER_TYPE || ty == OVERLAY_FOOTER_TYPE {
                 return Some((ty, p, at));
             }
-            let width = 1 << (ty % 4);
-            let size = a.get(p..p + width)?;
-            let size =
-                usize::try_from(u64::from_le_bytes(std::array::from_fn(|i| size.get(i).copied().unwrap_or(0)))).ok()?;
-            let end = (p + width).checked_add(size).filter(|&e| e <= a.len())?;
-            Some((ty, p + width, end + (end - at) % 2))
+            let head = super::parse::Head::read(a, ty, p).ok()?;
+            // (the padding may run past the end)
+            let end = head.data_in(a.len()).ok()?.end;
+            Some((ty, head.data, end + (end - at) % 2))
         });
         match block {
             None if suspect.is_none() && at >= a.len() => return (lost, None),

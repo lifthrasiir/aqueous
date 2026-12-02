@@ -13,9 +13,8 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::OnceLock;
 
-use aqr_common::varint;
-
 use super::JournalPoint;
+use super::parse::frame_head;
 use super::tree::{self, Read, Status, Tree};
 use super::{
     BlockSizes, Blocks, ContentRef, Counts, DATA_POINTER, Decoded, Failure, HEADER_MAGIC, Import, LeafBlock, ModuleSrc,
@@ -82,28 +81,11 @@ pub(super) fn frame_at(p: Payload<'_>, at: usize, end: usize) -> Decoded<(u64, s
     if at >= end {
         return invalid("truncated block");
     }
-    let head = p.get(at..end.min(at + 18))?;
-    let mut q = 0;
-    let ty = leb(head, &mut q)?;
-    if q != varint::len(ty) {
-        return invalid("a block type not in the shortest encoding");
-    }
-    let width = 1 << (ty % 4);
-    let size = head.get(q..q + width).ok_or_else(|| Failure::Invalid("truncated block".into()))?;
-    let size = u64::from_le_bytes(std::array::from_fn(|i| size.get(i).copied().unwrap_or(0)));
-    let start = at + q + width;
-    let n = usize::try_from(size)
-        .ok()
-        .filter(|&n| start.checked_add(n).is_some_and(|e| e <= end))
-        .ok_or_else(|| Failure::Invalid("truncated block".into()))?;
-    let mut next = start + n;
-    if (next - at) % 2 == 1 {
-        next += 1;
-        if next > end {
-            return invalid("truncated block");
-        }
-    }
-    Ok((ty, start..start + n, next))
+    let window = p.get(at..end.min(at + 18))?;
+    // (relative to the block's start)
+    let head = frame_head(window, 0)?;
+    let (data, next) = head.extent(0, end - at)?;
+    Ok((head.ty, at + data.start..at + data.end, at + next))
 }
 
 /// Path `names` (its names in turn) in a segment of `entries` (`by`: their numbers by their

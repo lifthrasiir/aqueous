@@ -116,24 +116,9 @@ pub fn block_at(d: &[u8], at: usize) -> Option<(u64, usize)> {
 /// The block of `d` at `at` by the generic structure, where it is whole: its type, its data and
 /// where it ends (after its padding).
 pub(crate) fn frame_at(d: &[u8], at: usize) -> Option<(u64, Range<usize>, usize)> {
-    let mut p = at;
-    let ty = leb(d, &mut p).ok()?;
-    if p - at != aqr_common::varint::len(ty) {
-        return None;
-    }
-    let width = 1 << (ty % 4);
-    let size = d.get(p..p + width)?;
-    p += width;
-    let size = usize::try_from(u64::from_le_bytes(std::array::from_fn(|i| size.get(i).copied().unwrap_or(0)))).ok()?;
-    let data = p..p.checked_add(size).filter(|&e| e <= d.len())?;
-    let mut end = data.end;
-    if (end - at) % 2 == 1 {
-        end += 1;
-        if end > d.len() {
-            return None;
-        }
-    }
-    Some((ty, data, end))
+    let head = crate::parse::frame_head(d, at).ok()?;
+    let (data, end) = head.extent(at, d.len()).ok()?;
+    Some((head.ty, data, end))
 }
 
 /// Whether block type `ty` is a metadata block's.
