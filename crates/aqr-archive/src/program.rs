@@ -7,12 +7,11 @@ use super::*;
 pub(crate) struct Env<'a, 'n> {
     /// The ordinal of the first non-leaf block after the formula block.
     pub(crate) first: usize,
-    pub(crate) modules: &'a [ModuleSrc],
-    /// The data of the module and resource blocks as stored.
-    pub(crate) module_data: &'a [&'a [u8]],
-    pub(crate) resource_data: &'a [&'a [u8]],
+    /// The module blocks, with their data as stored.
+    pub(crate) modules: &'a [ModuleRecord<'a>],
     pub(crate) loaded: &'a [OnceLock<Decoded<Box<dyn Loaded + 'n>>>],
-    pub(crate) resources: &'a [Resource],
+    /// The resource blocks, with their data as stored.
+    pub(crate) resources: &'a [ResourceRecord<'a>],
     pub(crate) runner: &'n dyn Runner,
 }
 
@@ -636,15 +635,15 @@ pub(crate) fn read<'a>(
             Raw::StoredBytes { module: true, index, size } => {
                 let module = index as usize;
                 m_used[module] = true;
-                if matches!(env.modules[modules[module]], ModuleSrc::Registered(..)) {
+                if matches!(env.modules[modules[module]].src, ModuleSrc::Registered(..)) {
                     return invalid("a ModuleBytes instruction of a shorthand module block");
                 }
-                stored_bytes(env.module_data[modules[module]], size)?
+                stored_bytes(env.modules[modules[module]].data, size)?
             }
             Raw::StoredBytes { module: false, index, size } => {
                 let resource = index as usize;
                 r_used[resource] = true;
-                stored_bytes(env.resource_data[resources[resource]], size)?
+                stored_bytes(env.resources[resources[resource]].data, size)?
             }
             Raw::Swap(k) => Insn::Swap(k as usize),
             Raw::Drop => Insn::Drop,
@@ -1041,7 +1040,7 @@ pub(crate) fn apply(
     inputs: &[&[u8]],
     resources: &[Resource],
 ) -> Decoded<Vec<Vec<u8>>> {
-    let wasm = env.modules[module].wasm(env.runner)?;
+    let wasm = env.modules[module].src.wasm(env.runner)?;
     let loaded = env.loaded[module].get_or_init(|| env.runner.load(wasm));
     let loaded = loaded.as_ref().map_err(Failure::clone)?;
     let classes = task_classes(wasm);

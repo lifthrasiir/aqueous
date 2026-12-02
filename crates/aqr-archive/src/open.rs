@@ -430,8 +430,11 @@ pub(crate) fn opened_with<'c>(
             return invalid("no metadata block where the footer points");
         }
     }
-    let outputs: Vec<u64> =
-        blocks.leaves.iter().map(|l| if let LeafBlock::Formula { outputs, .. } = l { *outputs } else { 1 }).collect();
+    let outputs: Vec<u64> = blocks
+        .leaves
+        .iter()
+        .map(|l| if let LeafBlock::Formula { outputs, .. } = l.block { outputs } else { 1 })
+        .collect();
     let mut lost = 0;
     // each segment's tree, then merged (spec, "Interpreting an archive")
     // (the metadata blocks' data, no longer held once read)
@@ -472,8 +475,10 @@ pub(crate) fn opened_with<'c>(
             (offsets.len() == at_.len() || salvaging && offsets.len() > at_.len())
                 && offsets.iter().zip(at_).all(|(&o, &b)| at.checked_sub(o as usize) == Some(b))
         };
-        if !to(&m.modules, &blocks.module_at[first.modules..end.modules])
-            || !to(&m.resources, &blocks.resource_at[first.resources..end.resources])
+        let module_at: Vec<usize> = blocks.modules[first.modules..end.modules].iter().map(|m| m.at).collect();
+        let resource_at: Vec<usize> = blocks.resources[first.resources..end.resources].iter().map(|r| r.at).collect();
+        if !to(&m.modules, &module_at)
+            || !to(&m.resources, &resource_at)
             || !to(&m.dictionaries, &blocks.dictionary_at[first.dictionaries..end.dictionaries])
         {
             return invalid("module, resource or dictionary offsets not those of the blocks");
@@ -481,9 +486,11 @@ pub(crate) fn opened_with<'c>(
         // (a leaf of the segment's, by where it is: its outputs, and the dictionary of a file at it
         // checked)
         let mut leaf_at = |b: usize, dictionary: Option<u64>| -> Decoded<Option<(usize, Option<u64>)>> {
-            let leaves = &blocks.leaf_at[first.leaves..end.leaves];
-            let Some(leaf) = leaves.binary_search(&b).ok().map(|l| first.leaves + l) else { return Ok(None) };
-            let own = blocks.leaf_dictionary[leaf].map_or(0, |d| (d - first.dictionaries) as u64 + 1);
+            let leaves = &blocks.leaves[first.leaves..end.leaves];
+            let Some(leaf) = leaves.binary_search_by_key(&b, |l| l.at).ok().map(|l| first.leaves + l) else {
+                return Ok(None);
+            };
+            let own = blocks.leaves[leaf].dictionary.map_or(0, |d| (d - first.dictionaries) as u64 + 1);
             if dictionary.is_some_and(|d| d != own) {
                 return invalid("a file's dictionary not that of its leaf block");
             }
@@ -513,9 +520,7 @@ pub(crate) fn opened_with<'c>(
     };
     // (the leaves lost, after those there: never where they are, never with a dictionary)
     for _ in 0..lost {
-        blocks.leaves.push(LeafBlock::Lost);
-        blocks.leaf_at.push(usize::MAX);
-        blocks.leaf_dictionary.push(None);
+        blocks.leaves.push(LeafRecord { block: LeafBlock::Lost, at: usize::MAX, dictionary: None });
         blocks.sizes.leaves.push(0);
     }
     Ok((blocks, tree, status, journal, archive))
@@ -714,15 +719,15 @@ impl<'c, 'n> Archive<'c, 'n> {
         let mut used = vec![false; blocks.non_leaf.len()];
         let env = |leaf: &LeafBlock| blocks.env(leaf, &self.loaded, self.runner);
         let formulas: Vec<Option<Vec<u8>>> = (blocks.leaves.iter())
-            .map(|leaf| match *leaf {
+            .map(|leaf| match leaf.block {
                 LeafBlock::Formula { data, .. } => blocks.formula_data(data).map(Some),
                 _ => Ok(None),
             })
             .collect::<Decoded<_>>()?;
         let programs: Vec<Option<Program>> = (blocks.leaves.iter().zip(&formulas))
-            .map(|(leaf, d)| match (leaf, d) {
+            .map(|(leaf, d)| match (&leaf.block, d) {
                 (&LeafBlock::Formula { outputs, .. }, Some(d)) => {
-                    let (env, end) = env(leaf);
+                    let (env, end) = env(&leaf.block);
                     read(d, outputs, &env, end, &mut used).map(Some)
                 }
                 _ => Ok(None),
@@ -740,17 +745,18 @@ impl<'c, 'n> Archive<'c, 'n> {
         let contents = Contents {
             need: vec![u64::MAX; refs.len()],
             refs: refs.into_iter().map(AtomicUsize::new).collect(),
-            data: blocks.non_leaf.iter().map(|n| Waited::new(slot(n))).collect(),
-            pointed: blocks.non_leaf.iter().map(NonLeaf::pointed).collect(),
+            data: blocks.non_leaf.iter().map(|n| Waited::new(slot(&n.item))).collect(),
+            pointed: blocks.non_leaf.iter().map(|n| n.item.pointed()).collect(),
             imported: None,
             dictionaries: &blocks.dictionaries,
             tally: &tally,
             let_go: self.let_go,
             sealed: self.sealed,
         };
-        let non_leaf: Vec<_> = blocks.non_leaf.iter().map(|n| (n.data, n.zstd, n.dict)).collect();
+        let non_leaf: Vec<_> = blocks.non_leaf.iter().map(|n| (n.item.data, n.item.zstd, n.item.dict)).collect();
         let mut out = Vec::new();
         for (leaf, p) in blocks.leaves.iter().zip(&programs) {
+            let leaf = &leaf.block;
             out.push(match (leaf, p) {
                 (&LeafBlock::Stored(raw, zstd, checked, dict), _) => {
                     contents.ensure(raw)?;
@@ -759,7 +765,7 @@ impl<'c, 'n> Archive<'c, 'n> {
                     Some(vec![(Ch::of(&d), Vec::new())])
                 }
                 (LeafBlock::Formula { .. }, Some(p))
-                    if p.blocks.iter().any(|&o| blocks.non_leaf[o].import.is_some()) =>
+                    if p.blocks.iter().any(|&o| blocks.non_leaf[o].item.import.is_some()) =>
                 {
                     None
                 }
@@ -789,7 +795,7 @@ impl<'c, 'n> Archive<'c, 'n> {
         let mut of_leaf: HashMap<usize, Vec<Option<u64>>> = HashMap::new();
         let mut out = Vec::with_capacity(refs.len());
         for &(l, o, _) in refs {
-            let sums = of_leaf.entry(l).or_insert_with(|| match blocks.leaves[l] {
+            let sums = of_leaf.entry(l).or_insert_with(|| match blocks.leaves[l].block {
                 LeafBlock::Stored(d, _, true, _) => {
                     vec![d.len().checked_sub(8).map(|e| u64::from_le_bytes(d[e..].try_into().unwrap()))]
                 }
@@ -815,7 +821,7 @@ impl<'c, 'n> Archive<'c, 'n> {
         let blocks = self.parsed()?;
         let mut a = Archival::default();
         let mut used = vec![false; blocks.non_leaf.len()];
-        for leaf in &blocks.leaves {
+        for leaf in blocks.leaves.iter().map(|l| &l.block) {
             match *leaf {
                 LeafBlock::Stored(_, _, checked, _) => a.unchecked_leaves += !checked as usize,
                 LeafBlock::Lost | LeafBlock::Unread | LeafBlock::Bad(_) => {}
@@ -835,18 +841,18 @@ impl<'c, 'n> Archive<'c, 'n> {
         let mut out = Vec::new();
         let mut used = vec![false; blocks.non_leaf.len()];
         let item_len = |o: usize| {
-            let n = &blocks.non_leaf[o];
+            let n = &blocks.non_leaf[o].item;
             match n.import {
                 Some(i) => blocks.imports[i].size,
                 None => decoded_len(n.data, n.zstd).unwrap_or(0),
             }
         };
-        for (l, leaf) in blocks.leaves.iter().enumerate() {
+        for (l, leaf) in blocks.leaves.iter().map(|l| &l.block).enumerate() {
             if let LeafBlock::Formula { data, .. } = *leaf {
                 let d = blocks.formula_data(data)?;
                 let p = blocks.program(leaf, &d, &self.loaded, self.runner, &mut used)?;
                 let mut c = p.cost(&item_len);
-                (c.leaf, c.stored, c.data) = (l, blocks.formulas[data].0.len() as u64, d.len() as u64);
+                (c.leaf, c.stored, c.data) = (l, blocks.formulas[data].data.len() as u64, d.len() as u64);
                 out.push(c);
             }
         }
@@ -886,9 +892,9 @@ impl<'c, 'n> Archive<'c, 'n> {
             .leaves
             .iter()
             .enumerate()
-            .map(|(i, leaf)| match *leaf {
+            .map(|(i, leaf)| match leaf.block {
                 LeafBlock::Formula { data, .. } if taken(i) => {
-                    match blocks.decoded_formulas.get(data).and_then(Option::as_deref) {
+                    match blocks.formulas.get(data).and_then(|f| f.decoded.as_deref()) {
                         Some(d) => Ok(Some(std::borrow::Cow::Borrowed(d))),
                         None => blocks.formula_data(data).map(|d| Some(std::borrow::Cow::Owned(d))),
                     }
@@ -899,6 +905,7 @@ impl<'c, 'n> Archive<'c, 'n> {
         let programs = blocks
             .leaves
             .iter()
+            .map(|l| &l.block)
             .zip(&formulas)
             .map(|(leaf, d)| match (leaf, d) {
                 (&LeafBlock::Formula { outputs, .. }, Ok(Some(d))) => {
@@ -920,7 +927,7 @@ impl<'c, 'n> Archive<'c, 'n> {
             })
             .collect();
         // (a non-leaf block of a formula block failing or lost not referenced)
-        if failed.iter().any(Option::is_some) || blocks.leaves.iter().any(|l| matches!(l, LeafBlock::Lost)) {
+        if failed.iter().any(Option::is_some) || blocks.leaves.iter().any(|l| matches!(l.block, LeafBlock::Lost)) {
             used.fill(true);
         }
         if only.is_none() && used.contains(&false) {
@@ -940,9 +947,9 @@ impl<'c, 'n> Archive<'c, 'n> {
             }
         }
         // by leaf, its weight, the bytes of its outputs and of its work on a thread
-        let slots: Vec<u64> = blocks.modules.iter().map(|m| m.wasm(self.runner).map_or(0, task_slots)).collect();
+        let slots: Vec<u64> = blocks.modules.iter().map(|m| m.src.wasm(self.runner).map_or(0, task_slots)).collect();
         let (mut weights, mut lens, mut serial) = (Vec::new(), Vec::new(), Vec::new());
-        for (leaf, p) in blocks.leaves.iter().zip(&programs) {
+        for (leaf, p) in blocks.leaves.iter().map(|l| &l.block).zip(&programs) {
             let (w, l, t) = match (leaf, p) {
                 (&LeafBlock::Stored(d, zstd, checked, _), _) => {
                     let n = stored_len(d, zstd, checked);
@@ -965,11 +972,11 @@ impl<'c, 'n> Archive<'c, 'n> {
         let mut order: Vec<usize> = (0..picked.len()).filter(long).collect();
         order.sort_by_key(|&k| std::cmp::Reverse(serial[picked[k]]));
         order.extend((0..picked.len()).filter(|k| !long(k)));
-        let stored = picked.iter().map(|&i| match blocks.leaves[i] {
+        let stored = picked.iter().map(|&i| match blocks.leaves[i].block {
             LeafBlock::Stored(d, ..) => d.len() as u64,
             _ => 0,
         });
-        let sliced = blocks.non_leaf.iter().zip(&refs).filter(|(_, n)| **n > 0).map(|(b, _)| b.data.len() as u64);
+        let sliced = blocks.non_leaf.iter().zip(&refs).filter(|(_, n)| **n > 0).map(|(b, _)| b.item.data.len() as u64);
         let data_len = stored.sum::<u64>() + sliced.sum::<u64>();
         let tally = Tally {
             tell: self.tell.as_deref(),
@@ -984,8 +991,8 @@ impl<'c, 'n> Archive<'c, 'n> {
         let contents = Contents {
             need,
             refs: refs.into_iter().map(AtomicUsize::new).collect(),
-            data: blocks.non_leaf.iter().map(|n| Waited::new(slot(n))).collect(),
-            pointed: blocks.non_leaf.iter().map(NonLeaf::pointed).collect(),
+            data: blocks.non_leaf.iter().map(|n| Waited::new(slot(&n.item))).collect(),
+            pointed: blocks.non_leaf.iter().map(|n| n.item.pointed()).collect(),
             imported: Some(&imported),
             dictionaries: &blocks.dictionaries,
             tally: &tally,
@@ -1009,7 +1016,7 @@ impl<'c, 'n> Archive<'c, 'n> {
                 let (_s, _i) =
                     (aqr_common::trace::span("leaf"), aqr_common::trace::item(self.items.get(i).copied().flatten()));
                 tally.step(Step::Started(i));
-                let outputs = match blocks.leaves[i] {
+                let outputs = match blocks.leaves[i].block {
                     _ if failed[i].is_some() => Err(failed[i].clone().expect("a failure")),
                     LeafBlock::Lost => invalid("a file whose block is lost"),
                     LeafBlock::Bad(ref e) => Err(e.clone()),
@@ -1153,7 +1160,7 @@ impl<'a, 'c, 'n> Imports<'a, 'c, 'n> {
     /// The imports of the items of `blocks` (of `archive`) sliced, by their slices (`refs`).
     pub(crate) fn new(archive: &'a Archive<'c, 'n>, blocks: &'a Blocks<'c>, refs: &[usize], threads: usize) -> Self {
         let mut kept = HashMap::new();
-        for (_, n) in blocks.non_leaf.iter().enumerate().filter(|&(o, _)| refs[o] > 0) {
+        for (_, n) in blocks.non_leaf.iter().map(|n| &n.item).enumerate().filter(|&(o, _)| refs[o] > 0) {
             if let Some(i) = n.import
                 && let Some(prior) = blocks.imports[i].prior
             {
@@ -1203,7 +1210,7 @@ impl<'a, 'c, 'n> Imports<'a, 'c, 'n> {
 
     /// The imported content of item `o`, an import's.
     pub(crate) fn get(&self, o: usize) -> Decoded<Vec<u8>> {
-        let i = &self.blocks.imports[self.blocks.non_leaf[o].import.expect("an import's item")];
+        let i = &self.blocks.imports[self.blocks.non_leaf[o].item.import.expect("an import's item")];
         let Some(prior) = i.prior else { return invalid("an import of a file not there") };
         let cell = self.prior(prior)?;
         let p = cell.get().expect("initialised").as_ref().map_err(Failure::clone)?;

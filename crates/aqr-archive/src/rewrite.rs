@@ -420,7 +420,7 @@ pub fn rewrite_payload(
         for seg in &blocks.segments[..base_n] {
             for l in (seg.first.leaves..seg.end.leaves).filter(|&l| live[l]) {
                 if let Some(p) = referred(&blocks, l, seg.end.non_leaf).map_err(fail)?
-                    && p.ordinals.iter().any(|&o| blocks.non_leaf[o].import.is_some())
+                    && p.ordinals.iter().any(|&o| blocks.non_leaf[o].item.import.is_some())
                 {
                     return Err(Error::new("an archive of imports of parts of files is not written again but whole"));
                 }
@@ -550,8 +550,8 @@ pub fn rewrite_payload(
                         continue;
                     }
                     Kind::Leaf(l) => {
-                        let dictionary = blocks.leaf_dictionary[l].map(|d| d - seg.first.dictionaries);
-                        let again = match (programs.get(&l), &blocks.leaves[l]) {
+                        let dictionary = blocks.leaves[l].dictionary.map(|d| d - seg.first.dictionaries);
+                        let again = match (programs.get(&l), &blocks.leaves[l].block) {
                             (Some(p), &LeafBlock::Formula { outputs, non_leaf, .. }) => {
                                 again(p, outputs, rank_of(non_leaf), &rank_of, &packed, &enc)?
                             }
@@ -742,10 +742,10 @@ fn told_tree(told: &SegmentInfo, leaf_at: &[usize]) -> Result<(Tree, Vec<Content
 /// whole file (and a Checksum instruction maybe), of nothing else.
 fn whole_imports(blocks: &super::Blocks) -> super::Decoded<HashMap<usize, usize>> {
     let mut out = HashMap::new();
-    for (l, leaf) in blocks.leaves.iter().enumerate() {
+    for (l, leaf) in blocks.leaves.iter().map(|l| &l.block).enumerate() {
         let &LeafBlock::Formula { outputs: 1, data, non_leaf, .. } = leaf else { continue };
-        let (d, dict) = blocks.formulas[data];
-        let d = decoded_with(d, true, true, dict.map(|i| &blocks.dictionaries[i]))?;
+        let f = &blocks.formulas[data];
+        let d = decoded_with(f.data, true, true, f.dictionary.map(|i| &blocks.dictionaries[i]))?;
         let mut r = Reader { d: &d, at: 0 };
         let (deltas, res, mods) = (r.nums()?, r.nums()?, r.nums()?);
         let [delta] = deltas[..] else { continue };
@@ -758,7 +758,7 @@ fn whole_imports(blocks: &super::Blocks) -> super::Decoded<HashMap<usize, usize>
             r.at += 9;
         }
         let item = usize::try_from(delta).ok().and_then(|x| blocks.non_leaf.get(non_leaf.checked_add(x)?));
-        match item.and_then(|n| n.import) {
+        match item.and_then(|n| n.item.import) {
             Some(i) if block == 0 && start == 0 && r.at == d.len() => {
                 let imp = &blocks.imports[i];
                 if imp.offset == 0 && imp.size == len {
@@ -858,9 +858,9 @@ impl Packed {
 /// What formula block `l` refers to of the non-leaf blocks (those before `end`, its segment's);
 /// none of a leaf data block.
 fn referred(blocks: &super::Blocks, l: usize, end: usize) -> super::Decoded<Option<Referred>> {
-    let LeafBlock::Formula { data, non_leaf, .. } = blocks.leaves[l] else { return Ok(None) };
-    let (d, dict) = blocks.formulas[data];
-    let d = decoded_with(d, true, true, dict.map(|i| &blocks.dictionaries[i]))?;
+    let LeafBlock::Formula { data, non_leaf, .. } = blocks.leaves[l].block else { return Ok(None) };
+    let f = &blocks.formulas[data];
+    let d = decoded_with(f.data, true, true, f.dictionary.map(|i| &blocks.dictionaries[i]))?;
     let mut r = Reader { d: &d, at: 0 };
     let mut next = non_leaf;
     let mut ordinals = Vec::new();
@@ -908,7 +908,7 @@ fn pack(
     enc: &Encoder,
     ensure: &dyn Fn(&[u8]) -> Result<()>,
 ) -> Result<Option<Packed>> {
-    let super::NonLeaf { data, zstd, dict, .. } = blocks.non_leaf[o];
+    let super::NonLeaf { data, zstd, dict, .. } = blocks.non_leaf[o].item;
     ensure(data)?;
     let d =
         decoded_with(data, zstd, true, dict.map(|i| &blocks.dictionaries[i])).map_err(|f| Error::new(f.to_string()))?;
@@ -1459,8 +1459,8 @@ mod tests {
         let nat = natives();
         let a = open(c, &nat).unwrap();
         let blocks = a.parsed().unwrap();
-        let LeafBlock::Formula { data, .. } = blocks.leaves[l] else { panic!("a formula block") };
-        let (d, _) = blocks.formulas[data];
+        let LeafBlock::Formula { data, .. } = blocks.leaves[l].block else { panic!("a formula block") };
+        let d = blocks.formulas[data].data;
         let at = d.as_ptr() as usize - c.as_ptr() as usize;
         let mut got = decoded_with(d, true, true, None).unwrap();
         // (a Zstandard block of raw bytes, after its three bytes of header and its block header)

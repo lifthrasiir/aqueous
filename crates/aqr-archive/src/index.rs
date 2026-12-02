@@ -14,7 +14,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::OnceLock;
 
 use super::JournalPoint;
-use super::parse::frame_head;
+use super::parse::{FormulaRecord, LeafRecord, ModuleRecord, NonLeafRecord, ResourceRecord, frame_head};
 use super::tree::{self, Read, Status, Tree};
 use super::{
     BlockSizes, Blocks, ContentRef, Counts, DATA_POINTER, Decoded, Failure, HEADER_MAGIC, Import, LeafBlock, ModuleSrc,
@@ -377,7 +377,7 @@ impl<'c> Index<'c> {
                 return invalid("the archive read for some of its paths alone, not whole");
             }
             let (blocks, tree, ..) = opened(self.p.whole(self.threads)?, self.p.sealed(), false, self.upto)?;
-            let leaves_at = blocks.leaf_at == self.leaf_at;
+            let leaves_at = blocks.leaves.iter().map(|l| l.at).eq(self.leaf_at.iter().copied());
             if !leaves_at || tree.map(|t| t.1).as_ref() != refs {
                 return invalid("leaf blocks not those the metadata blocks tell");
             }
@@ -591,8 +591,7 @@ impl<'c> Index<'c> {
         &self,
         l: usize,
         r: &mut Reading<'c>,
-        formulas: &mut Vec<(&'c [u8], Option<usize>)>,
-        decoded_formulas: &mut Vec<Option<Vec<u8>>>,
+        formulas: &mut Vec<FormulaRecord<'c>>,
     ) -> Decoded<(LeafBlock<'c>, Option<usize>)> {
         let (at, s) = (self.leaf_at[l], self.leaf_segment[l]);
         let seg = &self.segments[s];
@@ -638,8 +637,7 @@ impl<'c> Index<'c> {
                     self.resource(s, seg.first.resources + k as usize, &mut r.aux)?;
                 }
                 self.walk(s, next, need, r)?;
-                formulas.push((data, dict));
-                decoded_formulas.push(Some(d));
+                formulas.push(FormulaRecord { data, dictionary: dict, decoded: Some(d) });
                 let leaf = LeafBlock::Formula {
                     outputs,
                     data: formulas.len() - 1,
@@ -669,11 +667,11 @@ impl<'c> Index<'c> {
             imported: HashSet::new(),
             pointed: HashSet::new(),
         };
-        let (mut formulas, mut decoded_formulas) = (Vec::new(), Vec::new());
+        let mut formulas = Vec::new();
         let mut firsts = Vec::new();
         // (the last first: a formula block's walk takes those of the formula blocks after it)
         for &l in picked.iter().rev() {
-            leaves[l] = match self.leaf(l, &mut r, &mut formulas, &mut decoded_formulas) {
+            leaves[l] = match self.leaf(l, &mut r, &mut formulas) {
                 Ok((leaf, first)) => {
                     firsts.extend(first.map(|f| (l, f)));
                     leaf
@@ -721,23 +719,24 @@ impl<'c> Index<'c> {
             dictionaries: read.iter().map(|s| s.first.dictionaries + s.dictionary_at.len()).max().unwrap_or(0),
             ..Counts::default()
         });
-        let (mut modules, mut module_data) = (Vec::with_capacity(last.modules), Vec::with_capacity(last.modules));
-        for m in 0..last.modules {
-            let (w, d) = match aux.modules.remove(&m) {
+        let at_of = |f: fn(&SegmentIndex) -> &Vec<usize>| self.segments.iter().flat_map(f).copied().collect::<Vec<_>>();
+        let (module_at, resource_at, dictionary_at) =
+            (at_of(|s| &s.module_at), at_of(|s| &s.resource_at), at_of(|s| &s.dictionary_at));
+        let mut modules = Vec::with_capacity(last.modules);
+        for (m, &at) in module_at[..last.modules].iter().enumerate() {
+            let (src, data) = match aux.modules.remove(&m) {
                 Some(Ok((w, d))) => (w, d),
                 _ => (ModuleSrc::Wasm(Vec::new()), &[][..]),
             };
-            modules.push(w);
-            module_data.push(d);
+            modules.push(ModuleRecord { src, at, data });
         }
-        let (mut resources, mut resource_data) = (Vec::new(), Vec::new());
-        for r in 0..last.resources {
-            let (r, d) = match aux.resources.remove(&r) {
+        let mut resources = Vec::new();
+        for (r, &at) in resource_at[..last.resources].iter().enumerate() {
+            let (resource, data) = match aux.resources.remove(&r) {
                 Some(Ok((r, d))) => (r, d),
                 _ => (Resource::new(Vec::new()), &[][..]),
             };
-            resources.push(r);
-            resource_data.push(d);
+            resources.push(ResourceRecord { resource, at, data });
         }
         let dictionaries = (0..last.dictionaries)
             .map(|d| match aux.dictionaries.remove(&d) {
@@ -745,25 +744,18 @@ impl<'c> Index<'c> {
                 _ => dict::Dictionary::Raw(Vec::new()),
             })
             .collect();
-        let at_of = |f: fn(&SegmentIndex) -> &Vec<usize>| self.segments.iter().flat_map(f).copied().collect();
         Blocks {
-            leaves,
-            leaf_at: self.leaf_at.clone(),
-            module_at: at_of(|s| &s.module_at),
-            resource_at: at_of(|s| &s.resource_at),
-            dictionary_at: at_of(|s| &s.dictionary_at),
-            leaf_dictionary: vec![None; self.leaf_at.len()],
+            leaves: (leaves.into_iter().zip(&self.leaf_at))
+                .map(|(block, &at)| LeafRecord { block, at, dictionary: None })
+                .collect(),
             segments,
             formulas,
-            decoded_formulas,
-            non_leaf: items.into_values().collect(),
-            non_leaf_at,
+            non_leaf: items.into_iter().map(|(k, item)| NonLeafRecord { item, at: k.0 }).collect(),
             imports,
             modules,
             resources,
-            module_data,
-            resource_data,
             dictionaries,
+            dictionary_at,
             sizes: BlockSizes::default(),
         }
     }

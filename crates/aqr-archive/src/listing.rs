@@ -317,7 +317,7 @@ impl Archive<'_, '_> {
     /// The bytes of the data blocks: the leaf data blocks and the non-leaf blocks, framed.
     pub fn data_bytes(&self) -> Decoded<u64> {
         let b = self.parsed()?;
-        let stored = b.leaves.iter().zip(&b.sizes.leaves).filter(|(l, _)| matches!(l, LeafBlock::Stored(..)));
+        let stored = b.leaves.iter().zip(&b.sizes.leaves).filter(|(l, _)| matches!(l.block, LeafBlock::Stored(..)));
         Ok(stored.map(|(_, &n)| n).sum::<u64>() + b.sizes.non_leaf.iter().sum::<u64>())
     }
 
@@ -369,7 +369,7 @@ impl Archive<'_, '_> {
             let (mut insns, mut dicts) = (BTreeSet::new(), BTreeSet::new());
             for &(l, _) in of {
                 blocks_of.insert(Taken::Leaf(l));
-                dicts.extend(blocks.leaf_dictionary[l]);
+                dicts.extend(blocks.leaves[l].dictionary);
             }
             let mut nodes = 0;
             for &(l, o) in of {
@@ -379,7 +379,7 @@ impl Archive<'_, '_> {
                     match &node.shape {
                         &Shape::Slice(b, _) => {
                             blocks_of.insert(Taken::NonLeaf(b));
-                            dicts.extend(blocks.non_leaf[b].dict);
+                            dicts.extend(blocks.non_leaf[b].item.dict);
                         }
                         Shape::Apply { module, resources: r, .. } => {
                             blocks_of.insert(Taken::Module(*module));
@@ -411,7 +411,7 @@ impl Archive<'_, '_> {
         };
         // a block's bytes and whether they are data
         let bytes = |t: Taken| match t {
-            Taken::Leaf(l) => (sizes.leaves[l], matches!(blocks.leaves[l], LeafBlock::Stored(..))),
+            Taken::Leaf(l) => (sizes.leaves[l], matches!(blocks.leaves[l].block, LeafBlock::Stored(..))),
             Taken::NonLeaf(b) => (sizes.non_leaf[b], true),
             Taken::Module(m) => (sizes.modules[m], false),
             Taken::Resource(r) => (sizes.resources[r], false),
@@ -449,7 +449,7 @@ pub(super) fn module_names(blocks: &Blocks, name: &dyn Fn(&[u8]) -> Option<Strin
         .modules
         .iter()
         .enumerate()
-        .map(|(i, w)| w.bytes().and_then(name).unwrap_or_else(|| format!("module{}", i + 1)))
+        .map(|(i, m)| m.src.bytes().and_then(name).unwrap_or_else(|| format!("module{}", i + 1)))
         .collect()
 }
 
@@ -461,7 +461,7 @@ pub(super) fn graph<'f>(blocks: &Blocks, name: &'f dyn Fn(usize) -> String) -> D
     // by leaf, its outputs (nodes)
     let mut leaves: Vec<Vec<usize>> = Vec::new();
     let mut used = vec![false; blocks.non_leaf.len()];
-    for leaf in &blocks.leaves {
+    for leaf in blocks.leaves.iter().map(|l| &l.block) {
         let outputs = match *leaf {
             LeafBlock::Stored(d, zstd, checked, _) => {
                 let insn = g.first_insn.len();

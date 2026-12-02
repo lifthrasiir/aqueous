@@ -252,32 +252,32 @@ pub fn inspect<'c>(
         // (by their names alone in the formulas, their versions apart)
         let mods = module_names(&p, &|w| name(w).map(|n| n.split('@').next().unwrap_or(&n).to_owned()));
         seg.modules = (p.modules.iter().enumerate())
-            .map(|(i, w)| Aux {
-                at: p.module_at[i],
+            .map(|(i, m)| Aux {
+                at: m.at,
                 size: sizes.modules[i],
-                decoded: w.bytes().map(<[u8]>::len),
-                name: w.bytes().and_then(name),
+                decoded: m.src.bytes().map(<[u8]>::len),
+                name: m.src.bytes().and_then(name),
             })
             .collect();
         seg.resources = (p.resources.iter().enumerate())
-            .map(|(i, r)| Aux { at: p.resource_at[i], size: sizes.resources[i], decoded: Some(r.len()), name: None })
+            .map(|(i, r)| Aux { at: r.at, size: sizes.resources[i], decoded: Some(r.resource.len()), name: None })
             .collect();
         seg.dictionaries = (0..p.dictionaries.len())
             .map(|i| Aux { at: p.dictionary_at[i], size: sizes.dictionaries[i], decoded: None, name: None })
             .collect();
         seg.leaves = (p.leaves.iter().enumerate())
             .map(|(i, l)| Leaf {
-                at: p.leaf_at[i],
+                at: l.at,
                 size: sizes.leaves[i],
-                outputs: match l {
-                    LeafBlock::Formula { outputs, .. } => *outputs,
+                outputs: match l.block {
+                    LeafBlock::Formula { outputs, .. } => outputs,
                     _ => 1,
                 },
-                formula: matches!(l, LeafBlock::Formula { .. }),
-                dictionary: p.leaf_dictionary[i],
+                formula: matches!(l.block, LeafBlock::Formula { .. }),
+                dictionary: l.dictionary,
             })
             .collect();
-        seg.non_leaf = p.non_leaf_at.clone();
+        seg.non_leaf = p.non_leaf.iter().map(|n| n.at).collect();
         if let Some((meta_at, data)) = p.segments.last_mut().and_then(|s| s.metadata.take()) {
             let ty = framed[b - 1].1;
             let prev_at = prev_meta.unwrap_or(HEADER_MAGIC.len() - 1);
@@ -334,9 +334,11 @@ fn read_metadata(
         counts,
         optional: m.opt.len(),
     });
+    let (module_at, resource_at): (Vec<usize>, Vec<usize>) =
+        (p.modules.iter().map(|m| m.at).collect(), p.resources.iter().map(|r| r.at).collect());
     for (what, offsets, at) in [
-        ("module", &m.modules, &p.module_at),
-        ("resource", &m.resources, &p.resource_at),
+        ("module", &m.modules, &module_at),
+        ("resource", &m.resources, &resource_at),
         ("dictionary", &m.dictionaries, &p.dictionary_at),
     ] {
         let told: Vec<Option<usize>> = offsets.iter().map(|&o| meta_at.checked_sub(o as usize)).collect();
@@ -345,11 +347,11 @@ fn read_metadata(
         }
     }
     let content = |seg: &mut Segment, offset: u64, output: u64, size: u64, dictionary: Option<usize>| {
-        let leaf = meta_at.checked_sub(offset as usize).and_then(|b| p.leaf_at.binary_search(&b).ok());
+        let leaf = meta_at.checked_sub(offset as usize).and_then(|b| p.leaves.binary_search_by_key(&b, |l| l.at).ok());
         match leaf {
             None => seg.problems.push(format!("no leaf block at relative offset {offset}")),
             Some(l) if output >= seg.leaves[l].outputs => {
-                seg.problems.push(format!("no output {output} of the leaf block at {}", p.leaf_at[l]))
+                seg.problems.push(format!("no output {output} of the leaf block at {}", p.leaves[l].at))
             }
             Some(_) => {}
         }
@@ -441,7 +443,13 @@ impl Inspection<'_> {
                 match c.leaf {
                     Some(l) if (c.output as usize) < leaves[l].len() => {
                         let mut seen = HashSet::new();
-                        g.dump(leaves[l][c.output as usize], indent, &p.non_leaf_at, &mut seen, &mut out);
+                        g.dump(
+                            leaves[l][c.output as usize],
+                            indent,
+                            &p.non_leaf.iter().map(|n| n.at).collect::<Vec<_>>(),
+                            &mut seen,
+                            &mut out,
+                        );
                     }
                     _ => out = format!("{:indent$}(no such leaf block or output)\n", ""),
                 }
@@ -463,7 +471,7 @@ impl Inspection<'_> {
         for a in g.applications() {
             let name = names[a.module].clone();
             let full =
-                a.full(&self.parsed[segment].modules[a.module].bytes().map(super::class_slots).unwrap_or_default());
+                a.full(&self.parsed[segment].modules[a.module].src.bytes().map(super::class_slots).unwrap_or_default());
             let is_part = part(&name);
             let minimal = a.minimal();
             // (the applications are in the order they were made, inputs first)

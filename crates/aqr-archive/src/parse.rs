@@ -127,40 +127,65 @@ impl ModuleSrc {
 /// to its dictionary, a metadata block to its blocks) is taken within that segment's
 /// ([`Segmented`]).
 pub(crate) struct Blocks<'c> {
-    pub(crate) leaves: Vec<LeafBlock<'c>>,
-    /// Where the leaf, module and resource blocks start, in the archive.
-    pub(crate) leaf_at: Vec<usize>,
-    pub(crate) module_at: Vec<usize>,
-    pub(crate) resource_at: Vec<usize>,
-    pub(crate) dictionary_at: Vec<usize>,
-    /// The dictionary (by index) of each leaf block, where it takes one.
-    pub(crate) leaf_dictionary: Vec<Option<usize>>,
+    pub(crate) leaves: Vec<LeafRecord<'c>>,
     /// The segments, in their order: an archive without a metadata block has one, of none.
     pub(crate) segments: Vec<Segmented>,
-    /// The formula data of the formula blocks as it is in the archive (Zstandard data, checked),
-    /// with its dictionary: decoded as the leaves are evaluated, only those of the leaves taken
-    /// (an archive has a formula block a leaf, and opening it to take a few of them should not
-    /// take all).
-    pub(crate) formulas: Vec<(&'c [u8], Option<usize>)>,
-    /// The formula data decoded already, by formula block (none, or shorter: not yet), as the
-    /// formula blocks of the leaves taken are where they are read for what they refer to
-    /// ([`index::Index::blocks_for`]).
-    pub(crate) decoded_formulas: Vec<Option<Vec<u8>>>,
+    /// The formula blocks (Zstandard data, checked): decoded as the leaves are evaluated, only
+    /// those of the leaves taken (an archive has a formula block a leaf, and opening it to take a
+    /// few of them should not take all).
+    pub(crate) formulas: Vec<FormulaRecord<'c>>,
     /// The non-leaf items, of all segments in their order.
-    pub(crate) non_leaf: Vec<NonLeaf<'c>>,
-    /// Where the block of each non-leaf item starts, in the archive.
-    pub(crate) non_leaf_at: Vec<usize>,
+    pub(crate) non_leaf: Vec<NonLeafRecord<'c>>,
     /// The imports of the import blocks ([`NonLeaf::import`]).
     pub(crate) imports: Vec<Import>,
-    pub(crate) modules: Vec<ModuleSrc>,
-    pub(crate) resources: Vec<Resource>,
-    /// The data of each module and resource block as stored, for ModuleBytes and ResourceBytes
-    /// instructions.
-    pub(crate) module_data: Vec<&'c [u8]>,
-    pub(crate) resource_data: Vec<&'c [u8]>,
+    pub(crate) modules: Vec<ModuleRecord<'c>>,
+    pub(crate) resources: Vec<ResourceRecord<'c>>,
     pub(crate) dictionaries: Vec<dict::Dictionary>,
+    /// Where each dictionary block starts, in the archive (apart from the dictionaries, which
+    /// are lent as a slice of them).
+    pub(crate) dictionary_at: Vec<usize>,
     /// The bytes each block takes in the archive, framing and padding too ([`listing`]).
     pub(crate) sizes: BlockSizes,
+}
+
+/// A leaf block, where it starts in the archive, and its dictionary (by index) where it takes
+/// one.
+pub(crate) struct LeafRecord<'c> {
+    pub(crate) block: LeafBlock<'c>,
+    pub(crate) at: usize,
+    pub(crate) dictionary: Option<usize>,
+}
+
+/// A module block: its module, where it starts in the archive, and its data as stored (for
+/// ModuleBytes instructions).
+pub(crate) struct ModuleRecord<'c> {
+    pub(crate) src: ModuleSrc,
+    pub(crate) at: usize,
+    pub(crate) data: &'c [u8],
+}
+
+/// A resource block: its resource, where it starts in the archive, and its data as stored (for
+/// ResourceBytes instructions).
+pub(crate) struct ResourceRecord<'c> {
+    pub(crate) resource: Resource,
+    pub(crate) at: usize,
+    pub(crate) data: &'c [u8],
+}
+
+/// A non-leaf item, and where its block starts in the archive.
+pub(crate) struct NonLeafRecord<'c> {
+    pub(crate) item: NonLeaf<'c>,
+    pub(crate) at: usize,
+}
+
+/// The formula data of a formula block as it is in the archive (Zstandard data, checked), with
+/// its dictionary, and decoded already where it is (none, or shorter than the formula blocks:
+/// not yet), as the formula blocks of the leaves taken are where they are read for what they
+/// refer to ([`index::Index::blocks_for`]).
+pub(crate) struct FormulaRecord<'c> {
+    pub(crate) data: &'c [u8],
+    pub(crate) dictionary: Option<usize>,
+    pub(crate) decoded: Option<Vec<u8>>,
 }
 
 impl Blocks<'_> {
@@ -181,8 +206,6 @@ impl Blocks<'_> {
         let env = Env {
             first: non_leaf,
             modules: &self.modules[m.clone()],
-            module_data: &self.module_data[m.clone()],
-            resource_data: &self.resource_data[r.clone()],
             loaded: &loaded[m],
             resources: &self.resources[r],
             runner,
@@ -192,8 +215,8 @@ impl Blocks<'_> {
 
     /// The decoded data of formula block `data` (by index among them).
     pub(crate) fn formula_data(&self, data: usize) -> Decoded<Vec<u8>> {
-        let (d, dict) = self.formulas[data];
-        decoded_with(d, true, true, dict.map(|d| &self.dictionaries[d]))
+        let f = &self.formulas[data];
+        decoded_with(f.data, true, true, f.dictionary.map(|d| &self.dictionaries[d]))
     }
 
     /// The program of formula block `leaf` (a [`LeafBlock::Formula`]) from its decoded data `d`
@@ -370,7 +393,7 @@ pub(crate) fn pointed_holds(d: &[u8], sum: Option<u64>) -> Decoded<()> {
 /// non-leaf data block it points to, whose data, dictionary and all it then has.
 pub(crate) fn resolve_pointers(b: &mut Blocks) -> Decoded<()> {
     for i in 0..b.non_leaf.len() {
-        let Some(p) = b.non_leaf[i].pointer else { continue };
+        let Some(p) = b.non_leaf[i].item.pointer else { continue };
         let target = usize::try_from(p.back)
             .ok()
             .and_then(|back| p.segment.checked_sub(back.checked_add(1)?))
@@ -380,7 +403,7 @@ pub(crate) fn resolve_pointers(b: &mut Blocks) -> Decoded<()> {
                 (o < t.end.non_leaf).then_some(o)
             });
         let Some(o) = target else { return invalid("a data pointer block to an item not there") };
-        let t = b.non_leaf[o];
+        let t = b.non_leaf[o].item;
         if t.pointer.is_some() {
             return invalid("a data pointer block to another data pointer block");
         }
@@ -388,7 +411,7 @@ pub(crate) fn resolve_pointers(b: &mut Blocks) -> Decoded<()> {
             return invalid("a data pointer block to an import");
         }
         pointed_size_holds(&t, p.size)?;
-        b.non_leaf[i] = NonLeaf { pointer: Some(p), ..t };
+        b.non_leaf[i].item = NonLeaf { pointer: Some(p), ..t };
     }
     Ok(())
 }
@@ -449,22 +472,14 @@ pub(crate) fn parse(
 ) -> Decoded<Blocks<'_>> {
     let mut b = Blocks {
         leaves: Vec::new(),
-        leaf_at: Vec::new(),
-        module_at: Vec::new(),
-        resource_at: Vec::new(),
-        dictionary_at: Vec::new(),
-        leaf_dictionary: Vec::new(),
         segments: Vec::new(),
         formulas: Vec::new(),
-        decoded_formulas: Vec::new(),
         non_leaf: Vec::new(),
-        non_leaf_at: Vec::new(),
         imports: Vec::new(),
         modules: Vec::new(),
         resources: Vec::new(),
-        module_data: Vec::new(),
-        resource_data: Vec::new(),
         dictionaries: Vec::new(),
+        dictionary_at: Vec::new(),
         sizes: BlockSizes::default(),
     };
     // the generic structure first: a block of an undefined critical type anywhere in it makes
@@ -511,15 +526,13 @@ pub(crate) fn parse(
             // dictionary where kk is 2
             0x20..=0x37 => {
                 let (data, dict) = dictionary_of(data, ty & 0x10 != 0)?;
-                b.leaf_at.push(at);
                 b.sizes.leaves.push(size);
-                b.leaf_dictionary.push(dict);
-                b.leaves.push(LeafBlock::Stored(data, ty & 0x18 != 0, ty & 0x04 != 0, dict));
+                let block = LeafBlock::Stored(data, ty & 0x18 != 0, ty & 0x04 != 0, dict);
+                b.leaves.push(LeafRecord { block, at, dictionary: dict });
             }
             0x40..=0x4b => {
                 let (data, dict) = dictionary_of(data, ty & 0x08 != 0)?;
-                b.non_leaf.push(NonLeaf::data(data, ty & 0x0c != 0, dict));
-                b.non_leaf_at.push(at);
+                b.non_leaf.push(NonLeafRecord { item: NonLeaf::data(data, ty & 0x0c != 0, dict), at });
                 b.sizes.non_leaf.push(size);
             }
             // a data pointer block, resolved once the segments before it are all parsed
@@ -530,8 +543,8 @@ pub(crate) fn parse(
                 }
                 let segment = b.segments.len();
                 let p = Pointer { segment, back, ordinal, size, sum };
-                b.non_leaf.push(NonLeaf { pointer: Some(p), ..NonLeaf::data(&[], false, None) });
-                b.non_leaf_at.push(at);
+                let item = NonLeaf { pointer: Some(p), ..NonLeaf::data(&[], false, None) };
+                b.non_leaf.push(NonLeafRecord { item, at });
                 b.sizes.non_leaf.push(size);
             }
             // import blocks: `0101 1ess`, of an item each import (the block's bytes those of the
@@ -542,9 +555,8 @@ pub(crate) fn parse(
                     if !imported.insert((i.path.clone(), i.offset, i.size)) {
                         return invalid("a range imported twice in a segment");
                     }
-                    b.non_leaf.push(NonLeaf::import(b.imports.len()));
+                    b.non_leaf.push(NonLeafRecord { item: NonLeaf::import(b.imports.len()), at });
                     b.imports.push(i);
-                    b.non_leaf_at.push(at);
                     b.sizes.non_leaf.push(if k == 0 { size } else { 0 });
                 }
             }
@@ -553,39 +565,34 @@ pub(crate) fn parse(
             0x50 => return Err(shorthand_dictionary()),
             // dictionary blocks: `0101 0tss`
             0x51..=0x57 => {
-                b.dictionary_at.push(at);
                 b.sizes.dictionaries.push(size);
+                b.dictionary_at.push(at);
                 b.dictionaries.push(parsed_dictionary(ty, data)?);
             }
             // a shorthand block: the hash of a registered module (resolved on first use)
             0x60..=0x63 => {
-                b.module_at.push(at);
                 b.sizes.modules.push(size);
-                b.modules.push(parsed_module(ty, data)?);
-                b.module_data.push(data);
+                b.modules.push(ModuleRecord { src: parsed_module(ty, data)?, at, data });
             }
             0x64..=0x67 => {
-                b.resource_at.push(at);
                 b.sizes.resources.push(size);
-                b.resources.push(parsed_resource(data)?);
-                b.resource_data.push(data);
+                b.resources.push(ResourceRecord { resource: parsed_resource(data)?, at, data });
             }
             // formula blocks: `0111 0dss`
             0x70..=0x77 => {
                 let (data, dict) = dictionary_of(data, ty & 0x04 != 0)?;
                 let (outputs, data) = formula_head(data)?;
-                b.formulas.push((data, dict));
-                b.leaf_at.push(at);
+                b.formulas.push(FormulaRecord { data, dictionary: dict, decoded: None });
                 b.sizes.leaves.push(size);
-                b.leaf_dictionary.push(dict);
-                b.leaves.push(LeafBlock::Formula {
+                let block = LeafBlock::Formula {
                     outputs,
                     data: b.formulas.len() - 1,
                     modules: b.modules.len(),
                     resources: b.resources.len(),
                     non_leaf: b.non_leaf.len(),
                     segment: b.segments.len(),
-                });
+                };
+                b.leaves.push(LeafRecord { block, at, dictionary: dict });
             }
             // mirror blocks and undefined non-critical blocks, not read
             _ if !critical(ty) => {}

@@ -81,10 +81,10 @@ pub(crate) fn hashed(
         kept: None,
     };
     let names: Vec<Option<String>> =
-        p.modules.iter().map(|&m| env.modules[m].wasm(env.runner).ok().and_then(identify)).collect();
+        p.modules.iter().map(|&m| env.modules[m].src.wasm(env.runner).ok().and_then(identify)).collect();
     let key = |a: &Apply, ins: &[Ch]| -> Option<u128> {
         let name = names[a.module].as_deref()?;
-        let res: Vec<Ch> = a.resources.iter().map(|&i| Ch::of(&env.resources[p.resources[i]])).collect();
+        let res: Vec<Ch> = a.resources.iter().map(|&i| Ch::of(&env.resources[p.resources[i]].resource)).collect();
         Some(record_key(name, a.params, &res, ins, &a.output_sizes))
     };
     let told = |p: &[Ch], sizes: &[u64]| -> Option<Vec<Vec<Ch>>> {

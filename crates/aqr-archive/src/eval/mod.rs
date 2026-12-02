@@ -57,14 +57,14 @@ struct Runs<'r, 'a, 'x, 'n> {
 impl Runs<'_, '_, '_, '_> {
     /// The resources application `a` takes.
     fn resources(&self, a: &Apply) -> Vec<Resource> {
-        a.resources.iter().map(|&i| self.env.resources[self.p.resources[i]].clone()).collect()
+        a.resources.iter().map(|&i| self.env.resources[self.p.resources[i]].resource.clone()).collect()
     }
 
     /// The module application `a` runs, loaded once.
     fn loaded(&self, a: &Apply) -> Decoded<&dyn Loaded> {
         let (p, env) = (self.p, self.env);
         let m = p.modules[a.module];
-        let w = env.modules[m].wasm(env.runner)?;
+        let w = env.modules[m].src.wasm(env.runner)?;
         env.loaded[m].get_or_init(|| env.runner.load(w)).as_ref().map(|l| &**l).map_err(Failure::clone)
     }
 
