@@ -701,8 +701,26 @@ fn formula_types() {
         let f = aqr_pdb::formula::encode(&d, 1).expect("taken");
         let modules: Vec<_> = f.applies().iter().map(|a| a.module.name).collect();
         assert_eq!(modules, ["pdb-msf", "pdb-types"]);
+        f.check_outputs().unwrap();
         assert_eq!(f.eval(&Native).unwrap(), d);
     }
+}
+
+/// A TPI naming no hash stream, coded as records: the outputs of its hash stream, empty, are
+/// taken all the same (by a Drop), as every output of an application of several has to be.
+#[test]
+fn formula_types_without_hash_stream() {
+    // (more records than type_pdb's: the TPI's hash stream is no part of the types' bytes)
+    let (tpi, _) = type_streams(&type_records(400), u16::MAX, 0, false);
+    let (ipi, ipi_hash) = type_streams(&id_records(700), 5, 0, false);
+    let streams =
+        vec![Some(vec![0; 60]), Some(b"pdb info".to_vec()), Some(tpi), Some(dbi(&[])), Some(ipi), Some(ipi_hash)];
+    let d = msf_file(512, &streams, false, 0x5a);
+    let f = aqr_pdb::formula::encode(&d, 1).expect("taken");
+    let modules: Vec<_> = f.applies().iter().map(|a| a.module.name).collect();
+    assert_eq!(modules, ["pdb-msf", "pdb-types"]);
+    f.check_outputs().unwrap();
+    assert_eq!(f.eval(&Native).unwrap(), d);
 }
 
 // ---------------------------------------------------------------------------------------------

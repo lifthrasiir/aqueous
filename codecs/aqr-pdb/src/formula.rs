@@ -115,10 +115,18 @@ fn types_apply(f: &mut Formula, streams: &[u8], spans: &[Option<Range<usize>>]) 
         task_limits: Vec::new(),
     };
     let outputs = f.share(a, e.sizes.to_vec());
+    // the outputs of no place (empty: of a stream absent, or of a hash stream not derived) taken by
+    // the first place all the same, as every output has to be
+    let unused: Vec<Node> = (0..outputs.len())
+        .filter(|k| !e.places.iter().any(|p| p.outputs.contains(k)))
+        .map(|k| outputs[k].clone())
+        .collect();
+    let mut unused = (!unused.is_empty()).then(|| Node::drop(Node::concat(unused)));
     e.places
         .into_iter()
         .map(|p| {
-            let nodes: Vec<Node> = p.outputs.iter().map(|&k| outputs[k].clone()).collect();
+            let mut nodes: Vec<Node> = p.outputs.iter().map(|&k| outputs[k].clone()).collect();
+            nodes.extend(unused.take());
             let node = if nodes.len() == 1 { nodes.into_iter().next().unwrap() } else { Node::concat(nodes) };
             (p.bytes, node)
         })
