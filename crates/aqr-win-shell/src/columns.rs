@@ -292,10 +292,10 @@ pub enum Cell {
     Ratio(u64, u64, String),
 }
 
-/// A time of `entry` (`[seconds, nanoseconds]` since the epoch) as a `FILETIME`.
+/// A time of `entry` (`[seconds, nanoseconds]` since the epoch) as a `FILETIME` (not 0, which
+/// is none).
 fn time_of(v: &Value) -> Option<i64> {
-    let (s, n) = (v[0].as_i64()?, v[1].as_u64()?);
-    Some(((s as i128 + 11_644_473_600) * 10_000_000 + n as i128 / 100).clamp(1, i64::MAX as i128) as i64)
+    aqr_ipc::shell::filetime(v).map(|t| t.max(1))
 }
 
 /// Column `what` of `item` (and of `entry`, as the server tells it, where the column needs it).

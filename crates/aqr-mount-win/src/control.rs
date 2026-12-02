@@ -1,4 +1,4 @@
-//! The control of a mount: a named pipe, `\\.\pipe\Aqueous.Mount.KEY` ([`pipe_name`]: KEY the
+//! The control of a mount: a named pipe, `\\.\pipe\Aqueous.Mount.KEY` ([`aqr_ipc::shell::mount_pipe`]: KEY the
 //! drive letter, `Q`, or of a directory `dir-` and a hash of its path), of the user who mounted
 //! alone (its DACL), local clients alone. A client writes a request, a JSON object on a line, and
 //! reads its answer, a line too:
@@ -41,20 +41,6 @@ use windows_sys::Win32::System::Pipes::{
     PIPE_UNLIMITED_INSTANCES, PIPE_WAIT,
 };
 use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
-
-/// The pipe of the mount at `mount_point` (`Q:`, or a directory).
-pub fn pipe_name(mount_point: &str) -> String {
-    let b = mount_point.as_bytes();
-    if b.len() == 2 && b[0].is_ascii_alphabetic() && b[1] == b':' {
-        return format!(r"\\.\pipe\Aqueous.Mount.{}", (b[0] as char).to_ascii_uppercase());
-    }
-    // (FNV-1a of the path lowercased)
-    let h = mount_point
-        .to_lowercase()
-        .bytes()
-        .fold(0xcbf29ce484222325u64, |h, c| (h ^ c as u64).wrapping_mul(0x100000001b3));
-    format!(r"\\.\pipe\Aqueous.Mount.dir-{h:016x}")
-}
 
 /// What the clients are told, and how many files are open.
 pub struct Mount {
@@ -135,7 +121,7 @@ fn instance(name: &[u16], sd: PSECURITY_DESCRIPTOR, first: bool) -> std::io::Res
 /// The pipe of `mount` made (before the mount is told of: a client may come at once), then
 /// served on a thread of its own; `eject` is sent on once a client has the volume ejected.
 pub fn start(mount: Mount, eject: Sender<()>) -> std::io::Result<()> {
-    let name: Vec<u16> = OsStr::new(&pipe_name(&mount.mount_point)).encode_wide().chain([0]).collect();
+    let name: Vec<u16> = OsStr::new(&aqr_ipc::shell::mount_pipe(&mount.mount_point)).encode_wide().chain([0]).collect();
     let sd = users_alone()?;
     let first = instance(&name, sd, true)?;
     let mount = Arc::new(mount);

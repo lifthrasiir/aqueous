@@ -48,6 +48,7 @@ use windows_sys::Win32::System::Registry::{
 };
 use windows_sys::Win32::UI::Shell::{SHCNE_ASSOCCHANGED, SHCNF_IDLIST, SHChangeNotify};
 
+use aqr_ipc::shell::clsid;
 use aqr_l10n::{Msg, shell, types, win};
 
 use crate::dialog::wide;
@@ -304,25 +305,23 @@ fn clsid_key(verb: &str) -> String {
 const SHELL_DLL: &str = "aqr-shell.dll";
 
 /// The class of the folders of archives (aqr-win-shell's `folder::FOLDER`).
-const FOLDER: windows_sys::core::GUID = windows_sys::core::GUID::from_u128(0xf76e4146_e32e_4811_a0de_465ae547da1d);
+const FOLDER: windows_sys::core::GUID = windows_sys::core::GUID::from_u128(clsid::FOLDER);
 
 /// The class of the Versions tab of an archive file's Properties (aqr-win-shell's
 /// `history::VERSIONS_PAGE`).
-const PAGE: windows_sys::core::GUID = windows_sys::core::GUID::from_u128(0x54394c15_6f9d_4015_9d6c_5805da234236);
+const PAGE: windows_sys::core::GUID = windows_sys::core::GUID::from_u128(clsid::VERSIONS_PAGE);
 
 /// The class of the archive files' drop handler (aqr-win-shell's `drop::DROP_HANDLER`).
-const DROP_HANDLER: windows_sys::core::GUID =
-    windows_sys::core::GUID::from_u128(0x6a3e2f84_1c5d_4b7a_9e08_d2f4c6b1a937);
+const DROP_HANDLER: windows_sys::core::GUID = windows_sys::core::GUID::from_u128(clsid::DROP_HANDLER);
 
 /// The class of the menu "Aqueous" (aqr-win-shell's `more::MENU`).
-const MORE: windows_sys::core::GUID = windows_sys::core::GUID::from_u128(0x5b17e3a9_d64c_4f20_8e71_a92c0b6d4f38);
+const MORE: windows_sys::core::GUID = windows_sys::core::GUID::from_u128(clsid::MENU);
 
 /// The classes of "Mount as a drive" as a verb of its own (before it went into the menu: taken
 /// away) and "Eject" (aqr-win-shell's `mount::EJECT_COMMAND`).
 const MOUNT_COMMAND: windows_sys::core::GUID =
     windows_sys::core::GUID::from_u128(0x8d2b6f31_4c7a_4e95_b1d8_63a0f2e9c574);
-const EJECT_COMMAND: windows_sys::core::GUID =
-    windows_sys::core::GUID::from_u128(0x2e94c7a6_5f1b_4d38_a0c2_b7d6e18f4b93);
+const EJECT_COMMAND: windows_sys::core::GUID = windows_sys::core::GUID::from_u128(clsid::EJECT_COMMAND);
 
 /// The verb "Mount as a drive" of each archive's class was (taken away).
 const MOUNT_VERB: &str = "Aqueous.mount";

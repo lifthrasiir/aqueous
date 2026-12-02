@@ -168,12 +168,8 @@ pub fn told(what: impl FnOnce() -> windows::core::Result<String>) -> windows::co
 pub fn parsing_name(pidl: *const ITEMIDLIST) -> windows::core::Result<String> {
     // SAFETY: an ID list of the caller's
     let name = unsafe { SHGetNameFromIDList(pidl, SIGDN_DESKTOPABSOLUTEPARSING) }?;
-    // SAFETY: a string of COM's memory, freed after
-    unsafe {
-        let t = name.to_string().unwrap_or_default();
-        windows::Win32::System::Com::CoTaskMemFree(Some(name.0 as *const _));
-        Ok(t)
-    }
+    // SAFETY: a string of COM's memory
+    Ok(unsafe { crate::com::taken(name) }.unwrap_or_default())
 }
 
 /// Folder `pidl` opened in a window of its own.

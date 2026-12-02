@@ -38,9 +38,7 @@ pub fn associations(item: &Item) -> windows::core::Result<IQueryAssociations> {
         // SAFETY: an extension, and the type's name of COM's memory, freed after
         unsafe {
             AssocGetPerceivedType(e, &mut kind, &mut flag, Some(&mut text)).ok()?;
-            let t = text.to_string().ok();
-            windows::Win32::System::Com::CoTaskMemFree(Some(text.0 as *const _));
-            t.map(HSTRING::from)
+            crate::com::taken(text).map(HSTRING::from)
         }
     });
     let mut elements = Vec::new();

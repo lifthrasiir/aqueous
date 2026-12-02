@@ -34,7 +34,7 @@ use windows::core::{BOOL, HSTRING, PCWSTR, Ref, implement};
 use crate::client;
 
 /// The class of the tab (registered for `.aqr` files by aqr-win).
-pub const VERSIONS_PAGE: windows::core::GUID = windows::core::GUID::from_u128(0x54394c15_6f9d_4015_9d6c_5805da234236);
+pub const VERSIONS_PAGE: windows::core::GUID = windows::core::GUID::from_u128(aqr_ipc::shell::clsid::VERSIONS_PAGE);
 
 /// The class of the tab in tests (`.aqrtest` files), served by the test's server.
 pub const TEST_VERSIONS_PAGE: windows::core::GUID =

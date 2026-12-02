@@ -82,11 +82,14 @@ fn main() -> std::process::ExitCode {
     };
     if let Err(e) = control::start(control, eject) {
         mounted.unmount();
-        return fail(1, &format!("{}: {e}", control::pipe_name(&mount_point)));
+        return fail(1, &format!("{}: {e}", aqr_ipc::shell::mount_pipe(&mount_point)));
     }
     match json {
         true => {
-            println!("{}", serde_json::json!({"mounted": mount_point, "control": control::pipe_name(&mount_point)}))
+            println!(
+                "{}",
+                serde_json::json!({"mounted": mount_point, "control": aqr_ipc::shell::mount_pipe(&mount_point)})
+            )
         }
         false => eprintln!("aqr-mount: {} mounted at {mount_point}; end the program to unmount", archive.display()),
     }

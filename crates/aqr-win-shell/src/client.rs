@@ -27,7 +27,7 @@ use windows::Win32::System::Variant::VARIANT;
 use windows::core::{BSTR, GUID, HRESULT, IUnknown, Interface, PCWSTR};
 
 /// The class of `aqr-win --serve`.
-pub const SERVER: GUID = GUID::from_u128(0xc6b7e992_0338_4d02_8f5f_1bbd5a9fbab9);
+pub const SERVER: GUID = GUID::from_u128(aqr_ipc::shell::clsid::SERVER);
 
 /// The server's class, where another is to be taken (a test's).
 static SERVER_CLASS: Mutex<Option<GUID>> = Mutex::new(None);

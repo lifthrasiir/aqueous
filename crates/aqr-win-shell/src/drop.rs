@@ -20,7 +20,7 @@ use windows::core::{BOOL, GUID, HRESULT, HSTRING, PCWSTR, PWSTR, Ref, implement}
 use crate::client;
 
 /// The class of the archive files' drop handler (registered for `.aqr` files by aqr-win).
-pub const DROP_HANDLER: GUID = GUID::from_u128(0x6a3e2f84_1c5d_4b7a_9e08_d2f4c6b1a937);
+pub const DROP_HANDLER: GUID = GUID::from_u128(aqr_ipc::shell::clsid::DROP_HANDLER);
 
 /// The class of the drop handler in tests (`.aqrtest` files).
 pub const TEST_DROP_HANDLER: GUID = GUID::from_u128(0x9d17c3a2_5e48_4f06_b3a1_7c2e9f0d4b58);

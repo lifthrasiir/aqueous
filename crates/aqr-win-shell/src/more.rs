@@ -22,13 +22,14 @@ use windows::Win32::System::Com::{CLSCTX_LOCAL_SERVER, CoCreateInstance, IBindCt
 use windows::Win32::System::Ole::{DROPEFFECT_COPY, IDropTarget};
 use windows::Win32::System::SystemServices::MODIFIERKEYS_FLAGS;
 use windows::Win32::UI::Shell::{
-    BHID_DataObject, IEnumExplorerCommand, IExplorerCommand, IExplorerCommand_Impl, IShellItemArray, SHStrDupW,
-    SIGDN_FILESYSPATH,
+    BHID_DataObject, IEnumExplorerCommand, IExplorerCommand, IExplorerCommand_Impl, IShellItemArray,
 };
-use windows::core::{BOOL, GUID, HSTRING, PWSTR, Ref, implement};
+use windows::core::{BOOL, GUID, PWSTR, Ref, implement};
+
+use crate::com::{dup, paths};
 
 /// The class of the menu.
-pub const MENU: GUID = GUID::from_u128(0x5b17e3a9_d64c_4f20_8e71_a92c0b6d4f38);
+pub const MENU: GUID = GUID::from_u128(aqr_ipc::shell::clsid::MENU);
 
 // (`ECF_*`, `ECS_*`)
 const HAS_SUBCOMMANDS: u32 = 0x1;
@@ -137,25 +138,6 @@ impl Command {
     }
 }
 
-fn dup(s: &str) -> windows::core::Result<PWSTR> {
-    // SAFETY: a string of its own, copied into COM's memory
-    unsafe { SHStrDupW(&HSTRING::from(s)) }
-}
-
-/// The paths of the items chosen (of the file system: none of an item of another).
-fn paths(items: &IShellItemArray) -> windows::core::Result<Vec<String>> {
-    // SAFETY: the shell's array, read
-    unsafe {
-        let mut out = Vec::new();
-        for i in 0..items.GetCount()? {
-            let Ok(p) = items.GetItemAt(i)?.GetDisplayName(SIGDN_FILESYSPATH) else { return Ok(Vec::new()) };
-            out.push(p.to_string().unwrap_or_default());
-            windows::Win32::System::Com::CoTaskMemFree(Some(p.0 as *const _));
-        }
-        Ok(out)
-    }
-}
-
 /// The items dropped on aqr-win's class of `verb`, as Explorer drops them on a verb's
 /// `DropTarget`: the class's program started (`--drop VERB`), given them all at once.
 fn drop_on(verb: &str, items: &IShellItemArray) -> windows::core::Result<()> {
@@ -208,7 +190,8 @@ impl IExplorerCommand_Impl for Command_Impl {
             return drop_on(verb, items).inspect_err(|e| crate::log(|| format!("more: {verb}: {e}")));
         }
         let Some(exe) = crate::library_dir().map(|d| d.join("aqr-win.exe")) else { return Err(E_NOTIMPL.into()) };
-        for p in paths(items)?.into_iter().take(1) {
+        // (of the file system alone: nothing of an item of another)
+        for p in paths(items).unwrap_or_default().into_iter().take(1) {
             // (run, not waited for: the dialogs are aqr-win's)
             if let Err(e) = std::process::Command::new(&exe).arg(verb).arg(&p).spawn() {
                 crate::log(|| format!("more: {}: {e}", exe.display()));

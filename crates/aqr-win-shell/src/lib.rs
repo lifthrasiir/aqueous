@@ -11,6 +11,7 @@
 
 mod client;
 mod columns;
+mod com;
 mod commands;
 mod data;
 pub mod delay;

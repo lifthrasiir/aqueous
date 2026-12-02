@@ -57,7 +57,7 @@ use windows_sys::Win32::System::Threading::{
 use windows_sys::core::{GUID, HRESULT};
 
 /// The class of the server.
-pub const CLSID: GUID = GUID::from_u128(0xc6b7e992_0338_4d02_8f5f_1bbd5a9fbab9);
+pub const CLSID: GUID = GUID::from_u128(aqr_ipc::shell::clsid::SERVER);
 
 /// How long an archive let go of stays open, for a client opening it again.
 const LINGER: Duration = Duration::from_secs(60);
@@ -1022,12 +1022,7 @@ impl Stream {
 /// The modification time of `entry` (as `list` and `stat` tell it), as a `FILETIME` (zero where
 /// none is told).
 pub fn filetime(entry: &Value) -> FILETIME {
-    let (Some(s), Some(n)) = (entry["mtime"][0].as_i64(), entry["mtime"][1].as_u64()) else {
-        return FILETIME { dwLowDateTime: 0, dwHighDateTime: 0 };
-    };
-    // (100 ns since 1601)
-    let t = (s as i128 + 11_644_473_600) * 10_000_000 + n as i128 / 100;
-    let t = t.clamp(0, u64::MAX as i128) as u64;
+    let t = aqr_ipc::shell::filetime(&entry["mtime"]).unwrap_or(0) as u64;
     FILETIME { dwLowDateTime: t as u32, dwHighDateTime: (t >> 32) as u32 }
 }
 

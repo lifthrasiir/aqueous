@@ -38,7 +38,7 @@ fn program() -> Option<PathBuf> {
 
 /// The control of drive `letter` (`Q`).
 fn pipe(letter: char) -> String {
-    format!(r"\\.\pipe\Aqueous.Mount.{}", letter.to_ascii_uppercase())
+    aqr_ipc::shell::mount_pipe(&format!("{letter}:"))
 }
 
 /// Request `q` of the control `pipe`: its answer (tried again a while where it is busy).

@@ -31,7 +31,7 @@ use crate::columns::{self, COLUMNS, Cell, Need, What};
 use crate::pidl::{self, Item, Kind};
 
 /// The class of the folders of archives.
-pub const FOLDER: GUID = GUID::from_u128(0xf76e4146_e32e_4811_a0de_465ae547da1d);
+pub const FOLDER: GUID = GUID::from_u128(aqr_ipc::shell::clsid::FOLDER);
 
 /// The class of the folders of archives in tests (`.aqrtest` files), served by the server of
 /// [`TEST_SERVER`], which the test starts itself.
@@ -207,10 +207,7 @@ impl Folder {
         let path = unsafe {
             let p = SHGetNameFromIDList(file, SIGDN_FILESYSPATH);
             ILFree(Some(file));
-            let p = p?;
-            let s = p.to_string().map_err(|_| windows::core::Error::from(E_FAIL));
-            windows::Win32::System::Com::CoTaskMemFree(Some(p.0 as *const _));
-            s?
+            crate::com::taken(p?).ok_or(windows::core::Error::from(E_FAIL))?
         };
         let mut items: Vec<Item> = ids[k..].iter().filter_map(|b| Item::decode(b)).collect();
         // (as of a journal point)

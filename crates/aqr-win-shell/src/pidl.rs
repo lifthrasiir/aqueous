@@ -56,12 +56,7 @@ impl Item {
             Some("link") => Kind::Link,
             _ => Kind::Other,
         };
-        let mtime = match (v["mtime"][0].as_i64(), v["mtime"][1].as_u64()) {
-            (Some(s), Some(n)) => {
-                ((s as i128 + 11_644_473_600) * 10_000_000 + n as i128 / 100).clamp(0, i64::MAX as i128) as i64
-            }
-            _ => 0,
-        };
+        let mtime = aqr_ipc::shell::filetime(&v["mtime"]).unwrap_or(0);
         Item {
             kind,
             size: v["size"].as_u64().unwrap_or(0),

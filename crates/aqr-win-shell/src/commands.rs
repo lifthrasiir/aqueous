@@ -11,12 +11,14 @@ use windows::Win32::Foundation::{E_INVALIDARG, E_NOTIMPL, HWND, S_FALSE, S_OK};
 use windows::Win32::System::Com::IBindCtx;
 use windows::Win32::UI::Shell::{
     IEnumExplorerCommand, IEnumExplorerCommand_Impl, IExplorerCommand, IExplorerCommand_Impl, IExplorerCommandProvider,
-    IExplorerCommandProvider_Impl, IShellItemArray, SHStrDupW,
+    IExplorerCommandProvider_Impl, IShellItemArray,
 };
-use windows::core::{BOOL, GUID, HRESULT, HSTRING, IUnknown, Interface, PWSTR, Ref, implement};
+use windows::core::{BOOL, GUID, HRESULT, IUnknown, Interface, PWSTR, Ref, implement};
 
 use crate::client;
 use crate::folder::Pidl;
+
+use crate::com::dup;
 
 /// The canonical name of "Versions".
 pub const VERSIONS_COMMAND: GUID = GUID::from_u128(0x3f0c1a52_8b7e_4d29_9a64_e1c50b2d7f18);
@@ -102,11 +104,6 @@ impl Command {
     fn points(&self) -> windows::core::Result<Vec<Value>> {
         client::journal(&client::Key { path: self.view.key.path.clone(), at: None })
     }
-}
-
-fn dup(s: &str) -> windows::core::Result<PWSTR> {
-    // SAFETY: a string of its own, copied into COM's memory
-    unsafe { SHStrDupW(&HSTRING::from(s)) }
 }
 
 impl IExplorerCommand_Impl for Command_Impl {

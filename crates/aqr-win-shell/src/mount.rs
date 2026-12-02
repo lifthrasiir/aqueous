@@ -16,13 +16,14 @@ use std::path::PathBuf;
 use windows::Win32::Foundation::{E_NOTIMPL, PROPERTYKEY};
 use windows::Win32::System::Com::IBindCtx;
 use windows::Win32::UI::Shell::{
-    IEnumExplorerCommand, IExplorerCommand, IExplorerCommand_Impl, IShellItem2, IShellItemArray, SHStrDupW,
-    SIGDN_FILESYSPATH,
+    IEnumExplorerCommand, IExplorerCommand, IExplorerCommand_Impl, IShellItem2, IShellItemArray, SIGDN_FILESYSPATH,
 };
 use windows::core::{BOOL, GUID, HSTRING, Interface, PWSTR, Ref, implement};
 
+use crate::com::{dup, paths, taken};
+
 /// The class of "Eject".
-pub const EJECT_COMMAND: GUID = GUID::from_u128(0x2e94c7a6_5f1b_4d38_a0c2_b7d6e18f4b93);
+pub const EJECT_COMMAND: GUID = GUID::from_u128(aqr_ipc::shell::clsid::EJECT_COMMAND);
 
 // (`ECS_*`)
 const ENABLED: u32 = 0;
@@ -73,20 +74,6 @@ fn volume_file_system(root: &str) -> Option<String> {
     Some(String::from_utf16_lossy(&name[..n]))
 }
 
-/// The paths of the items chosen.
-fn paths(items: &IShellItemArray) -> windows::core::Result<Vec<String>> {
-    // SAFETY: the shell's array, read
-    unsafe {
-        let mut out = Vec::new();
-        for i in 0..items.GetCount()? {
-            let p = items.GetItemAt(i)?.GetDisplayName(SIGDN_FILESYSPATH)?;
-            out.push(p.to_string().unwrap_or_default());
-            windows::Win32::System::Com::CoTaskMemFree(Some(p.0 as *const _));
-        }
-        Ok(out)
-    }
-}
-
 /// Whether the drive item `i` is of aqr-mount's: put off (`E_PENDING`) where only the volume
 /// can tell and that is not to be slow.
 fn of_aqr(items: &IShellItemArray, i: u32, slow: bool) -> windows::core::Result<bool> {
@@ -94,23 +81,14 @@ fn of_aqr(items: &IShellItemArray, i: u32, slow: bool) -> windows::core::Result<
     unsafe {
         let item = items.GetItemAt(i)?;
         if let Ok(fs) = item.cast::<IShellItem2>().and_then(|i| i.GetString(&VOLUME_FILE_SYSTEM)) {
-            let told = fs.to_string().unwrap_or_default();
-            windows::Win32::System::Com::CoTaskMemFree(Some(fs.0 as *const _));
-            return Ok(told == "aqr");
+            return Ok(taken(fs).as_deref() == Some("aqr"));
         }
         if !slow {
             return Err(E_PENDING.into());
         }
-        let p = item.GetDisplayName(SIGDN_FILESYSPATH)?;
-        let root = p.to_string().unwrap_or_default();
-        windows::Win32::System::Com::CoTaskMemFree(Some(p.0 as *const _));
+        let root = taken(item.GetDisplayName(SIGDN_FILESYSPATH)?).unwrap_or_default();
         Ok(volume_file_system(&root).as_deref() == Some("aqr"))
     }
-}
-
-fn dup(s: &str) -> windows::core::Result<PWSTR> {
-    // SAFETY: a string of its own, copied into COM's memory
-    unsafe { SHStrDupW(&HSTRING::from(s)) }
 }
 
 impl IExplorerCommand_Impl for Command_Impl {

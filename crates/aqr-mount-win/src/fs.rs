@@ -10,6 +10,7 @@ use std::ffi::{OsStr, c_void};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use aqr_ipc::shell::filetime_ns;
 use aqr_mount::{Attr, Case, Kind, NodeId, Tree};
 use winfsp::filesystem::{
     DirBuffer, DirInfo, DirMarker, FileInfo, FileSecurity, FileSystemContext, OpenFileInfo, VolumeInfo, WideNameInfo,
@@ -28,9 +29,6 @@ const FILE_ATTRIBUTE_DIRECTORY: u32 = 0x10;
 const FILE_DIRECTORY_FILE: u32 = 0x1;
 const FILE_NON_DIRECTORY_FILE: u32 = 0x40;
 
-/// 1970-01-01 as a FILETIME (100 ns since 1601).
-const UNIX_EPOCH: i64 = 11_644_473_600 * 10_000_000;
-
 fn status(e: aqr_mount::Error) -> FspError {
     match e {
         aqr_mount::Error::NotFound => FspError::NTSTATUS(STATUS_OBJECT_NAME_NOT_FOUND),
@@ -48,7 +46,7 @@ fn attributes(attr: &Attr) -> u32 {
 }
 
 fn fill(node: NodeId, attr: &Attr, info: &mut FileInfo) {
-    let time = (UNIX_EPOCH + attr.mtime_ns.div_euclid(100)).max(0) as u64;
+    let time = filetime_ns(attr.mtime_ns as i128) as u64;
     info.file_attributes = attributes(attr);
     info.reparse_tag = 0;
     info.file_size = attr.size;
@@ -243,7 +241,7 @@ pub fn mount(tree: Box<dyn Tree>, mount_point: &OsStr) -> winfsp::Result<Mounted
         .sector_size(4096)
         .sectors_per_allocation_unit(1)
         .max_component_length(255)
-        .volume_creation_time((UNIX_EPOCH + mtime_ns.div_euclid(100)).max(0) as u64)
+        .volume_creation_time(filetime_ns(mtime_ns as i128) as u64)
         .volume_serial_number(0x4151_5231)
         // (nothing ever changes: the driver keeps what it was told)
         .file_info_timeout(u32::MAX)
