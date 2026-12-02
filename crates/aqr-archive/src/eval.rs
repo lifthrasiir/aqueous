@@ -1477,7 +1477,7 @@ pub(super) fn hashed(
                     ins.push(h.need(v)?);
                 }
                 h.vals.pop();
-                let told = key(a, &ins).and_then(|k| records.outputs(k));
+                let told = key(a, &ins).and_then(|k| records.told(k, a.memory_limit, &a.task_limits));
                 match (told, fan) {
                     (Some(pieces), Some(_))
                         if pieces.len() == outs && pieces.iter().zip(&a.output_sizes).all(|(c, &n)| c.len() == n) =>

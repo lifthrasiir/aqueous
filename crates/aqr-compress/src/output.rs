@@ -684,8 +684,10 @@ pub(crate) fn hashed(
 ) -> Option<bool> {
     use aqr_archive::chash::Ch;
     let _s = aqr_common::trace::span("verify");
-    let native = Native { threads: opt.threads };
-    let runner = aqr_decompress::natives(&native);
+    // (what the records do not tell run as verifying runs it, held to what it declares)
+    let none = |_: usize, _: Range<usize>| None;
+    let m = verify::Cached::new(Native { threads: opt.threads }, verify::Memo::default(), &none);
+    let runner = aqr_decompress::natives(&m);
     let Ok(a) = c.open(&runner) else { return Some(false) };
     let roots = match a.hashed(&*memo.borrow(), &aqr_decompress::identify, opt.threads) {
         Ok(Some(roots)) => roots,

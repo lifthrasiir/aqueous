@@ -1984,6 +1984,60 @@ fn verified_beforehand() {
     assert_eq!(decode(&c, Default::default()), (Ok(d.clone()), 0));
 }
 
+/// An archive declaring less memory than an application's plan, which decoders refuse, is not
+/// verified, whether by the hashes recorded beforehand (what the application took as it ran,
+/// kept with its record), by its hashes where it was not recorded, or by decoding it (its plan
+/// worked out as it is run, in both): verifying panics,
+/// a bug of the encoder (the limits of git-pack-recons carried over to git-pack-index-recons
+/// were verified so, and written).
+#[test]
+fn verifying_holds_declared_limits() {
+    use aqr_archive::Evaluate;
+    use aqr_formula::Plan;
+    let text = unruled(240_000);
+    let mut z = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::new(6));
+    std::io::Write::write_all(&mut z, &text).unwrap();
+    let d = z.finish().unwrap();
+    let opt = Options { smaller: false, ..Options::default() };
+    let mut cx = Cx::new(&d, &opt);
+    cx.pre = Some(Arc::new(verify::Prevalidator::spawn(2, &[&d])));
+    let f = recompress_at(&d, &opt, 0, Kind::Unknown, &cx);
+    let memo = verify::Prevalidator::finish_shared(cx.pre.take().unwrap());
+    assert!(!f.applies().is_empty());
+    let encoded = |instance: Option<u64>| {
+        let mut f = f.clone();
+        match instance {
+            Some(n) => f.declare_memory(&Native::default(), &|_, _, _| Some(Plan { instance: n, tasks: vec![] })),
+            None => {
+                declare_memory(&mut f);
+                Ok(())
+            }
+        }
+        .unwrap();
+        cx.enc.encode(&f, Some(aqr_archive::checksum(&d))).unwrap()
+    };
+    let (good, low) = (encoded(None), encoded(Some(4096)));
+    let (memo, unrecorded) = (std::cell::RefCell::new(memo), std::cell::RefCell::default());
+    let by = |c: &[u8], memo: &std::cell::RefCell<verify::Memo>| {
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| hashed(Back::Plain(c, false), &d, None, memo, &opt)))
+    };
+    let by_hashes = |c: &[u8]| by(c, &memo);
+    let decoded = |c: &[u8]| {
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let files = |_: usize, range: Range<usize>| d.get(range).map(<[u8]>::to_vec);
+            let m = verify::Cached::new(Native { threads: 1 }, Default::default(), &files);
+            aqr_archive::decode(c, &aqr_decompress::natives(&m)).is_ok_and(|o| o == d)
+        }))
+    };
+    assert_eq!(by_hashes(&good).ok(), Some(Some(true)));
+    assert_eq!(decoded(&good).ok(), Some(true));
+    assert!(by_hashes(&low).is_err(), "verified by its hashes");
+    // (what is not recorded evaluated there, as decoding does)
+    assert_eq!(by(&good, &unrecorded).ok(), Some(Some(true)));
+    assert!(by(&low, &unrecorded).is_err(), "verified by its hashes, evaluated where not recorded");
+    assert!(decoded(&low).is_err(), "verified by decoding");
+}
+
 /// A Split of a value made of another Split's outputs (a disk of fragmented files, cut into a
 /// DMG's chunks), its outputs taken by an application, is verified by its hashes: each value
 /// evaluated there is pulled of its own states of nodes of several outputs, not of those that

@@ -10,7 +10,10 @@
 //! concatenation, a record holds of an application however the formula was laid out after (its
 //! contents put in, its streams merged, cut into blocks). Where an application is not recorded
 //! (a formula not evaluated beforehand, or failing), the archive is decoded instead, running the
-//! modules but where an application is recorded as a range of a file ([`Cached`]).
+//! modules but where an application is recorded as a range of a file ([`Cached`]). Either way,
+//! each application is held to the memory it declares: its plan, worked out as it ran beforehand
+//! (kept with its record) or as it is run, has to be within it, else verifying panics
+//! ([`memory::assert_within`]): an archive that decoders would refuse is a bug of the encoder.
 
 use std::collections::HashMap;
 use std::ops::Range;
@@ -22,7 +25,7 @@ use aqr_archive::Modules;
 use aqr_archive::chash::{Ch, Records, record_key, split_key};
 use aqr_archive::{PartIn, PartOut};
 use aqr_decompress::Native;
-use aqr_formula::{Apply, Formula, Node, Of, Result, Shared};
+use aqr_formula::{Apply, Formula, Node, Of, Plan, Result, Shared};
 use xxhash_rust::xxh3::Xxh3;
 
 /// What an application is ([`record_key`]).
@@ -40,11 +43,14 @@ fn key_of(a: &Apply, inputs: &[Ch], sizes: &[u64]) -> Key {
 }
 
 /// What an application gave: the hashes of the pieces of its output (each output, or each piece
-/// of an output split), and the range of a file (by index) it is, where it is one.
+/// of an output split), and the range of a file (by index) it is, where it is one; and its plan
+/// as it ran ([`memory::limit`]; none of a Split), which what the archive declares of it has to
+/// hold ([`memory::assert_within`]).
 #[derive(Clone)]
 struct Record {
     outputs: Vec<Ch>,
     file: Option<(usize, Range<usize>)>,
+    plan: Option<Plan>,
 }
 
 /// The applications evaluated beforehand, by [`key`]; and their memory limits, worked out as they
@@ -52,17 +58,38 @@ struct Record {
 #[derive(Default)]
 pub(crate) struct Memo(HashMap<Key, Record>, pub Limits);
 
-impl Records for Memo {
-    fn outputs(&self, key: u128) -> Option<Vec<Ch>> {
+impl Memo {
+    /// The record of `key`: of this memo, else of those kept for later batches ([`LARGE`]).
+    fn record(&self, key: Key) -> Option<(Vec<Ch>, Option<Plan>)> {
         match self.0.get(&key) {
-            Some(r) => Some(r.outputs.clone()),
+            Some(r) => Some((r.outputs.clone(), r.plan.clone())),
             None => LARGE.lock().unwrap().get(&key).cloned(),
         }
     }
+}
 
+impl Records for Memo {
+    fn outputs(&self, key: u128) -> Option<Vec<Ch>> {
+        self.record(key).map(|r| r.0)
+    }
+
+    /// Panics where the application recorded needed more than the archive declares of it
+    /// ([`memory::assert_within`]): the archive verified by its hashes would not decode.
+    fn told(&self, key: u128, memory_limit: u64, task_limits: &[u64]) -> Option<Vec<Ch>> {
+        let (outputs, plan) = self.record(key)?;
+        if let Some(p) = &plan {
+            memory::assert_within("an application recorded", p, memory_limit, task_limits);
+        }
+        Some(outputs)
+    }
+
+    // (with its plan, where [`Cached`] ran it)
     fn learn(&self, key: u128, outputs: &[Ch]) {
         if outputs.iter().map(Ch::len).sum::<u64>() >= LARGE_OUTPUT.get() as u64 {
-            LARGE.lock().unwrap().insert(key, outputs.to_vec());
+            let plan = RAN.lock().unwrap().remove(&key);
+            let mut large = LARGE.lock().unwrap();
+            let r = large.entry(key).or_insert_with(|| (outputs.to_vec(), None));
+            r.1 = r.1.take().or(plan);
         }
     }
 }
@@ -84,7 +111,14 @@ aqr_common::zopt! {
 /// entry of `enwik9.zip` in another batch) is recorded once, and a record holds wherever the
 /// application is (of the same module, parameters and inputs). Of large outputs only, as they
 /// are what decoding instead would cost: a few of them.
-static LARGE: std::sync::LazyLock<Mutex<HashMap<Key, Vec<Ch>>>> = std::sync::LazyLock::new(Mutex::default);
+/// Each with its plan, where it is known ([`Record`]).
+#[allow(clippy::type_complexity)]
+static LARGE: std::sync::LazyLock<Mutex<HashMap<Key, (Vec<Ch>, Option<Plan>)>>> =
+    std::sync::LazyLock::new(Mutex::default);
+
+/// The plans of the applications of large outputs that [`Cached`] ran, by [`key`], until the
+/// records of them are learnt ([`Records::learn`]) into [`LARGE`].
+static RAN: std::sync::LazyLock<Mutex<HashMap<Key, Plan>>> = std::sync::LazyLock::new(Mutex::default);
 
 /// Runs the modules, recording every application ([`Record`]): of the applications in `known`
 /// (by address), the range of a file it is.
@@ -106,9 +140,9 @@ impl Modules for Recording {
     fn apply(&self, a: &Apply, inputs: &[&[u8]]) -> Result<Vec<u8>> {
         let out = self.native.apply(a, inputs)?;
         let file = self.file_of(a);
-        let r = Record { outputs: vec![Ch::of(&out)], file };
+        let plan = Some(self.limit(a, &[a.len], inputs));
+        let r = Record { outputs: vec![Ch::of(&out)], file, plan };
         self.seen.lock().unwrap().push((key(a, inputs, &[a.len]), r));
-        self.limit(a, &[a.len], inputs);
         Ok(out)
     }
 
@@ -135,12 +169,12 @@ impl Modules for Recording {
         }
         let file = self.file_of(a);
         let hashes: Vec<Ch> = tees.iter().map(|t| t.ch).collect();
-        let r = Record { outputs: vec![out.ch], file };
-        self.seen.lock().unwrap().push((key_of(a, &hashes, &[a.len]), r));
         let lens: Vec<u64> = tees.iter().map(|t| t.inner.len()).collect();
         let held = Held(tees.into_iter().map(|t| t.held).collect());
         let l = memory::limit(a, &lens, &[a.len], &held);
-        self.limits.lock().unwrap().put(memory::shape(a, &lens), l);
+        self.limits.lock().unwrap().put(memory::shape(a, &lens), l.clone());
+        let r = Record { outputs: vec![out.ch], file, plan: Some(l) };
+        self.seen.lock().unwrap().push((key_of(a, &hashes, &[a.len]), r));
         Ok(())
     }
 
@@ -153,9 +187,9 @@ impl Modules for Recording {
             false => s.sizes.clone(),
         };
         // (the memories of its outputs: one of a split output)
-        self.limit(a, &sizes, inputs);
+        let plan = Some(self.limit(a, &sizes, inputs));
         let outs = self.native.apply_shared(s, inputs)?;
-        let r = Record { outputs: outs.iter().map(|o| Ch::of(o)).collect(), file: None };
+        let r = Record { outputs: outs.iter().map(|o| Ch::of(o)).collect(), file: None, plan };
         self.seen.lock().unwrap().push((key(a, inputs, &sizes), r));
         Ok(outs)
     }
@@ -226,11 +260,12 @@ impl aqr_formula::Contents for Held {
 }
 
 impl Recording {
-    /// The memory limit of `a` of outputs of `sizes` on `inputs`, kept.
-    fn limit(&self, a: &Apply, sizes: &[u64], inputs: &[&[u8]]) {
+    /// The memory limit of `a` of outputs of `sizes` on `inputs`, kept, and returned.
+    fn limit(&self, a: &Apply, sizes: &[u64], inputs: &[&[u8]]) -> Plan {
         let lens: Vec<u64> = inputs.iter().map(|i| i.len() as u64).collect();
         let l = memory::limit(a, &lens, sizes, &inputs.to_vec());
-        self.limits.lock().unwrap().put(memory::shape(a, &lens), l);
+        self.limits.lock().unwrap().put(memory::shape(a, &lens), l.clone());
+        l
     }
 }
 
@@ -265,8 +300,19 @@ impl<'a> Cached<'a> {
     }
 }
 
+/// The plan of `a` of outputs of `sizes` on `inputs`, which what `a` declares has to hold
+/// ([`memory::assert_within`]: panics where it does not).
+fn checked(a: &Apply, sizes: &[u64], inputs: &[&[u8]]) -> Plan {
+    let lens: Vec<u64> = inputs.iter().map(|i| i.len() as u64).collect();
+    let plan = memory::limit(a, &lens, sizes, &inputs.to_vec());
+    memory::assert_within(a.module.name, &plan, a.memory_limit, &a.task_limits);
+    plan
+}
+
 impl Modules for Cached<'_> {
+    // (each application held to what it declares, wherever its output is taken from)
     fn apply(&self, a: &Apply, inputs: &[&[u8]]) -> Result<Vec<u8>> {
+        let plan = checked(a, &[a.len], inputs);
         let k = key(a, inputs, &[a.len]);
         let file = |i: usize, range: Range<usize>| match (self.files)(i, range) {
             Some(d) => Ok(d),
@@ -281,6 +327,10 @@ impl Modules for Cached<'_> {
             return file(i, 0..a.len as usize);
         }
         let out = self.native.apply(a, inputs)?;
+        // (its plan kept for the record that verifying learns of it, for later batches)
+        if out.len() >= LARGE_OUTPUT.get() {
+            RAN.lock().unwrap().insert(k, plan);
+        }
         if let Some(of_len) = self.whole.get(&out.len()) {
             let h = hash(&out);
             if let Some(&(i, _)) = of_len.iter().find(|f| f.1 == h) {
@@ -292,6 +342,13 @@ impl Modules for Cached<'_> {
 
     // (not recorded as files)
     fn apply_shared(&self, s: &Shared, inputs: &[&[u8]]) -> Result<Vec<Vec<u8>>> {
+        if let Some(a) = s.apply() {
+            let sizes = match s.split {
+                true => vec![s.sizes.iter().sum()],
+                false => s.sizes.clone(),
+            };
+            checked(a, &sizes, inputs);
+        }
         self.native.apply_shared(s, inputs)
     }
 }
@@ -408,9 +465,9 @@ impl Prevalidator {
             let whole = pieces.iter().fold(Ch::EMPTY, |w, &c| w.cat(c));
             let key = split_key(whole, &s.sizes);
             if len >= LARGE_OUTPUT.get() as u64 {
-                LARGE.lock().unwrap().insert(key, pieces.clone());
+                LARGE.lock().unwrap().insert(key, (pieces.clone(), None));
             }
-            self.memo.lock().unwrap().0.insert(key, Record { outputs: pieces, file: None });
+            self.memo.lock().unwrap().0.insert(key, Record { outputs: pieces, file: None, plan: None });
         }
     }
 
@@ -459,7 +516,7 @@ fn evaluate((f, d, at): Job, threads: usize, memo: &mut Memo) {
         let mut large = LARGE.lock().unwrap();
         for (k, r) in &seen {
             if r.outputs.iter().map(Ch::len).sum::<u64>() >= LARGE_OUTPUT.get() as u64 {
-                large.insert(*k, r.outputs.clone());
+                large.insert(*k, (r.outputs.clone(), r.plan.clone()));
             }
         }
         drop(large);

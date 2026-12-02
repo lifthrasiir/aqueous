@@ -72,6 +72,24 @@ pub(crate) fn limit(a: &Apply, lens: &[u64], outputs: &[u64], contents: &dyn Con
     }
 }
 
+/// Panics where `memory_limit` and `task_limits`, declared of an application of `module` (as its
+/// archive has them), are under `need`, its plan of the inputs it is applied to: a bug of the
+/// encoder, whose archive decoders would refuse (spec, "Module execution"), never to be written.
+/// Nothing is told where nothing is declared ([`NO_LIMIT`]) or the module has no plan.
+pub(crate) fn assert_within(module: &str, need: &Plan, memory_limit: u64, task_limits: &[u64]) {
+    if memory_limit == NO_LIMIT || need.instance == NO_LIMIT {
+        return;
+    }
+    let tasks = need.tasks.iter().enumerate().all(|(k, &n)| n <= task_limits.get(k).copied().unwrap_or(0));
+    assert!(
+        need.instance <= memory_limit && tasks,
+        "{module}: a memory limit of {memory_limit} B and task limits {task_limits:?} declared, under its plan \
+         of {} B and {:?} (a bug of the encoder: decoders would refuse the archive)",
+        need.instance,
+        need.tasks
+    );
+}
+
 /// The bound on the minimal bound of an application ([`Plan::minimal`]) that the encoder keeps
 /// to by default: 256 MiB, half of what the decoders support ([`aqr_formula::SUPPORTED_BOUND`]),
 /// so that a decoder may run applications side by side. Text, FASTA, rasters, flate-set, bundle,
@@ -270,6 +288,7 @@ aqr_common::zopt! {
 /// Declares the memory limits of `f`'s applications: those declared already kept (of a formula
 /// sealed, whose inputs are no longer at hand), else those of `known` (worked out as the
 /// prevalidation ran them), else worked out, the inputs made by `m` as plans ask for them.
+/// Verifying checks what is declared ([`assert_within`]).
 pub(crate) fn declare(f: &mut crate::choose::Settled, m: &(impl Modules + Sync), known: &Limits) {
     if !DECLARE.get() {
         return;

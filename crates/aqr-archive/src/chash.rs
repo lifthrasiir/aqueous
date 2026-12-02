@@ -86,6 +86,14 @@ pub type Hashed = (Ch, Vec<u64>);
 pub trait Records: Sync {
     fn outputs(&self, key: u128) -> Option<Vec<Ch>>;
 
+    /// The outputs of an application of `key` declaring `memory_limit` and `task_limits` (as an
+    /// archive has it), as [`Records::outputs`] tells them: an implementation may tell none where
+    /// it cannot tell the application within those limits, which is then evaluated instead.
+    fn told(&self, key: u128, memory_limit: u64, task_limits: &[u64]) -> Option<Vec<Ch>> {
+        let _ = (memory_limit, task_limits);
+        self.outputs(key)
+    }
+
     /// An application evaluated otherwise (in verifying) gave outputs of these hashes.
     fn learn(&self, key: u128, outputs: &[Ch]) {
         let _ = (key, outputs);
