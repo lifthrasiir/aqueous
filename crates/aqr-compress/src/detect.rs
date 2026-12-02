@@ -355,7 +355,7 @@ pub(crate) fn next_start(d: &[u8], p: usize) -> usize {
 
 /// [`detect`] for a file found anywhere in data: by the rows of [`ROWS`] looked for there,
 /// only those whose files may start with the first byte (two first bytes no file starts with
-/// turned down at once). A zlib stream starting with a fixed block is not taken
+/// turned down at once), none of those not looked for ([`without`]). A zlib stream starting with a fixed block is not taken
 /// ([`zlib_header`]).
 pub(crate) fn starts(d: &[u8]) -> Option<Format> {
     let t = &*STARTS;
@@ -363,10 +363,11 @@ pub(crate) fn starts(d: &[u8]) -> Option<Format> {
     if !t.pair(a, b) {
         return None;
     }
+    let not = NOT.with(Cell::get);
     let mut rows = t.rows[a as usize];
     while rows != 0 {
         let row = &ROWS[rows.trailing_zeros() as usize];
-        if row.test.holds(d) {
+        if (not == 0 || not >> row.format as usize & 1 == 0) && row.test.holds(d) {
             return Some(row.format);
         }
         rows &= rows - 1;
@@ -489,6 +490,16 @@ mod tests {
         ] {
             assert!(STARTS.pair(d[0], d[1]), "{d:x?}");
         }
+    }
+
+    /// A format not looked for ([`without`], a hint's `aqr-not`) is not found in the middle of
+    /// data either.
+    #[test]
+    fn starts_without() {
+        let d = b"\x1f\x8b\x08\x00\x00\x00\x00\x00\x00\x03";
+        assert_eq!(starts(d), Some(Format::Gzip));
+        assert_eq!(without(&[Format::Gzip], || starts(d)), None);
+        assert_eq!(without(&[Format::Zip], || starts(d)), Some(Format::Gzip));
     }
 
     /// `starts` turns down at once only what `detect_at` would turn down in the middle of data
