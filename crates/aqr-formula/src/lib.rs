@@ -30,7 +30,8 @@ mod bytes;
 mod formula;
 mod module;
 mod node;
-pub mod packed;
+/// Packed byte sequences, as aqr-common has them ([`Node::pack`] makes one in a formula).
+pub use aqr_common::packed;
 pub mod patch;
 mod pieces;
 pub mod probe;
