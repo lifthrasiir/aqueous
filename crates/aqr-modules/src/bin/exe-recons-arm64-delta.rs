@@ -3,4 +3,4 @@
 #![no_std]
 #![no_main]
 
-aqr_modules::whole!(inputs [in0: 0, in1: 1, in2: 2, in3: 3, in4: 4], |p, _, i, len| aqr_exe::module::arm64_delta(p, i, len));
+aqr_modules::whole!(no_std inputs [in0: 0, in1: 1, in2: 2, in3: 3, in4: 4], |p, _, i, len| aqr_exe::module::arm64_delta(p, i, len));

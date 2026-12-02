@@ -66,11 +66,52 @@ pub const fn gang_slots() -> [u8; 1] {
     [0x80 | 1]
 }
 
+/// The entry point of a part module (`aqr_api::entry!`'s `part fn …`, given without the `part`),
+/// with the allocator that lays its memory out as a stack (a binary of no `std`, as aqr-exe's, uses
+/// `aqr_api::entry!` itself). A module spawning tasks gives its task slots first, as `slots N,`
+/// (the custom section `aqr_task_slots`; see [`whole!`]) or `gang,` (one gang class of a slot).
+#[macro_export]
+macro_rules! part {
+    (slots $n:expr, $($rest:tt)*) => {
+        #[unsafe(link_section = "aqr_task_slots")]
+        #[used]
+        static AQR_TASK_SLOTS: [u8; 1] = $crate::task_slots($n);
+        $crate::part!($($rest)*);
+    };
+    (gang, $($rest:tt)*) => {
+        #[unsafe(link_section = "aqr_task_slots")]
+        #[used]
+        static AQR_TASK_SLOTS: [u8; 1] = $crate::gang_slots();
+        $crate::part!($($rest)*);
+    };
+    (fn $($rest:tt)*) => {
+        #[global_allocator]
+        static STACK: aqr_api::stack::Stack = aqr_api::stack::Stack::new();
+        aqr_api::entry! { part fn $($rest)* }
+    };
+}
+
+/// The module of a branch converter of aqr-bcj for `$arch` (a `bcj-*` binary, apart from the
+/// delta and the byte swaps).
+#[macro_export]
+macro_rules! bcj_bra {
+    ($arch:expr) => {
+        $crate::part! {
+            fn apply(params_len, in0_len, size)
+                windows(Input 0 = aqr_bcj::module::BRA_WINDOW, Output 0 = aqr_bcj::module::BRA_WINDOW)
+            {
+                aqr_bcj::module::bra_part($arch, params_len, in0_len, size)
+            }
+        }
+    };
+}
+
 /// The entry point of a whole module running `$f`, code taking byte slices (see
 /// `aqr_api::whole`), on the parameters, the resources and the inputs: each resource and input
 /// named with its index, as `inputs [data: 0, layout: 1]`. A module spawning tasks gives its task
 /// slots first, as `slots 8,` (the custom section `aqr_task_slots`, which `aqr-ld` keeps only in
-/// a module spawning tasks), and `$f` takes them as a fifth argument, the threads of the code.
+/// a module spawning tasks), and `$f` takes them as a fifth argument, the threads of the code. The allocator that lays the memory out as a stack is
+/// defined here as well, except for `no_std` first (a binary of no `std`, as aqr-exe's).
 #[macro_export]
 macro_rules! whole {
     (slots $n:literal, $($rest:tt)*) => {
@@ -88,7 +129,15 @@ macro_rules! whole {
     (@slots $n:literal, $(resources [$($r:ident: $ri:literal),* $(,)?])? $(inputs [$($i:ident: $ii:literal),* $(,)?])?, $f:expr) => {
         $crate::whole!($(resources [$($r: $ri),*])? $(inputs [$($i: $ii),*])?, |p, r, i, len| ($f)(p, r, i, len, $n));
     };
+    (no_std $($rest:tt)*) => {
+        $crate::whole!(@entry $($rest)*);
+    };
     ($(resources [$($r:ident: $ri:literal),* $(,)?])? $(inputs [$($i:ident: $ii:literal),* $(,)?])?, $f:expr) => {
+        #[global_allocator]
+        static STACK: aqr_api::stack::Stack = aqr_api::stack::Stack::new();
+        $crate::whole!(@entry $(resources [$($r: $ri),*])? $(inputs [$($i: $ii),*])?, $f);
+    };
+    (@entry $(resources [$($r:ident: $ri:literal),* $(,)?])? $(inputs [$($i:ident: $ii:literal),* $(,)?])?, $f:expr) => {
         aqr_api::entry! {
             whole fn apply(params_len, $($($r,)*)? $($($i,)*)? size) {
                 let res: &[aqr_api::Mem] = &[$($(aqr_api::Mem::new::<aqr_api::Resource<$ri>>($r)),*)?];

@@ -51,7 +51,9 @@ file is what a change to a module's code must keep in mind. CLAUDE.md has the sh
 - A module spawning tasks declares its classes in the custom section `aqr_task_slots` (one byte
   each: slots 1..=64 in the low 7 bits, a gang class with the top bit; aqr-ld checks it):
   `whole!(slots N, …)` for one class of N slots, its code given N as its threads, or
-  `whole!(gang N, …)` for one gang class of a slot, whose gang is N tasks. A gang's tasks start
+  `whole!(gang N, …)` for one gang class of a slot, whose gang is N tasks. A part module's binary is `aqr_modules::part!`
+  (`slots N,` or `gang,` first for the same; `bcj_bra!` for aqr-bcj's branch converters), which
+  defines the stack allocator as `whole!` does (`no_std` in aqr-exe's binaries opts out). A gang's tasks start
   together and its limit covers their memories and the messages queued in its channels; the
   channels made (`aqr_chan`) belong to the instance's next spawn, which must be of a gang class
   (the emulation checks the same, by `spawn_gang`), and only that gang's tasks and the spawner
