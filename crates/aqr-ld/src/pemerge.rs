@@ -389,7 +389,7 @@ fn blob_of(pe: &Pe, apply_name: &str, info_name: &str, optional: bool, set: &[&E
     let binds = bind_set(&mut image, first, pe.dir(DIR_IMPORT).0, set)?;
     // (its imports from the C runtime all of those a program binds to its own: told here, as the
     // blob is made, not where it is placed)
-    aqr_blob::take_crt(&mut image.clone(), first, pe.dir(DIR_IMPORT).0)?;
+    aqr_blob::check_crt(&image, first, pe.dir(DIR_IMPORT).0)?;
     // the dead directories' data, zeroed (the loader reads only the stub's)
     let zero = |image: &mut [u8], (rva, size): (u32, u32)| {
         if rva >= first && rva + size <= last {

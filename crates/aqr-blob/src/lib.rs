@@ -376,8 +376,32 @@ pub use images::{image_base_of, register_image};
 /// of their import address tables with the index of each function in [`CRT_NAMES`]: for whoever
 /// places the image to write the program's own functions there.
 pub fn take_crt(img: &mut [u8], first: u32, dir_rva: u32) -> Result<Vec<(u32, usize)>> {
+    let Some(c) = crt_imports(img, first, dir_rva)? else { return Ok(Vec::new()) };
+    img[c.start..c.start + c.kept.len()].copy_from_slice(&c.kept);
+    img[c.start + c.kept.len()..c.end].fill(0);
+    Ok(c.slots)
+}
+
+/// What [`take_crt`] would give of `img`, which it leaves as it is: whether its imports from the
+/// C runtime are all of [`CRT_NAMES`].
+pub fn check_crt(img: &[u8], first: u32, dir_rva: u32) -> Result<Vec<(u32, usize)>> {
+    Ok(crt_imports(img, first, dir_rva)?.map(|c| c.slots).unwrap_or_default())
+}
+
+/// The import descriptors of the C runtime in an import directory ([`take_crt`]).
+struct CrtImports {
+    /// The directory's offset in the image, and the end of its terminating descriptor.
+    start: usize,
+    end: usize,
+    /// The other descriptors, one after another.
+    kept: Vec<u8>,
+    slots: Vec<(u32, usize)>,
+}
+
+/// The descriptors of the C runtime of [`take_crt`]'s directory, None where there is none.
+fn crt_imports(img: &[u8], first: u32, dir_rva: u32) -> Result<Option<CrtImports>> {
     if dir_rva == 0 {
-        return Ok(Vec::new());
+        return Ok(None);
     }
     let at = |rva: u32| rva.checked_sub(first).map(|x| x as usize).filter(|&x| x < img.len());
     let cstr = |img: &[u8], rva: u32| -> Result<Vec<u8>> {
@@ -415,9 +439,7 @@ pub fn take_crt(img: &mut [u8], first: u32, dir_rva: u32) -> Result<Vec<(u32, us
         }
         d += IMPORT_DESCRIPTOR_LEN;
     }
-    img[start..start + kept.len()].copy_from_slice(&kept);
-    img[start + kept.len()..d + IMPORT_DESCRIPTOR_LEN].fill(0);
-    Ok(slots)
+    Ok(Some(CrtImports { start, end: d + IMPORT_DESCRIPTOR_LEN, kept, slots }))
 }
 
 impl Blob {
@@ -599,6 +621,10 @@ mod tests {
     #[test]
     fn crt_taken() {
         let mut img = image("VCRUNTIME140.dll", &["memset", "__CxxFrameHandler3"]);
+        // (checked alike, the image left as it is)
+        let before = img.clone();
+        assert_eq!(check_crt(&img, 0x1000, 0x1000).unwrap(), [(0x1500, 2), (0x1508, 5)]);
+        assert_eq!(img, before);
         let slots = take_crt(&mut img, 0x1000, 0x1000).unwrap();
         assert_eq!(slots, [(0x1500, 2), (0x1508, 5)]);
         // kernel32.dll's descriptor is left alone, then the terminator
@@ -615,6 +641,7 @@ mod tests {
         assert!(img[20..40].iter().all(|&b| b == 0));
 
         let mut img = image("api-ms-win-crt-math-l1-1-0.dll", &["floor", "sinh"]);
+        assert!(check_crt(&img, 0x1000, 0x1000).unwrap_err().contains("sinh"));
         let e = take_crt(&mut img, 0x1000, 0x1000).unwrap_err();
         assert!(e.contains("sinh"), "{e}");
     }
