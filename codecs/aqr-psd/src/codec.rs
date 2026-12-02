@@ -29,8 +29,11 @@ use aqr_formula::Formula;
 aqr_common::zopt! {
     /// Whether to print the phase times and sizes (the times are summed over threads).
     pub static STATS: Opt<bool> = Opt::flag("psd:stats", false, "print phase times and sizes (times summed over threads)");
+}
+
+#[cfg(feature = "encode")]
+aqr_common::zopt! {
     /// Whether to tell where decoding found corrupt input.
-    #[allow(dead_code)]
     static DEBUG: Opt<bool> = Opt::flag("psd:debug", false, "tell where decoding found corrupt input");
 }
 
@@ -84,9 +87,9 @@ enum Codec {
     Jpeg,
 }
 
+#[cfg(feature = "encode")]
 aqr_common::zopt! {
     /// How deep embedded PSDs are recompressed.
-    #[allow(dead_code)]
     static MAX_DEPTH: Opt<usize> = Opt::value("psd:max-depth", 3, "how deep embedded PSDs are recompressed");
 }
 
@@ -246,15 +249,13 @@ fn all_splits(src: &[u8], rows: usize, cb: usize) -> Vec<usize> {
     splits
 }
 
+#[cfg(feature = "encode")]
 aqr_common::zopt! {
     /// The rows sampled to tell which encoder made a span's PackBits rows (`rows / N` apart).
-    #[allow(dead_code)]
     static RLE_SAMPLE: Opt<usize> = Opt::value("psd:rle-sample", 32, "rows sampled to choose the PackBits encoder");
     /// The rows between the sampled rows of the render hint.
-    #[allow(dead_code)]
     static HINT_EVERY: Opt<usize> = Opt::value("psd:hint-every", 16, "rows between the sampled rows of the render hint");
     /// The share of sampled pixels that rendering must predict exactly for the hint to be used.
-    #[allow(dead_code)]
     static HINT_SHARE: Opt<f64> = Opt::value("psd:hint-share", 0.5, "share of pixels the render must predict exactly to be used");
 }
 
