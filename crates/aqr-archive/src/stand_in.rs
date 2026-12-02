@@ -26,26 +26,22 @@ pub(crate) fn stand_in_name(w: &[u8]) -> Option<&str> {
     std::str::from_utf8(custom_section(w, STAND_IN_SECTION)?).ok()
 }
 
+/// The bytes of the custom section `aqr_task_slots` of Wasm module `w`, where it has a valid one
+/// (each of a class, its slots 1 to 64 in the low 7 bits).
+fn raw_task_slots(w: &[u8]) -> Option<&[u8]> {
+    custom_section(w, "aqr_task_slots").filter(|b| !b.is_empty() && b.iter().all(|&n| matches!(n & 0x7f, 1..=64)))
+}
+
 /// The task slots of Wasm module `w` (its custom section `aqr_task_slots`, the spec's "Tasks"),
 /// those of its classes added up (the units that may run at once), 0 where it has none, or not
 /// a valid one (which loading it fails on).
 pub(crate) fn task_slots(w: &[u8]) -> u64 {
-    match custom_section(w, "aqr_task_slots") {
-        Some(b) if !b.is_empty() && b.iter().all(|&n| matches!(n & 0x7f, 1..=64)) => {
-            b.iter().map(|&n| u64::from(n & 0x7f)).sum()
-        }
-        _ => 0,
-    }
+    raw_task_slots(w).map_or(0, |b| b.iter().map(|&n| u64::from(n & 0x7f)).sum())
 }
 
 /// The task slots of each class of Wasm module `w` (none where it has none, or not a valid one).
 pub fn class_slots(w: &[u8]) -> Vec<u64> {
-    match custom_section(w, "aqr_task_slots") {
-        Some(b) if !b.is_empty() && b.iter().all(|&n| matches!(n & 0x7f, 1..=64)) => {
-            b.iter().map(|&n| u64::from(n & 0x7f)).collect()
-        }
-        _ => Vec::new(),
-    }
+    raw_task_slots(w).map_or_else(Vec::new, |b| b.iter().map(|&n| u64::from(n & 0x7f)).collect())
 }
 
 /// The classes of tasks of Wasm module `w`: the bytes of its custom section `aqr_task_slots`,

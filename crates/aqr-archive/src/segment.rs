@@ -862,24 +862,14 @@ impl SegmentWriter {
                 }
                 for &m in &uses[i].modules {
                     if !modules.contains(&m) {
-                        let at = out.len();
-                        out.kept = direct.then(Vec::new);
-                        enc.write_module(out, m, level)?;
-                        b.added_bytes.extend(out.kept.take());
-                        b.layout.push((Placed::Module, out.len() - at));
-                        b.added.push(at..out.len());
+                        placed_block(&mut b, out, direct, Placed::Module, |out| enc.write_module(out, m, level))?;
                         modules.push(m);
                         b.modules.push(m);
                     }
                 }
                 for r in &uses[i].resources {
                     if !resources.contains(r) {
-                        let at = out.len();
-                        out.kept = direct.then(Vec::new);
-                        enc.resource_block(out, r)?;
-                        b.added_bytes.extend(out.kept.take());
-                        b.layout.push((Placed::Resource, out.len() - at));
-                        b.added.push(at..out.len());
+                        placed_block(&mut b, out, direct, Placed::Resource, |out| enc.resource_block(out, r))?;
                         resources.push(r.clone());
                         b.resources.push(r.clone());
                     }
@@ -1228,6 +1218,24 @@ struct Uses {
     modules: Vec<Module>,
     resources: Vec<Resource>,
     module_bytes: Vec<(Module, std::sync::Arc<[u8]>)>,
+}
+
+/// A module or resource block of `kind` written by `write` to `out`, told to `b` (its bytes kept
+/// where `direct`, to be written to its place).
+fn placed_block(
+    b: &mut Batch,
+    out: &mut Blocks,
+    direct: bool,
+    kind: Placed,
+    write: impl FnOnce(&mut Blocks) -> Result<()>,
+) -> Result<()> {
+    let at = out.len();
+    out.kept = direct.then(Vec::new);
+    write(out)?;
+    b.added_bytes.extend(out.kept.take());
+    b.layout.push((kind, out.len() - at));
+    b.added.push(at..out.len());
+    Ok(())
 }
 
 /// Of each stream of `f`, whether leaves of `uses` take it.

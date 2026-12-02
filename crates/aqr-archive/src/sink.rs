@@ -78,6 +78,15 @@ struct Direct {
     failed: Option<io::Error>,
 }
 
+impl Direct {
+    /// Block `k` of stream `s` (`stream`) filled: its ordinal told, and queued to be written.
+    fn enqueue(&mut self, stream: &mut SinkStream, s: usize, k: usize) {
+        stream.ordinals.push(self.filled);
+        self.filled += 1;
+        self.queue.push_back((s, k));
+    }
+}
+
 /// A stream of a sink: its class and kind, bytes so far, the bytes of its block not full yet,
 /// and its blocks encoded.
 struct SinkStream {
@@ -169,9 +178,7 @@ impl Sink {
         let (block, how) = (std::mem::take(&mut stream.tail), stream.how);
         let k = stream.blocks.len();
         if let Some(d) = &mut state.direct {
-            stream.ordinals.push(d.filled);
-            d.filled += 1;
-            d.queue.push_back((s, k));
+            d.enqueue(stream, s, k);
         }
         let (level, threads, spill) = (self.level, self.threads, state.direct.is_none());
         let mut w = aqr_common::pool::reserve(1);
@@ -251,9 +258,7 @@ impl Sink {
         stream.len += len;
         for b in blocks {
             if let Some(d) = &mut state.direct {
-                stream.ordinals.push(d.filled);
-                d.filled += 1;
-                d.queue.push_back((s, stream.blocks.len()));
+                d.enqueue(stream, s, stream.blocks.len());
             }
             stream.blocks.push(Block::Done(b));
         }
@@ -365,9 +370,9 @@ impl Sink {
         }
         // the slices of the sink's streams, by the formula's streams sunk (one of each, after its
         // own: of the stream's length, as far as its slices reach)
-        let lens: Vec<u64> = {
+        let (lens, classes): (Vec<u64>, Vec<(Cow<'static, str>, Kind)>) = {
             let st = self.state.lock().unwrap();
-            st.streams.iter().map(|s| s.len).collect()
+            (st.streams.iter().map(|s| s.len).collect(), st.streams.iter().map(|s| (s.class.clone(), s.kind)).collect())
         };
         let mut of_sink: HashMap<usize, usize> = HashMap::new();
         for (i, s) in f.streams.iter().enumerate() {
@@ -375,10 +380,6 @@ impl Sink {
                 of_sink.entry(k).or_insert(i);
             }
         }
-        let classes: Vec<(Cow<'static, str>, Kind)> = {
-            let st = self.state.lock().unwrap();
-            st.streams.iter().map(|s| (s.class.clone(), s.kind)).collect()
-        };
         let mut streams = std::mem::take(&mut f.streams);
         let mut cut = |n: &mut Node| {
             if let &mut Node::Slice { stream, start, len } = n
@@ -433,9 +434,7 @@ impl Sink {
         // (the last blocks of a direct sink's streams filled in the order of the streams)
         if let Some(d) = &mut direct {
             for (i, s) in streams.iter_mut().enumerate().filter(|(_, s)| !s.tail.is_empty()) {
-                s.ordinals.push(d.filled);
-                d.filled += 1;
-                d.queue.push_back((i, s.blocks.len()));
+                d.enqueue(s, i, s.blocks.len());
             }
         }
         let tails: Vec<(usize, &[u8], How)> = streams
