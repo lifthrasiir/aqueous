@@ -462,7 +462,7 @@ position:
 
 `aqr_exe::format::pe::locate_code` lists the sections of a PE32 or PE32+ image with
 `IMAGE_SCN_CNT_CODE` (`0x20`), at `ImageBase + VirtualAddress`, stored at `PointerToRawData`
-for `SizeOfRawData` bytes. The machine type is not checked. aqr-compress (`src/exe.rs`) applies
+for `SizeOfRawData` bytes. The machine type is not checked. aqr-compress (`src/exe/mod.rs`) applies
 the module to each such section that lies within the file and after the previous one, cut to
 the file, with `mode` from the image's magic and `Opcodes::BUILTIN` as the resource. The rest
 of the image is one stream of class `pe`, sliced around the sections. aqr-compress keeps the

@@ -98,7 +98,7 @@ probe(`inno_pays`, zlib의 `member`)가 미리 거절하면 formula를 만들지
 ### 4.4 국소 수정: `Undo` [구현]
 
 코딩된 스트림을 풀었는데 그 데이터의 재압축이 버려지면 푼 것을 되돌려 원래 스트림을 둔다
-(`context.rs`의 `Undo`, `recompress_sealed`가 `nested()` 직후 되돌림; 등록하는 곳은 exe.rs의 `inno_undos`뿐).
+(`context.rs`의 `Undo`, `recompress_sealed`가 `nested()` 직후 되돌림; 등록하는 곳은 exe/mod.rs의 `inno_undos`뿐).
 RC1 같은 파일째 원본이 사라진다. WinUHA -9 4,288,244 → 4,208,354 B.
 
 ## 7. 열린 질문
