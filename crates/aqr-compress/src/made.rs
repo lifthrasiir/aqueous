@@ -255,6 +255,21 @@ aqr_common::zopt! {
 /// table, 261 bytes are streams (zeros), and aqr-xsv was 0.7% ahead on that of a load table that
 /// archives 7.7% larger with it than with aqr-log.
 pub(crate) fn table_sample(d: &[u8], window: usize) -> Cow<'_, [u8]> {
+    windowed(d, window, |at, to| {
+        // (from the next line's start, unless at the start of `d`; to the last whole line)
+        let from = match at {
+            0 => 0,
+            _ => d[at - 1..].iter().position(|&b| b == b'\n').map_or(d.len(), |j| at + j),
+        };
+        let j = d[from.min(to)..to].iter().rposition(|&b| b == b'\n')?;
+        Some(from..from + j + 1)
+    })
+}
+
+/// All of `d` up to [`TABLE_WINDOWS`] windows of `window` bytes, else that many windows spread
+/// from the start of `d` to its end, one after the other: of each, the part `part(at, to)` tells
+/// (of the window from `at` to `to`), if any.
+fn windowed(d: &[u8], window: usize, part: impl Fn(usize, usize) -> Option<std::ops::Range<usize>>) -> Cow<'_, [u8]> {
     let windows = TABLE_WINDOWS.get();
     if d.len() <= window * windows {
         return Cow::Borrowed(d);
@@ -262,16 +277,8 @@ pub(crate) fn table_sample(d: &[u8], window: usize) -> Cow<'_, [u8]> {
     let mut s = Vec::with_capacity(window * windows);
     for i in 0..windows {
         let at = (d.len() - window) * i / (windows - 1);
-        // (from the next line's start, unless at the start of `d`; to the last whole line)
-        let from = match at {
-            0 => 0,
-            _ => d[at - 1..].iter().position(|&b| b == b'\n').map_or(d.len(), |j| at + j),
-        };
-        let to = (at + window).min(d.len());
-        if from < to
-            && let Some(j) = d[from..to].iter().rposition(|&b| b == b'\n')
-        {
-            s.extend_from_slice(&d[from..from + j + 1]);
+        if let Some(r) = part(at, (at + window).min(d.len())) {
+            s.extend_from_slice(&d[r]);
         }
     }
     Cow::Owned(s)
@@ -301,22 +308,11 @@ aqr_common::zopt! {
 /// tags rather than at lines (an XML file may have no line to speak of). A window starts at the
 /// `<` of a tag and ends after a `>`.
 fn xml_sample(d: &[u8]) -> Cow<'_, [u8]> {
-    let (window, windows) = (TABLE_WINDOW.get(), TABLE_WINDOWS.get());
-    if d.len() <= window * windows {
-        return Cow::Borrowed(d);
-    }
-    let mut s = Vec::with_capacity(window * windows);
-    for i in 0..windows {
-        let at = (d.len() - window) * i / (windows - 1);
-        let to = (at + window).min(d.len());
+    windowed(d, TABLE_WINDOW.get(), |at, to| {
         let from = d[at..to].iter().position(|&b| b == b'<').map_or(to, |p| at + p);
-        if from < to
-            && let Some(j) = d[from..to].iter().rposition(|&b| b == b'>')
-        {
-            s.extend_from_slice(&d[from..from + j + 1]);
-        }
-    }
-    Cow::Owned(s)
+        let j = d[from..to].iter().rposition(|&b| b == b'>')?;
+        Some(from..from + j + 1)
+    })
 }
 
 /// Whether XML `d` is taken by aqr-xml: of its sample ([`xml_sample`]) the formula's streams,
