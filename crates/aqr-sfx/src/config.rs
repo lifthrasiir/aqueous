@@ -265,11 +265,13 @@ const R_ENV: i128 = -7;
 const FALSE: u8 = 20;
 const TRUE: u8 = 21;
 
+#[cfg(any(feature = "encode", test))]
 fn put_text(out: &mut Vec<u8>, s: &str) {
     cbor::head(out, 3, s.len() as u64);
     out.extend_from_slice(s.as_bytes());
 }
 
+#[cfg(any(feature = "encode", test))]
 fn put_texts(out: &mut Vec<u8>, t: &Text) {
     match &t.0[..] {
         [(l, s)] if l.is_empty() => put_text(out, s),
@@ -283,11 +285,13 @@ fn put_texts(out: &mut Vec<u8>, t: &Text) {
     }
 }
 
+#[cfg(any(feature = "encode", test))]
 fn put_bool(out: &mut Vec<u8>, b: bool) {
     out.push(0xe0 | if b { TRUE } else { FALSE });
 }
 
 impl Config {
+    #[cfg(any(feature = "encode", test))]
     /// The settings as CBOR (the record's).
     pub fn to_cbor(&self) -> Vec<u8> {
         let mut out = Vec::new();
@@ -535,6 +539,7 @@ impl Config {
         }
     }
 
+    #[cfg(any(feature = "encode", test))]
     /// The record of the settings, as the program carries it.
     pub fn record(&self) -> Vec<u8> {
         let c = self.to_cbor();

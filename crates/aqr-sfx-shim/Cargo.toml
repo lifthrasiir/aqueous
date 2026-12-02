@@ -15,4 +15,5 @@ aqr-archive.workspace = true
 aqr-l10n.workspace = true
 
 [dev-dependencies]
+aqr-sfx = { workspace = true, features = ["encode"] }
 aqr-formula.workspace = true
