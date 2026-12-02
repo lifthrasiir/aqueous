@@ -1,6 +1,8 @@
 //! An image filtered ([`filtered`]): its sections through the filters of aqr-exe, and the tables of
 //! a PE image's layout.
 
+use aqr_pe::PeImage;
+
 use super::*;
 
 /// Whether a stream of an Inno Setup installer `d`, `depth` formats deep, may pay split
@@ -132,33 +134,17 @@ pub(super) fn filtered(
 /// The sections of PE image `d` with data stored in it: the RVA, the offset and the length of
 /// each (cut to `d`).
 pub(super) fn pe_sections(d: &[u8]) -> Vec<(u32, usize, usize)> {
-    let le16 = |at: usize| Some(u16::from_le_bytes(d.get(at..at.checked_add(2)?)?.try_into().ok()?));
-    let le32 = |at: usize| Some(u32::from_le_bytes(d.get(at..at.checked_add(4)?)?.try_into().ok()?));
-    let headers = || -> Option<Vec<(u32, usize, usize)>> {
-        let pe = le32(0x3c)? as usize;
-        let (n, opt_size) = (le16(pe + 6)? as usize, le16(pe + 20)? as usize);
-        let first = pe.checked_add(24 + opt_size)?;
-        let mut out = Vec::new();
-        for h in (0..n).map(|i| first + 40 * i) {
-            let (rva, size, off) = (le32(h + 12)?, le32(h + 16)? as usize, le32(h + 20)? as usize);
-            if off < d.len() && size > 0 {
-                out.push((rva, off, size.min(d.len() - off)));
-            }
-        }
-        Some(out)
-    };
-    headers().unwrap_or_default()
+    let Some(sections) = PeImage::parse(d).and_then(|p| p.sections()) else { return Vec::new() };
+    (sections.map(|s| (s.virtual_address, s.raw_ptr as usize, s.raw_size as usize)))
+        .filter(|&(_, off, size)| off < d.len() && size > 0)
+        .map(|(rva, off, size)| (rva, off, size.min(d.len() - off)))
+        .collect()
 }
 
 /// The image base and `SizeOfImage` of PE image `d`, PE32+ where `is64`.
 pub(super) fn pe_image(d: &[u8], is64: bool) -> Option<(u64, u32)> {
-    let le32 = |at: usize| Some(u32::from_le_bytes(d.get(at..at.checked_add(4)?)?.try_into().ok()?));
-    let opt = (le32(0x3c)? as usize).checked_add(24)?;
-    let base = match is64 {
-        true => u64::from_le_bytes(d.get(opt + 24..opt + 32)?.try_into().ok()?),
-        false => le32(opt + 28)? as u64,
-    };
-    Some((base, le32(opt + 56)?))
+    let p = PeImage::parse(d).filter(|p| p.is_plus() == is64)?;
+    Some((p.image_base()?, p.size_of_image()?))
 }
 
 /// The application of `exe-recons/x86` to the streams `st` of a section of `size` bytes, of
