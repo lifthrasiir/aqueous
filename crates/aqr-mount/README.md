@@ -11,8 +11,7 @@ aqr reads (Aqueous archives, the other formats of a tree, a compressed single fi
 as aqr-win's shell extension browses it, and what decodes runs in aqr's process, not the
 mounting program's. Directories are listed as they are first looked in, their entries given
 node IDs then; reads go in pieces of the protocol's chunk (1 MiB), the first of a file
-evaluating its leaf, which `aqr --ipc` keeps for the reads after. `OneFile`, one fixed file,
-is for the tests. The tests of `ServedTree` run the `aqr` built beside them (`cargo rt -p aqr
+evaluating its leaf, which `aqr --ipc` keeps for the reads after. The tests of `ServedTree` run the `aqr` built beside them (`cargo rt -p aqr
 -p aqr-mount`).
 
 | System | Program | Released |

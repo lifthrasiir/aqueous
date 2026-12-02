@@ -9,8 +9,7 @@
 //! A tree whose names differ only in case resolves such a lookup to the one named exactly so,
 //! else to the first in its order.
 //!
-//! [`ServedTree`] is the tree of an archive, as `aqr --ipc` serves it; [`OneFile`] a tree of
-//! one fixed file, for the tests.
+//! [`ServedTree`] is the tree of an archive, as `aqr --ipc` serves it.
 
 use std::fmt;
 
@@ -110,69 +109,69 @@ pub fn same_name(a: &str, b: &str, case: Case) -> bool {
     }
 }
 
-/// A root holding one file of fixed contents: the tree the programs serve until archives do.
-pub struct OneFile {
-    pub name: String,
-    pub data: Vec<u8>,
-    pub mtime_ns: i64,
-}
-
-const FILE: NodeId = 2;
-
-impl OneFile {
-    /// `hello.txt` of a line, dated 2026-01-01 00:00 UTC.
-    pub fn hello() -> OneFile {
-        OneFile {
-            name: "hello.txt".into(),
-            data: b"Hello from Aqueous, through a mount.\n".to_vec(),
-            mtime_ns: 1_767_225_600 * 1_000_000_000,
-        }
-    }
-}
-
-impl Tree for OneFile {
-    fn attr(&self, node: NodeId) -> Result<Attr> {
-        match node {
-            ROOT => Ok(Attr { kind: Kind::Dir, size: 0, mtime_ns: self.mtime_ns }),
-            FILE => Ok(Attr { kind: Kind::File, size: self.data.len() as u64, mtime_ns: self.mtime_ns }),
-            _ => Err(Error::NotFound),
-        }
-    }
-
-    fn lookup(&self, dir: NodeId, name: &str, case: Case) -> Result<NodeId> {
-        match dir {
-            ROOT if same_name(name, &self.name, case) => Ok(FILE),
-            ROOT => Err(Error::NotFound),
-            FILE => Err(Error::NotADirectory),
-            _ => Err(Error::NotFound),
-        }
-    }
-
-    fn entries(&self, dir: NodeId) -> Result<Vec<Entry>> {
-        match dir {
-            ROOT => Ok(vec![Entry { name: self.name.clone(), node: FILE }]),
-            FILE => Err(Error::NotADirectory),
-            _ => Err(Error::NotFound),
-        }
-    }
-
-    fn read(&self, file: NodeId, offset: u64, buf: &mut [u8]) -> Result<usize> {
-        match file {
-            FILE => {
-                let rest = usize::try_from(offset).ok().and_then(|o| self.data.get(o..)).unwrap_or_default();
-                let n = rest.len().min(buf.len());
-                buf[..n].copy_from_slice(&rest[..n]);
-                Ok(n)
-            }
-            ROOT => Err(Error::IsADirectory),
-            _ => Err(Error::NotFound),
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A root holding one file of fixed contents.
+    struct OneFile {
+        name: String,
+        data: Vec<u8>,
+        mtime_ns: i64,
+    }
+
+    const FILE: NodeId = 2;
+
+    impl OneFile {
+        /// `hello.txt` of a line, dated 2026-01-01 00:00 UTC.
+        fn hello() -> OneFile {
+            OneFile {
+                name: "hello.txt".into(),
+                data: b"Hello from Aqueous, through a mount.\n".to_vec(),
+                mtime_ns: 1_767_225_600 * 1_000_000_000,
+            }
+        }
+    }
+
+    impl Tree for OneFile {
+        fn attr(&self, node: NodeId) -> Result<Attr> {
+            match node {
+                ROOT => Ok(Attr { kind: Kind::Dir, size: 0, mtime_ns: self.mtime_ns }),
+                FILE => Ok(Attr { kind: Kind::File, size: self.data.len() as u64, mtime_ns: self.mtime_ns }),
+                _ => Err(Error::NotFound),
+            }
+        }
+
+        fn lookup(&self, dir: NodeId, name: &str, case: Case) -> Result<NodeId> {
+            match dir {
+                ROOT if same_name(name, &self.name, case) => Ok(FILE),
+                ROOT => Err(Error::NotFound),
+                FILE => Err(Error::NotADirectory),
+                _ => Err(Error::NotFound),
+            }
+        }
+
+        fn entries(&self, dir: NodeId) -> Result<Vec<Entry>> {
+            match dir {
+                ROOT => Ok(vec![Entry { name: self.name.clone(), node: FILE }]),
+                FILE => Err(Error::NotADirectory),
+                _ => Err(Error::NotFound),
+            }
+        }
+
+        fn read(&self, file: NodeId, offset: u64, buf: &mut [u8]) -> Result<usize> {
+            match file {
+                FILE => {
+                    let rest = usize::try_from(offset).ok().and_then(|o| self.data.get(o..)).unwrap_or_default();
+                    let n = rest.len().min(buf.len());
+                    buf[..n].copy_from_slice(&rest[..n]);
+                    Ok(n)
+                }
+                ROOT => Err(Error::IsADirectory),
+                _ => Err(Error::NotFound),
+            }
+        }
+    }
 
     #[test]
     fn one_file() {
