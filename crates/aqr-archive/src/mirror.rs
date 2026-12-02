@@ -869,19 +869,24 @@ fn blocks(a: &[u8]) -> (Vec<(usize, u64, Range<usize>)>, Ended) {
 
 /// [`blocks`] read from `at` on, the start of a block.
 fn blocks_from(a: &[u8], mut at: usize) -> (Vec<(usize, u64, Range<usize>)>, Ended) {
+    use super::parse::{FrameErr, Head, frame_type};
     let mut out = Vec::new();
     loop {
         let start = at;
         if at >= a.len() {
             return (out, Ended::Cut);
         }
-        let Ok(ty) = varint::get(a, &mut at) else {
-            // (a type running past the end, or too long)
-            let cut = a[start..].iter().all(|b| b & 0x80 != 0) && a.len() - start < 10;
-            return (out, if cut { Ended::Cut } else { Ended::Bad });
+        let (ty, p) = match frame_type(a, start) {
+            Ok(t) => t,
+            Err(FrameErr::Leb(_)) => {
+                // (a type running past the end, or too long)
+                let cut = a[start..].iter().all(|b| b & 0x80 != 0) && a.len() - start < 10;
+                return (out, if cut { Ended::Cut } else { Ended::Bad });
+            }
+            Err(_) => return (out, Ended::Bad),
         };
         if ty == FOOTER_TYPE || ty == OVERLAY_FOOTER_TYPE {
-            let ended = match a.get(at..at + 2) {
+            let ended = match a.get(p..p + 2) {
                 Some(n) if start + 6 + 2 + u16::from_le_bytes(n.try_into().unwrap()) as usize + 2 == a.len() => {
                     Ended::Footer
                 }
@@ -890,17 +895,7 @@ fn blocks_from(a: &[u8], mut at: usize) -> (Vec<(usize, u64, Range<usize>)>, End
             };
             return (out, ended);
         }
-        if at - start != varint::len(ty) {
-            return (out, Ended::Bad);
-        }
-        let width = 1 << (ty % 4);
-        let Some(size) = a.get(at..at + width) else { return (out, Ended::Cut) };
-        at += width;
-        let size = u64::from_le_bytes(std::array::from_fn(|i| size.get(i).copied().unwrap_or(0)));
-        let Some(data) = usize::try_from(size).ok().and_then(|n| at.checked_add(n)).filter(|&e| e <= a.len()) else {
-            return (out, Ended::Cut);
-        };
-        let data = at..data;
+        let Ok(data) = Head::read(a, ty, p).and_then(|h| h.data_in(a.len())) else { return (out, Ended::Cut) };
         at = data.end;
         out.push((start, ty, data));
         if (at - start) % 2 == 1 {
@@ -1930,6 +1925,29 @@ mod tests {
     /// A hole of 64 GiB before a block restored past the end (a metadata block's mirror block
     /// telling it there) takes no memory: the archive salvaged is of its spacer block, the
     /// block after it, and the footer made again, the hole of pages never touched (R93).
+    /// The walk of blocks stops at a footer by its type, and takes a type not in the shortest
+    /// encoding (even a footer's) as no block: bad, not cut.
+    #[test]
+    fn blocks_end_at_footers_and_bad_types() {
+        let shortest = |ty: u64| {
+            let mut v = Vec::new();
+            varint::put(&mut v, ty);
+            v
+        };
+        for ty in [FOOTER_TYPE, OVERLAY_FOOTER_TYPE] {
+            let mut a = HEADER_MAGIC.to_vec();
+            a.extend_from_slice(&shortest(ty));
+            // (a footer not reaching the end of the archive, or cut short)
+            assert_eq!(blocks(&a).1, Ended::Cut);
+            let mut long = HEADER_MAGIC.to_vec();
+            let mut v = shortest(ty);
+            *v.last_mut().unwrap() |= 0x80;
+            long.extend_from_slice(&v);
+            long.extend_from_slice(&[0, 0, 0, 0]);
+            assert_eq!(blocks(&long).1, Ended::Bad, "{ty:#x} not in the shortest encoding");
+        }
+    }
+
     #[cfg(target_pointer_width = "64")]
     #[test]
     fn salvages_a_hole_in_no_memory() {
