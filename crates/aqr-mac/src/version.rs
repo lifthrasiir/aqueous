@@ -6,7 +6,7 @@
 //! - "Extract a previous version with Aqueous…": an alert lists the versions named
 //!   (`aqr --history --json`), the last chosen, and the one chosen is extracted as it was
 //!   (`aqr -d --at`) into a folder beside the archive named after it
-//!   ([`aqr_ipc::version_folder`]), a job as the others are ([`crate::job::Job::start_at`]).
+//!   ([`aqr_ipc::version_folder`]), a job as the others are ([`crate::job::start_at`]).
 //!
 //! As Windows' (`crates/aqr-win/src/version.rs`), of one archive at a time.
 

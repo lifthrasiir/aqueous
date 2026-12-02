@@ -48,7 +48,7 @@ use serde_json::Value;
 
 use aqr_l10n::{common, mac, services};
 
-use crate::job::{Job, Outcome, Verb, file_name, outcome};
+use crate::job::{self, Job, Outcome, Verb, file_name, outcome};
 use crate::version;
 
 /// How often the jobs are looked at, in seconds.
@@ -70,8 +70,6 @@ struct Running {
     job: Arc<Job>,
     /// The progress published, and for which file.
     progress: Option<(PathBuf, Retained<NSProgress>)>,
-    /// The answers given to all of a kind.
-    always: Vec<(String, Value)>,
 }
 
 #[derive(Default)]
@@ -165,7 +163,7 @@ define_class!(
             self.ivars().worked.set(true);
             let Some(archive) = version::one(mtm, paths(pb), services::extract_version()) else { return };
             if let Some(point) = version::choose(mtm, &archive) {
-                self.begin(Verb::Extract, Job::start_at(&archive, &point));
+                self.begin(Verb::Extract, job::start_at(&archive, &point));
             }
         }
     }
@@ -198,7 +196,7 @@ impl Delegate {
     /// Begins a job, its archives encrypted (`aqr -P`) where `encrypt`.
     fn start_with(&self, verb: Verb, paths: Vec<PathBuf>, encrypt: bool) {
         if !paths.is_empty() {
-            self.begin(verb, Job::start(verb, paths, encrypt));
+            self.begin(verb, job::start(verb, paths, encrypt));
         }
     }
 
@@ -206,7 +204,7 @@ impl Delegate {
     fn begin(&self, verb: Verb, job: Result<Arc<Job>, String>) {
         self.ivars().worked.set(true);
         match job {
-            Ok(job) => self.ivars().jobs.borrow_mut().push(Running { job, progress: None, always: Vec::new() }),
+            Ok(job) => self.ivars().jobs.borrow_mut().push(Running { job, progress: None }),
             Err(e) => alert(self.mtm(), NSAlertStyle::Critical, &verb.failed(""), &e, None),
         }
     }
@@ -218,15 +216,7 @@ impl Delegate {
         let jobs = std::mem::take(&mut *self.ivars().jobs.borrow_mut());
         let mut left = Vec::new();
         for mut r in jobs {
-            let question = r.job.ipc.state.lock().unwrap().questions.pop_front();
-            if let Some(q) = question {
-                let answer = ask(mtm, &mut r, &q);
-                if q["kind"] == "passphrase" && answer.is_null() {
-                    // (given up: aqr's error for it is not told)
-                    r.job.ipc.state.lock().unwrap().cancelled = true;
-                }
-                r.job.ipc.answer(&q, answer);
-            }
+            r.job.answer_next(|q| ask(mtm, &r.job, q));
             if let Some(status) = r.job.done() {
                 if let Some((_, p)) = r.progress.take() {
                     p.unpublish();
@@ -272,7 +262,7 @@ fn paths(pb: &NSPasteboard) -> Vec<PathBuf> {
 /// archive).
 fn show(r: &mut Running) {
     let job = &r.job;
-    let Some(file) = job.shown() else { return };
+    let Some(file) = job::shown(job) else { return };
     if r.progress.as_ref().is_some_and(|(f, _)| *f != file)
         && let Some((_, p)) = r.progress.take()
     {
@@ -326,13 +316,10 @@ fn finished(mtm: MainThreadMarker, job: &Job, status: std::process::ExitStatus) 
     }
 }
 
-/// The answer to question `q` of job `r` (or given before for all).
-fn ask(mtm: MainThreadMarker, r: &mut Running, q: &Value) -> Value {
-    let kind = q["kind"].as_str().unwrap_or("");
-    if let Some((_, a)) = r.always.iter().find(|(k, _)| k == kind) {
-        return a.clone();
-    }
-    match kind {
+/// The answer to question `q` of `job`, and whether it goes for all of its kind (the answers
+/// given before for all are [`Job::answer_next`]'s).
+fn ask(mtm: MainThreadMarker, job: &Job, q: &Value) -> (Value, bool) {
+    match q["kind"].as_str().unwrap_or("") {
         "overwrite" => {
             let path = PathBuf::from(q["path"].as_str().unwrap_or(""));
             let a = NSAlert::new(mtm);
@@ -346,7 +333,7 @@ fn ask(mtm: MainThreadMarker, r: &mut Running, q: &Value) -> Value {
             a.setInformativeText(&NSString::from_str(&format!("{}\n\n{info}", path.display())));
             a.addButtonWithTitle(&NSString::from_str(yes));
             a.addButtonWithTitle(&NSString::from_str(mac::skip()));
-            if r.job.ipc.count > 1 {
+            if job.ipc.count > 1 {
                 a.setShowsSuppressionButton(true);
                 if let Some(b) = a.suppressionButton() {
                     b.setTitle(&NSString::from_str(common::same_for_others()));
@@ -354,13 +341,10 @@ fn ask(mtm: MainThreadMarker, r: &mut Running, q: &Value) -> Value {
             }
             activate(mtm);
             let answer = Value::Bool(a.runModal() == NSAlertFirstButtonReturn);
-            if a.suppressionButton().is_some_and(|b| b.state() != 0) {
-                r.always.push((kind.into(), answer.clone()));
-            }
-            answer
+            (answer, a.suppressionButton().is_some_and(|b| b.state() != 0))
         }
-        "passphrase" => passphrase(mtm, q).map_or(Value::Null, Value::String),
-        _ => Value::Null,
+        "passphrase" => (passphrase(mtm, q).map_or(Value::Null, Value::String), false),
+        _ => (Value::Null, false),
     }
 }
 
