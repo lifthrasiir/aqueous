@@ -439,14 +439,11 @@ fn compress_tree_noting<S: Source + ?Sized>(
         let e = "an archive appended to by commits alone: not with mirror blocks, a size hint block, nor to an output that does not commit";
         return Err(io::Error::new(io::ErrorKind::InvalidInput, e));
     }
-    let mut out = match (opt.mirrors, opt.recovery) {
-        (false, None) => Out::Plain(out),
-        (_, None) => Out::Mirrored(Box::new(aqr_archive::Mirroring::new(out, opt.size_hint))),
-        (mirrors, Some(r)) => {
-            // (ranges of a segment's bytes, or of 1 GiB in an archive of one segment)
-            let range = if opt.segment > 0 { opt.segment as u64 } else { 1 << 30 };
-            Out::Mirrored(Box::new(aqr_archive::Mirroring::new(out, opt.size_hint).protecting(r, range, mirrors)))
-        }
+    // (ranges of a segment's bytes, or of 1 GiB in an archive of one segment)
+    let range = if opt.segment > 0 { opt.segment as u64 } else { 1 << 30 };
+    let mut out = match crate::output::mirroring(out, opt, range) {
+        Err(out) => Out::Plain(out),
+        Ok(m) => Out::Mirrored(Box::new(m)),
     };
     let n = src.len();
     if from.is_none() && (0..n).any(|c| src.imported(c).is_some()) {
@@ -658,34 +655,11 @@ fn compress_tree_noting<S: Source + ?Sized>(
         r.unverified.sort_unstable();
         return Ok(r);
     }
-    let Writer { w, mut r, held, held_len, inserted, .. } = wr;
     // (an encoder of the metadata block only)
     let enc = aqr_archive::Encoder::with_threads(opt.level, opt.threads).with_modules(opt.modules);
-    let bad = |e: aqr_formula::Error| io::Error::new(io::ErrorKind::InvalidInput, e.0);
-    // with mirror blocks, the metadata block's before the batches held back, where it can be
-    // far enough from it; else after it, as the others are ([`aqr_archive::Mirroring`])
-    let front = w.len() - held_len;
-    let mirrored = match opt.mirrors {
-        true => w
-            .finish_mirrored(&enc, tree, &contents, front, opt.size_hint, aqr_archive::Status::Complete)
-            .map_err(bad)?,
-        false => None,
-    };
-    let (mirror, end) = match mirrored {
-        Some(m) => m,
-        None => (Vec::new(), w.finish(&enc, tree, &contents).map_err(bad)?.0),
-    };
-    out.write_all(&mirror)?;
-    for b in &held {
-        out.write_all(b)?;
-    }
-    out.write_all(&end)?;
-    out.output().end()?;
-    r.recovery = out.recovery() as usize;
-    r.mirrors = mirror.len() + out.added() as usize - r.recovery;
-    // (the mirror and recovery blocks of segments closed, written between batches, counted by the
-    // writer)
-    r.len = w.len() + end.len() + r.mirrors + r.recovery - inserted;
+    let (recovery, mirrors, len) = wr.end_whole(&enc, tree, &contents, aqr_archive::Status::Complete, opt, &mut out)?;
+    let mut r = wr.r;
+    (r.recovery, r.mirrors, r.len) = (recovery, mirrors, len);
     r.overhead = r.len - r.files.iter().map(|f| f.archived).sum::<f64>().round() as usize;
     r.unverified.sort_unstable();
     Ok(r)
@@ -1112,6 +1086,15 @@ fn bad_tree(e: aqr_formula::Error) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidInput, e.0)
 }
 
+/// The footer at `f` of the commit before made a spacer block, once the one after is durable:
+/// its head first, and once that is durable the rest of it zeroed.
+fn kill_footer(o: &mut dyn Output, f: std::ops::Range<usize>) -> io::Result<()> {
+    let k = aqr_archive::kill(f.len());
+    o.patch(f.start as u64, &k)?;
+    o.sync()?;
+    o.patch((f.start + k.len()) as u64, &vec![0; f.len() - k.len()])
+}
+
 /// Where the archive is written: as it is, or with mirror blocks ([`Options::mirrors`]).
 enum Out<'a> {
     Plain(&'a mut dyn Output),
@@ -1161,6 +1144,14 @@ impl Write for Out<'_> {
     }
 }
 
+/// The root of `i` in the union-find forest `parent` (a root is its own parent), the path halved.
+fn root_of(parent: &mut [usize], mut i: usize) -> usize {
+    while parent[i] != i {
+        (parent[i], i) = (parent[parent[i]], parent[i]);
+    }
+    i
+}
+
 /// The contents of each entry of `tree` (its file's and its forks', and the root's forks) in one
 /// group of `group` (each content's first of those that may hold each other, [`together`]),
 /// which are in a batch together: an entry is of the segment of its contents.
@@ -1182,20 +1173,15 @@ fn entry_units(tree: &Tree, group: &mut [usize]) {
         return;
     }
     // (the groups joined, each the least of them)
-    let mut parent: HashMap<usize, usize> = HashMap::new();
-    fn root(p: &HashMap<usize, usize>, mut g: usize) -> usize {
-        while let Some(&q) = p.get(&g).filter(|&&q| q != g) {
-            g = q;
-        }
-        g
-    }
+    // (a group is the first content in it, below the number of contents)
+    let mut parent: Vec<usize> = (0..group.len()).collect();
     for cs in joined {
-        let roots: Vec<usize> = cs.iter().map(|&c| root(&parent, group[c])).collect();
+        let roots: Vec<usize> = cs.iter().map(|&c| root_of(&mut parent, group[c])).collect();
         let least = *roots.iter().min().expect("contents");
-        roots.iter().for_each(|&r| _ = parent.insert(r, least));
+        roots.iter().for_each(|&r| parent[r] = least);
     }
     for g in group.iter_mut() {
-        *g = root(&parent, *g);
+        *g = root_of(&mut parent, *g);
     }
 }
 
@@ -1658,39 +1644,53 @@ impl Writer {
             let o = out.output();
             o.sync()?;
             if let Some(f) = before {
-                let k = aqr_archive::kill(f.len());
-                o.patch(f.start as u64, &k)?;
-                o.sync()?;
-                o.patch((f.start + k.len()) as u64, &vec![0; f.len() - k.len()])?;
+                kill_footer(o, f)?;
             }
             o.end()?;
             r.len = self.w.len() + end.len();
         } else {
-            let front = self.w.len() - self.held_len;
-            let mirrored = match cx.opt.mirrors {
-                true => {
-                    self.w.finish_mirrored(&enc, &t, &contents, front, cx.opt.size_hint, status).map_err(bad_tree)?
-                }
-                false => None,
-            };
-            let (mirror, end) = match mirrored {
-                Some(m) => m,
-                None => (Vec::new(), self.w.finish_as(&enc, &t, &contents, status).map_err(bad_tree)?.0),
-            };
-            out.write_all(&mirror)?;
-            for b in &self.held {
-                out.write_all(b)?;
-            }
-            out.write_all(&end)?;
-            out.output().end()?;
-            r.recovery = out.recovery() as usize;
-            r.mirrors = mirror.len() + out.added() as usize - r.recovery;
-            r.len = self.w.len() + end.len() + r.mirrors + r.recovery - self.inserted;
+            (r.recovery, r.mirrors, r.len) = self.end_whole(&enc, &t, &contents, status, cx.opt, out)?;
         }
         r.stopped.as_mut().unwrap().kept = true;
         r.overhead = r.len.saturating_sub(r.files.iter().map(|f| f.archived).sum::<f64>().round() as usize);
         r.unverified.sort_unstable();
         Ok(r)
+    }
+
+    /// Ends the archive of segments written whole, as it is (no commit of each): the metadata
+    /// block with the footer, and with mirror blocks ([`Options::mirrors`]) the metadata block's
+    /// before the batches held back, where it can be far enough from it; else after it, as the
+    /// others are ([`aqr_archive::Mirroring`]). Written to `out`, with the batches held back.
+    /// Returns the bytes of the recovery blocks, those of the mirror and recovery blocks that
+    /// are of the end, and the length of the archive (that of the mirror and recovery blocks of
+    /// segments closed, written between batches, counted by the writer).
+    fn end_whole(
+        &self,
+        enc: &aqr_archive::Encoder,
+        t: &Tree,
+        contents: &[ContentAt],
+        status: aqr_archive::Status,
+        opt: &Options,
+        out: &mut Out,
+    ) -> io::Result<(usize, usize, usize)> {
+        let front = self.w.len() - self.held_len;
+        let mirrored = match opt.mirrors {
+            true => self.w.finish_mirrored(enc, t, contents, front, opt.size_hint, status).map_err(bad_tree)?,
+            false => None,
+        };
+        let (mirror, end) = match mirrored {
+            Some(m) => m,
+            None => (Vec::new(), self.w.finish_as(enc, t, contents, status).map_err(bad_tree)?.0),
+        };
+        out.write_all(&mirror)?;
+        for b in &self.held {
+            out.write_all(b)?;
+        }
+        out.write_all(&end)?;
+        out.output().end()?;
+        let recovery = out.recovery() as usize;
+        let mirrors = mirror.len() + out.added() as usize - recovery;
+        Ok((recovery, mirrors, self.w.len() + end.len() + mirrors + recovery - self.inserted))
     }
 
     /// Commits the segment closed with metadata block `meta` (spec, "Appending to an archive"):
@@ -1705,10 +1705,7 @@ impl Writer {
         let o = out.output();
         o.sync()?;
         if let Some(f) = before {
-            let k = aqr_archive::kill(f.len());
-            o.patch(f.start as u64, &k)?;
-            o.sync()?;
-            o.patch((f.start + k.len()) as u64, &vec![0; f.len() - k.len()])?;
+            kill_footer(o, f)?;
         }
         Ok(())
     }
@@ -1991,14 +1988,8 @@ fn together<S: Source + ?Sized>(
     });
     let mut parent: Vec<usize> = (0..n).collect();
     let mut bytes: Vec<u64> = (0..n).map(|c| src.size(c)).collect();
-    fn root(p: &mut [usize], mut c: usize) -> usize {
-        while p[c] != c {
-            (p[c], c) = (p[p[c]], p[c]);
-        }
-        c
-    }
     let mut join = |a: usize, b: usize, max: u64| {
-        let (a, b) = (root(&mut parent, a), root(&mut parent, b));
+        let (a, b) = (root_of(&mut parent, a), root_of(&mut parent, b));
         if a != b && bytes[a].saturating_add(bytes[b]) <= max {
             let (a, b) = (a.min(b), a.max(b));
             parent[b] = a;
@@ -2129,7 +2120,7 @@ fn together<S: Source + ?Sized>(
         let first = *by_hash.entry((hash?, src.size(c))).or_insert(c);
         join(first, c, together_max);
     }
-    Ok(((0..n).map(|c| root(&mut parent, c)).collect(), entries, exes))
+    Ok(((0..n).map(|c| root_of(&mut parent, c)).collect(), entries, exes))
 }
 
 /// Contents `cs` alike laid next to each other in `order`, each chain of them
@@ -2400,8 +2391,7 @@ fn analyze(
         .filter(|(k, (file, _))| file.rewritten && !raw.contains(k))
         .map(|(_, (_, d))| d.as_ptr_range());
     cx.shared.rewritten = crate::lossy::Rewritten::of(rewritten).map(std::sync::Arc::new);
-    // (nothing to tell where nothing is recompressed)
-    cx.shared.held = opt.recompresses().then(|| std::sync::Arc::new(Held::of(&regions, opt.threads)));
+    cx.shared.held = Some(std::sync::Arc::new(Held::of(&regions, opt.threads)));
     cx.share_words(words(&regions, files, raw, opt).map(std::sync::Arc::new));
     // (the text of a file found in another coded once, for both)
     cx.shared.once = std::sync::Arc::new(Once::of(
@@ -2418,13 +2408,7 @@ fn analyze(
     let mut taken = HashSet::new();
     if let Some((mut children, plan)) = nested(&mut f, &[], &nopt, 0, &cx) {
         let sets = sets::sets(&f, &mut children, &plan, &nopt, 0, &cx);
-        for s in &sets {
-            for &m in &s.members {
-                if let &Node::Slice { stream, start, .. } = &children[m].0 {
-                    taken.insert(bases[stream] + start as usize);
-                }
-            }
-        }
+        taken = crate::made::taken_by(&sets, &children, &bases);
         place_all(&mut f, children.into_iter().map(|c| c.1).collect(), sets);
     }
     // (the formulas that lost by little, kept beside their data: chosen now, with the batch,
@@ -2436,10 +2420,7 @@ fn analyze(
     f.share_slices(SLICE_MIN.get());
     // (a text formula kept that none took)
     cx.shared.once = Default::default();
-    let deferred: Vec<_> = cx.deferred.borrow_mut().drain(..).collect();
-    if let Some(pre) = &cx.pre {
-        deferred.into_iter().filter(|(at, _)| !taken.contains(at)).for_each(|(_, j)| pre.send(j));
-    }
+    crate::made::release_deferred(&cx, 0, &taken);
     let memo = cx.pre.take().map(verify::Prevalidator::finish_shared).unwrap_or_default();
     cx.files = None;
     crate::memory::declare(&mut f, &Native { threads: opt.threads }, &memo.1);
@@ -2501,16 +2482,10 @@ fn laid(mut f: Formula, files: &[File], enc: aqr_archive::Encoder, memo: verify:
         out
     };
     let mut group: Vec<usize> = (0..f.shared.len()).collect();
-    fn find(g: &mut [usize], mut i: usize) -> usize {
-        while g[i] != i {
-            (g[i], i) = (g[g[i]], g[i]);
-        }
-        i
-    }
     let taken: Vec<Vec<(usize, usize)>> = nodes.iter().map(pieces).collect();
     for t in &taken {
         for w in t.windows(2) {
-            let (a, b) = (find(&mut group, w[0].0), find(&mut group, w[1].0));
+            let (a, b) = (root_of(&mut group, w[0].0), root_of(&mut group, w[1].0));
             group[a.max(b)] = a.min(b);
         }
     }
@@ -2520,7 +2495,7 @@ fn laid(mut f: Formula, files: &[File], enc: aqr_archive::Encoder, memo: verify:
     for (k, node) in nodes.into_iter().enumerate() {
         let sum = Some(files[k].sum);
         if let Some(&first) = taken[k].iter().min() {
-            patched.entry(find(&mut group, first.0)).or_default().push((first, k, node));
+            patched.entry(root_of(&mut group, first.0)).or_default().push((first, k, node));
             continue;
         }
         match node {

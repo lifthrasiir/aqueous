@@ -428,6 +428,16 @@ pub(crate) fn spilling(opt: &Options) -> Option<aqr_formula::store::Guard> {
     Some(aqr_formula::store::set(Some(Arc::new(spill))))
 }
 
+/// `out` as the archive's mirror blocks ([`Options::mirrors`]) and recovery blocks (`protecting`
+/// ranges of `range` bytes) are written to it, where either is asked for; else `out` back.
+pub(crate) fn mirroring<W: std::io::Write>(out: W, opt: &Options, range: u64) -> Result<aqr_archive::Mirroring<W>, W> {
+    match (opt.mirrors, opt.recovery) {
+        (false, None) => Err(out),
+        (_, None) => Ok(aqr_archive::Mirroring::new(out, opt.size_hint)),
+        (mirrors, Some(r)) => Ok(aqr_archive::Mirroring::new(out, opt.size_hint).protecting(r, range, mirrors)),
+    }
+}
+
 /// The archive of formula `f` of `d`, written to `out`, of the bytes written; with
 /// [`Options::verify`], read back, decoded and compared with `d` (the outputs of applications
 /// in `memo` taken from there), and where it is not `d` (a module's bug), the archive of `d` raw
@@ -452,14 +462,11 @@ pub(crate) fn finish(
 ) -> io::Result<(usize, Option<Formula>)> {
     let (sink, direct) = sink.map_or((None, None), |(s, d)| (Some(s), d));
     use progress::Note;
-    let mut mirroring = None;
-    let out: &mut dyn Sink = match (opt.mirrors, opt.recovery) {
-        (false, None) => out,
-        (_, None) => mirroring.insert(aqr_archive::Mirroring::new(out, opt.size_hint)),
-        // (ranges of 1 GiB: an archive of a file has no segments to close them)
-        (mirrors, Some(r)) => {
-            mirroring.insert(aqr_archive::Mirroring::new(out, opt.size_hint).protecting(r, 1 << 30, mirrors))
-        }
+    let mut mirrored = None;
+    // (ranges of 1 GiB: an archive of a file has no segments to close them)
+    let out: &mut dyn Sink = match mirroring(out, opt, 1 << 30) {
+        Err(out) => out,
+        Ok(m) => mirrored.insert(m),
     };
     lzma::apply(&mut f, opt.threads);
     together::apply(&mut f);
@@ -548,7 +555,7 @@ pub(crate) fn finish(
             (n.expect("a stream of the whole"), kept.then(|| Formula::raw("raw", d.to_vec())))
         }
     };
-    Ok((r.0 + mirroring.map_or(0, |m| m.added() as usize), r.1))
+    Ok((r.0 + mirrored.map_or(0, |m| m.added() as usize), r.1))
 }
 
 /// The streams of formula of a sink's streams `sunk`, after those of the formula's own: as

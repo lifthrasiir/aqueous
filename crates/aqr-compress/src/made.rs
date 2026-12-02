@@ -75,6 +75,29 @@ fn made_by(format: Format, d: &[u8], opt: &Options, depth: u32, cx: &Cx) -> Opti
     f.map(|f| Made { f, gaps: None, close })
 }
 
+/// Where the data of the children that `sets` take (the members of each, the pieces of the
+/// streams, whose addresses are those of `bases` and the offset) are.
+pub(crate) fn taken_by(sets: &[sets::Set], children: &[(Node, Option<Made>)], bases: &[usize]) -> HashSet<usize> {
+    let mut taken = HashSet::new();
+    for s in sets {
+        for &m in &s.members {
+            if let &Node::Slice { stream, start, .. } = &children[m].0 {
+                taken.insert(bases[stream] + start as usize);
+            }
+        }
+    }
+    taken
+}
+
+/// The evaluations put off from the `mark`th on ([`Cx::deferred`]) sent to the prevalidator,
+/// but those of data in `taken` (at those addresses), which a set took.
+pub(crate) fn release_deferred(cx: &Cx, mark: usize, taken: &HashSet<usize>) {
+    let deferred: Vec<_> = cx.deferred.borrow_mut().drain(mark..).collect();
+    if let Some(pre) = &cx.pre {
+        deferred.into_iter().filter(|(at, _)| !taken.contains(at)).for_each(|(_, j)| pre.send(j));
+    }
+}
+
 pub(crate) fn made_alone(d: &[u8], opt: &Options, depth: u32, how: Nest, cx: &Cx) -> Option<Made> {
     // (the data of a DEFLATE stream archived along with it, kept as it is: made of it)
     if depth < opt.depth
@@ -641,24 +664,15 @@ fn recompress_sealed(
             pre.submit(Arc::new(f.clone()), d);
         }
     }
-    let mut taken = Vec::new();
+    let mut taken = HashSet::new();
     if let Some((mut children, plan)) = children {
         let sets = sets::sets(&f, &mut children, &plan, opt, depth, cx);
-        for s in &sets {
-            for &m in &s.members {
-                if let &Node::Slice { stream, start, .. } = &children[m].0 {
-                    taken.push(bases[stream] + start as usize);
-                }
-            }
-        }
+        taken = taken_by(&sets, &children, &bases);
         place_all(&mut f, children.into_iter().map(|c| c.1).collect(), sets);
         aqr_formula::store::spill_streams(&mut f);
     }
     // the contents' put off, but those taken into a set
-    let deferred: Vec<_> = cx.deferred.borrow_mut().drain(mark..).collect();
-    if let Some(pre) = &cx.pre {
-        deferred.into_iter().filter(|(at, _)| !taken.contains(at)).for_each(|(_, j)| pre.send(j));
-    }
+    release_deferred(cx, mark, &taken);
     // (text as aqr-wrt tells, see [`made`]; else kept beside the data where it loses by little
     // and the caller puts both in place, [`made_by`])
     if format == Format::Text {
