@@ -535,14 +535,11 @@ pub fn recover(a: &[u8], found: &[Found], untrusted: &[Range<usize>]) -> (Option
         };
         let erased: Vec<usize> = (0..set.shards())
             .filter(|&i| {
-                let (within, at) = set.within(i);
+                let within = set.within(i).0;
                 let r = (origin + within.start) as usize..(origin + within.end) as usize;
                 r.end > cur.len()
                     || untrusted.iter().any(|u| u.start < r.end && r.start < u.end)
-                    || hashes.as_ref().is_some_and(|h| {
-                        let w = r.len();
-                        h.get(i) != Some(&xxh64(&shard(cur, i)[at..at + w], 0))
-                    })
+                    || hashes.as_ref().is_some_and(|h| h.get(i) != Some(&xxh64(&cur[r.clone()], 0)))
             })
             .collect();
         if erased.is_empty() {
