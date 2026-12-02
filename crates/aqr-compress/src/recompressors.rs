@@ -634,12 +634,13 @@ pub(crate) fn pure_contents<'a>(
     let mut found = Vec::new();
     pure_candidates(n, f, &mut found);
     // (the scans at once: of an image's thousands of files, they took a second alone)
+    let not = detect::not();
     let found = aqr_common::pool::par_map(found.len(), opt.threads, |i| {
         let (nest, d, at) = found[i];
         // (a scan takes the file it starts with as one of the format it starts like)
         let format = match nest {
             Nest::As(format) => Some(detect::named(format, d)),
-            Nest::Scan => detect(d),
+            Nest::Scan => detect::under(not, || detect(d)),
             _ => None,
         };
         let format = format.filter(|&f| is_pure(f) && format_on(f, opt))?;

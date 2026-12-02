@@ -98,7 +98,23 @@ pub(crate) fn without<T>(formats: &[Format], f: impl FnOnce() -> T) -> T {
     if mask == 0 {
         return f();
     }
-    let outer = NOT.with(|n| n.replace(n.get() | mask));
+    under(Not(NOT.with(Cell::get) | mask), f)
+}
+
+/// The formats not recognised on this thread ([`without`]), for another thread to take on
+/// ([`under`]).
+#[derive(Clone, Copy)]
+pub(crate) struct Not(u128);
+
+/// The formats not recognised on this thread, for work handed to others ([`under`]).
+pub(crate) fn not() -> Not {
+    Not(NOT.with(Cell::get))
+}
+
+/// What `f` gives, the formats of `not` (those of the thread that handed it the work) not
+/// recognised meanwhile on this thread, and only them.
+pub(crate) fn under<T>(not: Not, f: impl FnOnce() -> T) -> T {
+    let outer = NOT.with(|n| n.replace(not.0));
     struct Back(u128);
     impl Drop for Back {
         fn drop(&mut self) {

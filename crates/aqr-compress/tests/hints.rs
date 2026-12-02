@@ -48,13 +48,18 @@ pub fn hints_of(origin: Origin, text: &str) -> Arc<Hints> {
 
 /// The archive of `files` with `hints`, checked to give them back, and its report.
 pub fn archived(files: &[(&str, Vec<u8>)], hints: Option<Arc<Hints>>) -> (Vec<u8>, Report) {
+    archived_with(files, hints, &Options::default())
+}
+
+/// [`archived`] with `opt`.
+pub fn archived_with(files: &[(&str, Vec<u8>)], hints: Option<Arc<Hints>>, opt: &Options) -> (Vec<u8>, Report) {
     let entries = (0..files.len())
         .map(|c| Entry { parent: None, name: files[c].0.into(), node: EntryNode::File(c), extra: Extra::default() })
         .collect();
     let tree = Tree { root: Extra::default(), entries };
     let src = Hinted { files: files.iter().map(|(n, d)| (n.to_string(), d.clone())).collect(), hints };
     let mut out = Vec::new();
-    let r = aqr_compress::compress_tree_to(&tree, &src, &Options::default(), &mut out, &|_| {}).unwrap();
+    let r = aqr_compress::compress_tree_to(&tree, &src, opt, &mut out, &|_| {}).unwrap();
     let Ok(Value::Tree(_, got)) = decompress_value(&out, 1) else { panic!("not decoded") };
     for (c, (n, d)) in files.iter().enumerate() {
         assert!(got[c] == *d, "{n} not given back");
@@ -344,4 +349,26 @@ fn pcm_told() {
             "d.pcm: aqr-format=pcm made it about as small as it is"
         ]
     );
+}
+
+/// `aqr-not` holds through the whole file, its members made on other threads included: gzip
+/// streams in the middle of a tar archive's members are not looked for.
+#[test]
+fn not_within_members() {
+    let member = |seed: u64| {
+        let mut d = words(5_000, seed + 100);
+        d.extend(gzip(&words(60_000, seed)));
+        d.extend(words(5_000, seed + 200));
+        d
+    };
+    let t = |seed: u64| {
+        let members: Vec<(String, Vec<u8>)> = (0..8).map(|i| (format!("m{i}.bin"), member(seed + i))).collect();
+        tar(&members.iter().map(|(n, d)| (n.as_str(), d.clone())).collect::<Vec<_>>())
+    };
+    let files = [("plain.tar", t(0)), ("not.tar", t(1000))];
+    let opt = Options { threads: 4, ..Options::default() };
+    let (_, plain) = archived_with(&files, None, &opt);
+    assert!(module_names(&plain, 1).iter().any(|m| m.contains("flate")), "{:?}", module_names(&plain, 1));
+    let (_, r) = archived_with(&files, Some(hints_of(Origin::Aqr, "not.tar aqr-not=gzip\n")), &opt);
+    assert!(!module_names(&r, 1).iter().any(|m| m.contains("flate")), "{:?}", module_names(&r, 1));
 }

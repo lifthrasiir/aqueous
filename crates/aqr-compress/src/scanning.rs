@@ -284,11 +284,12 @@ fn ahead(d: &[u8], p: usize, turned_down: &[(Format, usize)], opt: &Options, dep
         q += n;
     }
     let apart = cx.apart();
+    let not = detect::not();
     let out = aqr_common::pool::par_map(streams.len(), opt.threads, |i| {
         let (q, n, m) = streams[i];
         let own = apart.cx(n, opt);
         own.inflate.set(m);
-        let f = recompress_as(Format::Bvx, &d[q..q + n], opt, depth, &own);
+        let f = detect::under(not, || recompress_as(Format::Bvx, &d[q..q + n], opt, depth, &own));
         (f, own.deferred.into_inner(), own.coded_held.into_inner(), own.enc.into_kept())
     });
     for ((q, _, inflated), (f, deferred, notes, enc)) in streams.into_iter().zip(out) {
@@ -612,6 +613,8 @@ fn make_later(
         child.iter_mut().for_each(|c| aqr_formula::store::spill_streams(&mut c.f));
         (child, back, own.deferred.into_inner(), own.coded_held.into_inner(), Some(own.enc.into_kept()))
     };
+    // (on other threads, the formats not looked for here not looked for there either)
+    let not = detect::not();
     let made = match sealing.as_ref().zip(slots.as_ref()) {
         // in their order, each let in once the content [`SEAL_AHEAD`] times the threads before it
         // is sealed (the contents made and waiting for their turn held: a long one before them
@@ -625,9 +628,9 @@ fn make_later(
                     s.order.wait_done(slots[back]);
                 }
             },
-            |i, ()| make(i),
+            |i, ()| detect::under(not, || make(i)),
         ),
-        None => aqr_common::pool::par_map(later.len(), opt.threads, |j| make(order[j])),
+        None => aqr_common::pool::par_map(later.len(), opt.threads, |j| detect::under(not, || make(order[j]))),
     };
     if let Some(s) = &sealing {
         s.order.wait(s.slot);
