@@ -1160,26 +1160,7 @@ impl<'a> Items<'a> {
 
 impl PartialEq for Cbor<'_> {
     fn eq(&self, other: &Self) -> bool {
-        use Cbor::*;
-        let items = |a: Items, b: Items| {
-            let (mut a, mut b) = (a.iter(), b.iter());
-            loop {
-                match (a.next(), b.next()) {
-                    (None, None) => return true,
-                    (Some(x), Some(y)) if x == y => {}
-                    _ => return false,
-                }
-            }
-        };
-        match (self, other) {
-            (Int(a), Int(b)) => a == b,
-            (Bytes(a), Bytes(b)) | (Text(a), Text(b)) => a == b,
-            (Array(a), Array(b)) | (Map(a), Map(b)) => items(*a, *b),
-            (Tag(s, a), Tag(t, b)) => s == t && items(*a, *b),
-            (Simple(a), Simple(b)) => a == b,
-            (Float(a), Float(b)) => a == b,
-            _ => false,
-        }
+        self.order(other) == Ordering::Equal
     }
 }
 
