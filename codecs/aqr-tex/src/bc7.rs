@@ -161,14 +161,9 @@ impl Line {
     }
 }
 
-/// The predicted pixels of a block: of the next smaller mipmap, and of those decoded around
-/// (the column to its left and the row above), each of the stored channels (alpha swapped back
-/// by the rotation).
-struct Around {
-    coarse: Option<[[u8; 4]; 16]>,
-    left: Option<[[u8; 4]; 4]>,
-    top: Option<[[u8; 4]; 4]>,
-}
+/// The predicted pixels of a block, each of the stored channels (alpha swapped back by the
+/// rotation).
+type Around = crate::bptc::Around<[u8; 4]>;
 
 impl Bc7 {
     fn mode_ctx(b: Option<&Block7>) -> usize {
@@ -215,64 +210,10 @@ impl Bc7 {
     /// around, none), and the two endpoints. (A neighbour's endpoints of the same layout predict
     /// worse: README, "BC7".)
     fn predicted(b: &Block7, sub: usize, a: &Around) -> (usize, [[u8; 4]; 2]) {
-        let m = b.info();
-        let (ax, ay) = (0..16).find(|&p| b.subset(p).0 == sub).map(|p| (p % 4, p / 4)).unwrap_or((0, 0));
-        if let Some(c) = &a.coarse {
-            // the pixels of the subset, the anchor's
-            let (mut px, mut n) = ([[0u8; 4]; 16], 0);
-            for p in 0..16 {
-                if b.subset(p).0 == sub {
-                    px[n] = c[p];
-                    n += 1;
-                }
-            }
-            return (0, Self::ends(m, &px[..n], c[ay * 4 + ax]));
+        match a.gather(|p| b.subset(p).0, sub) {
+            Some((src, px, n, near)) => (src, Self::ends(b.info(), &px[..n], near)),
+            None => (2, [[128; 4]; 2]),
         }
-        Self::near(b, sub, a, m, (ax, ay))
-    }
-
-    /// The predicted endpoints of subset `sub` by the pixels decoded around the block, as
-    /// [`Bc7::predicted`] gives them, the subset's anchor at (`ax`, `ay`).
-    fn near(b: &Block7, sub: usize, a: &Around, m: &Mode, (ax, ay): (usize, usize)) -> (usize, [[u8; 4]; 2]) {
-        let (mut px, mut n) = ([[0u8; 4]; 16], 0);
-        // the pixels decoded around that touch the subset (or all of them where none do), the
-        // one nearest the anchor
-        for p in 0..16 {
-            if b.subset(p).0 != sub {
-                continue;
-            }
-            if let Some(l) = &a.left
-                && p % 4 == 0
-            {
-                px[n] = l[p / 4];
-                n += 1;
-            }
-            if let Some(t) = &a.top
-                && p < 4
-            {
-                px[n] = t[p];
-                n += 1;
-            }
-        }
-        if n == 0 {
-            for v in a.left.iter().chain(&a.top).flatten() {
-                px[n] = *v;
-                n += 1;
-            }
-        }
-        let near = match (&a.left, &a.top) {
-            (Some(l), Some(t)) => {
-                if ax <= ay {
-                    l[ay]
-                } else {
-                    t[ax]
-                }
-            }
-            (Some(l), None) => l[ay],
-            (None, Some(t)) => t[ax],
-            (None, None) => return (2, [[128; 4]; 2]),
-        };
-        (1, Self::ends(m, &px[..n], near))
     }
 
     /// The ends of the line through pixels `px` (the colour and the alpha apart where they are of

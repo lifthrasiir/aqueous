@@ -396,17 +396,39 @@ impl<const C: usize> Buckets<C> {
     }
 }
 
+/// The adaptive bits of the endpoints and indices of a colour or value part.
+#[derive(Clone)]
+struct Tables {
+    /// New endpoints' residuals: tokens and their next bits, by component and contexts.
+    res: Vec<Bit>,
+    res_next: Vec<Bit>,
+    idx: Vec<Bit>,
+    flat: Vec<Bit>,
+}
+
+impl Tables {
+    /// The tables of the sizes `[res, res_next, idx, flat]`.
+    fn new([r, n, i, f]: [usize; 4]) -> Tables {
+        let v = |n| vec![Bit::default(); n];
+        Tables { res: v(r), res_next: v(n), idx: v(i), flat: v(f) }
+    }
+
+    /// These tables made those of `o`, in their vectors.
+    fn copy_from(&mut self, o: &Tables) {
+        self.res.clone_from(&o.res);
+        self.res_next.clone_from(&o.res_next);
+        self.idx.clone_from(&o.idx);
+        self.flat.clone_from(&o.flat);
+    }
+}
+
 /// The colour blocks of a texture: BC1's, or BC2's and BC3's (`four_always`: in four-colour
 /// mode whatever the order of their endpoints).
 #[derive(Clone)]
 pub struct Colour {
     four_always: bool,
     choice: Choice,
-    /// New endpoints' residuals: tokens and their next bits, by component and contexts.
-    res: Vec<Bit>,
-    res_next: Vec<Bit>,
-    idx: Vec<Bit>,
-    flat: Vec<Bit>,
+    t: Tables,
 }
 
 /// Contexts of indices: the coarse and causal buckets (16 each), the contrast (4) and the mode.
@@ -430,9 +452,7 @@ impl Colour {
     const SIZES: [usize; 4] = [6 * 8 * 8 * 16, 6 * 8 * 8 * 16, COLOUR_IDX * 4, 25 * 4];
 
     pub fn new(four_always: bool) -> Colour {
-        let v = |n| vec![Bit::default(); n];
-        let [r, n, i, f] = Self::SIZES;
-        Colour { four_always, choice: Choice::new(), res: v(r), res_next: v(n), idx: v(i), flat: v(f) }
+        Colour { four_always, choice: Choice::new(), t: Tables::new(Self::SIZES) }
     }
 
     /// Bytes that [`Colour::new`] takes of [`aqr_api::stack`].
@@ -444,10 +464,7 @@ impl Colour {
     pub fn copy_from(&mut self, o: &Colour) {
         self.four_always = o.four_always;
         self.choice.copy_from(&o.choice);
-        self.res.clone_from(&o.res);
-        self.res_next.clone_from(&o.res_next);
-        self.idx.clone_from(&o.idx);
-        self.flat.clone_from(&o.flat);
+        self.t.copy_from(&o.t);
     }
 
     /// Codes the colour blocks of a surface of `bw` × `bh` blocks, the 8 bytes of each at the
@@ -532,7 +549,7 @@ impl Colour {
             let gctx = if j == 1 { 0 } else { (gres[e] + 3).clamp(0, 6) as usize + 1 };
             let ctx = ((c * 8 + act) * 8 + gctx) * 16;
             let v = zz(wrap(want[c] - pred, BITS[j]));
-            let v = s.token(&mut self.res[ctx..ctx + 16], &mut self.res_next[ctx..ctx + 16], v, Cat::Endpoints);
+            let v = s.token(&mut self.t.res[ctx..ctx + 16], &mut self.t.res_next[ctx..ctx + 16], v, Cat::Endpoints);
             if v >= 1 << BITS[j] {
                 return Err(corrupt());
             }
@@ -575,7 +592,7 @@ impl Colour {
                 let left = if p % 4 > 0 { (out >> (2 * p - 2) & 3) as usize + 1 } else { 0 };
                 let up = if p >= 4 { (out >> (2 * p - 8) & 3) as usize + 1 } else { 0 };
                 let ctx = (left * 5 + up) * 4;
-                let i = s.tree(&mut self.flat[ctx..ctx + 4], 2, ix >> (2 * p) & 3, Cat::Indices);
+                let i = s.tree(&mut self.t.flat[ctx..ctx + 4], 2, ix >> (2 * p) & 3, Cat::Indices);
                 out |= i << (2 * p);
                 plane.set(bx * 4 + p % 4, by * 4 + p / 4, pal8[i as usize]);
             }
@@ -598,7 +615,7 @@ impl Colour {
             let q1 = prev.map_or(15, |c| q.of(c.at(x, y), 4));
             let q2 = plane.causal(x, y).map_or(15, |v| q.of(v, 4));
             let ctx = (base + q1 * 16 + q2) * 4;
-            let lv = s.tree(&mut self.idx[ctx..ctx + 4], 2, level[(ix >> (2 * p) & 3) as usize] as u32, Cat::Indices);
+            let lv = s.tree(&mut self.t.idx[ctx..ctx + 4], 2, level[(ix >> (2 * p) & 3) as usize] as u32, Cat::Indices);
             out |= (index[lv as usize] as u32) << (2 * p);
             plane.set(x, y, by_level[lv as usize]);
         }
@@ -610,10 +627,7 @@ impl Colour {
 #[derive(Clone)]
 pub struct Value {
     choice: Choice,
-    res: Vec<Bit>,
-    res_next: Vec<Bit>,
-    idx: Vec<Bit>,
-    flat: Vec<Bit>,
+    t: Tables,
 }
 
 /// Contexts of indices: the coarse and causal buckets (20 each), the contrast (4) and the mode.
@@ -637,9 +651,7 @@ impl Value {
     const SIZES: [usize; 4] = [2 * 8 * 16 * 16, 2 * 8 * 16 * 16, VALUE_IDX * 8, 81 * 8];
 
     pub fn new() -> Value {
-        let v = |n| vec![Bit::default(); n];
-        let [r, n, i, f] = Self::SIZES;
-        Value { choice: Choice::new(), res: v(r), res_next: v(n), idx: v(i), flat: v(f) }
+        Value { choice: Choice::new(), t: Tables::new(Self::SIZES) }
     }
 
     /// Bytes that [`Value::new`] takes of [`aqr_api::stack`].
@@ -650,10 +662,7 @@ impl Value {
     /// As [`Colour::copy_from`].
     pub fn copy_from(&mut self, o: &Value) {
         self.choice.copy_from(&o.choice);
-        self.res.clone_from(&o.res);
-        self.res_next.clone_from(&o.res_next);
-        self.idx.clone_from(&o.idx);
-        self.flat.clone_from(&o.flat);
+        self.t.copy_from(&o.t);
     }
 
     /// As [`Colour::surface`], of the BC4 blocks at the start of each `stride` of `blocks`.
@@ -732,7 +741,7 @@ impl Value {
             let rc = if e == 0 { 0 } else { len(zz(r0)).min(15) };
             let ctx = ((e * 8 + act) * 16 + rc) * 16;
             let v = zz(wrap(want[e] - pred, 8));
-            let v = s.token(&mut self.res[ctx..ctx + 16], &mut self.res_next[ctx..ctx + 16], v, Cat::Endpoints);
+            let v = s.token(&mut self.t.res[ctx..ctx + 16], &mut self.t.res_next[ctx..ctx + 16], v, Cat::Endpoints);
             if v >= 256 {
                 return Err(corrupt());
             }
@@ -767,7 +776,7 @@ impl Value {
                 let left = if p % 4 > 0 { (out >> (3 * p - 3) & 7) as usize + 1 } else { 0 };
                 let up = if p >= 4 { (out >> (3 * p - 12) & 7) as usize + 1 } else { 0 };
                 let ctx = (left * 9 + up) * 8;
-                let i = s.tree(&mut self.flat[ctx..ctx + 8], 3, (ix >> (3 * p) & 7) as u32, Cat::Indices);
+                let i = s.tree(&mut self.t.flat[ctx..ctx + 8], 3, (ix >> (3 * p) & 7) as u32, Cat::Indices);
                 out |= (i as u64) << (3 * p);
                 plane.set(bx * 4 + p % 4, by * 4 + p / 4, vals[i as usize]);
             }
@@ -790,7 +799,7 @@ impl Value {
             let q1 = prev.map_or(19, |c| q.of(c.at(x, y), 2));
             let q2 = plane.causal(x, y).map_or(19, |v| q.of(v, 2));
             let ctx = (base + q1 * 20 + q2) * 8;
-            let lv = s.tree(&mut self.idx[ctx..ctx + 8], 3, level[(ix >> (3 * p) & 7) as usize] as u32, Cat::Indices);
+            let lv = s.tree(&mut self.t.idx[ctx..ctx + 8], 3, level[(ix >> (3 * p) & 7) as usize] as u32, Cat::Indices);
             out |= (index[lv as usize] as u64) << (3 * p);
             plane.set(x, y, by_level[lv as usize]);
         }

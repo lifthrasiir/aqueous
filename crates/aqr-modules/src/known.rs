@@ -48,13 +48,13 @@ pub static KNOWN: &[Known] = &[
     Known {
         name: "bc6h-recons",
         version: 1,
-        sha512_256: hex("e117bbbbbbfaac65a59429a2859b2292a14685a3863e9b85728d83229b8b024e"),
+        sha512_256: hex("91e21f0c01a5e8cc22b4a2b839e3d157797086f0dabcc83c06353cc228d8e79b"),
         block: include_bytes!("../wasm/bc6h-recons.block"),
     },
     Known {
         name: "bc7-recons",
         version: 1,
-        sha512_256: hex("eb99bb77eb7acf33eade1d3a74316a9f4cc26c63d869377780a3bc47fdedcd57"),
+        sha512_256: hex("b1d249de6fc1664f5bb065cca660f15179456738a139d3ad944199da376170fc"),
         block: include_bytes!("../wasm/bc7-recons.block"),
     },
     Known {
@@ -132,7 +132,7 @@ pub static KNOWN: &[Known] = &[
     Known {
         name: "bcn-recons",
         version: 1,
-        sha512_256: hex("ae5b779044efa0d6e76cfb80d6cac8e3fc37b411397724a097deef81b1faf451"),
+        sha512_256: hex("0560ff67192c5e68c0df2b99d6a59fe7725025ab97dd5326c05588accee5b4a1"),
         block: include_bytes!("../wasm/bcn-recons.block"),
     },
     Known {

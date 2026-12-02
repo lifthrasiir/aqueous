@@ -4,6 +4,71 @@
 //! tables, and the layouts of BC6H's modes, are those of `bcdec.h` (Sergii Kudlai, the
 //! Unlicense).
 
+/// The pixels predicting a block of BC6H (16-bit channels) or BC7 (8-bit, as stored): those of the
+/// next smaller mipmap, and of those decoded around (the column to its left and the row above).
+pub struct Around<P> {
+    pub coarse: Option<[P; 16]>,
+    pub left: Option<[P; 4]>,
+    pub top: Option<[P; 4]>,
+}
+
+impl<P: Copy + Default> Around<P> {
+    /// The pixels that predict subset `sub` of a block whose pixel `p` is of subset `subset(p)`,
+    /// as `(source, pixels, how many of them, the anchor's nearest)`: the source is 0 for the
+    /// smaller mipmap's pixels of the subset (the anchor's their own), 1 for those decoded around
+    /// that touch the subset (or all of them where none do; the one nearest the anchor), and
+    /// `None` where there are none.
+    pub fn gather(&self, subset: impl Fn(usize) -> usize, sub: usize) -> Option<(usize, [P; 16], usize, P)> {
+        let (ax, ay) = (0..16).find(|&p| subset(p) == sub).map(|p| (p % 4, p / 4)).unwrap_or((0, 0));
+        let (mut px, mut n) = ([P::default(); 16], 0);
+        if let Some(c) = &self.coarse {
+            for p in 0..16 {
+                if subset(p) == sub {
+                    px[n] = c[p];
+                    n += 1;
+                }
+            }
+            return Some((0, px, n, c[ay * 4 + ax]));
+        }
+        for p in 0..16 {
+            if subset(p) != sub {
+                continue;
+            }
+            if let Some(l) = &self.left
+                && p % 4 == 0
+            {
+                px[n] = l[p / 4];
+                n += 1;
+            }
+            if let Some(t) = &self.top
+                && p < 4
+            {
+                px[n] = t[p];
+                n += 1;
+            }
+        }
+        if n == 0 {
+            for v in self.left.iter().chain(&self.top).flatten() {
+                px[n] = *v;
+                n += 1;
+            }
+        }
+        let near = match (&self.left, &self.top) {
+            (Some(l), Some(t)) => {
+                if ax <= ay {
+                    l[ay]
+                } else {
+                    t[ax]
+                }
+            }
+            (Some(l), None) => l[ay],
+            (None, Some(t)) => t[ax],
+            (None, None) => return None,
+        };
+        Some((1, px, n, near))
+    }
+}
+
 /// The subset of each pixel p (bits 2p, 2p + 1) of each partition of two subsets.
 pub const P2: [u32; 64] = [
     0x50505050, 0x40404040, 0x54545454, 0x54505040, 0x50404000, 0x55545450, 0x55545040, 0x54504000, 0x50400000,

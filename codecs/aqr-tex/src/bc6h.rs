@@ -121,13 +121,8 @@ impl Line {
     }
 }
 
-/// The predicted pixels of a block: of the next smaller mipmap, and of those decoded around (the
-/// column to its left and the row above).
-struct Around {
-    coarse: Option<[[u16; 3]; 16]>,
-    left: Option<[[u16; 3]; 4]>,
-    top: Option<[[u16; 3]; 4]>,
-}
+/// The pixels predicting a block, of the stored channels.
+type Around = crate::bptc::Around<[u16; 3]>;
 
 impl Bc6h {
     fn mode_ctx(b: Option<&Block6>) -> usize {
@@ -165,53 +160,10 @@ impl Bc6h {
     /// the plane's values: where they come from (the smaller mipmap, the pixels around, none), and
     /// the two endpoints.
     fn predicted(b: &Block6, sub: usize, a: &Around, mid: u16) -> (usize, [[u16; 3]; 2]) {
-        let (ax, ay) = (0..16).find(|&p| b.subset(p).0 == sub).map(|p| (p % 4, p / 4)).unwrap_or((0, 0));
-        let (mut px, mut n) = ([[0u16; 3]; 16], 0);
-        if let Some(c) = &a.coarse {
-            for p in 0..16 {
-                if b.subset(p).0 == sub {
-                    px[n] = c[p];
-                    n += 1;
-                }
-            }
-            return (0, ends(&px[..n], c[ay * 4 + ax]));
+        match a.gather(|p| b.subset(p).0, sub) {
+            Some((src, px, n, near)) => (src, ends(&px[..n], near)),
+            None => (2, [[mid; 3]; 2]),
         }
-        for p in 0..16 {
-            if b.subset(p).0 != sub {
-                continue;
-            }
-            if let Some(l) = &a.left
-                && p % 4 == 0
-            {
-                px[n] = l[p / 4];
-                n += 1;
-            }
-            if let Some(t) = &a.top
-                && p < 4
-            {
-                px[n] = t[p];
-                n += 1;
-            }
-        }
-        if n == 0 {
-            for v in a.left.iter().chain(&a.top).flatten() {
-                px[n] = *v;
-                n += 1;
-            }
-        }
-        let near = match (&a.left, &a.top) {
-            (Some(l), Some(t)) => {
-                if ax <= ay {
-                    l[ay]
-                } else {
-                    t[ax]
-                }
-            }
-            (Some(l), None) => l[ay],
-            (None, Some(t)) => t[ax],
-            (None, None) => return (2, [[mid; 3]; 2]),
-        };
-        (1, ends(&px[..n], near))
     }
 
     /// The endpoints of block `b` (its mode and partition known; when encoding, `want`'s), each
