@@ -438,12 +438,14 @@ impl<W: Write> Mirroring<W> {
             let at = footer_at + tail.len() as u64;
             mirror_block(&mut tail, &self.magic, at, t.start, t.ty, &t.data);
         }
-        // the last range (to the footer) closed, and the recovery blocks of all
+        // the last range (to the footer) closed, and the recovery blocks of all, after the mirror
+        // blocks
         let overlay = self.overlay();
         if let Some(s) = &mut self.sets {
             s.write(footer_at, &tail);
             s.close();
-            s.blocks(&mut tail, footer_at, u64::MAX, overlay);
+            let at = footer_at + tail.len() as u64;
+            s.blocks(&mut tail, at, u64::MAX, overlay);
             s.open = None;
         }
         let added = tail.len() as u64;

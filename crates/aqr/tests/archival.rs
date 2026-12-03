@@ -452,7 +452,8 @@ fn differing_mirror_fails_test() {
 }
 
 /// Archives made with `--recovery` (an encrypted one too, whose size hint block is filled in
-/// after its bytes are written), damaged amid the files' content, which no mirror block covers:
+/// after its bytes are written; one of the archival profile, its recovery blocks after mirror
+/// blocks before the footer), damaged amid the files' content, which no mirror block covers:
 /// the slices restored from the recovery sets, as many as their parity slices, every file given
 /// back; more than that damaged, a file lost.
 #[test]
@@ -466,9 +467,11 @@ fn restores_from_recovery_sets() {
         want.push((name, n));
     }
     want.sort();
-    for (sealed, args) in [
-        (false, &["-q", "-f", "--recovery", "5", "-o", "r.aqr", "src"][..]),
-        (true, &["-q", "-f", "-P", "--recovery", "5", "-o", "r.aqr", "src"]),
+    for (name, sealed, args) in [
+        ("plain", false, &["-q", "-f", "--recovery", "5", "-o", "r.aqr", "src"][..]),
+        ("sealed", true, &["-q", "-f", "-P", "--recovery", "5", "-o", "r.aqr", "src"]),
+        // (of the archival profile, mirror blocks before the footer too, then the recovery sets)
+        ("archival", false, &["-q", "-f", "-A", "--recovery", "5", "-o", "r.aqr", "src"]),
     ] {
         let o = aqr_fed(&d, args, b"secret\n");
         assert!(o.status.success(), "{}", stderr(&o));
@@ -485,7 +488,7 @@ fn restores_from_recovery_sets() {
         let mut x = r.clone();
         let at = x.len() / 2;
         x[at..at + burst].iter_mut().for_each(|b| *b ^= 0x5a);
-        let (ok, t, got) = extract(if sealed { "sealed" } else { "plain" }, &x);
+        let (ok, t, got) = extract(name, &x);
         assert!(ok && t.contains("restored") && t.contains("damaged slice"), "{t}");
         assert_eq!(got, want, "{t}");
         // (of the encrypted archive, a slice a chunk: those not authenticating alone)
@@ -497,7 +500,7 @@ fn restores_from_recovery_sets() {
         let mut x = r.clone();
         let at = x.len() / 4;
         x[at..at + 15 * burst].iter_mut().for_each(|b| *b ^= 0x5a);
-        let (ok, t, got) = extract(if sealed { "sealed-more" } else { "plain-more" }, &x);
+        let (ok, t, got) = extract(&format!("{name}-more"), &x);
         assert!(!ok && t.contains(", 0 restored") && got.len() < want.len(), "{t}");
     }
     fs::remove_dir_all(&d).unwrap();
