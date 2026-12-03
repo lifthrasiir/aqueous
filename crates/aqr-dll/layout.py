@@ -34,6 +34,8 @@ BINS = os.path.join(ROOT, 'crates', 'aqr-modules', 'src', 'bin')
 SHARED = os.path.join(HERE, 'shared')
 BEGIN, END = '# (begin: layout.py)', '# (end: layout.py)'
 LEFT_OUT = {'aqr-modules', 'aqr-dll', 'aqr-native'}
+# (the cfg of x86_64-aqr-windows-msvc.json, NOTLS's target, and of a development build's)
+TARGET = 'x86_64-pc-windows-msvc'
 
 
 def tree():
@@ -41,7 +43,10 @@ def tree():
     the groups' crates left out."""
     def run():
         return subprocess.run(
-            ['cargo', 'tree', '-p', 'aqr-dll', '-e', 'normal', '--no-dedupe', '--prefix', 'depth', '--format', '{p}'],
+            # (of Windows, whatever the host: the libraries are built for it alone, and the
+            # dependencies of a target's cfg, as libc or sha2-asm, are not those of another)
+            ['cargo', 'tree', '-p', 'aqr-dll', '-e', 'normal', '--no-dedupe', '--prefix', 'depth', '--format', '{p}',
+             '--target', TARGET],
             cwd=ROOT, capture_output=True, text=True, encoding='utf-8',
         )
 

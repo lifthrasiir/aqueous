@@ -14,7 +14,6 @@ crate-type = ["cdylib"]
 aqr-dll-b2t = { path = "shared/b2t" }
 aqr-dll-bcj = { path = "shared/bcj" }
 aqr-dll-bz2 = { path = "shared/bz2" }
-aqr-dll-common = { path = "shared/common" }
 aqr-dll-digest = { path = "shared/digest" }
 aqr-dll-dwarf = { path = "shared/dwarf" }
 aqr-dll-exe = { path = "shared/exe" }

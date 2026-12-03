@@ -9,6 +9,5 @@ publish = false
 crate-type = ["dylib"]
 
 [dependencies]
-aqr-dll-common = { path = "../common" }
 aqr-dll-rt = { path = "../rt" }
 aqr-bz2 = { path = "../../../../codecs/aqr-bz2", default-features = false }

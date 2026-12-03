@@ -561,7 +561,6 @@ dependencies = [
  "aqr-dll-b2t",
  "aqr-dll-bcj",
  "aqr-dll-bz2",
- "aqr-dll-common",
  "aqr-dll-digest",
  "aqr-dll-dwarf",
  "aqr-dll-exe",
@@ -643,7 +642,6 @@ name = "aqr-dll-b2t"
 version = "0.1.0"
 dependencies = [
  "aqr-b2t",
- "aqr-dll-common",
  "aqr-dll-rt",
 ]
 
@@ -660,26 +658,7 @@ name = "aqr-dll-bz2"
 version = "0.1.0"
 dependencies = [
  "aqr-bz2",
- "aqr-dll-common",
  "aqr-dll-rt",
-]
-
-[[package]]
-name = "aqr-dll-common"
-version = "0.1.0"
-dependencies = [
- "aqr-common",
- "aqr-dll-rt",
- "cfg-if",
- "crc32fast",
- "crossbeam-deque",
- "crossbeam-epoch",
- "crossbeam-utils",
- "either",
- "inventory",
- "rayon",
- "rayon-core",
- "simd-adler32",
 ]
 
 [[package]]
@@ -699,7 +678,6 @@ dependencies = [
 name = "aqr-dll-dwarf"
 version = "0.1.0"
 dependencies = [
- "aqr-dll-common",
  "aqr-dll-rt",
  "aqr-dwarf",
 ]
@@ -708,7 +686,6 @@ dependencies = [
 name = "aqr-dll-exe"
 version = "0.1.0"
 dependencies = [
- "aqr-dll-common",
  "aqr-dll-digest",
  "aqr-dll-rt",
  "aqr-dll-sha1",
@@ -720,7 +697,6 @@ dependencies = [
 name = "aqr-dll-fits"
 version = "0.1.0"
 dependencies = [
- "aqr-dll-common",
  "aqr-dll-rt",
  "aqr-fits",
 ]
@@ -729,7 +705,6 @@ dependencies = [
 name = "aqr-dll-flate"
 version = "0.1.0"
 dependencies = [
- "aqr-dll-common",
  "aqr-dll-rt",
  "aqr-flate",
 ]
@@ -738,7 +713,6 @@ dependencies = [
 name = "aqr-dll-git"
 version = "0.1.0"
 dependencies = [
- "aqr-dll-common",
  "aqr-dll-digest",
  "aqr-dll-flate",
  "aqr-dll-rt",
@@ -750,7 +724,6 @@ dependencies = [
 name = "aqr-dll-infer-recs"
 version = "0.1.0"
 dependencies = [
- "aqr-dll-common",
  "aqr-dll-rt",
  "aqr-infer-recs",
 ]
@@ -759,7 +732,6 @@ dependencies = [
 name = "aqr-dll-jpeg"
 version = "0.1.0"
 dependencies = [
- "aqr-dll-common",
  "aqr-dll-memchr",
  "aqr-dll-rt",
  "aqr-jpeg",
@@ -769,7 +741,6 @@ dependencies = [
 name = "aqr-dll-lzma"
 version = "0.1.0"
 dependencies = [
- "aqr-dll-common",
  "aqr-dll-rt",
  "aqr-lzma",
 ]
@@ -778,7 +749,6 @@ dependencies = [
 name = "aqr-dll-lzx"
 version = "0.1.0"
 dependencies = [
- "aqr-dll-common",
  "aqr-dll-rt",
  "aqr-lzx",
 ]
@@ -795,7 +765,6 @@ dependencies = [
 name = "aqr-dll-minecraft"
 version = "0.1.0"
 dependencies = [
- "aqr-dll-common",
  "aqr-dll-flate",
  "aqr-dll-rt",
  "aqr-dll-zstd",
@@ -815,7 +784,6 @@ dependencies = [
 name = "aqr-dll-pdb"
 version = "0.1.0"
 dependencies = [
- "aqr-dll-common",
  "aqr-dll-rt",
  "aqr-pdb",
 ]
@@ -824,7 +792,6 @@ dependencies = [
 name = "aqr-dll-png"
 version = "0.1.0"
 dependencies = [
- "aqr-dll-common",
  "aqr-dll-flate",
  "aqr-dll-raw",
  "aqr-dll-rt",
@@ -835,7 +802,6 @@ dependencies = [
 name = "aqr-dll-rar"
 version = "0.1.0"
 dependencies = [
- "aqr-dll-common",
  "aqr-dll-rt",
  "aqr-rar",
 ]
@@ -844,7 +810,6 @@ dependencies = [
 name = "aqr-dll-raw"
 version = "0.1.0"
 dependencies = [
- "aqr-dll-common",
  "aqr-dll-rt",
  "aqr-raw",
 ]
@@ -854,13 +819,23 @@ name = "aqr-dll-rt"
 version = "0.1.0"
 dependencies = [
  "aqr-api",
+ "aqr-common",
+ "cfg-if",
+ "crc32fast",
+ "crossbeam-deque",
+ "crossbeam-epoch",
+ "crossbeam-utils",
+ "either",
+ "inventory",
+ "rayon",
+ "rayon-core",
+ "simd-adler32",
 ]
 
 [[package]]
 name = "aqr-dll-sha1"
 version = "0.1.0"
 dependencies = [
- "aqr-dll-common",
  "aqr-dll-digest",
  "aqr-dll-rt",
  "sha1",
@@ -870,7 +845,6 @@ dependencies = [
 name = "aqr-dll-sha2"
 version = "0.1.0"
 dependencies = [
- "aqr-dll-common",
  "aqr-dll-digest",
  "aqr-dll-rt",
  "sha2",
@@ -896,7 +870,6 @@ dependencies = [
 name = "aqr-dll-snappy"
 version = "0.1.0"
 dependencies = [
- "aqr-dll-common",
  "aqr-dll-rt",
  "aqr-snappy",
 ]
@@ -905,7 +878,6 @@ dependencies = [
 name = "aqr-dll-tex"
 version = "0.1.0"
 dependencies = [
- "aqr-dll-common",
  "aqr-dll-rt",
  "aqr-tex",
 ]
@@ -914,7 +886,6 @@ dependencies = [
 name = "aqr-dll-walk"
 version = "0.1.0"
 dependencies = [
- "aqr-dll-common",
  "aqr-dll-rt",
  "aqr-walk",
 ]
@@ -923,7 +894,6 @@ dependencies = [
 name = "aqr-dll-wrt"
 version = "0.1.0"
 dependencies = [
- "aqr-dll-common",
  "aqr-dll-rt",
  "aqr-wrt",
 ]
@@ -940,7 +910,6 @@ dependencies = [
 name = "aqr-dll-zstd"
 version = "0.1.0"
 dependencies = [
- "aqr-dll-common",
  "aqr-dll-rt",
  "aqr-zstd",
 ]

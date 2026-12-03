@@ -2,7 +2,6 @@
 extern crate aqr_dll_b2t;
 extern crate aqr_dll_bcj;
 extern crate aqr_dll_bz2;
-extern crate aqr_dll_common;
 extern crate aqr_dll_digest;
 extern crate aqr_dll_dwarf;
 extern crate aqr_dll_exe;

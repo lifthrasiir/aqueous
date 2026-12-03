@@ -9,6 +9,5 @@ publish = false
 crate-type = ["dylib"]
 
 [dependencies]
-aqr-dll-common = { path = "../common" }
 aqr-dll-rt = { path = "../rt" }
 aqr-walk = { path = "../../../aqr-walk", default-features = false }

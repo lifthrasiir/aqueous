@@ -1,5 +1,4 @@
 //! Made by layout.py: aqr-bz2.
 
 pub extern crate aqr_bz2;
-extern crate aqr_dll_common;
 extern crate aqr_dll_rt;

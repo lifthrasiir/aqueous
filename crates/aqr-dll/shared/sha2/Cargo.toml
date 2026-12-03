@@ -9,7 +9,6 @@ publish = false
 crate-type = ["dylib"]
 
 [dependencies]
-aqr-dll-common = { path = "../common" }
 aqr-dll-digest = { path = "../digest" }
 aqr-dll-rt = { path = "../rt" }
 sha2 = { version = "=0.10.9", default-features = false }
