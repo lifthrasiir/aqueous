@@ -1,0 +1,28 @@
+# A data block after the last metadata block whole (of a segment whose metadata block is lost): no
+# footer is made again, as content blocks have been lost.
+{
+  "title": "An archive cut short before the metadata block of its last segment",
+  "spec": ["#R73"],
+  "archive": {
+    "header_magic": "HEADER_MAGIC",
+    "blocks": [
+      80001(["@blk", {"type": 0x20, "data": {"uncompressed_data": {"data": 'x'}}}]),
+      80001(["@meta", {"type": 0x10, "data": {"uncompressed_data": {"data": {
+        "entry_parents": [],
+        "file_params": [{"file_offset": ["@blk", "@meta"]}],
+        "entries": [{"entry_name": "a", "original_size": undefined}],
+      }}}}]),
+      80001(["@blk2", {"type": 0x20, "data": {"uncompressed_data": {"data": 'y'}}}]),
+      80001(["@meta2", {"type": 0x10, "data": {"uncompressed_data": {"data": {
+        "previous_metadata_offset": ["@meta", "@meta2"],
+        "entry_parents": [],
+        "file_params": [{"file_offset": ["@blk2", "@meta2"]}],
+        "entries": [{"entry_name": "b", "original_size": undefined}],
+      }}}}]),
+    ],
+    "footer_magic": "FOOTER_MAGIC",
+  },
+  "damage": [{"cut": "@meta2"}],
+  "interpreted": "invalid",
+  "repaired": "invalid",
+}

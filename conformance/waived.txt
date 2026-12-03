@@ -14,15 +14,22 @@ G5 a partial result equal to the full one: partial access is left out of the sui
 G7 checksums verified in a partial result: partial access is left out of the suite
 X1-X18 writing an archive value to a file system: outside interpreting, for a suite of extraction
 # Recovery: what a tool reports, the requirements on mirror and recovery blocks (on compressors:
-# a block violating them is not intact, never invalid), and repairing and salvaging, processes
-# apart from interpreting; for a suite of repair (none yet).
-R6-R8 recovery: reports, mirror block types
+# a block violating them is not intact, never invalid), and what of repairing and salvaging the
+# cases of repair (`repair-*`, by `damage` and `repaired`) don't test yet.
+R6 recovery: reports
+R8 recovery: unwidened mirror blocks, what every case of a mirror block but one has
 R10-R11 recovery: mirror block types
-R13-R17 recovery: mirror block fields
+R15-R17 recovery: mirror block fields
 R21-R32 recovery: restoring from mirror blocks, mirrored archives, recovery sets
 R34-R42 recovery: recovery sets and parity shards
 R45-R46 recovery: restoring from recovery blocks, reports
-R48-R90 recovery: decrypting a damaged encrypted archive, repairing, salvaging
+R48-R55 recovery: decrypting a damaged encrypted archive
+R58-R59 recovery: mirror blocks of an encrypted archive by reading blocks, recovery blocks found
+R62-R63 recovery: repairing from recovery sets
+R65-R69 recovery: restoring from a recovery set
+R71 recovery: a footer ending at the end, as every intact archive has
+R76 recovery: the size hint set, which the archive value doesn't tell
+R77-R90 recovery: salvaging
 R91-R92 recovery: recovery sets of ranges apart, and a repair ignoring one overlapping a set before it
 R93 recovery: no memory for a hole of salvaging
 R94-R98 recovery: the header and chunk checksums of mirror and recovery blocks

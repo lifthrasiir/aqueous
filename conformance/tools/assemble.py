@@ -2,7 +2,8 @@
 
     python assemble.py CASE.edn [-o OUT]
 
-Writes `leading`, the archive and `trailing` to OUT (CASE with `.aqr`, by default).
+Writes `leading`, the archive and `trailing` to OUT (CASE with `.aqr`, by default), damaged as
+`damage` says.
 
 A prototype: unencrypted archives of spacer, size hint, metadata, data, data pointer, dictionary, import,
 module (the stored form), resource, formula and mirror blocks, and any block given as its bytes. Labels are resolved by assembling again until they stay where they were.
@@ -138,13 +139,17 @@ class Assembler:
             self.info = {}
             self.spaces = 0
             self.unresolved = False
+            self.stale = None
             self.info["blocks"] = {}
             self.info["items"] = []
             out = self.case_bytes(case)
-            if not self.unresolved and self.cur == self.prev and self.info == self.prev_info:
+            settled = self.cur == self.prev and self.info == self.prev_info
+            if self.stale and settled:
+                raise CaseError(self.stale)
+            if not self.unresolved and settled:
                 return out
             self.prev, self.prev_info = self.cur, self.info
-        raise CaseError("the labels don't settle: a value depends on its own encoding")
+        raise CaseError(self.stale or "the labels don't settle: a value depends on its own encoding")
 
     def commit(self, w):
         space = self.spaces
@@ -255,7 +260,7 @@ class Assembler:
         a = case["archive"]
         root = Writer()
         self.field(root, a, self.archive)
-        self.commit(root)
+        self.root_space, self.root_at = self.commit(root), len(out)
         out += root.buf
         if "trailing" in case:
             out += self.bytes_of(case["trailing"], "trailing")
@@ -1052,10 +1057,11 @@ class Assembler:
             for s, k, i, c in segment:
                 if s == pos:
                     return k, i, c
-            if self.unresolved or not self.prev:
-                self.unresolved = True
-                return "data", {}, {"bytes": b""}  # labels not known yet: assembled again
-            raise CaseError(f"no content block of the segment at the relative offset {off}")
+            if not (self.unresolved or not self.prev):
+                # (an error unless labels of the last pass, not yet where they settle, made it)
+                self.stale = f"no content block of the segment at the relative offset {off}"
+            self.unresolved = True
+            return "data", {}, {"bytes": b""}  # labels not known yet: assembled again
 
         entry_starts = []
         ew = Writer()
@@ -1257,9 +1263,57 @@ def classify(t):
 
 
 def assemble(path):
+    """The case at `path` and the bytes of its file, damaged as its `damage` says."""
     with open(path, encoding="utf-8") as f:
         case = loads(f.read())
-    return case, Assembler(os.path.dirname(os.path.abspath(path))).run(case)
+    asm = Assembler(os.path.dirname(os.path.abspath(path)))
+    out = asm.run(case)
+    if "damage" in case:
+        out = damage(asm, case["damage"], out)
+    return case, out
+
+
+def damage(asm, edits, out):
+    """`out`, the bytes of a case's file, with `edits` (its `damage`) made to it in order."""
+    out = bytearray(out)
+
+    def position(v, what):
+        k = 0
+        if isinstance(v, list) and len(v) == 2 and is_label(v[0]) and isinstance(v[1], int):
+            v, k = v
+        if is_label(v):
+            if v not in asm.prev:
+                raise CaseError(f"{what}: no label {v!r}")
+            space, pos = asm.prev[v]
+            if space != asm.root_space:
+                raise CaseError(f"{what}: label {v!r} is not of the archive's bytes (an encrypted payload?)")
+            v = asm.root_at + pos + k
+        elif isinstance(v, int) and k == 0:
+            pass
+        else:
+            raise CaseError(f"{what}: a position is a number, a label or [label, offset], not {v!r}")
+        if not 0 <= v <= len(out):
+            raise CaseError(f"{what}: position {v} not within the {len(out)} bytes of the file")
+        return v
+
+    if not isinstance(edits, list):
+        raise CaseError("damage: not a list")
+    for n, e in enumerate(edits):
+        what = f"damage[{n}]"
+        if not isinstance(e, Map) or set(k for k, _ in e.items) not in ({"at", "put"}, {"at", "xor"}, {"cut"}):
+            raise CaseError(f"{what}: one of {{at, put}}, {{at, xor}} or {{cut}}")
+        if "cut" in e:
+            del out[position(e["cut"], what):]
+            continue
+        at = position(e["at"], what)
+        b = asm.bytes_of(e["put"] if "put" in e else e["xor"], what)
+        if at + len(b) > len(out):
+            raise CaseError(f"{what}: {len(b)} bytes at {at} past the end of the file ({len(out)} bytes)")
+        if "put" in e:
+            out[at : at + len(b)] = b
+        else:
+            out[at : at + len(b)] = bytes(x ^ y for x, y in zip(out[at : at + len(b)], b))
+    return bytes(out)
 
 
 def main(argv):

@@ -1,0 +1,22 @@
+# A damaged metadata block is invalid even with an intact mirror block: restoring it is a process
+# separate from interpreting the archive (R20), which repairing does first (R47).
+{
+  "title": "A damaged metadata block restored from its mirror block",
+  "spec": ["#R20", "#R47", "#R57", "#R61"],
+  "archive": {
+    "header_magic": "HEADER_MAGIC",
+    "blocks": [
+      80001(["@blk", {"type": 0x20, "data": {"uncompressed_data": {"data": 'x'}}}]),
+      80001(["@meta", {"type": 0x10, "data": {"uncompressed_data": {"data": {
+        "entry_parents": [],
+        "file_params": [{"file_offset": ["@blk", "@meta"]}],
+        "entries": [{"entry_name": "a", "original_size": undefined}],
+      }}}}]),
+      80001(["@m", {"type": 0xC10, "data": {"mirror_magic": "MIRROR_MAGIC", "target_offset": ["@meta", "@m"]}}]),
+    ],
+    "footer_magic": "FOOTER_MAGIC",
+  },
+  "damage": [{"at": ["@meta", 6], "xor": h'01'}],
+  "interpreted": "invalid",
+  "repaired": {"root": {"children": {"a": {"content": 'x'}}}},
+}

@@ -1,0 +1,22 @@
+# Cut short at the start of the target block: the archive isn't shorter than its position, and the
+# block is restored whole after what is left.
+{
+  "title": "An archive cut short just before its last metadata block",
+  "spec": ["#R61", "#R64"],
+  "archive": {
+    "header_magic": "HEADER_MAGIC",
+    "blocks": [
+      80001(["@blk", {"type": 0x20, "data": {"uncompressed_data": {"data": 'x'}}}]),
+      80001(["@m", {"type": 0xC10, "data": {"mirror_magic": "MIRROR_MAGIC", "target_offset": ["@m", "@meta", 1]}}]),
+      80001(["@meta", {"type": 0x10, "data": {"uncompressed_data": {"data": {
+        "entry_parents": [],
+        "file_params": [{"file_offset": ["@blk", "@meta"]}],
+        "entries": [{"entry_name": "a", "original_size": undefined}],
+      }}}}]),
+    ],
+    "footer_magic": "FOOTER_MAGIC",
+  },
+  "damage": [{"cut": "@meta"}],
+  "interpreted": "invalid",
+  "repaired": {"root": {"children": {"a": {"content": 'x'}}}},
+}

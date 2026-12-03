@@ -1,0 +1,16 @@
+# Without a metadata block no footer is made again: the archive of a single file cut short would
+# otherwise give a shorter file.
+{
+  "title": "An archive of no metadata block cut short",
+  "spec": ["#R73"],
+  "archive": {
+    "header_magic": "HEADER_MAGIC",
+    "blocks": [
+      80002([80001(["@blk", {"type": 0x20, "data": {"uncompressed_data": {"data": 'x'}}}]), "@end"]),
+    ],
+    "footer_magic": "FOOTER_MAGIC",
+  },
+  "damage": [{"cut": "@end"}],
+  "interpreted": "invalid",
+  "repaired": "invalid",
+}

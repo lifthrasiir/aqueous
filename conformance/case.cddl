@@ -2,7 +2,8 @@
 ;
 ; A case is a single EDN document (one CBOR data item) of `aqr-case`. Its `archive` describes
 ; the bytes of an archive in the structures of the specification, field by field under the
-; specification's names; `interpreted` gives what interpreting those bytes results in.
+; specification's names; `interpreted` gives what interpreting those bytes results in, and `repaired` what interpreting
+; them repaired first does (recovery.bs, "Repair"), of an archive `damage` has damaged.
 ; (Tags are written as CDDL has them here, `#6.80001(x)`; in EDN they are `80001(x)`.)
 ;
 ; Notation, everywhere in `archive` except where the specification takes a CBOR data item
@@ -29,8 +30,9 @@
 ;   taken for anything else. Labels are taken out before a case is checked against this schema.
 ; * `[a, b]` or `#6.80000([a, b])` is the position labelled `b` minus the one labelled `a`, and
 ;   `[a, b, k]` adds `k` (`["@blk", "@meta"]`). Both labels have to be of the same byte sequence, and `a` not after `b`.
-;   A difference may not depend on its own encoding (a mirror block before its target): write
-;   such an offset as a number.
+;   A difference may depend on its own encoding as long as its width settles (a mirror block
+;   before its target, `["@m", "@meta", 1]`): with a number there, `target_data` can't be inferred,
+;   as the target found by it moves with what is inferred.
 ; * `#6.80003(path)` is the contents of the file at `path`, relative to the case.
 ;
 ; Inside a CBOR data item everything is as it is, but for the tags 80000 to 80003.
@@ -47,9 +49,18 @@ aqr-case = {
   ? "trailing": bytes,                ; bytes after the archive
   ? "passphrase": passphrase,         ; given to the decompressor
   ? "base": archive-value,            ; given to the decompressor
+  ? "damage": [+ damage],             ; made to the file's bytes once assembled, in order
   "interpreted": archive-value / failure,
   ? "partial": archive-value / failure,   ; also conforming: see below
+  ? "repaired": archive-value / failure,  ; interpreted after repairing (recovery.bs, R47)
 }
+
+; Damage done to the bytes of the file (`leading` and `trailing` included): bytes put in place of
+; those at a position, bytes XORed into them, or the file cut short at a position. A position is a
+; number, a label of the archive's bytes (not of an encrypted payload's) or a label and an offset
+; from it (`["@meta", 6]`); damage stays within the file.
+damage = { "at": position, "put": bytes } / { "at": position, "xor": bytes } / { "cut": position }
+position = uint / label / [label, int]
 
 ; A resource failure is allowed of any case but this one; it is expected only where the case
 ; exceeds a limit the archive declares.

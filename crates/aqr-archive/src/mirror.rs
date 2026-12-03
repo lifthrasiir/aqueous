@@ -1118,6 +1118,11 @@ pub struct Repaired {
     /// Of those, the blocks of a segment cut short, cut off: files whose names are not known
     /// are lost with them.
     pub cut_off: Option<Range<usize>>,
+    /// The bytes of `erased` ([`repair`]'s) still not to be trusted: neither restored from nor
+    /// matching an intact mirror block (nor from a recovery set), nor lost salvaging. An encrypted
+    /// archive's payload with any is still damaged. (Where [`repair`] gives `None`, all of
+    /// `erased` is.)
+    pub untrusted: Vec<Range<usize>>,
     /// What was done of the recovery sets.
     pub recovered: super::recovery::Recovered,
 }
@@ -1210,6 +1215,7 @@ fn repair_from(a: &[u8], c: &Check, salvage: bool, erased: &[Range<usize>], roun
                 footer: false,
                 lost: Vec::new(),
                 cut_off: None,
+                untrusted: left.clone(),
                 recovered: Default::default(),
             });
             r.recovered.sets = r.recovered.sets.max(done.sets);
@@ -1218,9 +1224,10 @@ fn repair_from(a: &[u8], c: &Check, salvage: bool, erased: &[Range<usize>], roun
         }
         recovered = done;
     }
-    // (slices found damaged and not restored told, the archive as it is)
-    let unchanged = |recovered: super::recovery::Recovered| match recovered.erased {
-        0 => Ok(None),
+    // (slices found damaged and not restored, or bytes erased that are as an intact mirror block
+    // has them, told: the archive as it is)
+    let unchanged = |recovered: super::recovery::Recovered, untrusted: Vec<Range<usize>>| match recovered.erased {
+        0 if untrusted.as_slice() == erased => Ok(None),
         _ => Ok(Some(Repaired {
             bytes: a.to_vec().into(),
             restored: 0,
@@ -1228,12 +1235,13 @@ fn repair_from(a: &[u8], c: &Check, salvage: bool, erased: &[Range<usize>], roun
             footer: false,
             lost: Vec::new(),
             cut_off: None,
+            untrusted,
             recovered,
         })),
     };
     // (read one after another up to a footer at the end, as all its blocks are as they are to be)
     if c.walked && erased.is_empty() && c.differing(a).next().is_none() {
-        return unchanged(recovered);
+        return unchanged(recovered, erased.to_vec());
     }
     let mirrors: Vec<&Found> =
         c.mirrors.iter().filter(|m| !erased.iter().any(|e| overlap(e, &(m.at..m.end)))).collect();
@@ -1392,10 +1400,11 @@ fn repair_from(a: &[u8], c: &Check, salvage: bool, erased: &[Range<usize>], roun
         }
     }
     if restored.is_empty() && !footer && !header && lost.is_empty() {
-        return unchanged(recovered);
+        return unchanged(recovered, untrusted);
     }
     let bytes = v.expect("changed");
-    Ok(Some(Repaired { bytes, restored: restored.len(), header, footer, lost, cut_off, recovered }))
+    let untrusted = subtract(&untrusted, &lost);
+    Ok(Some(Repaired { bytes, restored: restored.len(), header, footer, lost, cut_off, untrusted, recovered }))
 }
 
 /// The blocks of archive `a` (repaired or not: those before `cut` do not matter) from the start
@@ -1843,6 +1852,28 @@ mod tests {
             }
             assert_eq!(files(&r.bytes), [rev(NAMES[0])]);
         }
+    }
+
+    /// Bytes not to be trusted left after repairing: none of a block restored from its mirror
+    /// block, all of a non-leaf block (no mirror block's target) where not salvaging (nothing
+    /// repaired), and none of it salvaging, as it is lost instead.
+    #[test]
+    fn tells_untrusted_left() {
+        let m = mirrored(&segment(&[0, 3000, 3000], false, Some(1)), 4096, false);
+        let meta = check(&m).targets.last().unwrap().0;
+        let mut d = m.clone();
+        let e = meta..meta + 40;
+        d[e.clone()].iter_mut().for_each(|b| *b ^= 0xa5);
+        let r = repair(&d, &check(&d), false, std::slice::from_ref(&e)).unwrap().unwrap();
+        assert!(r.restored == 1 && r.untrusted.is_empty(), "{:?}", r.untrusted);
+        let (_, _, data) = blocks(&m).0.into_iter().rfind(|b| (0x40..0x4c).contains(&b.1)).unwrap();
+        let mut d = m.clone();
+        let e = data.start + 64..data.start + 300;
+        d[e.clone()].iter_mut().for_each(|b| *b ^= 0xa5);
+        // (nothing changed: all of it left untrusted)
+        assert_eq!(repair(&d, &check(&d), false, std::slice::from_ref(&e)).unwrap(), None);
+        let r = repair(&d, &check(&d), true, std::slice::from_ref(&e)).unwrap().unwrap();
+        assert!(r.lost.len() == 1 && r.untrusted.is_empty(), "{:?}", r.untrusted);
     }
 
     /// Bytes not to be trusted (an encrypted archive's chunk that does not authenticate): a block

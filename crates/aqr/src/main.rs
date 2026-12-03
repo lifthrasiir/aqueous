@@ -128,7 +128,8 @@
 //!   itself (its blocks and segments; of a single file, its formula too), or with paths, each
 //!   path's entry in every segment (those before an update too), its metadata and formula in full.
 //! - `-Z interpret ARCHIVE`: a verb, though of `-Z` (not stable): the archive value it is
-//!   interpreted to, in EDN, as the conformance suite writes it ([`interpret`]).
+//!   interpreted to, in EDN, as the conformance suite writes it ([`interpret`]);
+//!   `-Z interpret=repaired`, of the archive repaired first.
 //! - `--delete ARCHIVE PATH...`: the paths of the archive given (a directory with what is under
 //!   it) taken out of it in place, by a segment of tombstones appended and committed as `-a`
 //!   commits ([`edit`]); their bytes stay in the file. A path not in it is an error, before
@@ -564,6 +565,7 @@ General:
                         Wasm modules in this process, not in workers locked down;
                         -Z interpret ARCHIVE, a command, prints the archive value an
                         archive is interpreted to (the spec's Archive model) in EDN
+                        (-Z interpret=repaired: repaired first, not salvaged)
   -h, --help            show this help; with -v, the manual (man 1 aqr; on Windows
                         man.html where installed, else the site's page)
   -V, --version         show the version
@@ -678,8 +680,8 @@ fn run(args: Args) -> u8 {
         Mode::Rollback(_) => rollback::rollback(&args),
         Mode::Convert { .. } => convert::convert_all(&args),
         Mode::Edit { .. } | Mode::Compact(_) => edit::edit(&args),
-        Mode::Info { interpret: true } => interpret::interpret(&args),
-        Mode::Info { interpret: false } => info::info(&args),
+        Mode::Info { interpret: Some(how) } => interpret::interpret(&args, how),
+        Mode::Info { interpret: None } => info::info(&args),
         Mode::Tag(_) => journal::tag_all(&args),
         Mode::History => journal::history_all(&args),
         Mode::Diff { .. } => journal::diff_all(&args),

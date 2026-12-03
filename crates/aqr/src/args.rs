@@ -102,7 +102,7 @@ struct Flags {
     info: bool,
     /// Printing the archive value an archive is interpreted to (`-Z interpret`, of `info` too:
     /// a command reading an archive alone, as `-I` is).
-    interpret: bool,
+    interpret: Option<crate::interpret::As>,
     /// `--at SPEC`: listing, testing or decompressing, the archive as it was at a journal point
     /// ([`journal`]).
     at: Option<journal::At>,
@@ -149,7 +149,7 @@ pub(crate) enum Mode {
     List { at: Option<journal::At> },
     /// `-I`, or, where `interpret`, `-Z interpret` (the archive value an archive is interpreted
     /// to: of an archive alone, as `-I` is).
-    Info { interpret: bool },
+    Info { interpret: Option<crate::interpret::As> },
     /// `--convert`: each input written again as an Aqueous archive ([`convert`]); `-P` and `-A`
     /// put on, or taken off by `--no-passphrase` and `--no-archival`; as it was at the point
     /// `until` picks (`--keep-until`), with `points` of its journal kept.
@@ -450,13 +450,13 @@ fn parse_flags(all: Vec<OsString>) -> Result<(Args, Flags), String> {
                 println!("aqr {}", env!("AQR_VERSION"));
                 std::process::exit(0);
             }
-            "-c" | "--compress" => (m.decompress, m.list, m.info, m.interpret) = (false, false, false, false),
+            "-c" | "--compress" => (m.decompress, m.list, m.info, m.interpret) = (false, false, false, None),
             "-d" | "--decompress" => {
-                (m.decompress, m.test, m.list, m.info, m.interpret) = (true, false, false, false, false)
+                (m.decompress, m.test, m.list, m.info, m.interpret) = (true, false, false, false, None)
             }
-            "-K" | "--test" => (m.decompress, m.test, m.list, m.info, m.interpret) = (true, true, false, false, false),
-            "-t" | "--list" => (m.list, m.info, m.interpret) = (true, false, false),
-            "-I" | "--info" => (m.info, m.list, m.interpret) = (true, false, false),
+            "-K" | "--test" => (m.decompress, m.test, m.list, m.info, m.interpret) = (true, true, false, false, None),
+            "-t" | "--list" => (m.list, m.info, m.interpret) = (true, false, None),
+            "-I" | "--info" => (m.info, m.list, m.interpret) = (true, false, None),
             "--delete" => m.edit = Some(edit::Edit::Delete),
             "--move" => m.edit = Some(edit::Edit::Move),
             "--compact" => m.compact = true,
@@ -465,7 +465,10 @@ fn parse_flags(all: Vec<OsString>) -> Result<(Args, Flags), String> {
             "--no-archival" => m.no_archival = true,
             // (a command, not an option: none of aqr_common::zopt's)
             "-Z" => match text(value("-Z")?) {
-                z if z == "interpret" => (m.info, m.list, m.interpret) = (true, false, true),
+                z if z == "interpret" => (m.info, m.list, m.interpret) = (true, false, Some(crate::interpret::As::Is)),
+                z if z == "interpret=repaired" => {
+                    (m.info, m.list, m.interpret) = (true, false, Some(crate::interpret::As::Repaired))
+                }
                 z => zopts.push(z),
             },
             "-o" | "--output" => a.output = Some(value("-o")?.into()),
@@ -812,12 +815,12 @@ fn parse_flags(all: Vec<OsString>) -> Result<(Args, Flags), String> {
     }
     if m.info {
         if a.rm || a.each || a.dereference || a.output.is_some() || !renames.is_empty() || last_dir.is_some() {
-            return Err(match m.interpret {
+            return Err(match m.interpret.is_some() {
                 true => "-Z interpret takes an archive alone".into(),
                 false => "-I takes an archive and its paths alone".into(),
             });
         }
-        if m.interpret && a.inputs.len() > 1 {
+        if m.interpret.is_some() && a.inputs.len() > 1 {
             return Err("-Z interpret takes an archive alone".into());
         }
         return Ok((a, m));

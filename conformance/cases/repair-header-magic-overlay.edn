@@ -1,0 +1,22 @@
+# The mirror blocks of an overlay archive restore OVERLAY_HEADER_MAGIC: the archive then wants its
+# base, which isn't given.
+{
+  "title": "A damaged header magic restored as an overlay archive's",
+  "spec": ["#R60"],
+  "archive": {
+    "header_magic": "OVERLAY_HEADER_MAGIC",
+    "blocks": [
+      80001(["@blk", {"type": 0x20, "data": {"uncompressed_data": {"data": 'x'}}}]),
+      80001(["@meta", {"type": 0x10, "data": {"uncompressed_data": {"data": {
+        "entry_parents": [],
+        "file_params": [{"file_offset": ["@blk", "@meta"]}],
+        "entries": [{"entry_name": "a", "original_size": undefined}],
+      }}}}]),
+      80001(["@m", {"type": 0xC10, "data": {"mirror_magic": "OVERLAY_MIRROR_MAGIC", "target_offset": ["@meta", "@m"]}}]),
+    ],
+    "footer_magic": "OVERLAY_FOOTER_MAGIC",
+  },
+  "damage": [{"at": 0, "put": h'000000000000'}],
+  "interpreted": "invalid",
+  "repaired": "base",
+}

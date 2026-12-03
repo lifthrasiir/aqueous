@@ -1,0 +1,21 @@
+# A widened mirror block (C11 of a block of the type 10) restores its target as an unwidened one does.
+{
+  "title": "A damaged metadata block restored from a widened mirror block",
+  "spec": ["#R9", "#R61"],
+  "archive": {
+    "header_magic": "HEADER_MAGIC",
+    "blocks": [
+      80001(["@blk", {"type": 0x20, "data": {"uncompressed_data": {"data": 'x'}}}]),
+      80001(["@meta", {"type": 0x10, "data": {"uncompressed_data": {"data": {
+        "entry_parents": [],
+        "file_params": [{"file_offset": ["@blk", "@meta"]}],
+        "entries": [{"entry_name": "a", "original_size": undefined}],
+      }}}}]),
+      80001(["@m", {"type": 0xC11, "data": {"mirror_magic": "MIRROR_MAGIC", "target_offset": ["@meta", "@m"]}}]),
+    ],
+    "footer_magic": "FOOTER_MAGIC",
+  },
+  "damage": [{"at": ["@meta", 6], "xor": h'01'}],
+  "interpreted": "invalid",
+  "repaired": {"root": {"children": {"a": {"content": 'x'}}}},
+}

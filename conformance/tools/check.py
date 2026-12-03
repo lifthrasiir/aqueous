@@ -8,6 +8,9 @@ groups up to a renaming), or else as `partial` gives where the case has it. A re
 not expected is told apart (`resource`): any case allows it. An overlay archive given a base is
 skipped: `aqr` takes no base (a standalone archive's base changes nothing). The cases are checked
 `-j` at a time (by default, as many as there are processors), told in their order.
+
+A case with `repaired` is also interpreted repaired (`aqr -Z interpret=repaired`) against it, its
+file damaged as `damage` says for both.
 """
 
 import argparse
@@ -90,21 +93,30 @@ def check(path, aqr, work):
     f = os.path.join(work, name + ".aqr")
     with open(f, "wb") as o:
         o.write(data)
+    here = os.path.dirname(os.path.abspath(path))
+    status, msg = interpreted(case, aqr, f, "interpret", case["interpreted"], case.get("partial"), here)
+    if status == "ok" and "repaired" in case:
+        r_status, r_msg = interpreted(case, aqr, f, "interpret=repaired", case["repaired"], None, here)
+        status, msg = r_status, (f"{msg}; repaired: {r_msg}" if r_status == "ok" else f"repaired: {r_msg}")
+    return status, msg
+
+
+def interpreted(case, aqr, f, how, want, partial, here):
+    """The archive of file `f` interpreted by `aqr -Z HOW`, against `want` (or `partial`)."""
     if "passphrase" in case:
         pw = case["passphrase"]
         pw = pw.encode("utf-8") if isinstance(pw, str) else pw
-        r = subprocess.run(aqr + ["-P", "-Z", "interpret", f], input=pw + b"\n", capture_output=True)
+        r = subprocess.run(aqr + ["-P", "-Z", how, f], input=pw + b"\n", capture_output=True)
     else:
-        r = subprocess.run(aqr + ["-Z", "interpret", f], stdin=subprocess.DEVNULL, capture_output=True)
+        r = subprocess.run(aqr + ["-Z", how, f], stdin=subprocess.DEVNULL, capture_output=True)
     got = EXIT.get(r.returncode, f"exit {r.returncode}")
     err = r.stderr.decode(errors="replace").strip()
-    here = os.path.dirname(os.path.abspath(path))
-    status, msg = compare(case["interpreted"], got, err, r.stdout, here)
-    if status == "fail" and "partial" in case:
+    status, msg = compare(want, got, err, r.stdout, here)
+    if status == "fail" and partial is not None:
         # also conforming: not detecting a failure where nothing of the value depends on it
-        p_status, p_msg = compare(case["partial"], got, err, r.stdout, here)
+        p_status, p_msg = compare(partial, got, err, r.stdout, here)
         if p_status == "ok":
-            return "ok", f"{p_msg} (partial; in full: {case['interpreted'] if isinstance(case['interpreted'], str) else 'value'})"
+            return "ok", f"{p_msg} (partial; in full: {want if isinstance(want, str) else 'value'})"
     if status == "fail" and got == "resource":
         return "resource", err
     return status, msg
@@ -150,6 +162,13 @@ def main(argv):
     work = a.work or tempfile.mkdtemp(prefix="aqr-conformance-")
     os.makedirs(work, exist_ok=True)
     aqr = shlex.split(a.aqr)
+    # (once alone first: run at once, `cargo aqr` would build its binaries over one another; then
+    # its runner, aqr-bincache, run itself, as `cargo run` links it again in place under the others)
+    subprocess.run(aqr + ["--version"], stdout=subprocess.DEVNULL, check=True)
+    if aqr[:2] == ["cargo", "aqr"]:
+        root = os.path.join(here, "..", "..")
+        target = os.environ.get("CARGO_TARGET_DIR", os.path.join(root, "target"))
+        aqr = [os.path.join(target, "debug", "aqr-bincache"), "aqr"] + aqr[2:]
     failed = 0
     with concurrent.futures.ProcessPoolExecutor(max(a.jobs, 1)) as pool:
         for c, (status, msg) in zip(cases, pool.map(checked, cases, [aqr] * len(cases), [work] * len(cases))):

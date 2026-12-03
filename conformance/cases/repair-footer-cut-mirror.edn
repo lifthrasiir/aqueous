@@ -1,0 +1,22 @@
+# Blocks of non-critical types after the last metadata block (its mirror block) are kept, the footer
+# made again after them.
+{
+  "title": "An archive cut short after a mirror block after its last metadata block",
+  "spec": ["#R73", "#R75"],
+  "archive": {
+    "header_magic": "HEADER_MAGIC",
+    "blocks": [
+      80001(["@blk", {"type": 0x20, "data": {"uncompressed_data": {"data": 'x'}}}]),
+      80001(["@meta", {"type": 0x10, "data": {"uncompressed_data": {"data": {
+        "entry_parents": [],
+        "file_params": [{"file_offset": ["@blk", "@meta"]}],
+        "entries": [{"entry_name": "a", "original_size": undefined}],
+      }}}}]),
+      80002([80001(["@m", {"type": 0xC10, "data": {"mirror_magic": "MIRROR_MAGIC", "target_offset": ["@meta", "@m"]}}]), "@end"]),
+    ],
+    "footer_magic": "FOOTER_MAGIC",
+  },
+  "damage": [{"cut": "@end"}],
+  "interpreted": "invalid",
+  "repaired": {"root": {"children": {"a": {"content": 'x'}}}},
+}
