@@ -62,7 +62,7 @@ impl Item {
             size: v["size"].as_u64().unwrap_or(0),
             mtime,
             attrs: v["attrs"].as_u64().unwrap_or(0) as u32,
-            name: v["name"].as_str().unwrap_or("").to_owned(),
+            name: aqr_ipc::wire::name_text(&v["name"]),
         }
     }
 

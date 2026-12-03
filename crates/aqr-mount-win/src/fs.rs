@@ -76,10 +76,10 @@ struct Volume {
 }
 
 impl Volume {
-    /// The node of a path; a name that is not UTF-16 is in no archive.
+    /// The node of a path (of any units of UTF-16, as the names of the tree are).
     fn lookup(&self, path: &U16CStr) -> winfsp::Result<(NodeId, Attr)> {
-        let path = path.to_string().map_err(|_| FspError::NTSTATUS(STATUS_OBJECT_NAME_NOT_FOUND))?;
-        let node = aqr_mount::lookup_path(&*self.tree, &path, '\\', Case::Insensitive).map_err(status)?;
+        let node =
+            aqr_mount::lookup_path(&*self.tree, &path.to_os_string(), '\\', Case::Insensitive).map_err(status)?;
         Ok((node, self.tree.attr(node).map_err(status)?))
     }
 }
@@ -188,17 +188,17 @@ impl FileSystemContext for Volume {
         // (filled at the first call of an enumeration, then read on from the marker)
         if let Ok(lock) = handle.listing.acquire(marker.is_none(), None) {
             let mut entry: DirInfo = DirInfo::new();
-            let mut add = |name: &str, node: NodeId| -> winfsp::Result<()> {
+            let mut add = |name: &OsStr, node: NodeId| -> winfsp::Result<()> {
                 let attr = self.tree.attr(node).map_err(status)?;
                 entry.reset();
                 fill(node, &attr, entry.file_info_mut());
-                entry.set_name(OsStr::new(name))?;
+                entry.set_name(name)?;
                 lock.write(&mut entry)
             };
             if handle.node != aqr_mount::ROOT {
-                add(".", handle.node)?;
+                add(OsStr::new("."), handle.node)?;
                 // (the parent is not known to the tree: the directory's own information)
-                add("..", handle.node)?;
+                add(OsStr::new(".."), handle.node)?;
             }
             for e in self.tree.entries(handle.node).map_err(status)? {
                 add(&e.name, e.node)?;

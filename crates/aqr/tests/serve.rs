@@ -77,9 +77,9 @@ impl Served {
             .unwrap();
         let out = BufReader::new(child.stdout.take().unwrap());
         let mut s = Served { child, out, early: Vec::new(), next: 0 };
-        s.line(json!({"hello": 2}));
+        s.line(json!({"hello": aqr_ipc::wire::VERSION}));
         let (hello, _) = s.message();
-        assert_eq!(hello["hello"], 2);
+        assert_eq!(hello["hello"], aqr_ipc::wire::VERSION);
         s
     }
 
@@ -352,6 +352,43 @@ fn single() {
         assert!(s.read(&h, "one.txt", 1 << 20) == text);
         s.end();
     }
+    fs::remove_dir_all(&d).unwrap();
+}
+
+/// Names that are not text, as Unix has them (bytes): served as `{"raw":HEX}`, each its own
+/// (two of them were one, both served lossily as U+FFFD), read and looked up by it; a link's
+/// target so too. An archive of names of lone surrogates (WTF-8 ED A0 80 and ED B0 80, which no
+/// encoding guessed decodes) and a link `l` to the first, assembled by conformance/tools. Not of
+/// macOS, where `aqr -d` writes both as U+FFFD (its file systems take UTF-8 alone), one name.
+#[cfg(all(unix, not(target_os = "macos")))]
+#[test]
+fn names_not_text() {
+    let d = common::scratch("serve", "raw");
+    let bytes = "f804036ad6be20036f6e6500200374776f0010260d00000000020111000c06050aeda0800003edb08000036c0001eda0800087d602a489206759fdaaaede8512020034300200";
+    let bytes: Vec<u8> =
+        (0..bytes.len()).step_by(2).map(|i| u8::from_str_radix(&bytes[i..i + 2], 16).unwrap()).collect();
+    fs::write(d.join("raw.aqr"), bytes).unwrap();
+    let mut s = Served::start(&[]);
+    let h = s.open(&d.join("raw.aqr"))["archive"].clone();
+    let mut e: Vec<_> = s.list(&h, "").into_iter().map(|e| (e["name"].clone(), e["target"].clone())).collect();
+    e.sort_by_key(|(n, _)| n.to_string());
+    assert_eq!(
+        e,
+        [
+            (json!("l"), json!({"raw": "eda080"})),
+            (json!({"raw": "eda080"}), Value::Null),
+            (json!({"raw": "edb080"}), Value::Null),
+        ]
+    );
+    for (name, content) in [("eda080", b"one"), ("edb080", b"two")] {
+        let path = json!({"raw": name});
+        assert_eq!(s.ask(json!({"stat": h, "path": path}))["entry"]["name"], path);
+        let id = s.send(json!({"read": h, "path": path, "offset": 0, "len": 10}));
+        let (v, got) = s.answer(id);
+        assert!(v.get("error").is_none(), "{v}");
+        assert_eq!(got, content);
+    }
+    s.end();
     fs::remove_dir_all(&d).unwrap();
 }
 

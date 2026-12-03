@@ -9,6 +9,7 @@
 //! the hello's chunk: the first of a file evaluates its leaf, which `aqr --ipc` keeps for the others.
 
 use std::collections::HashMap;
+use std::ffi::{OsStr, OsString};
 use std::path::Path;
 use std::sync::{Mutex, RwLock};
 
@@ -19,7 +20,7 @@ use crate::{Attr, Case, Entry, Error, Kind, NodeId, Result, Tree, same_name};
 
 struct Node {
     /// From the root, joined with `/` (empty for the root).
-    path: String,
+    path: OsString,
     attr: Attr,
 }
 
@@ -89,7 +90,7 @@ impl ServedTree {
             .ok()
             .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
             .map_or(0, |d| d.as_nanos() as i64);
-        let root = Node { path: String::new(), attr: Attr { kind: Kind::Dir, size: 0, mtime_ns } };
+        let root = Node { path: OsString::new(), attr: Attr { kind: Kind::Dir, size: 0, mtime_ns } };
         let label = archive.file_stem().map_or_else(String::new, |s| s.to_string_lossy().into_owned());
         Ok(ServedTree {
             served,
@@ -124,10 +125,9 @@ impl ServedTree {
         let mut nodes = self.nodes.write().unwrap();
         let mut entries = Vec::with_capacity(got.len());
         for v in &got {
-            let (Some(name), Some(attr)) = (v["name"].as_str(), attr_of(v)) else { continue };
-            let path = if path.is_empty() { name.to_owned() } else { format!("{path}/{name}") };
-            nodes.all.push(Node { path, attr });
-            entries.push(Entry { name: name.to_owned(), node: nodes.all.len() as NodeId });
+            let (Some(name), Some(attr)) = (aqr_ipc::wire::os_of(&v["name"]), attr_of(v)) else { continue };
+            nodes.all.push(Node { path: aqr_ipc::wire::joined(&path, &name), attr });
+            entries.push(Entry { name, node: nodes.all.len() as NodeId });
         }
         nodes.listed.insert(dir, entries.clone());
         Ok(entries)
@@ -139,7 +139,7 @@ impl Tree for ServedTree {
         self.node(node, |n| n.attr.clone())
     }
 
-    fn lookup(&self, dir: NodeId, name: &str, case: Case) -> Result<NodeId> {
+    fn lookup(&self, dir: NodeId, name: &OsStr, case: Case) -> Result<NodeId> {
         let entries = self.listed(dir)?;
         // (the name as it is first: of two differing in case alone, the one named so)
         let exact = entries.iter().find(|e| e.name == name);

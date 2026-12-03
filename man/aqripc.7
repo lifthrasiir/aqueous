@@ -2,7 +2,7 @@
 .\" requests and the run), session.rs (inventory) and serve.rs (the archives browsed), and the
 .\" frame crates/aqr-ipc/src/wire.rs, which the frontends' side (crates/aqr-ipc) shares. Keep
 .\" them together.
-.Dd November 28, 2026
+.Dd December 3, 2026
 .Dt AQRIPC 7
 .Os
 .Sh NAME
@@ -24,7 +24,7 @@ and
 are those of everything it serves.
 Its standard error is a log for a person, not part of the protocol.
 .Pp
-This is version 2 of the protocol.
+This is version 3 of the protocol.
 Until Aqueous 1.0, a version may change in ways that are not compatible, and its number is
 raised; after, it only grows (new requests, new fields), its number raised where anything is
 taken away or changes its meaning.
@@ -63,16 +63,19 @@ A path is a string, or where it is not text (a name of Windows of a lone surroga
 Unix not of UTF-8)
 .Ql {\(dqraw\(dq: Ns Ar HEX Ns } :
 on Windows its units of UTF-16, little-endian, else its bytes.
-Names inside archives are strings, of
-.Ql /
-between them, as
+Names inside archives are of the same form, as
 .Ql aqr -d
-writes them.
+writes them on the system aqr runs on (a name it writes that is not text is so given, never
+made text, so that two such names stay apart), and so is a path in an archive, of
+.Ql /
+between its names, and a link's
+.Ql target
+(as the archive has it).
 .Ss Hello
 The frontend's first message is its hello, which aqr answers before anything else:
 .Bd -literal -offset indent
-> {"hello":2,"answers":["overwrite","passphrase"],"chunk":4194304}
-< {"hello":2,"ops":["run","inventory","open",...],"chunk":4194304}
+> {"hello":3,"answers":["overwrite","passphrase"],"chunk":4194304}
+< {"hello":3,"ops":["run","inventory","open",...],"chunk":4194304}
 .Ed
 .Pp
 .Ql answers
@@ -390,8 +393,8 @@ Anything else.
 .Sh EXAMPLES
 A compression dialog: the inputs counted while the options are chosen, then the run.
 .Bd -literal -offset indent
-> {"hello":2,"answers":["overwrite"]}
-< {"hello":2,"ops":[...],"chunk":1048576}
+> {"hello":3,"answers":["overwrite"]}
+< {"hello":3,"ops":[...],"chunk":1048576}
 > {"q":1,"op":"inventory","args":["-c","--","D:\e\ea"]}
 < {"r":1,"more":true,"files":120,"bytes":3400000,"walked":false,"done":false}
 < {"r":1,"files":1400,"bytes":61000000,"walked":true,"done":true}

@@ -894,7 +894,7 @@ fn ipc_extraction_ended() {
     for how in ["finish", "cancel", "eof"] {
         let _ = fs::remove_dir_all(d.join("x"));
         let (mut c, rx) = ipc_start(&d, &["-d", "-o", "x", "a.aqr"], &[]);
-        assert_eq!(rx.recv().unwrap()["hello"], 2);
+        assert_eq!(rx.recv().unwrap()["hello"], aqr_ipc::wire::VERSION);
         assert_eq!(rx.recv().unwrap()["event"], "begin");
         let start = std::time::Instant::now();
         while walk_len(&d.join("x")) == 0 && start.elapsed() < std::time::Duration::from_secs(5) {
@@ -964,7 +964,7 @@ fn ipc_ignores_unreadable_lines() {
     let d = scratch("out5-lines");
     let want = archive_and_directory(&d);
     let (mut c, rx) = ipc_start(&d, &["-d", "-f", "-o", "x", "a.aqr"], &["overwrite"]);
-    assert_eq!(rx.recv().unwrap()["hello"], 2);
+    assert_eq!(rx.recv().unwrap()["hello"], aqr_ipc::wire::VERSION);
     assert_eq!(next_event(&rx)["event"], "begin");
     for line in [
         &b"\xff\xfe\xfd\n"[..],
@@ -993,7 +993,7 @@ fn ipc_gone_with_a_question_open() {
     archive_and_directory(&d);
     for how in ["eof", "cancel", "finish"] {
         let (mut c, rx) = ipc_start(&d, &["-d", "-o", "x", "a.aqr"], &["overwrite"]);
-        assert_eq!(rx.recv().unwrap()["hello"], 2);
+        assert_eq!(rx.recv().unwrap()["hello"], aqr_ipc::wire::VERSION);
         // (the question comes before the work begins, or after: either way, open)
         let mut q = rx.recv_timeout(std::time::Duration::from_secs(10)).unwrap();
         if q["event"] == "begin" {
@@ -1024,13 +1024,13 @@ fn ipc_non_ascii_paths() {
     fs::write(src.join("é.txt"), text(2, 2000)).unwrap();
     let want = files(&src);
     let (mut c, rx) = ipc_start(&d, &["-c", "-o", "압축 파일.aqr", "원본 폴더"], &[]);
-    assert_eq!(rx.recv().unwrap()["hello"], 2);
+    assert_eq!(rx.recv().unwrap()["hello"], aqr_ipc::wire::VERSION);
     let (begin, end) = (next_event(&rx), next_event(&rx));
     assert_eq!(begin["output"], "압축 파일.aqr");
     assert_eq!((end["event"].as_str(), end["files"].as_u64()), (Some("end"), Some(2)), "{end}");
     assert!(c.wait().unwrap().success());
     let (mut c, rx) = ipc_start(&d, &["-d", "-o", "출력 폴더", "압축 파일.aqr"], &[]);
-    assert_eq!(rx.recv().unwrap()["hello"], 2);
+    assert_eq!(rx.recv().unwrap()["hello"], aqr_ipc::wire::VERSION);
     let (begin, end) = (next_event(&rx), next_event(&rx));
     assert_eq!(begin["output"], "출력 폴더");
     assert_eq!(end["event"], "end", "{end}");
@@ -1054,7 +1054,7 @@ fn ipc_closed_after_the_end() {
     for args in [&["-c", "-o", "a.aqr", "src"][..], &["-d", "-o", "x", "a.aqr"]] {
         let args: Vec<_> = ["-Z", "test:linger=300"].iter().chain(args).copied().collect();
         let (mut c, rx) = ipc_start(&d, &args, &[]);
-        assert_eq!(rx.recv().unwrap()["hello"], 2);
+        assert_eq!(rx.recv().unwrap()["hello"], aqr_ipc::wire::VERSION);
         let (begin, end) = (next_event(&rx), next_event(&rx));
         assert_eq!((begin["event"].as_str(), end["event"].as_str()), (Some("begin"), Some("end")), "{args:?}: {end}");
         drop(c.stdin.take());
@@ -1079,7 +1079,7 @@ fn ipc_closed_between_archives() {
     ok(&d, &["-q", "-o", "a.aqr", "src"]);
     ok(&d, &["-q", "-o", "b.aqr", "src"]);
     let (mut c, rx) = ipc_start(&d, &["-Z", "test:linger=300", "-d", "--each", "a.aqr", "b.aqr"], &[]);
-    assert_eq!(rx.recv().unwrap()["hello"], 2);
+    assert_eq!(rx.recv().unwrap()["hello"], aqr_ipc::wire::VERSION);
     let (begin, end) = (next_event(&rx), next_event(&rx));
     assert_eq!((begin["output"].as_str(), end["event"].as_str()), (Some("a"), Some("end")), "{end}");
     drop(c.stdin.take());
@@ -1115,7 +1115,7 @@ fn session_wrong_requests() {
     let events = |c: &mut std::process::Child| common::frontend::messages(c);
     let mut c = start();
     let rx = events(&mut c);
-    assert_eq!(rx.recv().unwrap()["hello"], 2);
+    assert_eq!(rx.recv().unwrap()["hello"], aqr_ipc::wire::VERSION);
     for (req, error) in [
         (&br#"{"control":"inventory","id":1}"#[..], "without args"),
         (br#"{"control":"inventory","id":2,"args":[1,{"a":2}]}"#, "strings"),

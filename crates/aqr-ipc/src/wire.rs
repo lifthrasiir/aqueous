@@ -5,7 +5,8 @@
 //!   `{"r":N,...}`, each but the last with `"more":true`. Both sides ask: `aqr`'s questions are
 //!   its requests (`ask`).
 //! - A failure is the last reply's `"error":{"kind":K,"message":M}` ([`kind`]).
-//! - A path is a string, or `{"raw":HEX}` where it is not text ([`os_value`]).
+//! - A path is a string, or `{"raw":HEX}` where it is not text ([`os_value`]); so are the names
+//!   of entries and the paths in archives (names joined by `/`: [`split`], [`joined`]).
 
 use std::ffi::{OsStr, OsString};
 use std::io::{BufRead, Write};
@@ -13,7 +14,7 @@ use std::io::{BufRead, Write};
 use serde_json::{Value, json};
 
 /// The version of the protocol (the hello's).
-pub const VERSION: u64 = 2;
+pub const VERSION: u64 = 3;
 
 /// The most bytes of a blob, unless the hello asked for more ([`CHUNK_MAX`] at most): a read
 /// longer comes in replies of so many, for other replies to come between.
@@ -112,6 +113,42 @@ pub fn os_of(v: &Value) -> Option<OsString> {
     }
 }
 
+/// A name of an entry ([`os_value`]) as text to show (and to name it by, where it is text): a
+/// name not of text lossily, of U+FFFD where it isn't.
+pub fn name_text(v: &Value) -> String {
+    os_of(v).map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
+}
+
+/// The names of path `p` in an archive (names joined by `/`), the empty ones left out.
+pub fn split(p: &OsStr) -> Vec<OsString> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::{OsStrExt, OsStringExt};
+        let units: Vec<u16> = p.encode_wide().collect();
+        units.split(|&u| u == b'/' as u16).filter(|n| !n.is_empty()).map(OsString::from_wide).collect()
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::{OsStrExt, OsStringExt};
+        p.as_bytes().split(|&b| b == b'/').filter(|n| !n.is_empty()).map(|n| OsString::from_vec(n.to_vec())).collect()
+    }
+    #[cfg(not(any(windows, unix)))]
+    {
+        p.to_string_lossy().split('/').filter(|n| !n.is_empty()).map(OsString::from).collect()
+    }
+}
+
+/// The path of `name` in directory `dir` of an archive (empty: the root).
+pub fn joined(dir: &OsStr, name: &OsStr) -> OsString {
+    if dir.is_empty() {
+        return name.to_owned();
+    }
+    let mut p = dir.to_owned();
+    p.push("/");
+    p.push(name);
+    p
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -155,6 +192,9 @@ mod tests {
             assert_eq!(os_of(&v).unwrap(), bad);
         }
         assert!(os_of(&json!({"raw": "6"})).is_none());
+        assert_eq!(split(OsStr::new("/a//b/")), [OsString::from("a"), OsString::from("b")]);
+        assert_eq!(joined(OsStr::new(""), OsStr::new("a")), "a");
+        assert_eq!(joined(OsStr::new("a"), OsStr::new("b")), "a/b");
         assert!(os_of(&json!(3)).is_none());
     }
 }

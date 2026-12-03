@@ -25,7 +25,8 @@
 //!   the passphrase given does not open it.
 //! - `list` (`archive`, and `dir`: names from the root joined with `/`, empty for the root): the
 //!   entries of the directory, in replies of at most [`LISTED`] entries. An entry has its `name`
-//!   (as `aqr -d` writes it: [`crate::names`]), its `kind` (`dir`, `file`, `link`, `other`) and
+//!   (as `aqr -d` writes it: [`crate::names`]; a string, or `{"raw":HEX}` where it is not text,
+//!   as a path in the archive given is too), its `kind` (`dir`, `file`, `link`, `other`) and
 //!   what is known of it: a file's `size`, `mtime` (seconds and nanoseconds since the epoch;
 //!   `local` true where it is a local time of an unknown time zone; `crtime`, `atime`, `ctime`
 //!   alike), `attrs` (Windows' attributes), as `-t -v` shows them `owner`, `mode`, `win`, `mac`
@@ -65,6 +66,7 @@
 //! files is gone with the process.
 
 use std::collections::{HashMap, HashSet};
+use std::ffi::{OsStr, OsString};
 use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -240,11 +242,13 @@ fn fields(f: aqr_unpack::Format) -> &'static [&'static str] {
     }
 }
 
-/// The view of tree `t`: its names as `aqr -d` writes them, and its directories' entries.
+/// The view of tree `t`: its names as `aqr -d` writes them, and its directories' entries. Of
+/// Linux, into a file system taking names as they are (bytes, as its own mostly do, and the
+/// mount's): names not of UTF-8 kept so, served as such (`{"raw":HEX}`).
 fn view_of(t: &aqr_archive::Tree, a: &Args) -> View {
-    let names = Names::new(&a.names, false);
+    let names = Names::new(&a.names, true);
     names.decide(t);
-    let names: Vec<String> = t.entries.iter().map(|e| names.name(&e.name).os.to_string_lossy().into_owned()).collect();
+    let names: Vec<OsString> = t.entries.iter().map(|e| names.name(&e.name).os).collect();
     let mut children: HashMap<Option<usize>, Vec<usize>> = HashMap::new();
     let mut by_name = HashMap::new();
     for (i, e) in t.entries.iter().enumerate() {
@@ -303,12 +307,12 @@ enum View {
     /// An archive of a tree: each entry's name, and by directory (none: the root) its entries in
     /// order and by name.
     Tree {
-        names: Vec<String>,
+        names: Vec<OsString>,
         children: HashMap<Option<usize>, Vec<usize>>,
-        by_name: HashMap<(Option<usize>, String), usize>,
+        by_name: HashMap<(Option<usize>, OsString), usize>,
     },
     /// An archive of a single file, its name and size.
-    Single { name: String, size: u64 },
+    Single { name: OsString, size: u64 },
 }
 
 /// What a path names in an archive.
@@ -460,7 +464,7 @@ impl Opened {
                 packed: Vec::new(),
                 whole: true,
             };
-            return Ok((Source::Foreign(f), View::Single { name, size: n }, progress));
+            return Ok((Source::Foreign(f), View::Single { name: name.into(), size: n }, progress));
         }
         let (tree, sizes, whole) = match (opened.tree().cloned(), opened.sizes()) {
             (Some(t), Some(s)) => (t, s, false),
@@ -501,24 +505,24 @@ impl Opened {
     }
 
     /// What `path` (names joined with `/`) names.
-    fn at(&self, path: &str) -> Result<At, Value> {
-        let none = || wire::error(kind::NOT_FOUND, format!("{path}: not in the archive"));
+    fn at(&self, path: &OsStr) -> Result<At, Value> {
+        let none = || wire::error(kind::NOT_FOUND, format!("{}: not in the archive", path.display()));
         match &self.view {
             View::Single { name, .. } => match path {
-                "" => Ok(At::Root),
+                p if p.is_empty() => Ok(At::Root),
                 p if p == name => Ok(At::Single),
                 _ => Err(none()),
             },
             View::Tree { by_name, .. } => {
                 let mut at: Option<usize> = None;
-                for name in path.split('/').filter(|n| !n.is_empty()) {
+                for name in wire::split(path) {
                     // (a name under what is not a directory is not there)
                     if let Some(i) = at
                         && self.tree().unwrap().entries[i].node != EntryNode::Dir
                     {
                         return Err(none());
                     }
-                    at = Some(*by_name.get(&(at, name.to_owned())).ok_or_else(none)?);
+                    at = Some(*by_name.get(&(at, name)).ok_or_else(none)?);
                 }
                 Ok(at.map_or(At::Root, At::Entry))
             }
@@ -553,7 +557,7 @@ impl Opened {
         match (&self.view, at) {
             (_, At::Root) => json!({"name": "", "kind": "dir"}),
             (View::Single { name, size }, _) => {
-                let mut v = json!({"name": name, "kind": "file", "size": size});
+                let mut v = json!({"name": wire::os_value(name), "kind": "file", "size": size});
                 if verbose {
                     self.verbose(&mut v, 0);
                 }
@@ -561,7 +565,7 @@ impl Opened {
             }
             (View::Tree { names, .. }, At::Entry(i)) => {
                 let e = &self.tree().unwrap().entries[i];
-                let mut v = json!({"name": names[i]});
+                let mut v = json!({"name": wire::os_value(&names[i])});
                 v["kind"] = match &e.node {
                     EntryNode::Dir => "dir",
                     EntryNode::File(_) => "file",
@@ -588,7 +592,8 @@ impl Opened {
                             self.verbose(&mut v, c);
                         }
                     }
-                    EntryNode::Link(to) => v["target"] = String::from_utf8_lossy(name_bytes(to).0).into_owned().into(),
+                    // (as the archive has it, `/` between its names)
+                    EntryNode::Link(to) => v["target"] = wire::os_value(&crate::meta::os_from(name_bytes(to).0)),
                     _ => {}
                 }
                 extra(&mut v, &e.extra, matches!(e.node, EntryNode::File(_)));
@@ -633,12 +638,20 @@ fn extra(v: &mut Value, x: &Extra, file: bool) {
 }
 
 /// The name an archive of a single file at `path` is extracted as: its own without `.aqr`.
-fn single_name(path: &Path) -> String {
+/// A path in an archive of a request (`dir`, `path`): a string or `{"raw":HEX}`, none the root.
+fn path_of(v: &Value) -> Result<OsString, Value> {
+    match v {
+        Value::Null => Ok(OsString::new()),
+        v => wire::os_of(v).ok_or_else(|| wire::error(kind::BAD_REQUEST, "not a path (a string or {\"raw\":HEX})")),
+    }
+}
+
+fn single_name(path: &Path) -> OsString {
     let named = match path.extension().is_some_and(|e| e.eq_ignore_ascii_case("aqr")) {
         true => path.file_stem(),
         false => path.file_name(),
     };
-    named.map_or_else(|| "file".into(), |n| n.to_string_lossy().into_owned())
+    named.map_or_else(|| "file".into(), OsStr::to_os_string)
 }
 
 /// An output of a leaf evaluated: in memory, or spilled to a file of its own (gone once closed)
@@ -955,7 +968,8 @@ impl Server {
     /// The entries of `dir`, a [`LISTED`] at a time (each reply but the last of `more`).
     fn list(&self, v: &Value) -> Result<Vec<Value>, Value> {
         let o = self.opened(v)?;
-        let dir = v["dir"].as_str().unwrap_or("");
+        let dir = path_of(&v["dir"])?;
+        let dir = dir.as_os_str();
         let verbose = v["verbose"] == true;
         let entries: Vec<Value> = match (o.at(dir)?, &o.view) {
             (At::Root, View::Single { .. }) => vec![o.entry(At::Single, verbose)],
@@ -965,7 +979,7 @@ impl Server {
             (At::Entry(d), View::Tree { children, .. }) if o.tree().unwrap().entries[d].node == EntryNode::Dir => {
                 children.get(&Some(d)).into_iter().flatten().map(|&i| o.entry(At::Entry(i), verbose)).collect()
             }
-            _ => return Err(wire::error(kind::NOT_A_DIRECTORY, format!("{dir}: not a directory"))),
+            _ => return Err(wire::error(kind::NOT_A_DIRECTORY, format!("{}: not a directory", dir.display()))),
         };
         let mut answers: Vec<Value> = entries.chunks(LISTED).map(|c| json!({"entries": c})).collect();
         if answers.is_empty() {
@@ -976,14 +990,16 @@ impl Server {
 
     fn stat(&self, v: &Value) -> Result<Value, Value> {
         let o = self.opened(v)?;
-        let at = o.at(v["path"].as_str().unwrap_or(""))?;
+        let at = o.at(&path_of(&v["path"])?)?;
         Ok(json!({"entry": o.entry(at, v["verbose"] == true)}))
     }
 
     /// Read `q` (`v`): its replies sent, each of a chunk, the last where it fails.
     fn read(&self, q: u64, v: &Value) -> Result<(), Value> {
         let o = self.opened(v)?;
-        let path = v["path"].as_str().unwrap_or("");
+        let path = path_of(&v["path"])?;
+        let path = path.as_os_str();
+        let shown = path.display();
         let offset = v["offset"].as_u64().unwrap_or(0);
         let chunk = ipc::get().map_or(wire::CHUNK, |i| i.chunk) as u64;
         let len = v["len"].as_u64().unwrap_or(chunk);
@@ -1004,11 +1020,11 @@ impl Server {
                         }
                     }
                 },
-                _ => return Err(wire::error(kind::NOT_A_FILE, format!("{path}: not a file"))),
+                _ => return Err(wire::error(kind::NOT_A_FILE, format!("{shown}: not a file"))),
             },
-            _ => return Err(wire::error(kind::NOT_A_FILE, format!("{path}: not a file"))),
+            _ => return Err(wire::error(kind::NOT_A_FILE, format!("{shown}: not a file"))),
         };
-        let err = |e: &dyn std::fmt::Display| failed(format!("{}: {path}: {e}", o.path.display()));
+        let err = |e: &dyn std::fmt::Display| failed(format!("{}: {shown}: {e}", o.path.display()));
         let leaf = Cache::get(&self.cache, key, || self.evaluate(&o, key.1)).map_err(|e| err(&e))?;
         let held = leaf.outputs.get(output).ok_or_else(|| err(&"a file of an output its leaf does not have"))?;
         // (of another format, a file not decoded: told why)
@@ -1022,7 +1038,7 @@ impl Server {
         let mut at = offset;
         loop {
             if cancelled(q) {
-                return Err(wire::error(kind::CANCELLED, format!("{path}: read cancelled")));
+                return Err(wire::error(kind::CANCELLED, format!("{shown}: read cancelled")));
             }
             let n = (end - at).min(chunk) as usize;
             let d = match n {

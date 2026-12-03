@@ -40,6 +40,7 @@ import edn
 from edn import Map
 from extract import escaped, name_bytes
 
+VERSION = 3  # of the protocol (aqripc(7))
 READS = 64  # files read of a case, at most (limits-entries has 2^20)
 FAILURES = {
     "invalid archive": "invalid",
@@ -70,9 +71,9 @@ class Ipc:
         self.p = subprocess.Popen(aqr + ["--ipc"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                   stderr=subprocess.DEVNULL)
         self.q = 0
-        self.send({"hello": 2, "answers": [], "chunk": 4 << 20})
+        self.send({"hello": VERSION, "answers": [], "chunk": 4 << 20})
         hello = self.recv()
-        if hello.get("hello") != 2:
+        if hello.get("hello") != VERSION:
             raise RuntimeError(f"hello: {hello}")
 
     def send(self, m):
@@ -111,6 +112,17 @@ class Ipc:
         except OSError:
             pass
         self.p.wait()
+
+
+def ipc_name(n):
+    """A name as IPC gives it (a string, or `{"raw": HEX}` where it isn't text: of Windows its
+    units of UTF-16, else its bytes), as `escaped` writes one."""
+    if isinstance(n, str):
+        return n
+    b = bytes.fromhex(n["raw"])
+    if os.name == "nt":
+        b = b.decode("utf-16-le", "surrogatepass").encode("utf-8", "surrogatepass")
+    return escaped(b)
 
 
 def kind(node):
@@ -167,7 +179,7 @@ class Walk:
             self.files.append(("/".join(path), content))
         elif "target" in node:
             target = escaped(name_bytes(node["target"]))
-            if clean(target.replace("/", "x")) and entry.get("target") != target:
+            if clean(target.replace("/", "x")) and ipc_name(entry.get("target", "")) != target:
                 self.problems.append(f"{where}: listed of target {entry.get('target')!r}, not {target!r}")
 
     def dir(self, node, path):
@@ -177,9 +189,10 @@ class Walk:
         listed = {}
         for m in self.ipc("list", archive=self.h, dir="/".join(path)):
             for e in m.get("entries", []):
-                if e["name"] in listed:
-                    self.problems.append(f"{'/'.join(path + [e['name']])}: listed twice")
-                listed[e["name"]] = e
+                n = ipc_name(e["name"])
+                if n in listed:
+                    self.problems.append(f"{'/'.join(path + [n])}: listed twice")
+                listed[n] = e
         for n in sorted(set(listed) - set(want)):
             self.problems.append(f"{'/'.join(path + [n])}: listed, not in the value")
         for n in sorted(set(want) - set(listed)):
@@ -300,7 +313,7 @@ def full(case, f, aqr, here):
                 if not o.get("single") or len(es) != 1:
                     w.problems.append(f"a single file's archive opened single={o.get('single')}, of {len(es)} entries")
                 else:
-                    w.node(root, [es[0]["name"]], es[0])
+                    w.node(root, [ipc_name(es[0]["name"])], es[0])
             w.contents()
         except IpcError as e:
             if e.failure() == "resource":
@@ -372,7 +385,7 @@ def reads(case, f, aqr, here):
                     got = opening.failure() or str(opening)
                 else:
                     try:
-                        got = sorted(e["name"] for m in ipc("list", archive=h, dir=read["list"]) for e in m.get("entries", []))
+                        got = sorted(ipc_name(e["name"]) for m in ipc("list", archive=h, dir=read["list"]) for e in m.get("entries", []))
                     except IpcError as e:
                         got = e.failure() or str(e)
                 if (p := judged(what, got, listing(read))):

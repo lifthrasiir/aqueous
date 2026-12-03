@@ -240,7 +240,7 @@ impl Folder {
         let (archive, dir) = self.at()?;
         let entries = client::list(archive.key(), &dir, false)?;
         let items = entries.iter().map(Item::of).collect();
-        let by_name = entries.into_iter().map(|e| (e["name"].as_str().unwrap_or("").to_owned(), e)).collect();
+        let by_name = entries.into_iter().map(|e| (aqr_ipc::wire::name_text(&e["name"]), e)).collect();
         *self.listed.lock().unwrap() = (by_name, false);
         Ok(items)
     }
@@ -265,7 +265,7 @@ impl Folder {
             true => {
                 let entries = client::list(archive.key(), &dir, true).ok()?;
                 let by_name: std::collections::HashMap<_, _> =
-                    entries.into_iter().map(|e| (e["name"].as_str().unwrap_or("").to_owned(), e)).collect();
+                    entries.into_iter().map(|e| (aqr_ipc::wire::name_text(&e["name"]), e)).collect();
                 let e = by_name.get(&item.name).cloned();
                 *self.listed.lock().unwrap() = (by_name, true);
                 e

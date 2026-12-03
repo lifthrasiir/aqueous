@@ -4,6 +4,7 @@
 //! own.
 
 use std::collections::HashMap;
+use std::ffi::OsStr;
 use std::io::BufReader;
 use std::path::Path;
 use std::process::{Child, ChildStdin, Command, Stdio};
@@ -125,14 +126,16 @@ impl Served {
         Ok(v)
     }
 
-    /// The entries of `dir` of archive `handle`, of all the replies.
-    pub fn list(&self, handle: u64, dir: &str) -> Result<Vec<Value>, Error> {
+    /// The entries of `dir` of archive `handle` (names joined by `/`), of all the replies. An
+    /// entry's `name` (and a link's `target`) is a string, or `{"raw":HEX}` ([`wire::os_of`]).
+    pub fn list(&self, handle: u64, dir: impl AsRef<OsStr>) -> Result<Vec<Value>, Error> {
         self.list_with(handle, dir, false)
     }
 
     /// [`Served::list`], with what `-t -v` tells too where `verbose` (all of the archive's blocks
     /// read for it, once).
-    pub fn list_with(&self, handle: u64, dir: &str, verbose: bool) -> Result<Vec<Value>, Error> {
+    pub fn list_with(&self, handle: u64, dir: impl AsRef<OsStr>, verbose: bool) -> Result<Vec<Value>, Error> {
+        let dir = wire::os_value(dir.as_ref());
         let from = self.send(json!({"op": "list", "archive": handle, "dir": dir, "verbose": verbose}))?;
         let mut all = Vec::new();
         loop {
@@ -148,7 +151,8 @@ impl Served {
 
     /// At most `len` bytes of file `path` of archive `handle` from `offset` (fewer only at its
     /// end), of all the replies.
-    pub fn read(&self, handle: u64, path: &str, offset: u64, len: usize) -> Result<Vec<u8>, Error> {
+    pub fn read(&self, handle: u64, path: impl AsRef<OsStr>, offset: u64, len: usize) -> Result<Vec<u8>, Error> {
+        let path = wire::os_value(path.as_ref());
         let from = self.send(json!({"op": "read", "archive": handle, "path": path, "offset": offset, "len": len}))?;
         let mut all = Vec::new();
         loop {

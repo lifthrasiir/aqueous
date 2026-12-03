@@ -2,6 +2,7 @@
 //! -p aqr-mount`): directories looked in, in any case or not, the entries as made, every file
 //! read whole in pieces of odd sizes and at once from several threads.
 
+use std::ffi::OsStr;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -58,22 +59,22 @@ fn archive_tree() {
     let mut names: Vec<_> = tree.entries(ROOT).unwrap().into_iter().map(|e| e.name).collect();
     names.sort();
     assert_eq!(names, ["a.txt", "empty", "sub", "zero"]);
-    let sub = tree.lookup(ROOT, "sub", Case::Sensitive).unwrap();
-    let empty = tree.lookup(ROOT, "empty", Case::Sensitive).unwrap();
+    let sub = tree.lookup(ROOT, OsStr::new("sub"), Case::Sensitive).unwrap();
+    let empty = tree.lookup(ROOT, OsStr::new("empty"), Case::Sensitive).unwrap();
     assert!(tree.entries(empty).unwrap().is_empty());
 
     // (in any case where asked; as it is otherwise)
-    assert!(matches!(lookup_path(&tree, "sub/big.txt", '/', Case::Sensitive), Err(Error::NotFound)));
-    let big = lookup_path(&tree, "\\SUB\\big.TXT", '\\', Case::Insensitive).unwrap();
-    assert_eq!(lookup_path(&tree, "sub/Big.txt", '/', Case::Sensitive).unwrap(), big);
-    assert!(matches!(lookup_path(&tree, "a.txt/x", '/', Case::Sensitive), Err(Error::NotADirectory)));
+    assert!(matches!(lookup_path(&tree, OsStr::new("sub/big.txt"), '/', Case::Sensitive), Err(Error::NotFound)));
+    let big = lookup_path(&tree, OsStr::new("\\SUB\\big.TXT"), '\\', Case::Insensitive).unwrap();
+    assert_eq!(lookup_path(&tree, OsStr::new("sub/Big.txt"), '/', Case::Sensitive).unwrap(), big);
+    assert!(matches!(lookup_path(&tree, OsStr::new("a.txt/x"), '/', Case::Sensitive), Err(Error::NotADirectory)));
     assert!(matches!(tree.read(sub, 0, &mut [0; 4]), Err(Error::IsADirectory)));
 
     std::thread::scope(|scope| {
         for (path, bytes) in &files {
             let tree = &tree;
             scope.spawn(move || {
-                let node = lookup_path(tree, path, '/', Case::Sensitive).unwrap();
+                let node = lookup_path(tree, OsStr::new(path), '/', Case::Sensitive).unwrap();
                 let attr = tree.attr(node).unwrap();
                 assert_eq!((attr.kind, attr.size), (Kind::File, bytes.len() as u64), "{path}");
                 // (pieces over the protocol's chunk and of odd sizes: each filled but at the end)

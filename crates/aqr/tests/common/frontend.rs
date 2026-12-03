@@ -67,7 +67,7 @@ pub fn seen(mut v: Value) -> Option<Value> {
 pub fn now(v: &Value) -> Value {
     if v.get("hello").is_some() {
         let mut h = v.clone();
-        h["hello"] = 2.into();
+        h["hello"] = aqr_ipc::wire::VERSION.into();
         return h;
     }
     if v.get("answer").is_some() {
@@ -155,7 +155,7 @@ pub fn start_of(
     send(&mut c, &json!({"hello": 1, "answers": answers}));
     let rx = messages(&mut c);
     let hello = rx.recv().unwrap();
-    assert_eq!(hello["hello"], 2, "{hello}");
+    assert_eq!(hello["hello"], aqr_ipc::wire::VERSION, "{hello}");
     let args: Vec<Value> = args.iter().map(|a| aqr_ipc::wire::os_value(a)).collect();
     send(&mut c, &json!({"control": "begin", "args": args}));
     (c, rx)

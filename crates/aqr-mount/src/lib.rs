@@ -3,7 +3,8 @@
 //!
 //! Nodes are named by a [`NodeId`], the root being [`ROOT`] (1, FUSE's root inode); names are
 //! looked up one component at a time in a directory. That suits FUSE's inodes as it is and
-//! WinFsp's paths walked component by component. Names are the archive's, UTF-8.
+//! WinFsp's paths walked component by component. Names are those `aqr -d` writes, as the system
+//! has them: of Unix any bytes, of Windows any units of UTF-16.
 //!
 //! Whether a lookup folds case is the caller's ([`Case`]): Windows asks for names in any case.
 //! A tree whose names differ only in case resolves such a lookup to the one named exactly so,
@@ -11,6 +12,7 @@
 //!
 //! [`ServedTree`] is the tree of an archive, as `aqr --ipc` serves it.
 
+use std::ffi::{OsStr, OsString};
 use std::fmt;
 
 mod served;
@@ -73,7 +75,7 @@ pub type Result<T> = std::result::Result<T, Error>;
 /// One entry of a directory.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Entry {
-    pub name: String,
+    pub name: OsString,
     pub node: NodeId,
 }
 
@@ -82,7 +84,7 @@ pub trait Tree: Send + Sync {
     fn attr(&self, node: NodeId) -> Result<Attr>;
 
     /// The node named `name` in the directory `dir`.
-    fn lookup(&self, dir: NodeId, name: &str, case: Case) -> Result<NodeId>;
+    fn lookup(&self, dir: NodeId, name: &OsStr, case: Case) -> Result<NodeId>;
 
     /// The entries of `dir` in a stable order (neither `.` nor `..`).
     fn entries(&self, dir: NodeId) -> Result<Vec<Entry>>;
@@ -97,15 +99,55 @@ pub trait Tree: Send + Sync {
 }
 
 /// The node of a path of components split by `sep` (`\` on Windows), from the root.
-pub fn lookup_path(tree: &dyn Tree, path: &str, sep: char, case: Case) -> Result<NodeId> {
-    path.split(sep).filter(|c| !c.is_empty()).try_fold(ROOT, |dir, name| tree.lookup(dir, name, case))
+pub fn lookup_path(tree: &dyn Tree, path: &OsStr, sep: char, case: Case) -> Result<NodeId> {
+    components(path, sep).into_iter().try_fold(ROOT, |dir, name| tree.lookup(dir, &name, case))
 }
 
-/// Whether `a` names `b` under `case`.
-pub fn same_name(a: &str, b: &str, case: Case) -> bool {
+/// The components of `path` split by `sep` (ASCII), the empty ones left out.
+#[cfg(windows)]
+fn components(path: &OsStr, sep: char) -> Vec<OsString> {
+    use std::os::windows::ffi::{OsStrExt, OsStringExt};
+    let units: Vec<u16> = path.encode_wide().collect();
+    units.split(|&u| u == sep as u16).filter(|n| !n.is_empty()).map(OsString::from_wide).collect()
+}
+
+#[cfg(unix)]
+fn components(path: &OsStr, sep: char) -> Vec<OsString> {
+    use std::os::unix::ffi::{OsStrExt, OsStringExt};
+    let parts = path.as_bytes().split(|&b| b == sep as u8);
+    parts.filter(|n| !n.is_empty()).map(|n| OsString::from_vec(n.to_vec())).collect()
+}
+
+/// Whether `a` names `b` under `case`. Folded as text, a lone surrogate (of Windows) kept as it
+/// is, as NTFS folds names unit by unit; a name of bytes not text (of Unix) only as it is.
+pub fn same_name(a: &OsStr, b: &OsStr, case: Case) -> bool {
     match case {
         Case::Sensitive => a == b,
-        Case::Insensitive => a.chars().flat_map(char::to_lowercase).eq(b.chars().flat_map(char::to_lowercase)),
+        Case::Insensitive => match (folded(a), folded(b)) {
+            (Some(a), Some(b)) => a == b,
+            _ => a == b,
+        },
+    }
+}
+
+/// `n` lowercased (Unicode's mapping), as characters, a lone surrogate as its unit.
+fn folded(n: &OsStr) -> Option<Vec<u32>> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStrExt;
+        let units = char::decode_utf16(n.encode_wide());
+        Some(
+            units
+                .flat_map(|c| match c {
+                    Ok(c) => c.to_lowercase().map(u32::from).collect::<Vec<_>>(),
+                    Err(e) => vec![e.unpaired_surrogate() as u32],
+                })
+                .collect(),
+        )
+    }
+    #[cfg(not(windows))]
+    {
+        Some(n.to_str()?.chars().flat_map(char::to_lowercase).map(u32::from).collect())
     }
 }
 
@@ -115,7 +157,7 @@ mod tests {
 
     /// A root holding one file of fixed contents.
     struct OneFile {
-        name: String,
+        name: OsString,
         data: Vec<u8>,
         mtime_ns: i64,
     }
@@ -142,7 +184,7 @@ mod tests {
             }
         }
 
-        fn lookup(&self, dir: NodeId, name: &str, case: Case) -> Result<NodeId> {
+        fn lookup(&self, dir: NodeId, name: &OsStr, case: Case) -> Result<NodeId> {
             match dir {
                 ROOT if same_name(name, &self.name, case) => Ok(FILE),
                 ROOT => Err(Error::NotFound),
@@ -176,11 +218,14 @@ mod tests {
     #[test]
     fn one_file() {
         let tree = OneFile::hello();
-        let file = lookup_path(&tree, "\\HELLO.txt", '\\', Case::Insensitive).unwrap();
-        assert!(matches!(lookup_path(&tree, "/HELLO.txt", '/', Case::Sensitive), Err(Error::NotFound)));
-        assert_eq!(lookup_path(&tree, "/hello.txt", '/', Case::Sensitive).unwrap(), file);
-        assert_eq!(lookup_path(&tree, "\\", '\\', Case::Insensitive).unwrap(), ROOT);
-        assert!(matches!(lookup_path(&tree, "/hello.txt/x", '/', Case::Sensitive), Err(Error::NotADirectory)));
+        let file = lookup_path(&tree, OsStr::new("\\HELLO.txt"), '\\', Case::Insensitive).unwrap();
+        assert!(matches!(lookup_path(&tree, OsStr::new("/HELLO.txt"), '/', Case::Sensitive), Err(Error::NotFound)));
+        assert_eq!(lookup_path(&tree, OsStr::new("/hello.txt"), '/', Case::Sensitive).unwrap(), file);
+        assert_eq!(lookup_path(&tree, OsStr::new("\\"), '\\', Case::Insensitive).unwrap(), ROOT);
+        assert!(matches!(
+            lookup_path(&tree, OsStr::new("/hello.txt/x"), '/', Case::Sensitive),
+            Err(Error::NotADirectory)
+        ));
         assert_eq!(tree.entries(ROOT).unwrap(), vec![Entry { name: "hello.txt".into(), node: file }]);
         let mut buf = [0; 5];
         assert_eq!(tree.read(file, 6, &mut buf).unwrap(), 5);
@@ -191,8 +236,17 @@ mod tests {
 
     #[test]
     fn folding() {
-        assert!(!same_name("a.txt", "b.txt", Case::Insensitive));
-        assert!(same_name("ÄBC", "äbc", Case::Insensitive));
-        assert!(!same_name("ÄBC", "äbc", Case::Sensitive));
+        let n = OsStr::new;
+        assert!(!same_name(n("a.txt"), n("b.txt"), Case::Insensitive));
+        assert!(same_name(n("ÄBC"), n("äbc"), Case::Insensitive));
+        assert!(!same_name(n("ÄBC"), n("äbc"), Case::Sensitive));
+        #[cfg(windows)]
+        {
+            use std::os::windows::ffi::OsStringExt;
+            let w = |u: &[u16]| OsString::from_wide(u);
+            // (a lone surrogate kept, the rest folded)
+            assert!(same_name(&w(&[0xdc00, 0x61]), &w(&[0xdc00, 0x41]), Case::Insensitive));
+            assert!(!same_name(&w(&[0xdc00, 0x61]), &w(&[0xdc01, 0x61]), Case::Insensitive));
+        }
     }
 }

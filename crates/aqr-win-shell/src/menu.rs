@@ -161,7 +161,8 @@ fn files_of(archive: &client::Key, path: &str, folder: bool) -> windows::core::R
     };
     let mut dirs = Vec::new();
     for e in client::list(archive, dir, false)? {
-        let n = e["name"].as_str().unwrap_or("");
+        let n = aqr_ipc::wire::name_text(&e["name"]);
+        let n = n.as_str();
         let p = crate::folder::joined(dir, n);
         match e["kind"].as_str() {
             Some("dir") if named(n) => dirs.push(p),
@@ -171,7 +172,7 @@ fn files_of(archive: &client::Key, path: &str, folder: bool) -> windows::core::R
     }
     while let Some(d) = dirs.pop() {
         for e in client::list(archive, &d, false)? {
-            let p = crate::folder::joined(&d, e["name"].as_str().unwrap_or(""));
+            let p = crate::folder::joined(&d, &aqr_ipc::wire::name_text(&e["name"]));
             match e["kind"].as_str() {
                 Some("dir") => dirs.push(p),
                 Some("file") => out.push((p, e["size"].as_u64().unwrap_or(0))),

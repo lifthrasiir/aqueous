@@ -72,8 +72,6 @@ impl Fs {
 
 impl fuser::Filesystem for Fs {
     fn lookup(&self, _req: &Request, parent: INodeNo, name: &OsStr, reply: ReplyEntry) {
-        // (a name that is not UTF-8 is in no archive)
-        let Some(name) = name.to_str() else { return reply.error(Errno::ENOENT) };
         match self.tree.lookup(parent.0, name, Case::Sensitive).map_err(errno).and_then(|n| self.attr_of(n)) {
             Ok(attr) => reply.entry(&TTL, &attr, Generation(0)),
             Err(e) => reply.error(e),
@@ -132,8 +130,8 @@ impl fuser::Filesystem for Fs {
             Ok(entries) => entries,
             Err(e) => return reply.error(errno(e)),
         };
-        let dots = [(".", ino.0), ("..", ino.0)];
-        let all = dots.into_iter().chain(entries.iter().map(|e| (e.name.as_str(), e.node)));
+        let dots = [(OsStr::new("."), ino.0), (OsStr::new(".."), ino.0)];
+        let all = dots.into_iter().chain(entries.iter().map(|e| (e.name.as_os_str(), e.node)));
         for (i, (name, node)) in all.enumerate().skip(offset as usize) {
             let kind = match self.tree.attr(node) {
                 Ok(Attr { kind: Kind::Dir, .. }) => FileType::Directory,
