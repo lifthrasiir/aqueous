@@ -536,7 +536,7 @@ fn decompress_into(a: &Args, input: &Path, to: &To) -> Result<bool, String> {
                     (_, Some(e)) => Err(e),
                     (Ok(n), None) => w.finish().map(|()| n),
                     // (the part written so far removed)
-                    (Err(e), None) => Err(std::io::Error::other(e.to_string())),
+                    (Err(e), None) => Err(std::io::Error::other(exit::seen(e))),
                 }
             })?;
             meta::Applier::new(false, a.quiet)

@@ -47,6 +47,12 @@ fn codes() {
         assert_eq!(code(&d, &["-f", "-o", "t.aqr", "t"]), Some(0));
         assert_eq!(code(&d, &["-d", "--application-bound", "1K", "-o", "small", "t.aqr"]), Some(5));
     }
+    // a single file's archive (written as it is decoded) of a Zstandard window over 2^27, a
+    // resource failure (conformance/cases/writes-window-over.edn, assembled)
+    let window = b"\xf8\x04\x03\x6a\xd6\xbe\x2c\x14\x00\x03\x90\x31\x00\x00window\xab\xce\x2c\x92\x02\x07\xeb\x86\xfd\xaa\xae\xde\x85\x12\x02\x00\x16\x00\x02\x00";
+    fs::write(d.join("window.aqr"), window).unwrap();
+    assert_eq!(code(&d, &["-d", "-o", "window", "window.aqr"]), Some(5));
+    assert_eq!(code(&d, &["-d", "-o", "-", "window.aqr"]), Some(5));
     // a single file decompressed over its archive: done, the archive not removed
     fs::write(d.join("f"), b"f").unwrap();
     assert_eq!(code(&d, &["f"]), Some(0));
