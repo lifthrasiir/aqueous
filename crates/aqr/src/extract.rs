@@ -884,7 +884,7 @@ impl<'a> Extractor<'a> {
                 Ok(to) => to,
                 // (as it is: what it leads to only where that is known, for its kind on Windows)
                 Err(_) if alone || self.links == Links::All => {
-                    resolve_link(t, &self.names, by_name, i, None).ok().flatten()
+                    resolve_link(t, &self.names, by_name, i, None).unwrap_or(Leads::Nowhere)
                 }
                 Err(Refused::Out) => {
                     let of = if of.as_os_str().is_empty() { Path::new(".") } else { of };
@@ -904,11 +904,7 @@ impl<'a> Extractor<'a> {
                 }
             };
             clear(force, &self.keep, s.top.as_deref(), path)?;
-            // (on Windows, of the kind recorded, else by what it leads to; spec, "Extraction")
-            let dir = match e.extra.win_link_type {
-                Some(k) => k != 0,
-                None => to.is_some_and(|j| t.entries[j].node == EntryNode::Dir),
-            };
+            let dir = link_to_dir(t, i, to);
             let (os, substituted) = self.names.link(target);
             if substituted {
                 let shown = String::from_utf8_lossy(name_bytes(target).0);
@@ -1309,7 +1305,7 @@ enum Refused {
 }
 
 /// Where link `i` of `t` leads, resolved from the link's directory through the links of the
-/// tree (`by_name`, of the entries not made aside): the entry (`None`: none of the tree). Refused
+/// tree (`by_name`, of the entries not made aside): the root, an entry, or nothing of the tree. Refused
 /// where it reaches out of the directory it is extracted into, by an absolute target or by one
 /// going above it (or out of the entry of names `within`, where given: the one extracted as the
 /// root); where more than 40 links are on its way (as round a loop); or where a name of it could be a link as some file system takes names (by case, by
@@ -1322,7 +1318,7 @@ fn resolve_link(
     by_name: &ByName,
     i: usize,
     within: Option<&[Vec<u8>]>,
-) -> Result<Option<usize>, Refused> {
+) -> Result<Leads, Refused> {
     // the path of an entry, as names from the root
     let path_of = |mut e: Option<usize>| {
         let mut p = Vec::new();
@@ -1405,7 +1401,7 @@ fn resolve_link(
         }
         Ok(at)
     }
-    let EntryNode::Link(target) = &t.entries[i].node else { return Ok(None) };
+    let EntryNode::Link(target) = &t.entries[i].node else { return Ok(Leads::Nowhere) };
     let p = resolve(t, names, path_of(t.entries[i].parent), target, &mut follow, &find, &path_of)?;
     if let Some(w) = within {
         let within = p.len() >= w.len() && w.iter().zip(&p).all(|(n, m)| Name::of(&names.name(n).os).fold == m.fold);
@@ -1413,7 +1409,33 @@ fn resolve_link(
             return Err(Refused::Out);
         }
     }
-    Ok(find(&p).first().copied())
+    if p.is_empty() {
+        return Ok(Leads::Root);
+    }
+    Ok(find(&p).first().map_or(Leads::Nowhere, |&j| Leads::Entry(j)))
+}
+
+/// Where the target of a link leads in the tree ([`resolve_link`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Leads {
+    /// The root: the destination itself, a directory.
+    Root,
+    Entry(usize),
+    /// Nothing of the tree.
+    Nowhere,
+}
+
+/// Whether link `i` of `t`, whose target leads to `to`, is made as a link to a directory (on
+/// Windows): of the kind recorded, else by what it leads to (spec, "Extraction").
+fn link_to_dir(t: &Tree, i: usize, to: Leads) -> bool {
+    match t.entries[i].extra.win_link_type {
+        Some(k) => k != 0,
+        None => match to {
+            Leads::Root => true,
+            Leads::Entry(j) => t.entries[j].node == EntryNode::Dir,
+            Leads::Nowhere => false,
+        },
+    }
 }
 
 /// Makes a link to `target` at `at` (on Windows, to a directory where `dir`).
@@ -1430,11 +1452,37 @@ fn symlink(target: &std::ffi::OsStr, at: &Path, dir: bool) -> std::io::Result<()
 
 #[cfg(test)]
 mod tests {
-    use super::{ByName, Name, Names, Refused, by_name_add, made_short, resolve_link, short_valid};
+    use super::{ByName, Leads, Name, Names, Refused, by_name_add, link_to_dir, made_short, resolve_link, short_valid};
     use aqr_archive::{Entry, EntryNode, Extra, Tree};
 
+    /// A link leading to the root, the destination itself, is one to a directory (spec,
+    /// "Extraction"): `d/l` to `..`, and `m` to `d/l` through it; `f` to file `x` is not.
+    #[test]
+    fn link_to_root_a_directory() {
+        let e =
+            |parent, name: &str, node| Entry { parent, name: name.as_bytes().to_vec(), node, extra: Extra::default() };
+        let link = |t: &str| EntryNode::Link(t.as_bytes().to_vec());
+        let entries = vec![
+            e(None, "d", EntryNode::Dir),
+            e(Some(0), "l", link("..")),
+            e(None, "m", link("d/l")),
+            e(None, "x", EntryNode::File(Default::default())),
+            e(None, "f", link("x")),
+        ];
+        let t = Tree { root: Extra::default(), entries };
+        let names = Names::new(&Default::default(), false);
+        let mut by_name = ByName::new();
+        for (j, e) in t.entries.iter().enumerate() {
+            by_name_add(&mut by_name, e.parent, Name::of(&names.name(&e.name).os), j);
+        }
+        for (i, dir) in [(1, true), (2, true), (4, false)] {
+            let Ok(to) = resolve_link(&t, &names, &by_name, i, None) else { panic!("resolved") };
+            assert_eq!(link_to_dir(&t, i, to), dir, "{}", String::from_utf8_lossy(&t.entries[i].name));
+        }
+    }
+
     /// Links `l0 -> l1 -> ... -> l{n-1} -> dir`, resolved from `l0` on a thread of a small stack.
-    fn chain(n: usize) -> Result<Option<usize>, Refused> {
+    fn chain(n: usize) -> Result<Leads, Refused> {
         std::thread::Builder::new()
             .stack_size(256 << 10)
             .spawn(move || {
@@ -1466,7 +1514,7 @@ mod tests {
     /// `l{n-1}`, `n - 1` of them.
     #[test]
     fn long_chain_of_links() {
-        assert!(matches!(chain(41), Ok(Some(41))));
+        assert!(matches!(chain(41), Ok(Leads::Entry(41))));
         assert!(matches!(chain(42), Err(Refused::Loop)));
         assert!(matches!(chain(100_000), Err(Refused::Loop)));
     }
