@@ -1,0 +1,13 @@
+# The archival profile together with recovery sets of 10%.
+{
+  "title": "Archival with recovery",
+  "spec": ["#R6", "#R23", "#R39"],
+  "input": {
+    "children": {
+      "a.bin": {"content": {"random": 150000, "seed": 90}},
+      "b.txt": {"content": {"text": 90000, "seed": 91}},
+      "c": {"children": {"d.txt": {"content": {"text": 1000, "seed": 92}}}},
+    },
+  },
+  "features": {"archival": true, "recovery": 0.1},
+}

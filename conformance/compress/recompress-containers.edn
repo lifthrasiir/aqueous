@@ -1,0 +1,14 @@
+# Archives and compressed files of other formats: tar, tar.gz, tar.bz2, bzip2, xz.
+{
+  "title": "Archives of other formats",
+  "spec": ["#S61", "#F58"],
+  "input": {
+    "children": {
+      "plain.tar": {"content": {"file": "data/plain.tar"}},
+      "text.tar.gz": {"content": {"file": "data/text.tar.gz"}},
+      "text.tar.bz2": {"content": {"file": "data/text.tar.bz2"}},
+      "text.bz2": {"content": {"file": "data/text.bz2"}},
+      "text.xz": {"content": {"file": "data/text.xz"}},
+    },
+  },
+}

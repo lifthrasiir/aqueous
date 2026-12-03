@@ -1,0 +1,21 @@
+# Hard links come and go: a file becomes two links of one file, then three, then one of them is removed.
+{
+  "title": "Link groups changing",
+  "spec": ["#A37", "#A38"],
+  "input": [
+    {"children": {"a": {"content": {"text": 3000, "seed": 140}}, "b": {"content": {"text": 3000, "seed": 140}}}},
+    {
+      "children": {
+        "a": {"content": {"text": 3000, "seed": 140}, "link_group": "g"},
+        "b": {"content": {"text": 3000, "seed": 140}, "link_group": "g"},
+        "c": {"content": {"text": 3000, "seed": 140}, "link_group": "g"},
+      },
+    },
+    {
+      "children": {
+        "a": {"content": {"text": 3000, "seed": 140}, "link_group": "g"},
+        "c": {"content": {"text": 3000, "seed": 140}, "link_group": "g"},
+      },
+    },
+  ],
+}

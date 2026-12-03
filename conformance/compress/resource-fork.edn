@@ -1,0 +1,14 @@
+# The resource fork of a file on macOS: a fork named `AFP_Resource` (spec, 'forks'). The compressor MUST put it into `forks`,
+# asked or not. Only macOS has it; elsewhere a runner skips the case.
+{
+  "title": "A resource fork",
+  "spec": ["#A40"],
+  "input": {
+    "children": {
+      "with-fork": {
+        "content": h'6461746120666f726b0a',
+        "forks": {"AFP_Resource": {"repeat": 'resource fork content ', "times": 20}},
+      },
+    },
+  },
+}

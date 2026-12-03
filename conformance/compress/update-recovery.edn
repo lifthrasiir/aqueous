@@ -1,0 +1,23 @@
+# Two states of an archive with recovery sets: the sets cover the archive as it ends.
+{
+  "title": "Updating an archive with recovery sets",
+  "spec": ["#R30", "#R39"],
+  "input": [
+    {
+      "children": {
+        "a.bin": {"content": {"random": 150000, "seed": 90}},
+        "b.txt": {"content": {"text": 90000, "seed": 91}},
+        "c": {"children": {"d.txt": {"content": {"text": 1000, "seed": 92}}}},
+      },
+    },
+    {
+      "children": {
+        "a.bin": {"content": {"random": 150000, "seed": 90}},
+        "b.txt": {"content": {"text": 90000, "seed": 91}},
+        "c": {"children": {"d.txt": {"content": {"text": 1000, "seed": 92}}}},
+        "e.txt": {"content": {"text": 30000, "seed": 130}},
+      },
+    },
+  ],
+  "features": {"recovery": 0.05},
+}

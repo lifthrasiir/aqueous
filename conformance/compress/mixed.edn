@@ -1,0 +1,28 @@
+# A bit of everything, small: text, random bytes, zeros, an empty file and directory, a link, hard links, a gzip file and a PNG,
+# modes and a time. What the options of a compressor are run on.
+{
+  "title": "A mixed tree",
+  "spec": ["#S61", "#S62", "#S10"],
+  "input": {
+    "children": {
+      "readme.txt": {"content": {"text": 20000, "seed": 70}, "extra": {-3: 126(1700000000123456789)}},
+      "random.bin": {"content": {"random": 20000, "seed": 71}},
+      "src": {
+        "children": {
+          "main.c": {"content": {"text": 6000, "seed": 72}, "link_group": "c", "extra": {-70: 420}},
+          "run.sh": {"content": {"text": 300, "seed": 73}, "extra": {-70: 493}},
+          "deep": {"children": {"er": {"children": {"file": {"content": {"text": 700, "seed": 74}}}}}},
+        },
+      },
+      "empty": {"content": h''},
+      "empty-dir": {"children": {}},
+      "link": {"target": "readme.txt"},
+      "main-copy.c": {"content": {"text": 6000, "seed": 72}, "link_group": "c", "extra": {-70: 420}},
+      "zeros": {"content": {"zeros": 70000}},
+      "text.gz": {"content": {"file": "data/gzip-6.gz"}},
+      "image.png": {"content": {"file": "data/image-gradient.png"}},
+      "\u00e9t\u00e9.txt": {"content": h'6e616d65730a'},
+    },
+  },
+  "features": {"metadata": ["mtime", "unix-mode"]},
+}

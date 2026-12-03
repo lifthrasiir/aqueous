@@ -1,6 +1,6 @@
 """An independent reader and validator of Aqueous archives, written from the specification alone.
 
-    python validate.py ARCHIVE [--passphrase TEXT] [--value]
+    python validate.py ARCHIVE [--passphrase TEXT] [--value] [--compressor [--archival]]
     python validate.py --cases [CASE.edn...] [-j N]
 
 The first form reads the archive file (an archive standing alone, encrypted or not, or one found in
@@ -20,6 +20,27 @@ other bytes as "Locating an archive" tells) and prints a verdict:
 interpret` does. What an Apply instruction would compute is not known: it is `UNKNOWN` below
 (`Tag(80100, length)`, the tag of the length of the bytes), in the contents of files and forks.
 
+`--compressor` also judges what a compressor wrote (what no decompressor fails on): the requirements
+binding writers, each a MUST or a SHOULD of the specification, reported as
+
+    violates: #C4 REASON; #A35 (SHOULD) REASON
+
+in place of `valid`. Checked: zero padding and spacers (C4, C25), blocks reserved for development
+(C7), Window_Size past 2^27 (C18), no checksum on a leaf block or an output of a formula block
+(#checksums), formula work (F58), the guaranteed limits (G10), the entry extras a compressor shapes
+(A29, A37, A42, #xattrs, #zip-extras), link groups (#link-groups), the segment status and the journal
+(A35), the mirrored headers of an encrypted archive (E9), mirror blocks (R8 to R17, R94 to R96, R99,
+#mirror-block: the distance to the target) and recovery blocks (R24 to R32, R36 to R39, R91, R97, R98,
+the parity shards computed here by Lagrange interpolation, #recovery-sets). `--archival` adds the
+archival profile (#profiles) and being a mirrored archive (#mirrored-archives). Not checkable from the
+bytes alone: that a segment-status completes a writing (A35 beyond the last segment), that an archive
+isn't encrypted twice with one nonce, that a shorthand block's reader knows it, that link groups join
+the files that were the same file (A37), what a source's timestamps or forks were (A30, the resource
+fork under AFP_Resource), that a journal point was asked for, a footer left in the middle by an
+interrupted append, the minimal bound of an application and the well-formedness of what a module
+writes (Wasm is not run), and the distance of 4 MiB "when possible" (R-SHOULDs of placement).
+conformance/tools/compress.py runs aqr and checks what it wrote this way.
+
 `--cases` checks the cases of conformance/cases: each one is assembled (assemble.py), validated and
 compared with what `interpreted` (or `partial`) says: `ok` where it is the same failure or the same
 archive value (check.lines(), a content not computed matching anything), `undetectable` where the
@@ -32,7 +53,7 @@ the specification (spacer, size hint, metadata, data, data pointer, dictionary, 
 resource blocks, formula blocks and their instructions but Apply), Zstandard (by libzstd, the blocks
 by this code), extensible metadata as the core specification defines it and the simple members of
 optional-metadata.bs, merging segments and overlays. Not evaluated: executing and validating
-WebAssembly modules, mirror and recovery blocks (never a reason to fail), repair and salvage,
+WebAssembly modules, mirror and recovery blocks (never a reason to fail: `--compressor` reads them), repair and salvage,
 the time members of optional-metadata.bs beyond their shape.
 
 Python 3.14 (compression.zstd), no other package.
@@ -682,7 +703,7 @@ class Block:
     """A block as read from the generic structure: its bytes, not yet its data."""
 
     __slots__ = ("type", "start", "dstart", "dend", "end", "size", "kind", "seg", "info", "decoded", "index", "ordinal",
-                 "dict_index", "outputs", "nout", "state")
+                 "dict_index", "outputs", "nout", "state", "work", "basis", "checksummed")
 
     def __repr__(self):
         return f"Block({self.type:#x} @{self.start} {self.kind})"
@@ -834,7 +855,12 @@ def decode_shared(a, start, end, zst, checksum, dictionary, what, limit=None, st
     return data
 
 
+WINDOWS = None  # a list collecting (what, Window_Size) of every Zstandard structure decoded, for a compressor's checks
+
+
 def decode_zstd(blocks, wd, dictionary, original, what):
+    if WINDOWS is not None:
+        WINDOWS.append((what, window_size(wd)))
     zstd_walk(blocks, wd)
     if window_size(wd) > 1 << 31:
         raise Resource(f"{what}: a Zstandard window of {window_size(wd)} bytes", "C18")
@@ -1200,6 +1226,7 @@ class Interp:
         self.given_base = base
         self.encrypted = encrypted
         self.unchecked = set()
+        self.compressor = False
         self.nobase = overlay and base is None
         self.segs = []
 
@@ -1362,6 +1389,7 @@ class Interp:
             elif k == "resource":
                 seg.ress.append(b)
         meta = self.read_metadata(seg) if m is not None else None
+        seg.metaobj = meta
         seg.top = meta.top if meta is not None else []
         for b in seg.dicts:
             self.dictionary_of(b)
@@ -1491,6 +1519,7 @@ class Interp:
         need(c.left() == xsize, f"extensible_metadata_size is {xsize}, {c.left()} bytes left", "S27")
         ext = cbor_loads(data[c.pos :]) if xsize else Map()
         meta.extras, meta.top = check_ext_metadata(ext, n)
+        meta.ext = ext
         return meta
 
     def entry_extra(self, meta, k):
@@ -1526,6 +1555,7 @@ class Interp:
 
     def build(self, seg, meta):
         d, f, n = meta.ndir, meta.ndir + meta.nfile, meta.n
+        seg.filemap = {}
         used = set()
         nodes = [Node("dir")]
         self.set_extra(seg, nodes[0], self.entry_extra(meta, 0), used)
@@ -1547,6 +1577,7 @@ class Interp:
                 else:
                     need(fd <= len(seg.dicts), f"file_dictionary {fd} of {len(seg.dicts)} dictionaries", "S60")
                 item = self.leaf_output(seg, blk, 0 if fout is None else fout + 1, f"entry {k}")
+                seg.filemap[k] = (blk.start, fout)
                 if fd:
                     need(blk.info["dict"] and blk.dict_index == fd - 1, "file_dictionary isn't the dictionary of the block", "S60")
                 need(item.n == osize, f"entry {k} has original_size {osize} but {item.n} bytes of content", "S61")
@@ -1628,6 +1659,7 @@ def interp_formula(self, seg, b):
         need(idx < len(seg.ress), f"resource index {idx} of {len(seg.ress)} resource blocks", "F6")
         need(seg.ress[idx].start < b.start, "a resource block after the formula block", "F8")
     used_items, used_res, used_mod = set(), set(), set()
+    covered = set()  # the items an output checksum covers
     stack = []
     work = basis = 0
     slices = {}
@@ -1729,6 +1761,7 @@ def interp_formula(self, seg, b):
         elif op == "Checksum":
             need(stack, "a Checksum with an empty stack", "F47")
             top = stack[-1]
+            covered.add(id(top))
             if top.data is not None:
                 need(xxh64(top.data) == insn[1], "an output checksum differs", "F48")
             else:
@@ -1753,6 +1786,8 @@ def interp_formula(self, seg, b):
         self.work_failure = Resource(f"the formula work {work} is over 32 times its basis {basis} plus 65536", "F57")
     b.nout = num_outputs
     b.outputs = stack
+    b.work, b.basis = work, basis
+    b.checksummed = [id(x) in covered for x in stack]
 
 
 Interp.read_formula = interp_formula
@@ -1802,7 +1837,7 @@ def interp_check_used(self, seg):
 
 
 def interp_finish(self):
-    if self.work_failure:
+    if self.work_failure and not self.compressor:
         raise self.work_failure
     if self.nobase:
         raise BaseFailure("an overlay archive is given no base", "S50")
@@ -1826,9 +1861,28 @@ def mirrored_before(m):
     return k in (2, 4, 8, 16, 32) or (k > 0 and k % 64 == 0)
 
 
-def decrypt_envelope(file, passphrase):
+class Notes:
+    """What reading an archive found for the checks on a compressor: the violations, and the facts of the
+    encrypted envelope."""
+
+    def __init__(self):
+        self.violations = []  # (requirement, strength, reason)
+        self.mirrored_headers = []
+        self.unchecked = set()
+        self.envelope_mirrored = False
+        self.sets = {}  # (range_start, range_length, lg_slice_size, parity_count) -> the recovery blocks of the set
+        self.encrypted = False
+        self.blocks = []  # (start, end, type) of every block
+
+    def violate(self, req, strength, msg):
+        self.violations.append((req, strength, msg))
+
+
+def decrypt_envelope(file, passphrase, notes=None):
     """The payload of an encrypted archive (S41 to S46)."""
     mirrored = file.startswith(ENCRYPTED_MIRRORED_HEADER_MAGIC)
+    if notes is not None:
+        notes.envelope_mirrored = mirrored
     head = 8 + HEADER_FIELDS + (8 if mirrored else 0)
     need(len(file) >= head, "the encrypted header is truncated", "S41")
     lg = file[8]
@@ -1839,6 +1893,17 @@ def decrypt_envelope(file, passphrase):
     while pos < len(file):
         if mirrored and mirrored_before(m):
             need(pos + MIRRORED_HEADER < len(file), "a mirrored header without a chunk after it", "E8")
+            if notes is not None:
+                mh, k = file[pos : pos + MIRRORED_HEADER], len(notes.mirrored_headers) + 1
+                notes.mirrored_headers.append(pos)
+                if mh[:8] != ENCRYPTED_MIRROR_MAGIC:
+                    notes.violate("E9", "MUST", f"the mirrored header {k} has the wrong magic")
+                elif int.from_bytes(mh[8:12], "little") != k:
+                    notes.violate("E9", "MUST", f"the mirrored header {k} has mirror_index {int.from_bytes(mh[8:12], 'little')}")
+                elif mh[12:109] != file[8:105]:
+                    notes.violate("E9", "MUST", f"the mirrored header {k} doesn't hold the fields of the header")
+                elif xxh64(mh[:109]) != int.from_bytes(mh[109:], "little"):
+                    notes.violate("E9", "MUST", f"the mirrored header {k} has a wrong mirror_checksum")
             pos += MIRRORED_HEADER
         take = min(CHUNK, len(file) - pos)
         need(take >= 16, "an encrypted chunk shorter than its tag", "E6")
@@ -1882,30 +1947,50 @@ class Result:
     msg = ""
     value = None
     unchecked = ()
+    violations = ()
+    notes = None
 
     def verdict(self):
+        if self.kind == "value" and self.violations:
+            rank = sorted(self.violations, key=lambda x: x[1] != "MUST")
+            return "violates: " + "; ".join(f"#{i} ({s}) {m}" if s != "MUST" else f"#{i} {m}" for i, s, m in rank[:8]) + \
+                (f"; and {len(rank) - 8} more" if len(rank) > 8 else "")
         if self.kind == "value":
             return "valid" + (f" (unchecked: {', '.join(sorted(self.unchecked))})" if self.unchecked else "")
         return f"{self.kind}: {self.msg}"
 
 
-def validate_bytes(file, passphrase=None, base=None):
-    """Interprets the bytes of a file: a Result."""
+def validate_bytes(file, passphrase=None, base=None, compressor=False, archival=False):
+    """Interprets the bytes of a file: a Result (with `compressor`, also the violations of the requirements
+    on a compressor that the archive can be checked against)."""
+    global WINDOWS
     r = Result()
+    notes = Notes()
+    WINDOWS = [] if compressor else None
     try:
         a = locate_archive(file)
         encrypted = a.startswith(ENCRYPTED_HEADER_MAGIC) or a.startswith(ENCRYPTED_MIRRORED_HEADER_MAGIC)
         if encrypted:
-            a = decrypt_envelope(a, passphrase)
+            a = decrypt_envelope(a, passphrase, notes)
         overlay, blocks, footer = parse_container(a, encrypted)
         ip = Interp(a, overlay, blocks, footer, base, encrypted)
+        ip.compressor = compressor
         root, extra = ip.run()
         r.value = Map([("root", to_value(root)), ("extra", Map(extra))])
         r.unchecked = tuple(ip.unchecked)
+        notes.encrypted = encrypted
+        notes.blocks = [(b.start, b.end, b.type) for b in blocks]
+        if compressor:
+            ip.root = root
+            compressor_checks(ip, notes, WINDOWS, archival)
+        r.violations = notes.violations
+        r.notes = notes
     except Failure as f:
         r.kind, r.msg = f.kind, str(f)
     except RecursionError:
         r.kind, r.msg = "resource", "nested too deeply"
+    finally:
+        WINDOWS = None
     return r
 
 
@@ -1937,6 +2022,527 @@ def edn_text(v):
     if isinstance(v, Map):
         return "{" + ", ".join(f"{edn_text(k)}: {edn_text(x)}" for k, x in v.items) + "}"
     raise TypeError(v)
+
+
+# --- The requirements on a compressor (what a decompressor never fails on: `--compressor`)
+
+MIRROR_MAGIC = bytes.fromhex("02AAF5FEBA2BAE23")
+OVERLAY_MIRROR_MAGIC = bytes.fromhex("010534FABD11AF53")
+RECOVERY_MAGIC = bytes.fromhex("690AD179CD157AB6")
+OVERLAY_RECOVERY_MAGIC = bytes.fromhex("45E73455EAF2E10D")
+MIRROR_TARGETS = set(range(0x10, 0x13)) | set(range(0x14, 0x17)) | set(range(0x50, 0x53)) | set(range(0x54, 0x57)) | \
+    set(range(0x58, 0x5B)) | set(range(0x5C, 0x5F)) | set(range(0x60, 0x63)) | set(range(0x64, 0x67)) | \
+    set(range(0x70, 0x73)) | set(range(0x74, 0x77))
+SEPARATION = 4096
+CHUNK_PLAIN = 64 * 1024
+LIMIT_ENTRIES, LIMIT_DEPTH, LIMIT_PATH, LIMIT_NEST, LIMIT_MODULE, LIMIT_WINDOW = 1 << 20, 1024, 32768, 64, 1 << 24, 1 << 27
+ZIP_NOT_PRESERVED = {0x0001, 0x0007, 0x000A, 0x000D, 0x0014, 0x0015, 0x0016, 0x0017, 0x0019, 0x0021, 0x0022, 0x0023,
+                     0x10C5, 0x1986, 0x5455, 0x554E, 0x5855, 0x5A4C, 0x5A4D, 0x6375, 0x6C78, 0x7075, 0x7855,
+                     0x9901, 0x9903, 0xA11E, 0xA220, 0xCAFE, 0xCDCD, 0xD935, 0xE57A}
+FORBIDDEN_XATTRS = (b"com.apple.ResourceFork", b"com.apple.decmpfs")
+TIME_SCALES = (86400, 2, 1, 0.01, 0.001, 1e-6, 1e-7, 1e-9)
+
+
+def ceil_div(a, b):
+    return -(-a // b)
+
+
+def chunk_checksums(data):
+    return b"".join(xxh64(data[i : i + 256], i // 256).to_bytes(8, "little") for i in range(0, len(data), 256))
+
+
+def nesting(v):
+    """The nesting of arrays, maps and tags of `v`."""
+    best, stack = 0, [(v, 0)]
+    while stack:
+        x, d = stack.pop()
+        if isinstance(x, list):
+            kids = x
+        elif isinstance(x, Map):
+            kids = [y for kv in x.items for y in kv]
+        elif isinstance(x, Tag):
+            kids = [x.value]
+        else:
+            continue
+        best = max(best, d + 1)
+        stack.extend((y, d + 1) for y in kids)
+    return best
+
+
+def etime_redundant(t):
+    """Whether the extended time `t` (a Tag 1001) is of what another alternative of `aqr-time` says (A29)."""
+    if not (isinstance(t, Tag) and t.tag == 1001 and isinstance(t.value, Map)):
+        return False
+    m = {k: v for k, v in t.value.items}
+    if set(m) - {1, -14} or type(m.get(1)) is not int:
+        return False
+    q = m.get(-14)
+    if q is None or type(q) is bool or not isinstance(q, (int, float)):
+        return False
+    return any(q == s for s in TIME_SCALES) and (m[1] % s == 0 if (s := next(s for s in TIME_SCALES if q == s)) >= 1 else True)
+
+
+def block_width(t):
+    return 1 << (t % 4)
+
+
+def check_mirror_blocks(ip, notes, archival):
+    a, v = ip.a, notes.violate
+    by_start = {b.start: b for b in ip.blocks}
+    magic_ok = OVERLAY_MIRROR_MAGIC if ip.overlay else MIRROR_MAGIC
+    intact = {}  # target start -> [(mirror, separated)]
+    for b in ip.blocks:
+        if b.type not in range(0xC00, 0xCA0):
+            continue
+        where = f"the mirror block at {b.start}"
+        data = bytes(a[b.dstart : b.dend])
+        if b.type % 4 == 3:
+            v("R99", "MUST", f"{where} has a type % 4 of 3")
+            continue
+        try:
+            c = Cur(data)
+            magic = c.take(8)
+            ao, to = c.leb("archive_offset"), c.leb("target_offset")
+            hend = c.pos
+            hc = c.u(8)
+        except Failure as e:
+            v("R94", "MUST", f"{where} is too short for its header ({e})")
+            continue
+        ok = True
+        if magic != magic_ok:
+            v("R12", "MUST", f"{where} has the wrong magic for {'an overlay archive' if ip.overlay else 'an archive'}")
+            ok = False
+        if xxh64(a[b.start : b.dstart + hend]) != hc:
+            v("R94", "MUST", f"{where} has a wrong header_checksum")
+            ok = False
+        L = len(data) - c.pos
+        n = L - 8 * ceil_div(L, 264)
+        if n < 0 or n + 8 * ceil_div(n, 256) != L:
+            v("R95", "MUST", f"{where} has {L} bytes after header_checksum, not those of any target_data")
+            continue
+        tdata = data[c.pos : c.pos + n]
+        if data[c.pos + n :] != chunk_checksums(tdata):
+            v("R96", "MUST", f"{where} has wrong chunk_checksums")
+            ok = False
+        widened = ao & 1
+        if ao - widened != b.start - 6:
+            v("R13", "MUST", f"{where} has archive_offset {ao}, not {b.start - 6 + widened}")
+            ok = False
+        tt = b.type - 0xC00 - widened
+        if widened and b.type % 4 == 0:
+            v("R10", "MUST", f"{where} is widened but its type % 4 is 0")
+            ok = False
+        if tt not in MIRROR_TARGETS:
+            v("R11", "MUST", f"{where} is of a type whose target type {tt:#x} no mirror block has")
+            continue
+        if widened and len(data) < 1 << (8 * block_width(tt)):
+            v("mirror-block", "SHOULD", f"{where} is widened where its data fits the size field of its target type (R9)")
+        if to < 2:
+            v("R14", "MUST", f"{where} has target_offset {to}")
+            continue
+        tstart = b.start + (to - 1) if to & 1 else b.start - to
+        t = by_start.get(tstart)
+        if t is None:
+            v("R14", "MUST", f"{where} has target_offset {to}, to where no block starts")
+            continue
+        if t.start < b.end and b.start < t.end:
+            v("R15", "MUST", f"{where} overlaps its target block")
+            continue
+        want = leb_encode(tt) + n.to_bytes(block_width(tt), "little") if n < 1 << (8 * block_width(tt)) else None
+        if t.type != tt or want is None or bytes(a[t.start : t.start + len(want) + n]) != want + tdata:
+            v("R16", "MUST", f"{where} is not a copy of its target block at {tstart} ({t.type:#x}, {t.size} bytes)")
+            continue
+        if not ok:
+            continue
+        first, second = (t, b) if t.start < b.start else (b, t)
+        if ip.encrypted:
+            sep = any(k * CHUNK_PLAIN >= first.end and (k + 1) * CHUNK_PLAIN <= second.start
+                      for k in range(first.end // CHUNK_PLAIN, second.start // CHUNK_PLAIN + 1))
+        else:
+            sep = second.start - first.end >= SEPARATION
+        intact.setdefault(tstart, []).append((b, sep))
+    for tstart, ms in intact.items():
+        if not any(sep for _, sep in ms):
+            t = by_start[tstart]
+            where = "an entire encrypted chunk" if ip.encrypted else f"{SEPARATION} bytes"
+            v("mirror-block", "SHOULD", f"the block at {tstart} ({t.type:#x}) has no mirror block {where} apart")
+    return intact
+
+
+def check_archival(ip, notes, intact):
+    v = notes.violate
+    if ip.overlay:
+        v("profiles", "SHOULD", "the archive is an overlay archive, not a standalone one")
+    for b in ip.blocks:
+        if b.kind in ("shorthand-dictionary", "shorthand-module"):
+            v("profiles", "SHOULD", f"a shorthand block at {b.start}")
+        if b.kind == "leaf" and not b.info["checksum"]:
+            v("profiles", "SHOULD", f"the leaf block at {b.start} has no checksum")
+        if b.kind == "formula" and b.checksummed is not None and not all(b.checksummed):
+            v("profiles", "SHOULD", f"the formula block at {b.start} leaves an output no checksum covers")
+    for b in ip.blocks:
+        if b.type in MIRROR_TARGETS and b.start not in intact:
+            v("mirrored-archives", "SHOULD", f"the block at {b.start} ({b.type:#x}) has no intact mirror block")
+    if ip.encrypted and not notes.envelope_mirrored:
+        v("mirrored-archives", "SHOULD", "the encrypted archive is not mirrored (its header has no mirrored headers)")
+
+
+# The Reed-Solomon code of the recovery sets (recovery.bs, "Parity shards"), by Lagrange interpolation
+
+BETA = (0x0001, 0xACCA, 0x3C0E, 0x163E, 0xC582, 0xED2E, 0x914C, 0x4012,
+        0x6C98, 0x10D8, 0x6A72, 0xB900, 0xFDB8, 0xFB34, 0xFF38, 0x991E)
+FIELD_POLY = 0x1002D  # x^16 + x^5 + x^3 + x^2 + 1
+PARITY_BUDGET = 40_000_000  # symbol multiplications a check of R37 may take
+
+
+class GF16:
+    """GF(2^16) over FIELD_POLY, symbols as the Cantor basis of BETA denotes them."""
+
+    def __init__(self):
+        exp = [0] * 131070
+        x = 1
+        for i in range(65535):
+            exp[i] = x
+            x <<= 1
+            if x & 0x10000:
+                x ^= FIELD_POLY
+        assert x == 1, "x is not primitive"
+        for i in range(65535, 131070):
+            exp[i] = exp[i - 65535]
+        self.exp = exp
+        self.log = [0] * 65536
+        for i in range(65535):
+            self.log[exp[i]] = i
+        elem = [0] * 65536
+        for v in range(1, 65536):
+            low = v & -v
+            elem[v] = elem[v ^ low] ^ BETA[low.bit_length() - 1]
+        self.elem = elem
+        self.symbol = [0] * 65536
+        for v in range(65536):
+            self.symbol[elem[v]] = v
+
+    def mul(self, a, b):
+        return self.exp[self.log[a] + self.log[b]] if a and b else 0
+
+    def inv(self, a):
+        return self.exp[65535 - self.log[a]]
+
+
+_GF = None
+
+
+def gf16():
+    global _GF
+    if _GF is None:
+        _GF = GF16()
+    return _GF
+
+
+def shard_symbols(shard):
+    """The symbols of a shard of S bytes (R40)."""
+    out = []
+    for base in range(0, len(shard), 64):
+        out += [shard[base + i] | shard[base + 32 + i] << 8 for i in range(32)]
+    return out
+
+
+def symbols_shard(symbols):
+    out = bytearray(len(symbols) * 2)
+    for c, s in enumerate(symbols):
+        base = 64 * (c // 32) + c % 32
+        out[base], out[base + 32] = s & 255, s >> 8
+    return bytes(out)
+
+
+def parity_shards(shards, js, m, size):
+    """The parity shards of the indices `js` of the data `shards` (of `size` bytes each), with m the power of two (R42): a dict."""
+    gf = gf16()
+    elem, mul, log, exp = gf.elem, gf.mul, gf.log, gf.exp
+    n = len(shards)
+    sym = [[elem[s] for s in shard_symbols(d)] for d in shards]
+    acc = {j: [0] * (size // 2) for j in js}
+    for i in range(n):
+        g, r = divmod(i, m)
+        pts = [elem[(g + 1) * m + q] for q in range(m)]
+        for j in js:
+            wj = elem[j]
+            num = den = 1
+            for q in range(m):
+                if q != r:
+                    num = mul(num, wj ^ pts[q])
+                    den = mul(den, pts[r] ^ pts[q])
+            coef = mul(num, gf.inv(den))
+            if coef == 0:
+                continue
+            lc = log[coef]
+            a_, d_ = acc[j], sym[i]
+            for c, x in enumerate(d_):
+                if x:
+                    a_[c] ^= exp[log[x] + lc]
+    return {j: symbols_shard([gf.symbol[x] for x in a_]) for j, a_ in acc.items()}
+
+
+def check_recovery_blocks(ip, notes):
+    a, v = ip.a, notes.violate
+    magic_ok = OVERLAY_RECOVERY_MAGIC if ip.overlay else RECOVERY_MAGIC
+    end = ip.footer.pos
+    sets = {}  # (range_start, length, lg, parity_count) -> {"parity": {index: [blocks]}, "index": [(block, hashes)]}
+    for b in ip.blocks:
+        if b.type in (0xC0, 0xC3, 0xC7):
+            v("R24", "MUST", f"the block at {b.start} is of the reserved type {b.type:#x}")
+            continue
+        if b.type not in (0xC1, 0xC2, 0xC4, 0xC5, 0xC6):
+            continue
+        where = f"the recovery block at {b.start}"
+        parity = b.type in (0xC1, 0xC2)
+        data = bytes(a[b.dstart : b.dend])
+        try:
+            c = Cur(data)
+            magic = c.take(8)
+            ao, ro, rl = c.leb("archive_offset"), c.leb("range_offset"), c.leb("range_length")
+            lg, pc = c.u(1), c.leb("parity_count")
+            si = c.leb("shard_index") if parity else None
+            hend = c.pos
+            hc = c.u(8)
+        except Failure as e:
+            v("R97", "MUST", f"{where} is too short for its header ({e})")
+            continue
+        if magic != magic_ok:
+            v("R28", "MUST", f"{where} has the wrong magic for {'an overlay archive' if ip.overlay else 'an archive'}")
+        if xxh64(a[b.start : b.dstart + hend]) != hc:
+            v("R97", "MUST", f"{where} has a wrong header_checksum")
+        if ao != b.start - 6:
+            v("R29", "MUST", f"{where} has archive_offset {ao}, not {b.start - 6}")
+        if rl < 1:
+            v("R25", "MUST", f"{where} has a range_length of 0")
+            continue
+        if not 12 <= lg <= 27:
+            v("R26", "MUST", f"{where} has lg_slice_size {lg}")
+            continue
+        if parity and si >= pc:
+            v("R27", "MUST", f"{where} has shard_index {si} of {pc} parity shards")
+        if parity and pc == 0:
+            v("R38", "MUST", f"{where} is a parity block of a set without a parity shard")
+            continue
+        rs = b.start - ro
+        if rs < 6 or rs + rl > end:
+            v("R30", "MUST", f"{where} has a range [{rs}, {rs + rl}) outside the archive [6, {end})")
+            continue
+        if ro < rl:
+            v("R31", "MUST", f"{where} has range_offset {ro} below range_length {rl}")
+        S = 1 << lg
+        first, last = rs // S, ceil_div(rs + rl, S)
+        nshards = last - first
+        rest = data[c.pos :]
+        L = len(rest)
+        m_len = L - 8 * ceil_div(L, 264)
+        if m_len < 0 or m_len + 8 * ceil_div(m_len, 256) != L:
+            v("R98", "MUST", f"{where} has {L} bytes after header_checksum, not those of any shard")
+            continue
+        body = rest[:m_len]
+        if rest[m_len:] != chunk_checksums(body):
+            v("R98", "MUST", f"{where} has wrong chunk_checksums")
+        if parity and m_len != S:
+            v("R37", "MUST", f"{where} has a shard of {m_len} bytes, not the slice size {S}")
+            continue
+        if not parity and m_len != 8 * nshards:
+            v("R39", "MUST", f"{where} has {m_len // 8} slice_hashes, not the {nshards} data shards of its range")
+            continue
+        st = sets.setdefault((rs, rl, lg, pc), {"parity": {}, "index": []})
+        notes.sets[(rs, rl, lg, pc)] = st
+        if parity:
+            st["parity"].setdefault(si, []).append((b, body))
+        else:
+            st["index"].append((b, body))
+    ranges = sorted(sets)
+    for (rs0, rl0, *_), (rs1, rl1, *_) in zip(ranges, ranges[1:]):
+        if rs1 < rs0 + rl0:
+            v("R91", "MUST", f"the ranges [{rs0}, {rs0 + rl0}) and [{rs1}, {rs1 + rl1}) of two recovery sets overlap")
+    for (rs, rl, lg, pc), st in sets.items():
+        S = 1 << lg
+        first, last = rs // S, ceil_div(rs + rl, S)
+        n = last - first
+        mm = 1
+        while mm < pc:
+            mm *= 2
+        label = f"the recovery set of [{rs}, {rs + rl}) with {pc} parity shards"
+        if pc >= 1 and n + mm > 65536:
+            v("R36", "MUST", f"{label} has {n} data shards and m = {mm}, over 65,536 together")
+            continue
+        shards = []
+        for k in range(first, last):
+            lo, hi = max(k * S, rs), min((k + 1) * S, rs + rl)
+            shards.append(bytes(a[lo:hi]))
+        hashes = [xxh64(s) for s in shards]
+        for b, body in st["index"]:
+            got = [int.from_bytes(body[i : i + 8], "little") for i in range(0, len(body), 8)]
+            if got != hashes:
+                bad = next(i for i, (x, y) in enumerate(zip(got, hashes)) if x != y)
+                v("R39", "MUST", f"the index block at {b.start} of {label} has a wrong hash of data shard {bad}")
+        if pc >= 1 and len(st["index"]) < 2:
+            v("recovery-sets", "SHOULD", f"{label} has {len(st['index'])} index blocks, not at least two")
+        if ip.encrypted and lg < 16:
+            v("recovery-sets", "SHOULD", f"{label} has slices of {S} bytes in an encrypted archive, under 64 KiB")
+        if pc >= 1 and st["parity"]:
+            if n * len(st["parity"]) * (S // 2 + mm) > PARITY_BUDGET:
+                notes.unchecked.add(f"R37 of {label}: too long to compute here")
+                continue
+            padded = []
+            for k, s in zip(range(first, last), shards):
+                lo = max(k * S, rs)
+                padded.append(b"\0" * (lo - k * S) + s + b"\0" * (S - (lo - k * S) - len(s)))
+            parity = parity_shards(padded, sorted(st["parity"]), mm, S)
+            for si, lst in st["parity"].items():
+                for b, body in lst:
+                    if body != parity[si]:
+                        v("R37", "MUST", f"the parity block at {b.start} of {label} isn't parity shard {si}")
+
+
+def entry_kind(meta, k):
+    """The kind of the entry k (0 the root) of a metadata block: dir, file, link, tomb, fifo, device, unknown."""
+    if k <= meta.ndir:
+        return "dir"
+    if k <= meta.ndir + meta.nfile:
+        return "file"
+    kind = meta.entries[k - 1][2]
+    return {0: "tomb", 1: "link", 2: "fifo", 3: "device", 4: "device"}.get(kind, "unknown")
+
+
+def check_entry_extras(ip, seg, notes):
+    v = notes.violate
+    meta = seg.metaobj
+    for k, e in enumerate(meta.extras):
+        if e is None:
+            continue
+        kind = entry_kind(meta, k)
+        name = "the root" if k == 0 else f"entry {k} of segment {seg.index}"
+        if -7 in e and kind != "file":
+            v("A37", "SHOULD", f"{name} ({kind}) has a link-group")
+        if -60 in e and kind != "link":
+            v("A42", "SHOULD", f"{name} ({kind}) has a win-link-type")
+        xa = e.get(-10)
+        if isinstance(xa, Map):
+            for key, _ in xa.items:
+                kb = key.encode("utf-8") if isinstance(key, str) else bytes(key.value) if isinstance(key, Tag) else bytes(key)
+                if kb in FORBIDDEN_XATTRS:
+                    v("xattrs", "MUST", f"{name} has the attribute {kb.decode()} in xattrs")
+        zx = e.get(-100)
+        if isinstance(zx, Map):
+            if k == 0:
+                v("zip-extras", "SHOULD", "the root directory has zip-extras")
+            keys = {key for key, _ in zx.items}
+            for key, val in zx.items:
+                hid = key if key >= 0 else -1 - key
+                if hid in ZIP_NOT_PRESERVED:
+                    v("zip-extras", "MUST", f"{name} has the extra field {hid:#06x}, which isn't preserved")
+                if key < 0 and (-1 - key) in keys and zx.get(-1 - key) == val:
+                    v("zip-extras", "MUST", f"{name} has the central header version of the extra field {hid:#06x}, identical to its local one")
+        for tk in (-1, -2, -3, -4, -5):
+            if tk in e and etime_redundant(e[tk]):
+                v("A29", "MUST", f"{name} has an extended time (key {tk}) that another alternative of aqr-time says")
+            if tk in e and isinstance(e[tk], list) and len(e[tk]) == 1 and etime_redundant(e[tk][0]):
+                v("A29", "MUST", f"{name} has a local extended time (key {tk}) that another alternative says")
+
+
+def check_link_groups(ip, notes):
+    v = notes.violate
+    groups = {}
+    for seg in ip.segs:
+        meta = seg.metaobj
+        if meta is None:
+            continue
+        for k, e in enumerate(meta.extras):
+            if e is None or -7 not in e or entry_kind(meta, k) != "file":
+                continue
+            g = e[-7]
+            gid = (seg.index, g) if g >= 0 else g
+            same = {key: val for key, val in e.items if key not in (-7, -6)}
+            groups.setdefault(gid, []).append((seg.index, k, seg.filemap.get(k), edn.freeze(Map(same.items()) if False else Map(list(same.items())))))
+    for gid, members in groups.items():
+        label = f"the link group {gid}"
+        if len(members) == 1:
+            v("link-groups", "SHOULD", f"{label} has no other file node")
+            continue
+        if len({m[2] for m in members}) > 1:
+            v("link-groups", "SHOULD", f"{label} has file nodes of different leaf blocks")
+        if len({m[3] for m in members}) > 1:
+            v("link-groups", "SHOULD", f"{label} has file nodes of different entry extras")
+
+
+def check_segments(ip, notes):
+    v = notes.violate
+    segs = [s for s in ip.segs if s.metaobj is not None]
+    for i, seg in enumerate(segs):
+        ext = seg.metaobj.ext
+        status = ext.get(-3) if isinstance(ext, Map) else None
+        if i == len(segs) - 1 and status is None:
+            v("A35", "SHOULD", "the last segment has no segment-status")
+        if isinstance(ext, Map) and ext.get(-4) is not None and status is not True:
+            v("A35", "SHOULD", f"segment {seg.index} has a journal point but no segment-status true")
+
+
+def check_limits(ip, notes, windows):
+    v = notes.violate
+    for what, w in windows:
+        if w > LIMIT_WINDOW:
+            v("C18", "SHOULD", f"{what}: a Window_Size of {w} bytes, over 2^27")
+    for seg in ip.segs:
+        meta = seg.metaobj
+        if meta is not None:
+            if meta.n > LIMIT_ENTRIES:
+                v("G10", "SHOULD", f"a metadata block of {meta.n} entries, over 2^20")
+            if nesting(meta.ext) > LIMIT_NEST:
+                v("G10", "SHOULD", f"extensible metadata nested {nesting(meta.ext)} deep, over 64")
+        for b in seg.mods:
+            if b.decoded is not None and len(b.decoded) > LIMIT_MODULE:
+                v("G10", "SHOULD", f"a module of {len(b.decoded)} bytes, over 2^24")
+    stack = [(ip.root, 0, 0)]
+    while stack:
+        node, depth, plen = stack.pop()
+        if depth > LIMIT_DEPTH:
+            v("G10", "SHOULD", f"a node {depth} deep, over 1024")
+            break
+        if node.kind == "link" and len(node.target[1]) > LIMIT_PATH:
+            v("G10", "SHOULD", f"a link target of {len(node.target[1])} bytes, over 32768")
+        if node.kind == "dir":
+            for name, c in node.children.items():
+                pl = plen + len(name[1]) + (1 if depth else 0)
+                if pl > LIMIT_PATH:
+                    v("G10", "SHOULD", f"a path of {pl} bytes, over 32768")
+                    return
+                stack.append((c, depth + 1, pl))
+
+
+def compressor_checks(ip, notes, windows, archival=False):
+    """The requirements on a compressor that the archive `ip` interpreted can be checked against (notes.violations)."""
+    v = notes.violate
+    a = ip.a
+    for b in ip.blocks:
+        if b.kind in ("ignored", "reserved") and int(f"{b.type:02X}"[0], 16) == 0xD:
+            v("C7", "MUST", f"the block at {b.start} is of the type {b.type:#x}, reserved for development environments")
+        if (b.dend - b.start) % 2 and a[b.dend] != 0:
+            v("C4", "MUST", f"the block at {b.start} has a padding byte that isn't zero")
+        if b.kind == "spacer" and any(a[b.dstart : b.dend]):
+            v("C25", "MUST", f"the spacer block at {b.start} is not filled with zeros")
+        if b.kind == "leaf" and not b.info["checksum"]:
+            v("checksums", "SHOULD", f"the leaf block at {b.start} has no checksum")
+        if b.kind == "formula" and b.checksummed is not None and not all(b.checksummed):
+            v("checksums", "SHOULD", f"the formula block at {b.start} has an output no checksum covers")
+        if b.kind in ("shorthand-dictionary", "shorthand-module"):
+            v("shorthand-block", "SHOULD", f"the shorthand block at {b.start}, unless every reader is known to know it")
+    if ip.work_failure is not None:
+        v("F58", "MUST", str(ip.work_failure))
+    for seg in ip.segs:
+        if seg.metaobj is not None:
+            check_entry_extras(ip, seg, notes)
+    check_link_groups(ip, notes)
+    check_segments(ip, notes)
+    check_limits(ip, notes, windows)
+    intact = check_mirror_blocks(ip, notes, archival)
+    check_recovery_blocks(ip, notes)
+    if archival:
+        check_archival(ip, notes, intact)
 
 
 # --- The cases
@@ -2034,6 +2640,8 @@ def main(argv):
     p.add_argument("archive", nargs="*", help="the archive, or with --cases the cases")
     p.add_argument("--passphrase")
     p.add_argument("--value", action="store_true", help="also print the archive value")
+    p.add_argument("--compressor", action="store_true", help="also check the requirements on a compressor (violates: ...)")
+    p.add_argument("--archival", action="store_true", help="with --compressor, also the archival profile and a mirrored archive")
     p.add_argument("--cases", action="store_true", help="check the cases (all of conformance/cases by default)")
     p.add_argument("-j", "--jobs", type=int, default=os.cpu_count() or 1)
     a = p.parse_args(argv)
@@ -2045,7 +2653,7 @@ def main(argv):
     if len(a.archive) != 1:
         p.error("one archive file is wanted")
     with open(a.archive[0], "rb") as f:
-        res = validate_bytes(f.read(), a.passphrase)
+        res = validate_bytes(f.read(), a.passphrase, compressor=a.compressor or a.archival, archival=a.archival)
     print(res.verdict())
     if a.value and res.kind == "value":
         print(edn_text(res.value))

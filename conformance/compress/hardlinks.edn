@@ -1,0 +1,32 @@
+# Files that are one file (hard links): the files of a group name the same label. Three links to one file in two
+# directories, a second group of two, a file of the same content as the first group that is not one of them.
+{
+  "title": "Hard links",
+  "spec": ["#A37", "#A38", "#S62"],
+  "input": {
+    "children": {
+      "a": {"content": {"text": 4000, "seed": 7}, "link_group": "g1"},
+      "b": {"content": {"text": 4000, "seed": 7}, "link_group": "g1"},
+      "sub": {
+        "children": {
+          "c": {"content": {"text": 4000, "seed": 7}, "link_group": "g1"},
+          "q": {"content": {"text": 100, "seed": 8}, "link_group": "g2"},
+        },
+      },
+      "same-content": {"content": {"text": 4000, "seed": 7}},
+      "p": {"content": {"text": 100, "seed": 8}, "link_group": "g2"},
+      "single": {"content": h'73696e676c650a'},
+    },
+  },
+  "value": {
+    "children": {
+      "a": {"link_group": "g1"},
+      "b": {"link_group": "g1"},
+      "sub": {"children": {"c": {"link_group": "g1"}, "q": {"link_group": "g2"}}},
+      "p": {"link_group": "g2"},
+      "same-content": {"content": {"text": 4000, "seed": 7}},
+      "single": {"content": h'73696e676c650a'},
+    },
+    "exact": true,
+  },
+}

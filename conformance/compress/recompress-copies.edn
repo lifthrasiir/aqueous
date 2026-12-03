@@ -1,0 +1,32 @@
+# The same recompressible files in several directories, and a hard link of one of them.
+{
+  "title": "Recompressible files repeated",
+  "spec": ["#S38", "#A37"],
+  "input": {
+    "children": {
+      "one": {
+        "children": {
+          "image.png": {"content": {"file": "data/image-gradient.png"}},
+          "text.gz": {"content": {"file": "data/gzip-6.gz"}},
+          "own.txt": {"content": {"text": 500, "seed": 63}},
+        },
+      },
+      "two": {
+        "children": {
+          "image.png": {"content": {"file": "data/image-gradient.png"}},
+          "text.gz": {"content": {"file": "data/gzip-6.gz"}},
+          "own.txt": {"content": {"text": 500, "seed": 63}},
+        },
+      },
+      "three": {
+        "children": {
+          "image.png": {"content": {"file": "data/image-gradient.png"}},
+          "text.gz": {"content": {"file": "data/gzip-6.gz"}},
+          "own.txt": {"content": {"text": 500, "seed": 65}},
+        },
+      },
+      "link.gz": {"content": {"file": "data/gzip-6.gz"}, "link_group": "g"},
+      "link2.gz": {"content": {"file": "data/gzip-6.gz"}, "link_group": "g"},
+    },
+  },
+}

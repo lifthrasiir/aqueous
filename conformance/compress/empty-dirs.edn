@@ -1,0 +1,11 @@
+# Directories with nothing in them, and one with only a directory.
+{
+  "title": "Empty directories",
+  "spec": ["#S36", "#S34"],
+  "input": {
+    "children": {
+      "empty-dir": {"children": {}},
+      "parent": {"children": {"empty-child": {"children": {}}, "file": {"content": h'636f6e74656e740a'}}},
+    },
+  },
+}

@@ -1,0 +1,51 @@
+# Two states: the second lacks a directory with what is in it, a file and a link.
+{
+  "title": "Deleting from an archive",
+  "spec": ["#S63", "#S54"],
+  "input": [
+    {
+      "children": {
+        "readme.txt": {"content": {"text": 20000, "seed": 70}, "extra": {-3: 126(1700000000123456789)}},
+        "random.bin": {"content": {"random": 20000, "seed": 71}},
+        "src": {
+          "children": {
+            "main.c": {"content": {"text": 6000, "seed": 72}, "link_group": "c"},
+            "run.sh": {"content": {"text": 300, "seed": 73}},
+            "deep": {"children": {"er": {"children": {"file": {"content": {"text": 700, "seed": 74}}}}}},
+          },
+        },
+        "main-copy.c": {"content": {"text": 6000, "seed": 72}, "link_group": "c"},
+        "link": {"target": "readme.txt"},
+        "empty-dir": {"children": {}},
+        "image.png": {"content": {"file": "data/image-gradient.png"}},
+      },
+    },
+    {
+      "children": {
+        "readme.txt": {"content": {"text": 20000, "seed": 70}, "extra": {-3: 126(1700000000123456789)}},
+        "src": {
+          "children": {
+            "main.c": {"content": {"text": 6000, "seed": 72}, "link_group": "c"},
+            "run.sh": {"content": {"text": 300, "seed": 73}},
+          },
+        },
+        "main-copy.c": {"content": {"text": 6000, "seed": 72}, "link_group": "c"},
+        "empty-dir": {"children": {}},
+        "image.png": {"content": {"file": "data/image-gradient.png"}},
+      },
+    },
+  ],
+  "value": {
+    "children": {
+      "readme.txt": {"content": {"text": 20000, "seed": 70}},
+      "src": {
+        "children": {"main.c": {"content": {"text": 6000, "seed": 72}, "link_group": "c"}, "run.sh": {}},
+        "exact": true,
+      },
+      "main-copy.c": {"link_group": "c"},
+      "empty-dir": {"children": {}, "exact": true},
+      "image.png": {},
+    },
+    "exact": true,
+  },
+}

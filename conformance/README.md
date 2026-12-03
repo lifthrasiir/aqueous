@@ -5,6 +5,7 @@ archive written field by field in EDN, and the archive value or failure they int
 
 - `case.cddl` — the case format and its notation (labels, differences, inference).
 - `cases/*.edn` — the cases.
+- `compress/*.edn` — the cases of compressors ("The suite of compressors" below), with `compress/data/`.
 - `cases/data/` — contents too long to write in a case (`80003(path)`), and the modules of the
   cases: each `NAME.wat` with its `NAME.wasm`, made by `cargo run -r -p aqr-decompress --example
   aqr-decompress-wat2wasm -- cases/data/*.wat` (committed, so that the tools need no Rust).
@@ -55,7 +56,16 @@ archive written field by field in EDN, and the archive value or failure they int
   the cases (on an M4, 82 s at `-j 10`): of 713, 632 agree, 80 depend on modules it doesn't run,
   and `fail-dictionary-reach-tables` it doesn't detect (D11: libzstd takes a match before a
   dictionary's content). `encrypted-work-factor-22` (scrypt of 4 GiB) is best left out. It is to
-  judge what compressors write (the suite of compressors).
+  judge what compressors write: `--compressor [--archival]` also reports the requirements on a
+  writer that no decompressor fails on (`violates: #R29 ...`; padding, spacers, window sizes,
+  checksums, formula work, the limits, entry extras, segment status, link groups, mirror blocks, and
+  recovery sets with their parity shards computed; `--archival` the archival profile and a
+  mirrored archive; the docstring lists what the bytes can't tell).
+- `tools/compress.py [CASE[:VARIANT[:STRATEGY]]...] [--aqr "cargo aqr"] [--work DIR] [-j N]` — the
+  runner of `compress/*.edn` for aqr (below): builds each input tree, has aqr write (and update) the
+  archive under the options its features ask for and each of a list of variants of its own, and checks
+  the archive by `validate.py --compressor`, the pattern, the features and, for the contents a module
+  computes, `aqr -d -Z wasm`. Not on Windows.
 - `tools/extract.py [CASE.edn...]` — checks what `aqr -d` writes of each case whose `interpreted`
   is an archive value, on the file system it runs on (spec, "Extraction"; options as
   `check.py`'s). What a platform takes of names, links and forks varies, so nothing is compared
@@ -78,5 +88,113 @@ file refers to, a module block never applied), a decompressor needn't read it, a
 the result of one that doesn't: either conforms. A case that `aqr` doesn't pass is not wrong for
 that: `check.py` lists where `aqr` differs from the specification as well as where a case is wrong.
 
-Left: registered dictionaries, partial access, extraction on Windows and the suite of
-compressors; `waived.txt` names the numbers each would cite.
+Left: registered dictionaries, partial access and extraction on Windows; `waived.txt` names the
+numbers each would cite.
+
+## The suite of compressors
+
+`compress/NAME.edn` are cases for what a compressor writes, free of any implementation: a case says
+what to archive, what the archive is to be, and what it is asked to have; how a compressor is run, with
+which options, is the script's of each implementation (`tools/compress.py` is aqr's). A runner builds
+the input, has the compressor write an archive of it, and judges the archive with `tools/validate.py
+--compressor` (the requirements on a compressor that no decompressor fails on), by the value and by
+the features of the case. The cases are EDN as the others (`tools/edn.py`).
+
+A case is a map of:
+
+- `"title"`, `"spec"`: as the cases of a decompressor (`reqs.py` counts the numbers cited in `spec`);
+  documentation, not tested.
+- `"input"`: a tree, or a list of trees, the successive states of one: the archive of the first, then
+  made to hold each next one. How a compressor does it (appending, deleting, moving, writing again) is
+  its business; what a runner can do is the runner's choice.
+- `"value"` (optional): the archive value expected of the archive at the end, as a pattern (below).
+  Without it the value expected is the last input, every entry of it and no other.
+- `"features"` (optional): what the archive is asked to be, from a closed vocabulary (below).
+
+**A tree** is a node of the archive value (`case.cddl`, `archive-value`): `{"children": {NAME: NODE,
+...}}` a directory (the root is one), `{"content": CONTENT}` a file, `{"target": TEXT}` a symbolic
+link; names and targets are text (UTF-8, no `/` in a name). A file may have `"link_group": LABEL`: the
+files of one tree with the same label are hard links of one file (labels are the case's, any text).
+A node may have `"extra"`, a map of the keys of the entry extra of `spec/optional-metadata.bs` (the
+numbers it gives them: `-3` `mtime`, `-70` `unix-mode`, `-10` `xattrs`) to values as the archive
+holds them, and a file `"forks"`, a map of names to contents (`AFP_Resource`: the resource fork of macOS).
+In an input they are what the runner sets on the tree it builds, where its platform can: `-3` and `-4`
+times (an integer, or a tag 121 to 126 as `aqr-time`; `126(ns)` is nanoseconds since 1970-01-01T00:00:00Z
+exactly), `-70` the permission bits of a file or directory (a number), `-10` extended attributes (a map
+of name to bytes; a name of `user.` takes on Linux and on macOS), the forks. A runner that can't
+(a file system rounding a time or dropping a bit, no resource fork) skips the case, says so, and does
+not count it. A directory's `extra` is set after what is in it; a time not given is the runner's,
+distinct for each state, so that a later state is told from an earlier by size and time as a file
+system does. Keys of an extra that this runner doesn't set (uid, gid, ctime, ...) are not given in
+inputs; the runner takes them from the file system.
+
+**Contents** are bytes, or a generator any implementation reproduces exactly:
+
+- a byte string (`'text'`, `h'00ff'`), or a text string, taken as UTF-8;
+- `{"zeros": N}`: N bytes of 0;
+- `{"random": N, "seed": S}`: the first N bytes of the concatenation of SHA-256(S as 8 bytes big-endian
+  followed by i as 8 bytes big-endian) for i = 0, 1, 2, ...;
+- `{"text": N, "seed": S}`: the first N bytes of text made so: R is the random stream of the seed S above;
+  from i = 0, 2, 4, ... take the word WORDS[R[i] mod 16] followed by SEPS[R[i+1] mod 4], in UTF-8,
+  until there are N bytes, where WORDS is `alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu
+  nu xi omicron pi` and SEPS is `" "`, `" "`, `", "`, `".\n"` (a space, a space, a comma and a space,
+  a full stop and a line feed);
+- `{"repeat": CONTENT, "times": N}`, `{"concat": [CONTENT, ...]}`: the bytes of CONTENT N times, and of
+  each one after another;
+- `{"file": "data/NAME"}`: the file of that path under `compress/`: `compress/data/` has files of
+  formats a compressor may recompress (gzip, zlib, PNG, ZIP, tar, bzip2, xz, SQLite, WAV, PDF), made once
+  by `make-data.py` from Python's standard library (no file of a codec of the repository, whose
+  licences are not checked) and committed, since encoders vary by version.
+
+**A pattern** is a tree whose nodes list only what is required, matched with the archive value
+(`tools/validate.py --value`'s notation, which is `interpreted`'s):
+
+- A directory node with `"children"`: each child listed is in the archive and matches; no other entry is
+  there only if `"exact": true`. A node with `"content"`: a file, those bytes (a content left out: any); with
+  `"target"`: a link of that target; with neither `content`, `target` nor `children`: any node.
+- `"link_group"`: labels are matched up to renaming: files of one label are in one link group of the
+  archive, files of two labels in two. A file without `link_group` in a pattern is not asked anything.
+- `"extra"` and `"forks"`: each key listed is in the archive and agrees: equal, but for a time, which agrees
+  where the archive's quantization interval holds the instant of the pattern's time, no coarser than its own
+  (`126(ns)` is held by an archive time of an interval of 1 ns alone; spec "Timestamps", #A30).
+  Extras not listed may be there or not.
+- Where `value` is left out, the pattern is the last input: every file with its content, link group
+  and forks, every link with its target, and every directory `exact`; its extras are not part of it, but what
+  `features.metadata` asks (below).
+
+**Features** (closed; the case names a spec section each, a runner maps them to what it has):
+
+| Feature | Meaning | Spec |
+|---|---|---|
+| `"encrypted": {"passphrase": TEXT}` | an encrypted archive that opens by that passphrase | index.bs, "Encrypted archives" |
+| `"recovery": R` (0 < R <= 0.25) | recovery sets whose ranges together hold every block but the recovery blocks and the size hint block, each with at least max(1, ceil(R n)) of the n parity shards of its range stored | recovery.bs, "Recovery sets" |
+| `"archival": true` | the archival profile and a mirrored archive | index.bs, "Archival profile"; recovery.bs, "Mirrored archives" |
+| `"metadata": [KEY, ...]` | keep these keys of `optional-metadata.bs` (`crtime ctime mtime atime arctime comment xattrs win-link-type win-attrs unix-mode unix-uid unix-gid unix-uname unix-gname mac-flags zip-extras`): every node of the final tree that has one has it in the archive, equal to the file system's (what the case's input gives is what the file system then has) | optional-metadata.bs, the key of each |
+
+What no case says: block layout, segments, levels, threads, dictionaries, whether and how a later state
+is added to the archive of an earlier. A runner also judges what holds of any archive a compressor
+writes (`validate.py --compressor`) and the extras it did record against the file system's.
+
+Cases: `empty-file`, `empty-dirs`, `nested`, `names`, `big-file`, `many-files`, `links`, `hardlinks`,
+`modes`, `times`, `times-extreme`, `xattrs`, `resource-fork` (trees of one kind of thing);
+`recompress-deflate`, `-containers`, `-misc`, `-copies` (files of `data/`); `mixed`, `files-medium`;
+`encrypted`, `recovery-5`, `recovery-20`, `archival`, `archival-recovery`, `encrypted-archival`,
+`encrypted-recovery`, `metadata-all` (features); `update-add`, `-delete`, `-move`, `-sync`, `-states`,
+`-encrypted`, `-recovery`, `-archival`, `-hardlinks` (successive states). What the vocabulary needed that
+the specification doesn't name: a ratio of recovery, and "the whole archive" (it gives the sets, and a
+note on choosing their slice sizes by a ratio); that a compressor keeps metadata when asked (it gives
+the keys); and the size hint block at the start of an encrypted archive's payload, which a compressor
+fills in once the size is known (after the recovery sets covering it were computed; repairing makes it
+again, R76), left out of a range.
+
+`tools/compress.py` (aqr): the features become `-P` (the passphrase on its standard input),
+`--recovery PCT`, `-A`, and `-p` where `atime` or `ctime` is asked; a case of successive states is made by
+`aqr -c` of the first and then, as STRATEGY, `sync` (`-s` of the tree changed), `explicit` (`--move`
+of what moved, `--delete` of what went, `-a` of the rest) or `rewrite` (`-c` of the last state);
+aqr adds to no archive with `-P`, `-A` or `--recovery`, so those are written again. The VARIANTS of aqr's
+(`-l 0`, `-l 1`, `-l 2`, `-l 9`, `-S 0`, `-S 100000 -b 50000`, `-D`, `--lossy all`, `--no-check`, `-j`, and
+the steps `--compact`, `--convert -A`, `--convert -P`, `--convert --no-passphrase` on the result) are run
+on the cases of `FULL` (`mixed`, `recompress-deflate`, `update-states`), the default alone on the rest, and
+the other strategies on the default. What is aqr's alone is marked `aqr:` in the output: that it recompresses
+`recompress-*` (a module computes something) except at `-l 0` and `-l 1`, and that `-p` keeps mtime, mode
+and owners.

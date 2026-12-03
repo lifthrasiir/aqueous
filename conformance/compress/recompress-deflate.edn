@@ -1,0 +1,18 @@
+# Files with DEFLATE streams: gzip (two levels), zlib, PNG (two), a ZIP of deflated members. The bytes are those of
+# data/ (made by make-data.py), which a compressor may store as they are or by what recompresses them; the archive value
+# is the same bytes.
+{
+  "title": "DEFLATE-based files",
+  "spec": ["#S61", "#F58"],
+  "input": {
+    "children": {
+      "gzip-6.gz": {"content": {"file": "data/gzip-6.gz"}},
+      "gzip-1.gz": {"content": {"file": "data/gzip-1.gz"}},
+      "zlib-9.zlib": {"content": {"file": "data/zlib-9.zlib"}},
+      "image-gradient.png": {"content": {"file": "data/image-gradient.png"}},
+      "image-small.png": {"content": {"file": "data/image-small.png"}},
+      "deflate.zip": {"content": {"file": "data/deflate.zip"}},
+      "stored.zip": {"content": {"file": "data/stored.zip"}},
+    },
+  },
+}

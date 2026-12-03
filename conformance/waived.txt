@@ -41,5 +41,5 @@ R93 recovery: no memory for a hole of salvaging
 R94-R98 recovery: the header and chunk checksums of mirror and recovery blocks
 R99 recovery: no mirror block of a u64 size field
 D36 the block pointed to referenced in its own segment: S17 there already, whatever points to it
-F58 a requirement on compressors (the formula blocks they write): for a suite of compressors
-G10 a requirement on compressors (the archives they write within the guaranteed limits): for a suite of compressors
+F58 a requirement on compressors (the formula blocks they write): validate.py --compressor, in compress.py
+G10 a requirement on compressors (the archives they write within the guaranteed limits): validate.py --compressor, in compress.py

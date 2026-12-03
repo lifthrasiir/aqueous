@@ -1,0 +1,39 @@
+# Names of every kind a file system takes: spaces, dots, composed and decomposed accents (two names), CJK, an emoji,
+# long ones (200 bytes) and deep ones. Names are compared as bytes of UTF-8.
+{
+  "title": "Entry names",
+  "spec": ["#S4", "#S7", "#S68"],
+  "input": {
+    "children": {
+      "plain.txt": {"content": {"text": 50, "seed": 100}},
+      "with space.txt": {"content": {"text": 60, "seed": 101}},
+      "two  spaces": {"content": {"text": 70, "seed": 102}},
+      " leading": {"content": {"text": 80, "seed": 103}},
+      "trailing.": {"content": {"text": 90, "seed": 104}},
+      ".hidden": {"content": {"text": 100, "seed": 105}},
+      "..dots..": {"content": {"text": 110, "seed": 106}},
+      "...": {"content": {"text": 120, "seed": 107}},
+      "a.b.c.d": {"content": {"text": 130, "seed": 108}},
+      "caf\u00e9-nfc": {"content": {"text": 140, "seed": 109}},
+      "cafe\u0301-nfd": {"content": {"text": 150, "seed": 110}},
+      "\u65e5\u672c\u8a9e.txt": {"content": {"text": 160, "seed": 111}},
+      "\u00fc\u00f1\u00ee\u00e7\u00f8d\u00e9": {"content": {"text": 170, "seed": 112}},
+      "emoji-\ud83d\ude00": {"content": {"text": 180, "seed": 113}},
+      "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx": {"content": {"text": 190, "seed": 114}},
+      "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9": {"content": {"text": 200, "seed": 115}},
+      "UPPER": {"content": {"text": 210, "seed": 116}},
+      "MiXeD": {"content": {"text": 220, "seed": 117}},
+      "quote'\"name": {"content": {"text": 230, "seed": 118}},
+      "back\\slash": {"content": {"text": 240, "seed": 119}},
+      "semi;colon&amp": {"content": {"text": 250, "seed": 120}},
+      "-dash": {"content": {"text": 260, "seed": 121}},
+      "~tilde": {"content": {"text": 270, "seed": 122}},
+      "dir \u00e9": {"children": {"\u65e5\u672c": {"children": {"inner file": {"content": h'696e6e65720a'}}}}},
+      "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz": {
+        "children": {
+          "wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww": {"children": {"deep": {"content": h'646565700a'}}},
+        },
+      },
+    },
+  },
+}

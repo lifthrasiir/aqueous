@@ -1,0 +1,21 @@
+# Two states of an encrypted archive: it is not changed in place (spec, 'Encrypted archives'): what the compressor does to hold
+# the second state is its business, and the result is one encrypted archive.
+{
+  "title": "Updating an encrypted archive",
+  "spec": ["#E1"],
+  "input": [
+    {
+      "children": {
+        "one.txt": {"content": {"text": 500, "seed": 120}},
+        "two": {"children": {"three.txt": {"content": {"text": 500, "seed": 121}}}},
+      },
+    },
+    {
+      "children": {
+        "two": {"children": {"three.txt": {"content": {"text": 500, "seed": 121}}}},
+        "four.txt": {"content": {"text": 700, "seed": 122}},
+      },
+    },
+  ],
+  "features": {"encrypted": {"passphrase": "conformance passphrase"}},
+}

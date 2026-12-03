@@ -1,0 +1,14 @@
+# Recovery sets (recovery.bs, 'Recovery sets') of at least 5% parity: their ranges cover every block that is not a recovery
+# block (the whole archive but the sets), and every set holds at least ceil(0.05 n) parity shards, n the data shards of its range.
+{
+  "title": "Recovery sets of 5%",
+  "spec": ["#R30", "#R37", "#R39"],
+  "input": {
+    "children": {
+      "a.bin": {"content": {"random": 150000, "seed": 90}},
+      "b.txt": {"content": {"text": 90000, "seed": 91}},
+      "c": {"children": {"d.txt": {"content": {"text": 1000, "seed": 92}}}},
+    },
+  },
+  "features": {"recovery": 0.05},
+}

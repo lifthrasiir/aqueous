@@ -1,0 +1,78 @@
+# Twelve directories deep, and some side branches.
+{
+  "title": "Nested directories",
+  "spec": ["#S36"],
+  "input": {
+    "children": {
+      "level0": {
+        "children": {
+          "file0.txt": {"content": {"text": 100, "seed": 0}},
+          "level1": {
+            "children": {
+              "file1.txt": {"content": {"text": 200, "seed": 1}},
+              "level2": {
+                "children": {
+                  "file2.txt": {"content": {"text": 300, "seed": 2}},
+                  "level3": {
+                    "children": {
+                      "file3.txt": {"content": {"text": 400, "seed": 3}},
+                      "level4": {
+                        "children": {
+                          "file4.txt": {"content": {"text": 500, "seed": 4}},
+                          "level5": {
+                            "children": {
+                              "file5.txt": {"content": {"text": 600, "seed": 5}},
+                              "level6": {
+                                "children": {
+                                  "file6.txt": {"content": {"text": 700, "seed": 6}},
+                                  "level7": {
+                                    "children": {
+                                      "file7.txt": {"content": {"text": 800, "seed": 7}},
+                                      "level8": {
+                                        "children": {
+                                          "file8.txt": {"content": {"text": 900, "seed": 8}},
+                                          "level9": {
+                                            "children": {
+                                              "file9.txt": {"content": {"text": 1000, "seed": 9}},
+                                              "level10": {
+                                                "children": {
+                                                  "file10.txt": {"content": {"text": 1100, "seed": 10}},
+                                                  "level11": {
+                                                    "children": {"file11.txt": {"content": {"text": 1200, "seed": 11}}},
+                                                  },
+                                                },
+                                              },
+                                            },
+                                          },
+                                        },
+                                      },
+                                    },
+                                  },
+                                },
+                              },
+                            },
+                          },
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+      "a": {
+        "children": {
+          "b": {
+            "children": {
+              "c": {"children": {"leaf": {"content": h'6c6561660a'}}},
+              "sibling": {"content": {"text": 5000, "seed": 40}},
+            },
+          },
+          "empty": {"children": {}},
+        },
+      },
+    },
+  },
+}

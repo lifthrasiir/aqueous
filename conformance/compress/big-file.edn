@@ -1,0 +1,11 @@
+# A file of 3 MB, half random and half repetitive text, and one of 300 KB of random bytes.
+{
+  "title": "A large file",
+  "spec": ["#S61", "#D39"],
+  "input": {
+    "children": {
+      "big": {"content": {"concat": [{"random": 1500000, "seed": 3}, {"repeat": {"text": 997, "seed": 3}, "times": 1500}]}},
+      "big-random": {"content": {"random": 300000, "seed": 4}},
+    },
+  },
+}

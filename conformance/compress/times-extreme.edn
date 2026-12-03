@@ -1,0 +1,12 @@
+# Times before 1970 and after 2038, where a file system takes them (a runner skips the case where it does not).
+{
+  "title": "Times far from now",
+  "spec": ["#A9", "#A22"],
+  "input": {
+    "children": {
+      "t-past": {"content": {"text": 40, "seed": 50}, "extra": {-3: 126(-86400000000111)}},
+      "t-future": {"content": {"text": 40, "seed": 51}, "extra": {-3: 126(4102444800000000001)}},
+    },
+  },
+  "features": {"metadata": ["mtime"]},
+}

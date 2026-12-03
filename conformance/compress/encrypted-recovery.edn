@@ -1,0 +1,13 @@
+# An encrypted archive with recovery sets of 10%.
+{
+  "title": "Encrypted with recovery",
+  "spec": ["#E7", "#R39"],
+  "input": {
+    "children": {
+      "a.bin": {"content": {"random": 150000, "seed": 90}},
+      "b.txt": {"content": {"text": 90000, "seed": 91}},
+      "c": {"children": {"d.txt": {"content": {"text": 1000, "seed": 92}}}},
+    },
+  },
+  "features": {"encrypted": {"passphrase": "conformance passphrase"}, "recovery": 0.1},
+}

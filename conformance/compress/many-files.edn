@@ -1,0 +1,829 @@
+# Five hundred small files in ten directories of seven, empty to 2000 bytes.
+{
+  "title": "Many small files",
+  "spec": ["#S36", "#S61"],
+  "input": {
+    "children": {
+      "d0": {
+        "children": {
+          "e0": {
+            "children": {
+              "f000": {"content": h''},
+              "f070": {"content": {"text": 100, "seed": 1070}},
+              "f140": {"content": {"text": 1, "seed": 1140}},
+              "f210": {"content": {"random": 2000, "seed": 1210}},
+              "f280": {"content": {"text": 10, "seed": 1280}},
+              "f350": {"content": h''},
+              "f420": {"content": {"random": 500, "seed": 1420}},
+              "f490": {"content": {"text": 1, "seed": 1490}},
+            },
+          },
+          "e3": {
+            "children": {
+              "f010": {"content": {"text": 2000, "seed": 1010}},
+              "f080": {"content": {"text": 100, "seed": 1080}},
+              "f150": {"content": {"random": 1, "seed": 1150}},
+              "f220": {"content": {"text": 500, "seed": 1220}},
+              "f290": {"content": {"text": 10, "seed": 1290}},
+              "f360": {"content": h''},
+              "f430": {"content": {"text": 100, "seed": 1430}},
+            },
+          },
+          "e6": {
+            "children": {
+              "f020": {"content": {"text": 2000, "seed": 1020}},
+              "f090": {"content": {"random": 100, "seed": 1090}},
+              "f160": {"content": h''},
+              "f230": {"content": {"text": 500, "seed": 1230}},
+              "f300": {"content": {"random": 10, "seed": 1300}},
+              "f370": {"content": {"text": 2000, "seed": 1370}},
+              "f440": {"content": {"text": 100, "seed": 1440}},
+            },
+          },
+          "e2": {
+            "children": {
+              "f030": {"content": {"random": 2000, "seed": 1030}},
+              "f100": {"content": {"text": 10, "seed": 1100}},
+              "f170": {"content": h''},
+              "f240": {"content": {"random": 500, "seed": 1240}},
+              "f310": {"content": {"text": 1, "seed": 1310}},
+              "f380": {"content": {"text": 2000, "seed": 1380}},
+              "f450": {"content": {"random": 100, "seed": 1450}},
+            },
+          },
+          "e5": {
+            "children": {
+              "f040": {"content": {"text": 500, "seed": 1040}},
+              "f110": {"content": {"text": 10, "seed": 1110}},
+              "f180": {"content": h''},
+              "f250": {"content": {"text": 100, "seed": 1250}},
+              "f320": {"content": {"text": 1, "seed": 1320}},
+              "f390": {"content": {"random": 2000, "seed": 1390}},
+              "f460": {"content": {"text": 10, "seed": 1460}},
+            },
+          },
+          "e1": {
+            "children": {
+              "f050": {"content": {"text": 500, "seed": 1050}},
+              "f120": {"content": {"random": 10, "seed": 1120}},
+              "f190": {"content": {"text": 2000, "seed": 1190}},
+              "f260": {"content": {"text": 100, "seed": 1260}},
+              "f330": {"content": {"random": 1, "seed": 1330}},
+              "f400": {"content": {"text": 500, "seed": 1400}},
+              "f470": {"content": {"text": 10, "seed": 1470}},
+            },
+          },
+          "e4": {
+            "children": {
+              "f060": {"content": {"random": 500, "seed": 1060}},
+              "f130": {"content": {"text": 1, "seed": 1130}},
+              "f200": {"content": {"text": 2000, "seed": 1200}},
+              "f270": {"content": {"random": 100, "seed": 1270}},
+              "f340": {"content": h''},
+              "f410": {"content": {"text": 500, "seed": 1410}},
+              "f480": {"content": {"random": 10, "seed": 1480}},
+            },
+          },
+        },
+      },
+      "d1": {
+        "children": {
+          "e1": {
+            "children": {
+              "f001": {"content": {"text": 1, "seed": 1001}},
+              "f071": {"content": {"text": 500, "seed": 1071}},
+              "f141": {"content": {"random": 10, "seed": 1141}},
+              "f211": {"content": h''},
+              "f281": {"content": {"text": 100, "seed": 1281}},
+              "f351": {"content": {"random": 1, "seed": 1351}},
+              "f421": {"content": {"text": 2000, "seed": 1421}},
+              "f491": {"content": {"text": 10, "seed": 1491}},
+            },
+          },
+          "e4": {
+            "children": {
+              "f011": {"content": h''},
+              "f081": {"content": {"random": 500, "seed": 1081}},
+              "f151": {"content": {"text": 10, "seed": 1151}},
+              "f221": {"content": {"text": 2000, "seed": 1221}},
+              "f291": {"content": {"random": 100, "seed": 1291}},
+              "f361": {"content": {"text": 1, "seed": 1361}},
+              "f431": {"content": {"text": 500, "seed": 1431}},
+            },
+          },
+          "e0": {
+            "children": {
+              "f021": {"content": h''},
+              "f091": {"content": {"text": 500, "seed": 1091}},
+              "f161": {"content": {"text": 1, "seed": 1161}},
+              "f231": {"content": {"random": 2000, "seed": 1231}},
+              "f301": {"content": {"text": 100, "seed": 1301}},
+              "f371": {"content": h''},
+              "f441": {"content": {"random": 500, "seed": 1441}},
+            },
+          },
+          "e3": {
+            "children": {
+              "f031": {"content": h''},
+              "f101": {"content": {"text": 100, "seed": 1101}},
+              "f171": {"content": {"random": 1, "seed": 1171}},
+              "f241": {"content": {"text": 2000, "seed": 1241}},
+              "f311": {"content": {"text": 10, "seed": 1311}},
+              "f381": {"content": h''},
+              "f451": {"content": {"text": 500, "seed": 1451}},
+            },
+          },
+          "e6": {
+            "children": {
+              "f041": {"content": {"text": 2000, "seed": 1041}},
+              "f111": {"content": {"random": 100, "seed": 1111}},
+              "f181": {"content": {"text": 1, "seed": 1181}},
+              "f251": {"content": {"text": 500, "seed": 1251}},
+              "f321": {"content": {"random": 10, "seed": 1321}},
+              "f391": {"content": h''},
+              "f461": {"content": {"text": 100, "seed": 1461}},
+            },
+          },
+          "e2": {
+            "children": {
+              "f051": {"content": {"random": 2000, "seed": 1051}},
+              "f121": {"content": {"text": 100, "seed": 1121}},
+              "f191": {"content": h''},
+              "f261": {"content": {"random": 500, "seed": 1261}},
+              "f331": {"content": {"text": 10, "seed": 1331}},
+              "f401": {"content": {"text": 2000, "seed": 1401}},
+              "f471": {"content": {"random": 100, "seed": 1471}},
+            },
+          },
+          "e5": {
+            "children": {
+              "f061": {"content": {"text": 2000, "seed": 1061}},
+              "f131": {"content": {"text": 10, "seed": 1131}},
+              "f201": {"content": h''},
+              "f271": {"content": {"text": 500, "seed": 1271}},
+              "f341": {"content": {"text": 1, "seed": 1341}},
+              "f411": {"content": {"random": 2000, "seed": 1411}},
+              "f481": {"content": {"text": 100, "seed": 1481}},
+            },
+          },
+        },
+      },
+      "d2": {
+        "children": {
+          "e2": {
+            "children": {
+              "f002": {"content": {"text": 10, "seed": 1002}},
+              "f072": {"content": h''},
+              "f142": {"content": {"text": 100, "seed": 1142}},
+              "f212": {"content": {"text": 1, "seed": 1212}},
+              "f282": {"content": {"random": 2000, "seed": 1282}},
+              "f352": {"content": {"text": 10, "seed": 1352}},
+              "f422": {"content": h''},
+              "f492": {"content": {"random": 500, "seed": 1492}},
+            },
+          },
+          "e5": {
+            "children": {
+              "f012": {"content": {"random": 10, "seed": 1012}},
+              "f082": {"content": {"text": 2000, "seed": 1082}},
+              "f152": {"content": {"text": 100, "seed": 1152}},
+              "f222": {"content": {"random": 1, "seed": 1222}},
+              "f292": {"content": {"text": 500, "seed": 1292}},
+              "f362": {"content": {"text": 10, "seed": 1362}},
+              "f432": {"content": h''},
+            },
+          },
+          "e1": {
+            "children": {
+              "f022": {"content": {"text": 1, "seed": 1022}},
+              "f092": {"content": {"text": 2000, "seed": 1092}},
+              "f162": {"content": {"random": 100, "seed": 1162}},
+              "f232": {"content": h''},
+              "f302": {"content": {"text": 500, "seed": 1302}},
+              "f372": {"content": {"random": 10, "seed": 1372}},
+              "f442": {"content": {"text": 2000, "seed": 1442}},
+            },
+          },
+          "e4": {
+            "children": {
+              "f032": {"content": {"text": 1, "seed": 1032}},
+              "f102": {"content": {"random": 2000, "seed": 1102}},
+              "f172": {"content": {"text": 10, "seed": 1172}},
+              "f242": {"content": h''},
+              "f312": {"content": {"random": 500, "seed": 1312}},
+              "f382": {"content": {"text": 1, "seed": 1382}},
+              "f452": {"content": {"text": 2000, "seed": 1452}},
+            },
+          },
+          "e0": {
+            "children": {
+              "f042": {"content": {"random": 1, "seed": 1042}},
+              "f112": {"content": {"text": 500, "seed": 1112}},
+              "f182": {"content": {"text": 10, "seed": 1182}},
+              "f252": {"content": h''},
+              "f322": {"content": {"text": 100, "seed": 1322}},
+              "f392": {"content": {"text": 1, "seed": 1392}},
+              "f462": {"content": {"random": 2000, "seed": 1462}},
+            },
+          },
+          "e3": {
+            "children": {
+              "f052": {"content": h''},
+              "f122": {"content": {"text": 500, "seed": 1122}},
+              "f192": {"content": {"random": 10, "seed": 1192}},
+              "f262": {"content": {"text": 2000, "seed": 1262}},
+              "f332": {"content": {"text": 100, "seed": 1332}},
+              "f402": {"content": {"random": 1, "seed": 1402}},
+              "f472": {"content": {"text": 500, "seed": 1472}},
+            },
+          },
+          "e6": {
+            "children": {
+              "f062": {"content": h''},
+              "f132": {"content": {"random": 500, "seed": 1132}},
+              "f202": {"content": {"text": 1, "seed": 1202}},
+              "f272": {"content": {"text": 2000, "seed": 1272}},
+              "f342": {"content": {"random": 100, "seed": 1342}},
+              "f412": {"content": h''},
+              "f482": {"content": {"text": 500, "seed": 1482}},
+            },
+          },
+        },
+      },
+      "d3": {
+        "children": {
+          "e3": {
+            "children": {
+              "f003": {"content": {"random": 100, "seed": 1003}},
+              "f073": {"content": {"text": 1, "seed": 1073}},
+              "f143": {"content": {"text": 500, "seed": 1143}},
+              "f213": {"content": {"random": 10, "seed": 1213}},
+              "f283": {"content": h''},
+              "f353": {"content": {"text": 100, "seed": 1353}},
+              "f423": {"content": {"random": 1, "seed": 1423}},
+              "f493": {"content": {"text": 2000, "seed": 1493}},
+            },
+          },
+          "e6": {
+            "children": {
+              "f013": {"content": {"text": 100, "seed": 1013}},
+              "f083": {"content": h''},
+              "f153": {"content": {"random": 500, "seed": 1153}},
+              "f223": {"content": {"text": 10, "seed": 1223}},
+              "f293": {"content": {"text": 2000, "seed": 1293}},
+              "f363": {"content": {"random": 100, "seed": 1363}},
+              "f433": {"content": {"text": 1, "seed": 1433}},
+            },
+          },
+          "e2": {
+            "children": {
+              "f023": {"content": {"text": 10, "seed": 1023}},
+              "f093": {"content": h''},
+              "f163": {"content": {"text": 500, "seed": 1163}},
+              "f233": {"content": {"text": 1, "seed": 1233}},
+              "f303": {"content": {"random": 2000, "seed": 1303}},
+              "f373": {"content": {"text": 100, "seed": 1373}},
+              "f443": {"content": h''},
+            },
+          },
+          "e5": {
+            "children": {
+              "f033": {"content": {"random": 10, "seed": 1033}},
+              "f103": {"content": h''},
+              "f173": {"content": {"text": 100, "seed": 1173}},
+              "f243": {"content": {"random": 1, "seed": 1243}},
+              "f313": {"content": {"text": 2000, "seed": 1313}},
+              "f383": {"content": {"text": 10, "seed": 1383}},
+              "f453": {"content": h''},
+            },
+          },
+          "e1": {
+            "children": {
+              "f043": {"content": {"text": 10, "seed": 1043}},
+              "f113": {"content": {"text": 2000, "seed": 1113}},
+              "f183": {"content": {"random": 100, "seed": 1183}},
+              "f253": {"content": {"text": 1, "seed": 1253}},
+              "f323": {"content": {"text": 500, "seed": 1323}},
+              "f393": {"content": {"random": 10, "seed": 1393}},
+              "f463": {"content": h''},
+            },
+          },
+          "e4": {
+            "children": {
+              "f053": {"content": {"text": 1, "seed": 1053}},
+              "f123": {"content": {"random": 2000, "seed": 1123}},
+              "f193": {"content": {"text": 100, "seed": 1193}},
+              "f263": {"content": h''},
+              "f333": {"content": {"random": 500, "seed": 1333}},
+              "f403": {"content": {"text": 10, "seed": 1403}},
+              "f473": {"content": {"text": 2000, "seed": 1473}},
+            },
+          },
+          "e0": {
+            "children": {
+              "f063": {"content": {"random": 1, "seed": 1063}},
+              "f133": {"content": {"text": 2000, "seed": 1133}},
+              "f203": {"content": {"text": 10, "seed": 1203}},
+              "f273": {"content": h''},
+              "f343": {"content": {"text": 500, "seed": 1343}},
+              "f413": {"content": {"text": 1, "seed": 1413}},
+              "f483": {"content": {"random": 2000, "seed": 1483}},
+            },
+          },
+        },
+      },
+      "d4": {
+        "children": {
+          "e4": {
+            "children": {
+              "f004": {"content": {"text": 500, "seed": 1004}},
+              "f074": {"content": {"text": 10, "seed": 1074}},
+              "f144": {"content": h''},
+              "f214": {"content": {"text": 100, "seed": 1214}},
+              "f284": {"content": {"text": 1, "seed": 1284}},
+              "f354": {"content": {"random": 2000, "seed": 1354}},
+              "f424": {"content": {"text": 10, "seed": 1424}},
+              "f494": {"content": h''},
+            },
+          },
+          "e0": {
+            "children": {
+              "f014": {"content": {"text": 500, "seed": 1014}},
+              "f084": {"content": {"random": 10, "seed": 1084}},
+              "f154": {"content": {"text": 2000, "seed": 1154}},
+              "f224": {"content": {"text": 100, "seed": 1224}},
+              "f294": {"content": {"random": 1, "seed": 1294}},
+              "f364": {"content": {"text": 500, "seed": 1364}},
+              "f434": {"content": {"text": 10, "seed": 1434}},
+            },
+          },
+          "e3": {
+            "children": {
+              "f024": {"content": {"random": 500, "seed": 1024}},
+              "f094": {"content": {"text": 1, "seed": 1094}},
+              "f164": {"content": {"text": 2000, "seed": 1164}},
+              "f234": {"content": {"random": 100, "seed": 1234}},
+              "f304": {"content": h''},
+              "f374": {"content": {"text": 500, "seed": 1374}},
+              "f444": {"content": {"random": 10, "seed": 1444}},
+            },
+          },
+          "e6": {
+            "children": {
+              "f034": {"content": {"text": 100, "seed": 1034}},
+              "f104": {"content": {"text": 1, "seed": 1104}},
+              "f174": {"content": {"random": 2000, "seed": 1174}},
+              "f244": {"content": {"text": 10, "seed": 1244}},
+              "f314": {"content": h''},
+              "f384": {"content": {"random": 500, "seed": 1384}},
+              "f454": {"content": {"text": 1, "seed": 1454}},
+            },
+          },
+          "e2": {
+            "children": {
+              "f044": {"content": {"text": 100, "seed": 1044}},
+              "f114": {"content": {"random": 1, "seed": 1114}},
+              "f184": {"content": {"text": 500, "seed": 1184}},
+              "f254": {"content": {"text": 10, "seed": 1254}},
+              "f324": {"content": h''},
+              "f394": {"content": {"text": 100, "seed": 1394}},
+              "f464": {"content": {"text": 1, "seed": 1464}},
+            },
+          },
+          "e5": {
+            "children": {
+              "f054": {"content": {"random": 100, "seed": 1054}},
+              "f124": {"content": h''},
+              "f194": {"content": {"text": 500, "seed": 1194}},
+              "f264": {"content": {"random": 10, "seed": 1264}},
+              "f334": {"content": {"text": 2000, "seed": 1334}},
+              "f404": {"content": {"text": 100, "seed": 1404}},
+              "f474": {"content": {"random": 1, "seed": 1474}},
+            },
+          },
+          "e1": {
+            "children": {
+              "f064": {"content": {"text": 10, "seed": 1064}},
+              "f134": {"content": h''},
+              "f204": {"content": {"random": 500, "seed": 1204}},
+              "f274": {"content": {"text": 1, "seed": 1274}},
+              "f344": {"content": {"text": 2000, "seed": 1344}},
+              "f414": {"content": {"random": 100, "seed": 1414}},
+              "f484": {"content": h''},
+            },
+          },
+        },
+      },
+      "d5": {
+        "children": {
+          "e5": {
+            "children": {
+              "f005": {"content": {"text": 2000, "seed": 1005}},
+              "f075": {"content": {"random": 100, "seed": 1075}},
+              "f145": {"content": {"text": 1, "seed": 1145}},
+              "f215": {"content": {"text": 500, "seed": 1215}},
+              "f285": {"content": {"random": 10, "seed": 1285}},
+              "f355": {"content": h''},
+              "f425": {"content": {"text": 100, "seed": 1425}},
+              "f495": {"content": {"random": 1, "seed": 1495}},
+            },
+          },
+          "e1": {
+            "children": {
+              "f015": {"content": {"random": 2000, "seed": 1015}},
+              "f085": {"content": {"text": 100, "seed": 1085}},
+              "f155": {"content": h''},
+              "f225": {"content": {"random": 500, "seed": 1225}},
+              "f295": {"content": {"text": 10, "seed": 1295}},
+              "f365": {"content": {"text": 2000, "seed": 1365}},
+              "f435": {"content": {"random": 100, "seed": 1435}},
+            },
+          },
+          "e4": {
+            "children": {
+              "f025": {"content": {"text": 2000, "seed": 1025}},
+              "f095": {"content": {"text": 10, "seed": 1095}},
+              "f165": {"content": h''},
+              "f235": {"content": {"text": 500, "seed": 1235}},
+              "f305": {"content": {"text": 1, "seed": 1305}},
+              "f375": {"content": {"random": 2000, "seed": 1375}},
+              "f445": {"content": {"text": 100, "seed": 1445}},
+            },
+          },
+          "e0": {
+            "children": {
+              "f035": {"content": {"text": 500, "seed": 1035}},
+              "f105": {"content": {"random": 10, "seed": 1105}},
+              "f175": {"content": h''},
+              "f245": {"content": {"text": 100, "seed": 1245}},
+              "f315": {"content": {"random": 1, "seed": 1315}},
+              "f385": {"content": {"text": 2000, "seed": 1385}},
+              "f455": {"content": {"text": 10, "seed": 1455}},
+            },
+          },
+          "e3": {
+            "children": {
+              "f045": {"content": {"random": 500, "seed": 1045}},
+              "f115": {"content": {"text": 10, "seed": 1115}},
+              "f185": {"content": {"text": 2000, "seed": 1185}},
+              "f255": {"content": {"random": 100, "seed": 1255}},
+              "f325": {"content": {"text": 1, "seed": 1325}},
+              "f395": {"content": {"text": 500, "seed": 1395}},
+              "f465": {"content": {"random": 10, "seed": 1465}},
+            },
+          },
+          "e6": {
+            "children": {
+              "f055": {"content": {"text": 500, "seed": 1055}},
+              "f125": {"content": {"text": 1, "seed": 1125}},
+              "f195": {"content": {"random": 2000, "seed": 1195}},
+              "f265": {"content": {"text": 100, "seed": 1265}},
+              "f335": {"content": h''},
+              "f405": {"content": {"random": 500, "seed": 1405}},
+              "f475": {"content": {"text": 10, "seed": 1475}},
+            },
+          },
+          "e2": {
+            "children": {
+              "f065": {"content": {"text": 100, "seed": 1065}},
+              "f135": {"content": {"random": 1, "seed": 1135}},
+              "f205": {"content": {"text": 2000, "seed": 1205}},
+              "f275": {"content": {"text": 10, "seed": 1275}},
+              "f345": {"content": h''},
+              "f415": {"content": {"text": 500, "seed": 1415}},
+              "f485": {"content": {"text": 1, "seed": 1485}},
+            },
+          },
+        },
+      },
+      "d6": {
+        "children": {
+          "e6": {
+            "children": {
+              "f006": {"content": {"random": 1, "seed": 1006}},
+              "f076": {"content": {"text": 500, "seed": 1076}},
+              "f146": {"content": {"text": 10, "seed": 1146}},
+              "f216": {"content": h''},
+              "f286": {"content": {"text": 100, "seed": 1286}},
+              "f356": {"content": {"text": 1, "seed": 1356}},
+              "f426": {"content": {"random": 2000, "seed": 1426}},
+              "f496": {"content": {"text": 10, "seed": 1496}},
+            },
+          },
+          "e2": {
+            "children": {
+              "f016": {"content": h''},
+              "f086": {"content": {"text": 500, "seed": 1086}},
+              "f156": {"content": {"random": 10, "seed": 1156}},
+              "f226": {"content": {"text": 2000, "seed": 1226}},
+              "f296": {"content": {"text": 100, "seed": 1296}},
+              "f366": {"content": {"random": 1, "seed": 1366}},
+              "f436": {"content": {"text": 500, "seed": 1436}},
+            },
+          },
+          "e5": {
+            "children": {
+              "f026": {"content": h''},
+              "f096": {"content": {"random": 500, "seed": 1096}},
+              "f166": {"content": {"text": 1, "seed": 1166}},
+              "f236": {"content": {"text": 2000, "seed": 1236}},
+              "f306": {"content": {"random": 100, "seed": 1306}},
+              "f376": {"content": h''},
+              "f446": {"content": {"text": 500, "seed": 1446}},
+            },
+          },
+          "e1": {
+            "children": {
+              "f036": {"content": h''},
+              "f106": {"content": {"text": 100, "seed": 1106}},
+              "f176": {"content": {"text": 1, "seed": 1176}},
+              "f246": {"content": {"random": 2000, "seed": 1246}},
+              "f316": {"content": {"text": 10, "seed": 1316}},
+              "f386": {"content": h''},
+              "f456": {"content": {"random": 500, "seed": 1456}},
+            },
+          },
+          "e4": {
+            "children": {
+              "f046": {"content": {"text": 2000, "seed": 1046}},
+              "f116": {"content": {"text": 100, "seed": 1116}},
+              "f186": {"content": {"random": 1, "seed": 1186}},
+              "f256": {"content": {"text": 500, "seed": 1256}},
+              "f326": {"content": {"text": 10, "seed": 1326}},
+              "f396": {"content": h''},
+              "f466": {"content": {"text": 100, "seed": 1466}},
+            },
+          },
+          "e0": {
+            "children": {
+              "f056": {"content": {"text": 2000, "seed": 1056}},
+              "f126": {"content": {"random": 100, "seed": 1126}},
+              "f196": {"content": h''},
+              "f266": {"content": {"text": 500, "seed": 1266}},
+              "f336": {"content": {"random": 10, "seed": 1336}},
+              "f406": {"content": {"text": 2000, "seed": 1406}},
+              "f476": {"content": {"text": 100, "seed": 1476}},
+            },
+          },
+          "e3": {
+            "children": {
+              "f066": {"content": {"random": 2000, "seed": 1066}},
+              "f136": {"content": {"text": 10, "seed": 1136}},
+              "f206": {"content": h''},
+              "f276": {"content": {"random": 500, "seed": 1276}},
+              "f346": {"content": {"text": 1, "seed": 1346}},
+              "f416": {"content": {"text": 2000, "seed": 1416}},
+              "f486": {"content": {"random": 100, "seed": 1486}},
+            },
+          },
+        },
+      },
+      "d7": {
+        "children": {
+          "e0": {
+            "children": {
+              "f007": {"content": {"text": 10, "seed": 1007}},
+              "f077": {"content": {"text": 2000, "seed": 1077}},
+              "f147": {"content": {"random": 100, "seed": 1147}},
+              "f217": {"content": {"text": 1, "seed": 1217}},
+              "f287": {"content": {"text": 500, "seed": 1287}},
+              "f357": {"content": {"random": 10, "seed": 1357}},
+              "f427": {"content": h''},
+              "f497": {"content": {"text": 100, "seed": 1497}},
+            },
+          },
+          "e3": {
+            "children": {
+              "f017": {"content": {"text": 1, "seed": 1017}},
+              "f087": {"content": {"random": 2000, "seed": 1087}},
+              "f157": {"content": {"text": 100, "seed": 1157}},
+              "f227": {"content": h''},
+              "f297": {"content": {"random": 500, "seed": 1297}},
+              "f367": {"content": {"text": 10, "seed": 1367}},
+              "f437": {"content": {"text": 2000, "seed": 1437}},
+            },
+          },
+          "e6": {
+            "children": {
+              "f027": {"content": {"random": 1, "seed": 1027}},
+              "f097": {"content": {"text": 2000, "seed": 1097}},
+              "f167": {"content": {"text": 10, "seed": 1167}},
+              "f237": {"content": h''},
+              "f307": {"content": {"text": 500, "seed": 1307}},
+              "f377": {"content": {"text": 1, "seed": 1377}},
+              "f447": {"content": {"random": 2000, "seed": 1447}},
+            },
+          },
+          "e2": {
+            "children": {
+              "f037": {"content": {"text": 1, "seed": 1037}},
+              "f107": {"content": {"text": 500, "seed": 1107}},
+              "f177": {"content": {"random": 10, "seed": 1177}},
+              "f247": {"content": h''},
+              "f317": {"content": {"text": 100, "seed": 1317}},
+              "f387": {"content": {"random": 1, "seed": 1387}},
+              "f457": {"content": {"text": 2000, "seed": 1457}},
+            },
+          },
+          "e5": {
+            "children": {
+              "f047": {"content": h''},
+              "f117": {"content": {"random": 500, "seed": 1117}},
+              "f187": {"content": {"text": 10, "seed": 1187}},
+              "f257": {"content": {"text": 2000, "seed": 1257}},
+              "f327": {"content": {"random": 100, "seed": 1327}},
+              "f397": {"content": {"text": 1, "seed": 1397}},
+              "f467": {"content": {"text": 500, "seed": 1467}},
+            },
+          },
+          "e1": {
+            "children": {
+              "f057": {"content": h''},
+              "f127": {"content": {"text": 500, "seed": 1127}},
+              "f197": {"content": {"text": 1, "seed": 1197}},
+              "f267": {"content": {"random": 2000, "seed": 1267}},
+              "f337": {"content": {"text": 100, "seed": 1337}},
+              "f407": {"content": h''},
+              "f477": {"content": {"random": 500, "seed": 1477}},
+            },
+          },
+          "e4": {
+            "children": {
+              "f067": {"content": h''},
+              "f137": {"content": {"text": 100, "seed": 1137}},
+              "f207": {"content": {"random": 1, "seed": 1207}},
+              "f277": {"content": {"text": 2000, "seed": 1277}},
+              "f347": {"content": {"text": 10, "seed": 1347}},
+              "f417": {"content": h''},
+              "f487": {"content": {"text": 500, "seed": 1487}},
+            },
+          },
+        },
+      },
+      "d8": {
+        "children": {
+          "e1": {
+            "children": {
+              "f008": {"content": {"text": 100, "seed": 1008}},
+              "f078": {"content": {"random": 1, "seed": 1078}},
+              "f148": {"content": {"text": 500, "seed": 1148}},
+              "f218": {"content": {"text": 10, "seed": 1218}},
+              "f288": {"content": h''},
+              "f358": {"content": {"text": 100, "seed": 1358}},
+              "f428": {"content": {"text": 1, "seed": 1428}},
+              "f498": {"content": {"random": 2000, "seed": 1498}},
+            },
+          },
+          "e4": {
+            "children": {
+              "f018": {"content": {"random": 100, "seed": 1018}},
+              "f088": {"content": h''},
+              "f158": {"content": {"text": 500, "seed": 1158}},
+              "f228": {"content": {"random": 10, "seed": 1228}},
+              "f298": {"content": {"text": 2000, "seed": 1298}},
+              "f368": {"content": {"text": 100, "seed": 1368}},
+              "f438": {"content": {"random": 1, "seed": 1438}},
+            },
+          },
+          "e0": {
+            "children": {
+              "f028": {"content": {"text": 10, "seed": 1028}},
+              "f098": {"content": h''},
+              "f168": {"content": {"random": 500, "seed": 1168}},
+              "f238": {"content": {"text": 1, "seed": 1238}},
+              "f308": {"content": {"text": 2000, "seed": 1308}},
+              "f378": {"content": {"random": 100, "seed": 1378}},
+              "f448": {"content": h''},
+            },
+          },
+          "e3": {
+            "children": {
+              "f038": {"content": {"text": 10, "seed": 1038}},
+              "f108": {"content": h''},
+              "f178": {"content": {"text": 100, "seed": 1178}},
+              "f248": {"content": {"text": 1, "seed": 1248}},
+              "f318": {"content": {"random": 2000, "seed": 1318}},
+              "f388": {"content": {"text": 10, "seed": 1388}},
+              "f458": {"content": h''},
+            },
+          },
+          "e6": {
+            "children": {
+              "f048": {"content": {"random": 10, "seed": 1048}},
+              "f118": {"content": {"text": 2000, "seed": 1118}},
+              "f188": {"content": {"text": 100, "seed": 1188}},
+              "f258": {"content": {"random": 1, "seed": 1258}},
+              "f328": {"content": {"text": 500, "seed": 1328}},
+              "f398": {"content": {"text": 10, "seed": 1398}},
+              "f468": {"content": h''},
+            },
+          },
+          "e2": {
+            "children": {
+              "f058": {"content": {"text": 1, "seed": 1058}},
+              "f128": {"content": {"text": 2000, "seed": 1128}},
+              "f198": {"content": {"random": 100, "seed": 1198}},
+              "f268": {"content": h''},
+              "f338": {"content": {"text": 500, "seed": 1338}},
+              "f408": {"content": {"random": 10, "seed": 1408}},
+              "f478": {"content": {"text": 2000, "seed": 1478}},
+            },
+          },
+          "e5": {
+            "children": {
+              "f068": {"content": {"text": 1, "seed": 1068}},
+              "f138": {"content": {"random": 2000, "seed": 1138}},
+              "f208": {"content": {"text": 10, "seed": 1208}},
+              "f278": {"content": h''},
+              "f348": {"content": {"random": 500, "seed": 1348}},
+              "f418": {"content": {"text": 1, "seed": 1418}},
+              "f488": {"content": {"text": 2000, "seed": 1488}},
+            },
+          },
+        },
+      },
+      "d9": {
+        "children": {
+          "e2": {
+            "children": {
+              "f009": {"content": {"random": 500, "seed": 1009}},
+              "f079": {"content": {"text": 10, "seed": 1079}},
+              "f149": {"content": {"text": 2000, "seed": 1149}},
+              "f219": {"content": {"random": 100, "seed": 1219}},
+              "f289": {"content": {"text": 1, "seed": 1289}},
+              "f359": {"content": {"text": 500, "seed": 1359}},
+              "f429": {"content": {"random": 10, "seed": 1429}},
+              "f499": {"content": h''},
+            },
+          },
+          "e5": {
+            "children": {
+              "f019": {"content": {"text": 500, "seed": 1019}},
+              "f089": {"content": {"text": 1, "seed": 1089}},
+              "f159": {"content": {"random": 2000, "seed": 1159}},
+              "f229": {"content": {"text": 100, "seed": 1229}},
+              "f299": {"content": h''},
+              "f369": {"content": {"random": 500, "seed": 1369}},
+              "f439": {"content": {"text": 10, "seed": 1439}},
+            },
+          },
+          "e1": {
+            "children": {
+              "f029": {"content": {"text": 100, "seed": 1029}},
+              "f099": {"content": {"random": 1, "seed": 1099}},
+              "f169": {"content": {"text": 2000, "seed": 1169}},
+              "f239": {"content": {"text": 10, "seed": 1239}},
+              "f309": {"content": h''},
+              "f379": {"content": {"text": 500, "seed": 1379}},
+              "f449": {"content": {"text": 1, "seed": 1449}},
+            },
+          },
+          "e4": {
+            "children": {
+              "f039": {"content": {"random": 100, "seed": 1039}},
+              "f109": {"content": {"text": 1, "seed": 1109}},
+              "f179": {"content": {"text": 500, "seed": 1179}},
+              "f249": {"content": {"random": 10, "seed": 1249}},
+              "f319": {"content": h''},
+              "f389": {"content": {"text": 100, "seed": 1389}},
+              "f459": {"content": {"random": 1, "seed": 1459}},
+            },
+          },
+          "e0": {
+            "children": {
+              "f049": {"content": {"text": 100, "seed": 1049}},
+              "f119": {"content": h''},
+              "f189": {"content": {"random": 500, "seed": 1189}},
+              "f259": {"content": {"text": 10, "seed": 1259}},
+              "f329": {"content": {"text": 2000, "seed": 1329}},
+              "f399": {"content": {"random": 100, "seed": 1399}},
+              "f469": {"content": {"text": 1, "seed": 1469}},
+            },
+          },
+          "e3": {
+            "children": {
+              "f059": {"content": {"text": 10, "seed": 1059}},
+              "f129": {"content": h''},
+              "f199": {"content": {"text": 500, "seed": 1199}},
+              "f269": {"content": {"text": 1, "seed": 1269}},
+              "f339": {"content": {"random": 2000, "seed": 1339}},
+              "f409": {"content": {"text": 100, "seed": 1409}},
+              "f479": {"content": h''},
+            },
+          },
+          "e6": {
+            "children": {
+              "f069": {"content": {"random": 10, "seed": 1069}},
+              "f139": {"content": h''},
+              "f209": {"content": {"text": 100, "seed": 1209}},
+              "f279": {"content": {"random": 1, "seed": 1279}},
+              "f349": {"content": {"text": 2000, "seed": 1349}},
+              "f419": {"content": {"text": 10, "seed": 1419}},
+              "f489": {"content": h''},
+            },
+          },
+        },
+      },
+    },
+  },
+}

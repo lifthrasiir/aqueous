@@ -1,0 +1,47 @@
+# Two states: the second adds files, a directory with a subdirectory and a link, and rewrites a file (longer, later). The
+# archive of the first state is brought to hold the second.
+{
+  "title": "Adding files to an archive",
+  "spec": ["#S54", "#S68"],
+  "input": [
+    {
+      "children": {
+        "readme.txt": {"content": {"text": 20000, "seed": 70}, "extra": {-3: 126(1700000000123456789)}},
+        "random.bin": {"content": {"random": 20000, "seed": 71}},
+        "src": {
+          "children": {
+            "main.c": {"content": {"text": 6000, "seed": 72}, "link_group": "c"},
+            "run.sh": {"content": {"text": 300, "seed": 73}},
+            "deep": {"children": {"er": {"children": {"file": {"content": {"text": 700, "seed": 74}}}}}},
+          },
+        },
+        "main-copy.c": {"content": {"text": 6000, "seed": 72}, "link_group": "c"},
+        "link": {"target": "readme.txt"},
+        "empty-dir": {"children": {}},
+        "image.png": {"content": {"file": "data/image-gradient.png"}},
+      },
+    },
+    {
+      "children": {
+        "readme.txt": {"content": {"text": 21000, "seed": 102}, "extra": {-3: 126(1800000001000000000)}},
+        "random.bin": {"content": {"random": 20000, "seed": 71}},
+        "src": {
+          "children": {
+            "main.c": {"content": {"text": 6000, "seed": 72}, "link_group": "c"},
+            "run.sh": {"content": {"text": 300, "seed": 73}},
+            "deep": {"children": {"er": {"children": {"file": {"content": {"text": 700, "seed": 74}}}}}},
+            "new-in-src.c": {"content": {"text": 2000, "seed": 101}},
+          },
+        },
+        "main-copy.c": {"content": {"text": 6000, "seed": 72}, "link_group": "c"},
+        "link": {"target": "readme.txt"},
+        "empty-dir": {"children": {}},
+        "image.png": {"content": {"file": "data/image-gradient.png"}},
+        "added.txt": {"content": {"text": 3000, "seed": 100}, "extra": {-3: 126(1800000000000000000)}},
+        "newdir": {"children": {"sub": {"children": {"f": {"content": h'660a'}}}}},
+        "link2": {"target": "added.txt"},
+      },
+    },
+  ],
+  "features": {"metadata": ["mtime"]},
+}

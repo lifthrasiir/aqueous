@@ -1,0 +1,23 @@
+# Permission bits: plain, private, executable, read-only, set-user-ID, sticky, on files and directories
+# (a directory without write permission has a file in it). The input gives `unix-mode` (optional-metadata.bs, 'Unix-specific metadata'),
+# which the compressor is asked to keep.
+{
+  "title": "Unix modes",
+  "spec": ["#A44", "#A15"],
+  "input": {
+    "children": {
+      "m644": {"content": {"text": 100, "seed": 20}, "extra": {-70: 420}},
+      "m600": {"content": {"text": 100, "seed": 26}, "extra": {-70: 384}},
+      "m755": {"content": {"text": 100, "seed": 23}, "extra": {-70: 493}},
+      "m400": {"content": {"text": 100, "seed": 24}, "extra": {-70: 256}},
+      "m4755": {"content": {"text": 100, "seed": 20}, "extra": {-70: 2541}},
+      "m1777": {"content": {"text": 100, "seed": 21}, "extra": {-70: 1023}},
+      "m700": {"content": {"text": 100, "seed": 20}, "extra": {-70: 448}},
+      "dir755": {"children": {"in": {"content": h'696e0a'}}, "extra": {-70: 493}},
+      "dir700": {"children": {"in": {"content": h'696e0a'}}, "extra": {-70: 448}},
+      "dir1777": {"children": {"in": {"content": h'696e0a'}}, "extra": {-70: 1023}},
+      "dir555": {"children": {"in": {"content": h'696e0a'}}, "extra": {-70: 365}},
+    },
+  },
+  "features": {"metadata": ["unix-mode"]},
+}

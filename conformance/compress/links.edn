@@ -1,0 +1,31 @@
+# Symbolic links: to a file, to a file outside the tree (by ..), absolute, to a directory, dangling, to a link, up a level.
+# Targets are text, as the link says them; the links are not followed.
+{
+  "title": "Symbolic links",
+  "spec": ["#S10", "#S64"],
+  "input": {
+    "children": {
+      "target.txt": {"content": {"text": 300, "seed": 5}},
+      "sub": {"children": {"inner.txt": {"content": {"text": 300, "seed": 6}}, "link-up": {"target": "../target.txt"}}},
+      "link-in": {"target": "target.txt"},
+      "link-out": {"target": "../outside.txt"},
+      "link-abs": {"target": "/nonexistent/absolute"},
+      "link-dir": {"target": "sub"},
+      "link-dangling": {"target": "missing"},
+      "link-chain": {"target": "link-in"},
+    },
+  },
+  "value": {
+    "children": {
+      "link-in": {"target": "target.txt"},
+      "link-out": {"target": "../outside.txt"},
+      "link-abs": {"target": "/nonexistent/absolute"},
+      "link-dir": {"target": "sub"},
+      "link-dangling": {"target": "missing"},
+      "link-chain": {"target": "link-in"},
+      "target.txt": {},
+      "sub": {"children": {"link-up": {"target": "../target.txt"}, "inner.txt": {}}, "exact": true},
+    },
+    "exact": true,
+  },
+}

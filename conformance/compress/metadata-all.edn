@@ -1,0 +1,16 @@
+# A compressor asked to keep every key it can: the times, the mode, the owners and the extended attributes of the input.
+# The keys the input doesn't give (the owners, the times a file system sets) are those of the file system the tree is built on.
+{
+  "title": "Metadata of every kind",
+  "spec": ["#A9", "#A15", "#A16", "#A17", "#A11"],
+  "input": {
+    "children": {
+      "f": {"content": {"text": 1000, "seed": 95}, "extra": {-3: 126(1700000000123456789), -70: 416, -10: {"user.k": 'v'}}},
+      "d": {"children": {"g": {"content": h'670a'}}, "extra": {-70: 488}},
+      "l": {"target": "f"},
+    },
+  },
+  "features": {
+    "metadata": ["crtime", "ctime", "mtime", "atime", "unix-mode", "unix-uid", "unix-gid", "unix-uname", "unix-gname", "xattrs"],
+  },
+}

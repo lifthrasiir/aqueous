@@ -1,0 +1,78 @@
+# Four states with every kind of change: a file rewritten, hard links that stop being links, a file moved, a directory
+# and a file removed, new hard links, a file replaced by one of other content.
+{
+  "title": "A history of changes",
+  "spec": ["#S54", "#S62", "#A38"],
+  "input": [
+    {
+      "children": {
+        "readme.txt": {"content": {"text": 20000, "seed": 70}, "extra": {-3: 126(1700000000123456789)}},
+        "random.bin": {"content": {"random": 20000, "seed": 71}},
+        "src": {
+          "children": {
+            "main.c": {"content": {"text": 6000, "seed": 72}, "link_group": "c"},
+            "run.sh": {"content": {"text": 300, "seed": 73}},
+            "deep": {"children": {"er": {"children": {"file": {"content": {"text": 700, "seed": 74}}}}}},
+          },
+        },
+        "main-copy.c": {"content": {"text": 6000, "seed": 72}, "link_group": "c"},
+        "link": {"target": "readme.txt"},
+        "empty-dir": {"children": {}},
+        "image.png": {"content": {"file": "data/image-gradient.png"}},
+      },
+    },
+    {
+      "children": {
+        "readme.txt": {"content": {"text": 20000, "seed": 70}, "extra": {-3: 126(1700000000123456789)}},
+        "random.bin": {"content": {"random": 20000, "seed": 71}},
+        "src": {
+          "children": {
+            "main.c": {"content": {"text": 6000, "seed": 72}, "link_group": "c"},
+            "run.sh": {"content": {"text": 400, "seed": 110}},
+            "deep": {"children": {"er": {"children": {"file": {"content": {"text": 700, "seed": 74}}}}}},
+          },
+        },
+        "main-copy.c": {"content": {"text": 6000, "seed": 72}, "link_group": "c"},
+        "link": {"target": "readme.txt"},
+        "empty-dir": {"children": {}},
+        "image.png": {"content": {"file": "data/image-gradient.png"}},
+      },
+    },
+    {
+      "children": {
+        "readme.txt": {"content": {"text": 20000, "seed": 70}, "extra": {-3: 126(1700000000123456789)}},
+        "random.bin": {"content": {"random": 20000, "seed": 71}},
+        "src": {
+          "children": {
+            "main.c": {"content": {"text": 6000, "seed": 72}},
+            "run.sh": {"content": {"text": 400, "seed": 110}},
+            "deep": {"children": {"er": {"children": {"file": {"content": {"text": 700, "seed": 74}}}}}},
+            "extra.txt": {"content": {"text": 100, "seed": 111}},
+          },
+        },
+        "main-copy.c": {"content": {"text": 6000, "seed": 72}},
+        "link": {"target": "readme.txt"},
+        "moved": {"content": {"file": "data/image-gradient.png"}},
+      },
+    },
+    {
+      "children": {
+        "readme.txt": {"content": {"random": 5000, "seed": 112}},
+        "random.bin": {"content": {"random": 20000, "seed": 71}},
+        "src": {
+          "children": {
+            "main.c": {"content": {"text": 6000, "seed": 72}},
+            "run.sh": {"content": {"text": 400, "seed": 110}},
+            "deep": {"children": {"er": {"children": {"file": {"content": {"text": 700, "seed": 74}}}}}},
+            "extra.txt": {"content": {"text": 100, "seed": 111}},
+          },
+        },
+        "main-copy.c": {"content": {"text": 6000, "seed": 72}},
+        "link": {"target": "readme.txt"},
+        "moved": {"content": {"file": "data/image-gradient.png"}},
+        "again": {"content": {"text": 6000, "seed": 72}, "link_group": "h"},
+        "again2": {"content": {"text": 6000, "seed": 72}, "link_group": "h"},
+      },
+    },
+  ],
+}

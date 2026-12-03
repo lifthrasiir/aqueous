@@ -1,0 +1,12 @@
+# A SQLite database, a WAV file and a PDF with a flate stream.
+{
+  "title": "Other structured files",
+  "spec": ["#S61", "#F58"],
+  "input": {
+    "children": {
+      "table.sqlite": {"content": {"file": "data/table.sqlite"}},
+      "tone.wav": {"content": {"file": "data/tone.wav"}},
+      "page.pdf": {"content": {"file": "data/page.pdf"}},
+    },
+  },
+}

@@ -12,7 +12,8 @@ name: test
 # A selection of no tests (aqr-win-install has none) is no failure.
 # Where aqr is tested, the Linux job checks the conformance suite against the aqr its tests built
 # (conformance/tools/check.py), natively and with every module run as WebAssembly (`-Z wasm`), and
-# what aqr -d writes of it (conformance/tools/extract.py; on macOS too where it runs): a change to
+# what aqr -d writes of it (conformance/tools/extract.py) and what aqr -c writes
+# (conformance/tools/compress.py), both on macOS too where it runs: a change to
 # conformance/ selects aqr alone for it. On an M4 (4 jobs), 35 s each (extract.py 47 s); most of it
 # is the encrypted cases' ChaCha20 and scrypt in Python (no package is installed for them).
 # Doctests are not run (5 in the workspace; building them took longer than the tests of most
@@ -202,9 +203,12 @@ jobs:
           python conformance/tools/check.py -j 4 --aqr "$aqr" || status=1
           python conformance/tools/check.py -j 4 --aqr "$aqr -Z wasm" || status=1
           exit $status
-      # (what aqr -d writes, on each file system: no Windows yet, the checker's links and
-      # attributes being of Unix)
+      # (what aqr -d writes, and what aqr -c writes judged by validate.py, on each file system:
+      # no Windows yet, the checkers' links and attributes being of Unix)
       - if: matrix.os != 'windows' && needs.select.outputs.conformance == '1'
         run: |
           cargo build --profile release-test --locked -p aqr --bin aqr
-          python conformance/tools/extract.py -j 4 --aqr "$PWD/target/release-test/aqr"
+          status=0
+          python conformance/tools/extract.py -j 4 --aqr "$PWD/target/release-test/aqr" || status=1
+          python conformance/tools/compress.py -j 4 --aqr "$PWD/target/release-test/aqr" || status=1
+          exit $status

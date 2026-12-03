@@ -1,0 +1,7 @@
+# Files of no content and of one byte.
+{
+  "title": "Empty and one-byte files",
+  "spec": ["#S61", "#S58"],
+  "input": {"children": {"empty": {"content": h''}, "one": {"content": 'x'}, "empty2": {"content": h''}}},
+  "value": {"children": {"empty": {"content": h''}, "empty2": {"content": h''}, "one": {"content": 'x'}}, "exact": true},
+}

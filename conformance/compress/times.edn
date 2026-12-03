@@ -1,0 +1,19 @@
+# Modification times with the precision of a nanosecond (`126(ns)`: the integer is nanoseconds since 1970-01-01T00:00:00Z, spec
+# 'Timestamps'), on files, a directory and a link. The compressor is asked to keep `mtime`; the archive's time must hold the instant
+# within its quantization interval, no coarser than the input's (#A30).
+{
+  "title": "Modification times",
+  "spec": ["#A9", "#A30"],
+  "input": {
+    "children": {
+      "t-ns": {"content": {"text": 40, "seed": 30}, "extra": {-3: 126(1700000000123456789)}},
+      "t-epoch": {"content": {"text": 40, "seed": 31}, "extra": {-3: 126(0)}},
+      "t-1s": {"content": {"text": 40, "seed": 32}, "extra": {-3: 126(1600000000000000000)}},
+      "t-ms": {"content": {"text": 40, "seed": 33}, "extra": {-3: 126(1650000000123000000)}},
+      "t-2s": {"content": {"text": 40, "seed": 34}, "extra": {-3: 126(1500000002000000000)}},
+      "tdir": {"children": {"f": {"content": h'660a'}}, "extra": {-3: 126(1234567890987654321)}},
+      "tlink": {"target": "t-ns", "extra": {-3: 126(1111111111111111111)}},
+    },
+  },
+  "features": {"metadata": ["mtime"]},
+}
