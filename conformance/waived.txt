@@ -22,12 +22,12 @@ X14 extraction: the metadata of a link not applied to its target (modes; aqr's n
 # Recovery: what a tool reports, the requirements on mirror and recovery blocks (on compressors:
 # a block violating them is not intact, never invalid), and what of repairing and salvaging the
 # cases of repair (`repair-*`, `salvage-*`: `damage`, `repaired`, `salvaged`) don't test yet.
-R6 recovery: reports
 R8 recovery: unwidened mirror blocks, what every case of a mirror block but one has
 R10-R11 recovery: mirror block types
 R15-R17 recovery: mirror block fields
-R21-R32 recovery: restoring from mirror blocks, mirrored archives, recovery sets
-R36 recovery: n + m at most 65,536, for a compressor (a decompressor restores within it)
+R21-R22 recovery: restoring from mirror blocks, mirrored archives, recovery sets
+R24-R29 recovery: restoring from mirror blocks, mirrored archives, recovery sets
+R31-R32 recovery: restoring from mirror blocks, mirrored archives, recovery sets
 R38 recovery: no parity block of a set of no parity shard, for a compressor
 R46 recovery: reports
 R48-R50 recovery: a damaged encrypted header, as interpreting reads it already (encrypted-mirror-damaged)
@@ -41,5 +41,4 @@ R93 recovery: no memory for a hole of salvaging
 R94-R98 recovery: the header and chunk checksums of mirror and recovery blocks
 R99 recovery: no mirror block of a u64 size field
 D36 the block pointed to referenced in its own segment: S17 there already, whatever points to it
-F58 a requirement on compressors (the formula blocks they write): validate.py --compressor, in compress.py
 G10 a requirement on compressors (the archives they write within the guaranteed limits): validate.py --compressor, in compress.py

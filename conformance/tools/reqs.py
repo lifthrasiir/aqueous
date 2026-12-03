@@ -6,7 +6,8 @@ A requirement of the specification (spec/*.bs: index.bs and the documents extend
 sentence or step stating it (`title="…"` telling it apart from others of the same sentence): a letter for its part of the specification (PARTS, sections of any level) and a number. A
 number is never given again once taken away, and a requirement added takes the next number of
 its part, wherever it is. A case cites what it tests in "spec": requirement numbers ("#F12")
-where its part is numbered, or else section anchors ("#module-execution").
+where its part is numbered, or else section anchors ("#module-execution"). The cases of the suite of compressors
+(compress/*.edn, named `compress/NAME`) cite the same way.
 
 Errors (exit 1): a malformed or repeated number, a number outside its part, a case citing an
 anchor the specification hasn't or a section of a numbered part, a waiver of a number not there
@@ -115,8 +116,10 @@ def main(argv):
     numbered = {num[0] for num in reqs}
 
     cited = collections.defaultdict(list)
-    for path in sorted(glob.glob(os.path.join(root, "cases", "*.edn"))):
-        name = os.path.splitext(os.path.basename(path))[0]
+    paths = [(p, "") for p in sorted(glob.glob(os.path.join(root, "cases", "*.edn")))]
+    paths += [(p, "compress/") for p in sorted(glob.glob(os.path.join(root, "compress", "*.edn")))]  # the suite of compressors
+    for path, prefix in paths:
+        name = prefix + os.path.splitext(os.path.basename(path))[0]
         case = edn.loads(open(path, encoding="utf-8").read())
         for anchor in case.get("spec", []):
             target = anchor.removeprefix("#")
