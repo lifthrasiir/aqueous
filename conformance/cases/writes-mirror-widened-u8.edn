@@ -1,0 +1,23 @@
+# A widened mirror block has a size field wider than the u8 of the types C10 (a mirror block of a u8 target is C10 or, widened, C11):
+# this one is C10 and widened (its archive_offset is odd), so no block type is its target either.
+{
+  "title": "A widened mirror block of a size field of a u8",
+  "spec": ["#R10", "#R11"],
+  "violates": ["#R10", "#R11"],
+  "archive": {
+    "header_magic": "HEADER_MAGIC",
+    "blocks": [
+      80001(["@blk", {"type": 0x24, "data": {"uncompressed_data": {"data": 'x'}}}]),
+      80001(["@meta", {"type": 0x10, "data": {"uncompressed_data": {"data": {
+        "entry_parents": [],
+        "file_params": [{"file_offset": ["@blk", "@meta"]}],
+        "entries": [{"entry_name": "a", "original_size": undefined}],
+        "extensible_metadata": {-3: true},
+      }}}}]),
+      {"type": 2, "size": 4091, "data": {}},
+      {"type": 0xC10, "data": h'02aaf5feba2bae23a7209a209b051424349035a3'},
+    ],
+    "footer_magic": "FOOTER_MAGIC",
+  },
+  "interpreted": {"root": {"children": {"a": {"content": 'x'}}}},
+}

@@ -1,0 +1,21 @@
+# A spacer's space is zeros when a compressor writes it; a decompressor skips it whatever it holds.
+{
+  "title": "A spacer block not filled with zeros",
+  "spec": ["#C25"],
+  "violates": ["#C25"],
+  "archive": {
+    "header_magic": "HEADER_MAGIC",
+    "blocks": [
+      80001(["@blk", {"type": 0x24, "data": {"uncompressed_data": {"data": 'x'}}}]),
+      {"type": 3, "data": {"space": 'not zero'}},
+      80001(["@meta", {"type": 0x10, "data": {"uncompressed_data": {"data": {
+        "entry_parents": [],
+        "file_params": [{"file_offset": ["@blk", "@meta"]}],
+        "entries": [{"entry_name": "a", "original_size": undefined}],
+        "extensible_metadata": {-3: true},
+      }}}}]),
+    ],
+    "footer_magic": "FOOTER_MAGIC",
+  },
+  "interpreted": {"root": {"children": {"a": {"content": 'x'}}}},
+}

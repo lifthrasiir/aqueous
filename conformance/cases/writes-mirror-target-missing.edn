@@ -1,0 +1,22 @@
+# target_offset gives the position of a block: here 4124 bytes back, two bytes before the metadata block (inside the data block).
+{
+  "title": "A mirror block whose target_offset reaches no block",
+  "spec": ["#R14"],
+  "violates": ["#R14"],
+  "archive": {
+    "header_magic": "HEADER_MAGIC",
+    "blocks": [
+      80001(["@blk", {"type": 0x24, "data": {"uncompressed_data": {"data": 'x'}}}]),
+      80001(["@meta", {"type": 0x10, "data": {"uncompressed_data": {"data": {
+        "entry_parents": [],
+        "file_params": [{"file_offset": ["@blk", "@meta"]}],
+        "entries": [{"entry_name": "a", "original_size": undefined}],
+        "extensible_metadata": {-3: true},
+      }}}}]),
+      {"type": 2, "size": 4091, "data": {}},
+      80001(["@m", {"type": 0xc10, "data": {"mirror_magic": "MIRROR_MAGIC", "target_data": h'00', "target_offset": 4124}}]),
+    ],
+    "footer_magic": "FOOTER_MAGIC",
+  },
+  "interpreted": {"root": {"children": {"a": {"content": 'x'}}}},
+}

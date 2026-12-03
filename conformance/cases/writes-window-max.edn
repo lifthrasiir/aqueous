@@ -1,0 +1,14 @@
+# SHOULD NOT exceed 2^27 bytes (128 MiB): the window descriptor 88 (exponent 17, mantissa 0) is the most.
+{
+  "title": "A Zstandard window of exactly 2^27 bytes",
+  "spec": ["#C18"],
+  "violates": [],
+  "archive": {
+    "header_magic": "HEADER_MAGIC",
+    "blocks": [
+      {"type": 0x2C, "data": {"compressed_data": {"compression_params": {"window_descriptor": 0x88}, "data": [{"block_type": "Raw_Block", "content": 'window'}]}}},
+    ],
+    "footer_magic": "FOOTER_MAGIC",
+  },
+  "interpreted": {"root": {"content": 'window'}},
+}

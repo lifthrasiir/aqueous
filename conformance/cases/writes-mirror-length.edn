@@ -1,0 +1,22 @@
+# The bytes after header_checksum are target_data and its chunk checksums, n + 8 ceil(n / 256) of them: three are not.
+{
+  "title": "A mirror block with bytes after header_checksum of no target_data",
+  "spec": ["#R95"],
+  "violates": ["#R95"],
+  "archive": {
+    "header_magic": "HEADER_MAGIC",
+    "blocks": [
+      80001(["@blk", {"type": 0x24, "data": {"uncompressed_data": {"data": 'x'}}}]),
+      80001(["@meta", {"type": 0x10, "data": {"uncompressed_data": {"data": {
+        "entry_parents": [],
+        "file_params": [{"file_offset": ["@blk", "@meta"]}],
+        "entries": [{"entry_name": "a", "original_size": undefined}],
+        "extensible_metadata": {-3: true},
+      }}}}]),
+      {"type": 2, "size": 4091, "data": {}},
+      80001(["@m", {"type": 0xc10, "data": {"mirror_magic": "MIRROR_MAGIC", "target_offset": ["@meta", "@m"], "target_data": h'', "chunk_checksums": h'010203'}}]),
+    ],
+    "footer_magic": "FOOTER_MAGIC",
+  },
+  "interpreted": {"root": {"children": {"a": {"content": 'x'}}}},
+}

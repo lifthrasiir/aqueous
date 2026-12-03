@@ -42,7 +42,9 @@ writes (Wasm is not run), and the distance of 4 MiB "when possible" (R-SHOULDs o
 conformance/tools/compress.py runs aqr and checks what it wrote this way.
 
 `--cases` checks the cases of conformance/cases: each one is assembled (assemble.py), validated and
-compared with what `interpreted` (or `partial`) says: `ok` where it is the same failure or the same
+compared with what `interpreted` (or `partial`) says, and where it has `violates` (the `writes-*` cases:
+archives of a compressor, `archival` asking for the archival profile too) the requirements on a
+compressor that `--compressor` reports are exactly those listed (the set of their numbers, `#R29`): `ok` where it is the same failure or the same
 archive value (check.lines(), a content not computed matching anything), `undetectable` where the
 failure depends on what a module does or on what the validator doesn't know (a dictionary or module
 by its hash), `resource` where a resource failure stands for any result, `fail` and `error` else.
@@ -2598,6 +2600,17 @@ def matches(case, want, res, here):
     return "fail", res.verdict()
 
 
+def violations_match(case, res):
+    """`violates` (the requirements on a compressor the archive breaks, `--compressor`) against what `res` reports, exactly."""
+    want = sorted(set(case["violates"]))
+    if res.kind != "value":
+        return "undetectable", f"{res.verdict()} (the requirements on a compressor are checked of an archive that interprets)"
+    got = sorted({"#" + req for req, _, _ in res.violations})
+    if got == want:
+        return "ok", f"violates {', '.join(got) or 'nothing'}"
+    return "fail", f"violates {', '.join(got) or 'nothing'}, not {', '.join(want) or 'nothing'}"
+
+
 RANK = {"ok": 0, "resource": 1, "undetectable": 2, "fail": 3}
 
 
@@ -2605,11 +2618,18 @@ def run_case(path):
     case, data = assemble.assemble(path)
     here = os.path.dirname(os.path.abspath(path))
     base = check.external(case["base"], here) if "base" in case else None
-    res = validate_bytes(data, case.get("passphrase"), base)
+    writes = "violates" in case
+    res = validate_bytes(data, case.get("passphrase"), base, compressor=writes, archival=bool(case.get("archival")))
     outcomes = [matches(case, case["interpreted"], res, here)]
     if "partial" in case:
         outcomes.append(matches(case, case["partial"], res, here))
     status, msg = min(outcomes, key=lambda o: RANK[o[0]])
+    if writes:  # both hold: the worse of the two
+        v_status, v_msg = violations_match(case, res)
+        if RANK[v_status] > RANK[status]:
+            return v_status, v_msg
+        if v_status == "ok":
+            msg = f"{msg}; {v_msg}" if status == "ok" else msg
     return status, msg
 
 

@@ -1,0 +1,20 @@
+# A journal point belongs to a segment ending a writing that completed (segment-status true): this one has aqr-incomplete.
+{
+  "title": "A journal point of a writing that didn't complete",
+  "spec": ["#A35", "#A8"],
+  "violates": ["#A35"],
+  "archive": {
+    "header_magic": "HEADER_MAGIC",
+    "blocks": [
+      80001(["@blk", {"type": 0x24, "data": {"uncompressed_data": {"data": 'x'}}}]),
+      80001(["@meta", {"type": 0x10, "data": {"uncompressed_data": {"data": {
+        "entry_parents": [],
+        "file_params": [{"file_offset": ["@blk", "@meta"]}],
+        "entries": [{"entry_name": "a", "original_size": undefined}],
+        "extensible_metadata": {-3: {0: 1, 1: 10}, -4: {1700000000000: "point"}},
+      }}}}]),
+    ],
+    "footer_magic": "FOOTER_MAGIC",
+  },
+  "interpreted": {"root": {"children": {"a": {"content": 'x'}}}},
+}

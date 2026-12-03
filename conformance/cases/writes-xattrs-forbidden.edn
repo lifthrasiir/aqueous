@@ -1,0 +1,20 @@
+# xattrs never has com.apple.ResourceFork or com.apple.decmpfs (a resource fork is in forks, compression is undone).
+{
+  "title": "An extended attribute that is not to be kept",
+  "spec": ["#A39"],
+  "violates": ["#xattrs"],
+  "archive": {
+    "header_magic": "HEADER_MAGIC",
+    "blocks": [
+      80001(["@blk", {"type": 0x24, "data": {"uncompressed_data": {"data": 'x'}}}]),
+      80001(["@meta", {"type": 0x10, "data": {"uncompressed_data": {"data": {
+        "entry_parents": [],
+        "file_params": [{"file_offset": ["@blk", "@meta"]}],
+        "entries": [{"entry_name": "a", "original_size": undefined}],
+        "extensible_metadata": {-3: true, -2: [null, {-10: {"com.apple.decmpfs": h'01'}}]},
+      }}}}]),
+    ],
+    "footer_magic": "FOOTER_MAGIC",
+  },
+  "interpreted": {"root": {"children": {"a": {"content": 'x', "extra": {-10: {"com.apple.decmpfs": h'01'}}}}}},
+}

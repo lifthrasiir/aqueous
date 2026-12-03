@@ -1,0 +1,33 @@
+# The archive of the archival profile is mirrored; an encrypted one is of ENCRYPTED_MIRRORED_HEADER_MAGIC (the mirror blocks inside it are not enough).
+{
+  "title": "An encrypted archive of the archival profile that is not mirrored",
+  "spec": ["#R23", "#E1"],
+  "violates": ["#mirrored-archives"],
+  "archival": true,
+  "passphrase": "correct horse",
+  "archive": {
+    "encrypted_header_magic": "ENCRYPTED_HEADER_MAGIC",
+    "lg_work_factor": 12,
+    "scrypt_ephemeral_secret": h'a1a2a3a4a5a6a7a8a9aaabacadaeafa0',
+    "payload_nonce": h'b1b2b3b4b5b6b7b8b9babbbcbdbebfb0',
+    "file_key": h'c1c2c3c4c5c6c7c8c9cacbcccdcecfc0',
+    "key_passphrase": "correct horse",
+    "payload": {
+      "header_magic": "HEADER_MAGIC",
+      "size_hint_block": {"type": 4, "data": {}},
+      "blocks": [
+        80001(["@blk", {"type": 0x24, "data": {"uncompressed_data": {"data": 'x'}}}]),
+        80001(["@meta", {"type": 0x10, "data": {"uncompressed_data": {"data": {
+          "entry_parents": [],
+          "file_params": [{"file_offset": ["@blk", "@meta"]}],
+          "entries": [{"entry_name": "a", "original_size": undefined}],
+          "extensible_metadata": {-3: true},
+        }}}}]),
+        {"type": 2, "size": 140000, "data": {}},
+        80001(["@m", {"type": 0xc10, "data": {"mirror_magic": "MIRROR_MAGIC", "target_offset": ["@meta", "@m"]}}]),
+      ],
+      "footer_magic": "FOOTER_MAGIC",
+    },
+  },
+  "interpreted": {"root": {"children": {"a": {"content": 'x'}}}},
+}

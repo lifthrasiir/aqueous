@@ -1,0 +1,22 @@
+# Blocks of types D0 to DF are written only with specific instructions (ignored by a decompressor, as any block of an
+# undefined non-critical type).
+{
+  "title": "A block of a type reserved for development environments",
+  "spec": ["#C7"],
+  "violates": ["#C7"],
+  "archive": {
+    "header_magic": "HEADER_MAGIC",
+    "blocks": [
+      {"type": 0xD0, "data": 'development'},
+      80001(["@blk", {"type": 0x24, "data": {"uncompressed_data": {"data": 'x'}}}]),
+      80001(["@meta", {"type": 0x10, "data": {"uncompressed_data": {"data": {
+        "entry_parents": [],
+        "file_params": [{"file_offset": ["@blk", "@meta"]}],
+        "entries": [{"entry_name": "a", "original_size": undefined}],
+        "extensible_metadata": {-3: true},
+      }}}}]),
+    ],
+    "footer_magic": "FOOTER_MAGIC",
+  },
+  "interpreted": {"root": {"children": {"a": {"content": 'x'}}}},
+}

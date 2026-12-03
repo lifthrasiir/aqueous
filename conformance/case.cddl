@@ -55,7 +55,18 @@ aqr-case = {
   ? "partial": archive-value / failure,   ; also conforming: see below
   ? "repaired": archive-value / failure,  ; interpreted after repairing (recovery.bs, R47)
   ? "salvaged": archive-value / failure,  ; salvaged (recovery.bs, "Salvage"): files lost null
+  ? "violates": [* tstr],             ; of a case of a compressor (`writes-*`): the requirements on a
+                                      ; compressor the archive breaks (tools/validate.py --compressor)
+  ? "archival": bool,                 ; with `violates`: also those of the archival profile (--archival)
 }
+
+; `violates` lists the numbers of the requirements (or the anchors of the sections whose SHOULDs are
+; not numbered) a compressor breaks by writing this archive, each as `"#R29"`, a set: the order and
+; repeats mean nothing. The archive is a valid one (it interprets to `interpreted`: a decompressor
+; takes it as it takes any other, but for what it may refuse beyond the limits of a requirement it
+; names); an empty list is an archive that meets every requirement on a compressor. Cases of the
+; other kinds don't have it, and tools that don't judge a compressor (check.py, extract.py) leave it
+; out of account.
 
 ; Damage done to the bytes of the file (`leading` and `trailing` included): bytes put in place of
 ; those at a position, bytes XORed into them, or the file cut short at a position. A position is a

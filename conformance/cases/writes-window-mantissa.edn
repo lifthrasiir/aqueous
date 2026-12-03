@@ -1,0 +1,14 @@
+# The descriptor 89 (exponent 17, mantissa 1) is 2^27 + 2^24 bytes.
+{
+  "title": "A Zstandard window just over 2^27 bytes",
+  "spec": ["#C18"],
+  "violates": ["#C18"],
+  "archive": {
+    "header_magic": "HEADER_MAGIC",
+    "blocks": [
+      {"type": 0x2C, "data": {"compressed_data": {"compression_params": {"window_descriptor": 0x89}, "data": [{"block_type": "Raw_Block", "content": 'window'}]}}},
+    ],
+    "footer_magic": "FOOTER_MAGIC",
+  },
+  "interpreted": {"root": {"content": 'window'}},
+}

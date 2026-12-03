@@ -1,0 +1,21 @@
+# The files of a link group are one file: of one leaf block.
+{
+  "title": "A link group of files of different leaf blocks",
+  "spec": ["#A37"],
+  "violates": ["#link-groups"],
+  "archive": {
+    "header_magic": "HEADER_MAGIC",
+    "blocks": [
+      80001(["@b1", {"type": 0x24, "data": {"uncompressed_data": {"data": 'x'}}}]),
+      80001(["@b2", {"type": 0x24, "data": {"uncompressed_data": {"data": 'y'}}}]),
+      80001(["@meta", {"type": 0x10, "data": {"uncompressed_data": {"data": {
+        "entry_parents": [0],
+        "file_params": [{"file_offset": ["@b1", "@meta"]}, {"file_offset": ["@b2", "@meta"]}],
+        "entries": [{"entry_name": "a", "original_size": undefined}, {"entry_name": "b", "original_size": undefined}],
+        "extensible_metadata": {-3: true, -2: [null, {-7: 1}, {-7: 1}]},
+      }}}}]),
+    ],
+    "footer_magic": "FOOTER_MAGIC",
+  },
+  "interpreted": {"root": {"children": {"a": {"content": 'x', "link_group": "g", "extra": {-7: 1}}, "b": {"content": 'y', "link_group": "g", "extra": {-7: 1}}}}},
+}

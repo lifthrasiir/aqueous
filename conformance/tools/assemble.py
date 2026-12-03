@@ -941,7 +941,7 @@ class Assembler:
         if isinstance(to, int):
             pos = start - to if to % 2 == 0 else start + to - 1
             target = self.prev_info.get("blocks", {}).get(pos)
-            if target is None:
+            if target is None and not (self.prev and self.prev_info.get("blocks")):  # (one pass told the blocks: none is there)
                 self.unresolved = True
 
         def widened():
@@ -959,10 +959,12 @@ class Assembler:
         td = v.get("target_data", UNDEFINED)
         data = (b"" if target is None else target[1]) if is_infer(td) else self.bytes_of(td, "target_data")
         sums = b"".join(ule(xxh64(data[i : i + 256], i // 256), 8) for i in range(0, len(data), 256))
+        cc = v.get("chunk_checksums", UNDEFINED)
+        written = sums if is_infer(cc) else self.bytes_of(cc, "chunk_checksums")  # (the size field counts what is written)
 
         def go_head(w, x):
             if is_infer(x):
-                w.put(ule(xxh64(header(len(w) + 8 + len(data) + len(sums)) + bytes(w.buf)), 8))
+                w.put(ule(xxh64(header(len(w) + 8 + len(data) + len(written)) + bytes(w.buf)), 8))
             else:
                 w.put(self.bytes_of(x, "header_checksum"))
 
@@ -1032,10 +1034,12 @@ class Assembler:
             else:
                 m = self.bytes_of(m, "slice_hashes")
         sums = b"".join(ule(xxh64(m[i : i + 256], i // 256), 8) for i in range(0, len(m), 256))
+        cc = v.get("chunk_checksums", UNDEFINED)
+        written = sums if is_infer(cc) else self.bytes_of(cc, "chunk_checksums")  # (the size field counts what is written)
 
         def go_head(w, x):
             if is_infer(x):
-                w.put(ule(xxh64(header(len(w) + 8 + len(m) + len(sums)) + bytes(w.buf)), 8))
+                w.put(ule(xxh64(header(len(w) + 8 + len(m) + len(written)) + bytes(w.buf)), 8))
             else:
                 w.put(self.bytes_of(x, "header_checksum"))
 

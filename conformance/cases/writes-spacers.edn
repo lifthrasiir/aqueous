@@ -1,0 +1,24 @@
+# Spacers of the sizes of a u8, u16 and u32 size field and of none, empty and not, all zeros.
+{
+  "title": "Spacer blocks of every width, filled with zeros",
+  "spec": ["#C25", "#C1"],
+  "violates": [],
+  "archive": {
+    "header_magic": "HEADER_MAGIC",
+    "blocks": [
+      {"type": 0, "size": 0, "data": {}},
+      80001(["@blk", {"type": 0x24, "data": {"uncompressed_data": {"data": 'x'}}}]),
+      {"type": 1, "size": 4, "data": {}},
+      {"type": 2, "size": 300, "data": {}},
+      {"type": 3, "size": 7, "data": {}},
+      80001(["@meta", {"type": 0x10, "data": {"uncompressed_data": {"data": {
+        "entry_parents": [],
+        "file_params": [{"file_offset": ["@blk", "@meta"]}],
+        "entries": [{"entry_name": "a", "original_size": undefined}],
+        "extensible_metadata": {-3: true},
+      }}}}]),
+    ],
+    "footer_magic": "FOOTER_MAGIC",
+  },
+  "interpreted": {"root": {"children": {"a": {"content": 'x'}}}},
+}

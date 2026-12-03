@@ -1,0 +1,24 @@
+# n + m is at most 65,536 where n is the data shards and m the power of two at least the parity shards: a range of 256 MiB (spacer) in
+# slices of 4 KiB has 65,537 with one parity shard (n = 65,536) (the hashes are zeros: nothing of them is read where n + m is over).
+{
+  "title": "A recovery set of over 65,536 shards",
+  "spec": ["#R36"],
+  "violates": ["#R36"],
+  "archive": {
+    "header_magic": "HEADER_MAGIC",
+    "blocks": [
+      80001(["@blk", {"type": 0x24, "data": {"uncompressed_data": {"data": 'x'}}}]),
+      {"type": 3, "size": 268435000, "data": {}},
+      80002([80001(["@meta", {"type": 0x10, "data": {"uncompressed_data": {"data": {
+        "entry_parents": [],
+        "file_params": [{"file_offset": ["@blk", "@meta"]}],
+        "entries": [{"entry_name": "a", "original_size": undefined}],
+        "extensible_metadata": {-3: true},
+      }}}}]), "@end"]),
+      80001(["@i1", {"type": 0xC6, "data": {"recovery_magic": "RECOVERY_MAGIC", "range_offset": ["@blk", "@i1"], "range_length": ["@blk", "@end"], "lg_slice_size": 12, "parity_count": 1, "slice_hashes": 80003("data/zeros-524288.bin")}}]),
+      80001(["@i2", {"type": 0xC6, "data": {"recovery_magic": "RECOVERY_MAGIC", "range_offset": ["@blk", "@i2"], "range_length": ["@blk", "@end"], "lg_slice_size": 12, "parity_count": 1, "slice_hashes": 80003("data/zeros-524288.bin")}}]),
+    ],
+    "footer_magic": "FOOTER_MAGIC",
+  },
+  "interpreted": {"root": {"children": {"a": {"content": 'x'}}}},
+}

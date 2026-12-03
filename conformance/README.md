@@ -53,14 +53,15 @@ archive written field by field in EDN, and the archive value or failure they int
   unknown (`80100(length)` in the value), and a verdict that could depend on it says
   `unchecked: modules`. Formula work past the floor F57 sets is a resource failure, and shorthand
   blocks are unsupported (it knows no registry). `--cases [CASE.edn...] [-j N]` checks it against
-  the cases (on an M4, 82 s at `-j 10`): of 713, 632 agree, 80 depend on modules it doesn't run,
+  the cases (on an M4, about 3 minutes at `-j 10`): of 799, 718 agree, 80 depend on modules it doesn't run,
   and `fail-dictionary-reach-tables` it doesn't detect (D11: libzstd takes a match before a
   dictionary's content). `encrypted-work-factor-22` (scrypt of 4 GiB) is best left out. It is to
   judge what compressors write: `--compressor [--archival]` also reports the requirements on a
   writer that no decompressor fails on (`violates: #R29 ...`; padding, spacers, window sizes,
   checksums, formula work, the limits, entry extras, segment status, link groups, mirror blocks, and
   recovery sets with their parity shards computed; `--archival` the archival profile and a
-  mirrored archive; the docstring lists what the bytes can't tell).
+  mirrored archive; the docstring lists what the bytes can't tell). For the `writes-*` cases it
+  runs `--compressor` and compares what it reports with `violates`.
 - `tools/compress.py [CASE[:VARIANT[:STRATEGY]]...] [--aqr "cargo aqr"] [--work DIR] [-j N]` — the
   runner of `compress/*.edn` for aqr (below): builds each input tree, has aqr write (and update) the
   archive under the options its features ask for and each of a list of variants of its own, and checks
@@ -79,7 +80,7 @@ archive written field by field in EDN, and the archive value or failure they int
   the `extract-*` cases made for it. CI runs it on Linux, and on macOS where that runs; not on
   Windows yet.
 
-The cases are named by what they test, `fail-*` and `unsupported-*` those of a failure, `extract-*`
+The cases are named by what they test, `writes-*` those of what a compressor writes (below), `fail-*` and `unsupported-*` those of a failure, `extract-*`
 those made for what extracting does (`extract.py`), `repair-*` and `salvage-*` those of an archive
 damaged (`damage`, edits to the bytes assembled) and what it is repaired into (`repaired`, checked
 with `aqr -Z interpret=repaired`) or salvaged into (`salvaged`, its files lost `null`; `aqr -Z
@@ -87,6 +88,35 @@ interpret=salvaged`). Where nothing of the archive value depends on what is at f
 file refers to, a module block never applied), a decompressor needn't read it, and `partial` gives
 the result of one that doesn't: either conforms. A case that `aqr` doesn't pass is not wrong for
 that: `check.py` lists where `aqr` differs from the specification as well as where a case is wrong.
+
+### Cases of what a compressor writes: `writes-*`
+
+An archive that decodes (`interpreted` is its archive value, which also tests decompressors on
+it) but that a compressor shouldn't have written: each case of 85 breaks one requirement that
+binds a compressor, or meets all of them (`"violates": []`, the edges among them: a mirror block
+exactly 4096 bytes from its target with a spacer filling the gap, a Window_Size of exactly 2^27, a
+path of exactly 32,768 bytes, 63 arrays in a member of the extensible metadata, a module of exactly
+2^24 bytes, a link target of exactly 32,768 bytes). The new fields (`case.cddl`):
+
+- `"violates"`: the requirements (as `"#R29"`; the section anchor, `"#mirror-block"`, of a SHOULD that
+  is not numbered) which `tools/validate.py --compressor` reports of the archive, as a set, exactly.
+  `validate.py --cases` compares them; `check.py` and `extract.py` take the case as any other and
+  leave `violates` out. Those tools needn't know what a compressor does.
+- `"archival"`: also those of the archival profile and of a mirrored archive (`--archival`).
+
+The cases cover the padding and spacers (C4, C25), a type for development (C7), the Window_Size
+(C18), checksums on leaf blocks and formula outputs, formula work (F58), the limits (G10: depth,
+path, link target, CBOR nesting, module size), entry extras (A29, A37, A42, xattrs, zip-extras), link
+groups, segment status (A35), every field of a mirror block (R9 to R16, R94 to R99, the least
+distance), recovery blocks (R24 to R31, R36 to R39, R91, R97, R98, one index block), the archival
+profile and a mirrored archive, and encrypted archives (E9, mirrored headers, slices of 64 KiB).
+Not made: R15 (no archive that parses has a mirror block overlapping its target), R36 at the
+edge (a set of 65,535 shards, whose hashes validate.py would compute: minutes), more than 2^20
+entries in a metadata block (G10, a second 850 KB file of `tools/many-entries.py`), a shorthand block
+(`#shorthand-block`: validate.py has no registry to tell a known one).
+
+`writes-recovery-too-many` is 256 MiB assembled (a spacer; its hashes are a data file of zeros) and
+`writes-module-*` 16 MiB: they take seconds, and aqr a bit more.
 
 Left: registered dictionaries, partial access and extraction on Windows; `waived.txt` names the
 numbers each would cite.

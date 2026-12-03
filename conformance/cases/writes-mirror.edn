@@ -1,0 +1,23 @@
+# A mirror block of the metadata block, 4096 bytes after it (a spacer fills the gap exactly): the least distance a mirror block keeps
+# from its target (recovery.bs, 'Mirrored archives').
+{
+  "title": "A mirror block exactly the least distance from its target",
+  "spec": ["#R7", "#R8", "#R19", "#R20"],
+  "violates": [],
+  "archive": {
+    "header_magic": "HEADER_MAGIC",
+    "blocks": [
+      80001(["@blk", {"type": 0x24, "data": {"uncompressed_data": {"data": 'x'}}}]),
+      80001(["@meta", {"type": 0x10, "data": {"uncompressed_data": {"data": {
+        "entry_parents": [],
+        "file_params": [{"file_offset": ["@blk", "@meta"]}],
+        "entries": [{"entry_name": "a", "original_size": undefined}],
+        "extensible_metadata": {-3: true},
+      }}}}]),
+      {"type": 2, "size": 4091, "data": {}},
+      80001(["@m", {"type": 0xc10, "data": {"mirror_magic": "MIRROR_MAGIC", "target_offset": ["@meta", "@m"]}}]),
+    ],
+    "footer_magic": "FOOTER_MAGIC",
+  },
+  "interpreted": {"root": {"children": {"a": {"content": 'x'}}}},
+}

@@ -1,0 +1,22 @@
+# The bytes of a mirror block's data are not those of its fields (magic, archive_offset, target_offset, header_checksum).
+{
+  "title": "A mirror block too short for its header",
+  "spec": ["#R94"],
+  "violates": ["#R94"],
+  "archive": {
+    "header_magic": "HEADER_MAGIC",
+    "blocks": [
+      80001(["@blk", {"type": 0x24, "data": {"uncompressed_data": {"data": 'x'}}}]),
+      80001(["@meta", {"type": 0x10, "data": {"uncompressed_data": {"data": {
+        "entry_parents": [],
+        "file_params": [{"file_offset": ["@blk", "@meta"]}],
+        "entries": [{"entry_name": "a", "original_size": undefined}],
+        "extensible_metadata": {-3: true},
+      }}}}]),
+      {"type": 2, "size": 4091, "data": {}},
+      {"type": 0xC10, "data": 'abc'},
+    ],
+    "footer_magic": "FOOTER_MAGIC",
+  },
+  "interpreted": {"root": {"children": {"a": {"content": 'x'}}}},
+}

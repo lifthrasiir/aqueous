@@ -1,0 +1,24 @@
+# chunk_checksums are the chunk checksums of slice_hashes (or of the shard).
+{
+  "title": "A recovery block with wrong chunk_checksums",
+  "spec": ["#R98"],
+  "violates": ["#R98"],
+  "archive": {
+    "header_magic": "HEADER_MAGIC",
+    "blocks": [
+      80001(["@blk", {"type": 0x24, "data": {"uncompressed_data": {"data": 'x'}}}]),
+      {"type": 2, "size": 9000, "data": {}},
+      80002([80001(["@meta", {"type": 0x10, "data": {"uncompressed_data": {"data": {
+        "entry_parents": [],
+        "file_params": [{"file_offset": ["@blk", "@meta"]}],
+        "entries": [{"entry_name": "a", "original_size": undefined}],
+        "extensible_metadata": {-3: true},
+      }}}}]), "@end"]),
+      80001(["@i1", {"type": 0xc5, "data": {"recovery_magic": "RECOVERY_MAGIC", "range_offset": ["@blk", "@i1"], "range_length": ["@blk", "@end"], "lg_slice_size": 12, "parity_count": 1, "chunk_checksums": h'0000000000000000'}}]),
+      80001(["@i2", {"type": 0xc5, "data": {"recovery_magic": "RECOVERY_MAGIC", "range_offset": ["@blk", "@i2"], "range_length": ["@blk", "@end"], "lg_slice_size": 12, "parity_count": 1}}]),
+      80001(["@p0", {"type": 0xc1, "data": {"recovery_magic": "RECOVERY_MAGIC", "range_offset": ["@blk", "@p0"], "range_length": ["@blk", "@end"], "lg_slice_size": 12, "parity_count": 1, "shard_index": 0}}]),
+    ],
+    "footer_magic": "FOOTER_MAGIC",
+  },
+  "interpreted": {"root": {"children": {"a": {"content": 'x'}}}},
+}
