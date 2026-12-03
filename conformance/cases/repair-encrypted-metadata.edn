@@ -2,9 +2,10 @@
 # and its mirror block in the first.
 # The last chunk damaged fails to authenticate: its bytes are untrusted, the metadata block restored
 # from the mirror block reached by reading blocks, the footer made again in place of its own.
+# Salvaged, the same: the footer of untrusted bytes is cut off before it is made again (R90).
 {
   "title": "A damaged encrypted chunk restored from a mirror block in another",
-  "spec": ["#R52", "#R53", "#R58", "#R61", "#R64"],
+  "spec": ["#R52", "#R53", "#R58", "#R61", "#R64", "#R90"],
   "passphrase": "correct horse",
   "archive": {
     "encrypted_header_magic": "ENCRYPTED_HEADER_MAGIC",
@@ -33,4 +34,5 @@
   "damage": [{"at": ["@meta", 6], "xor": h'01'}],
   "interpreted": "invalid",
   "repaired": {"root": {"children": {"a": {"content": 'x'}}}},
+  "salvaged": {"root": {"children": {"a": {"content": 'x'}}}},
 }

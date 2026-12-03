@@ -56,5 +56,5 @@ needn't read it, and `partial` gives the result of one that doesn't: either conf
 `aqr` doesn't pass is not wrong for that: `check.py` lists where `aqr` differs from the
 specification as well as where a case is wrong.
 
-Left: registered dictionaries, partial access, salvaging formula blocks that don't read, and the
-suites of extraction and of compressors; `waived.txt` names the numbers each would cite.
+Left: registered dictionaries, partial access, and the suites of extraction and of compressors;
+`waived.txt` names the numbers each would cite.

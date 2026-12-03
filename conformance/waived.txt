@@ -30,8 +30,6 @@ R71 recovery: a footer ending at the end, as every intact archive has
 R76 recovery: the size hint set, which the archive value doesn't tell
 R78 recovery: salvaging: the archive never reported valid, beyond the archive value
 R82 recovery: salvaging: the files of no name known, which a decompressor may salvage or not
-R84-R86 recovery: salvaging: module and other offsets past the blocks, formula blocks not read
-R90 recovery: salvaging: a footer of untrusted bytes cut off
 R91 recovery: recovery sets of ranges apart, for a compressor
 R93 recovery: no memory for a hole of salvaging
 R94-R98 recovery: the header and chunk checksums of mirror and recovery blocks

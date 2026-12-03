@@ -1,0 +1,47 @@
+# An encrypted archive of three chunks: the first file and the mirror block of the metadata block in
+# the first, the formula block of the second file (a slice of a non-leaf block) alone in the middle
+# one, the non-leaf block and the metadata block in the last.
+# The middle chunk damaged: the formula block is lost, the second file with it, and the non-leaf
+# block no formula block references then is no failure.
+{
+  "title": "A formula block of an encrypted chunk lost",
+  "spec": ["#R83", "#R86", "#R89"],
+  "passphrase": "correct horse",
+  "archive": {
+    "encrypted_header_magic": "ENCRYPTED_HEADER_MAGIC",
+    "lg_work_factor": 12,
+    "scrypt_ephemeral_secret": h'a1a2a3a4a5a6a7a8a9aaabacadaeafa0',
+    "payload_nonce": h'b1b2b3b4b5b6b7b8b9babbbcbdbebfb0',
+    "file_key": h'c1c2c3c4c5c6c7c8c9cacbcccdcecfc0',
+    "key_passphrase": "correct horse",
+    "payload": {
+      "header_magic": "HEADER_MAGIC",
+      "size_hint_block": {"type": 4, "data": {}},
+      "blocks": [
+        80001(["@b1", {"type": 0x24, "data": {"uncompressed_data": {"data": 'x'}}}]),
+        80001(["@m", {"type": 0xC10, "data": {"mirror_magic": "MIRROR_MAGIC", "target_offset": ["@m", "@meta", 1]}}]),
+        # (the formula block at the start of the chunk 1, the non-leaf block of the chunk 2)
+        80001(["@sp1", {"type": 2, "size": 65440, "data": {}}]),
+        80001(["@f", {"type": 0x70, "data": {"formula_data": {
+          "compression_params": {"window_descriptor": 0},
+          "data": {"decoded": {
+            "block_ordinal_deltas": [0],
+            "instructions": [{"opcode": "Slice", "slice_block": 0, "slice_start": 0, "slice_length": 1}],
+          }},
+        }}}]),
+        80001(["@sp2", {"type": 2, "size": 65504, "data": {}}]),
+        80001(["@n", {"type": 0x40, "data": {"uncompressed_data": {"data": 'y'}}}]),
+        80001(["@meta", {"type": 0x10, "data": {"uncompressed_data": {"data": {
+          "entry_parents": [0],
+          "file_params": [{"file_offset": ["@b1", "@meta"]}, {"file_offset": ["@f", "@meta"]}],
+          "entries": [{"entry_name": "a", "original_size": undefined}, {"entry_name": "b", "original_size": 1}],
+        }}}}]),
+      ],
+      "footer_magic": "FOOTER_MAGIC",
+    },
+  },
+  "damage": [{"at": ["@f", 6], "xor": h'01'}],
+  "interpreted": "invalid",
+  "repaired": "invalid",
+  "salvaged": {"root": {"children": {"a": {"content": 'x'}, "b": {"content": null}}}},
+}

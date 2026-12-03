@@ -1,0 +1,39 @@
+# An encrypted archive of three chunks: a file and the mirror block of the metadata block in the
+# first, a resource block no formula applies alone in the middle one, the metadata block in the last.
+# The middle chunk damaged: the resource block is lost, and resource_offsets lists more resource
+# blocks than there are, which salvaging allows.
+{
+  "title": "A resource block of an encrypted chunk lost",
+  "spec": ["#R84", "#R89"],
+  "passphrase": "correct horse",
+  "archive": {
+    "encrypted_header_magic": "ENCRYPTED_HEADER_MAGIC",
+    "lg_work_factor": 12,
+    "scrypt_ephemeral_secret": h'a1a2a3a4a5a6a7a8a9aaabacadaeafa0',
+    "payload_nonce": h'b1b2b3b4b5b6b7b8b9babbbcbdbebfb0',
+    "file_key": h'c1c2c3c4c5c6c7c8c9cacbcccdcecfc0',
+    "key_passphrase": "correct horse",
+    "payload": {
+      "header_magic": "HEADER_MAGIC",
+      "size_hint_block": {"type": 4, "data": {}},
+      "blocks": [
+        80001(["@b1", {"type": 0x24, "data": {"uncompressed_data": {"data": 'x'}}}]),
+        80001(["@m", {"type": 0xC10, "data": {"mirror_magic": "MIRROR_MAGIC", "target_offset": ["@m", "@meta", 1]}}]),
+        # (the resource block at the start of the chunk 1, the metadata block of the chunk 2)
+        80001(["@sp1", {"type": 2, "size": 65444, "data": {}}]),
+        80001(["@r", {"type": 0x64, "data": {"compressed_data": {"compression_params": {"window_descriptor": 0}, "data": {"decoded": 'r'}}}}]),
+        80001(["@sp2", {"type": 2, "size": 65512, "data": {}}]),
+        80001(["@meta", {"type": 0x10, "data": {"uncompressed_data": {"data": {
+          "entry_parents": [],
+          "file_params": [{"file_offset": ["@b1", "@meta"]}],
+          "entries": [{"entry_name": "a", "original_size": undefined}],
+        }}}}]),
+      ],
+      "footer_magic": "FOOTER_MAGIC",
+    },
+  },
+  "damage": [{"at": ["@r", 6], "xor": h'01'}],
+  "interpreted": "invalid",
+  "repaired": "invalid",
+  "salvaged": {"root": {"children": {"a": {"content": 'x'}}}},
+}
