@@ -8,7 +8,8 @@
 //! do before interpreting): its blocks restored from mirror blocks and recovery sets, its footer
 //! made again, but nothing salvaged. Where bytes are left that are not to be trusted (of encrypted
 //! chunks not authenticating) or that only salvaging would give up, it is invalid, as is a payload
-//! cut short after an encrypted chunk.
+//! cut short after an encrypted chunk. `-Z interpret=salvaged` salvages it (spec, "Salvage"):
+//! repaired as salvaging does, each file or fork lost `null` in place of its content.
 
 use std::io::Write;
 
@@ -21,6 +22,8 @@ pub enum As {
     Is,
     /// Repaired first.
     Repaired,
+    /// Salvaged: repaired as salvaging does, its files lost `null` ([`aqr_archive::interpret::salvaged_value`]).
+    Salvaged,
 }
 
 pub fn interpret(a: &Args, how: As) -> Result<(), String> {
@@ -48,18 +51,19 @@ pub fn interpret(a: &Args, how: As) -> Result<(), String> {
     };
     let repaired = match how {
         As::Is => None,
-        As::Repaired => {
+        As::Repaired | As::Salvaged => {
+            let salvage = how == As::Salvaged;
             let check = match sealed {
                 true => aqr_archive::mirror::check_sealed(payload, &erased, false),
                 false => aqr_archive::mirror::check(payload),
             };
-            let r = aqr_archive::mirror::repair(payload, &check, false, &erased)
+            let r = aqr_archive::mirror::repair(payload, &check, salvage, &erased)
                 .map_err(|e| err(&format!("repairing: {}", exit::seen(e))))?;
             let untrusted = r.as_ref().map_or(!erased.is_empty(), |r| !r.untrusted.is_empty());
             if untrusted {
                 return invalid("encrypted chunks not authenticating, not restored");
             }
-            if r.as_ref().is_some_and(|r| !r.lost.is_empty()) {
+            if !salvage && r.as_ref().is_some_and(|r| !r.lost.is_empty()) {
                 return invalid("damaged: bytes lost (only salvaging gives the rest)");
             }
             r
@@ -67,8 +71,11 @@ pub fn interpret(a: &Args, how: As) -> Result<(), String> {
     };
     let read = repaired.as_ref().map_or(payload, |r| &r.bytes);
     let decoder = crate::Decoder::new(a.opt.threads);
-    let value = aqr_archive::interpret::archive_value(read, sealed, &decoder, a.opt.threads)
-        .map_err(|e| err(&exit::seen(e)))?;
+    let value = match how {
+        As::Salvaged => aqr_archive::interpret::salvaged_value(read, sealed, &decoder, a.opt.threads),
+        _ => aqr_archive::interpret::archive_value(read, sealed, &decoder, a.opt.threads),
+    };
+    let value = value.map_err(|e| err(&exit::seen(e)))?;
     let mut out = std::io::stdout().lock();
     writeln!(out, "{}", aqr_archive::interpret::edn(&value)).and_then(|_| out.flush()).map_err(|e| e.to_string())
 }

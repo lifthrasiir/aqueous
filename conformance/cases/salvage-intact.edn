@@ -1,0 +1,21 @@
+# Nothing is lost of an archive that isn't damaged: salvaging gives what interpreting does.
+{
+  "title": "An intact archive salvaged",
+  "spec": ["#R77"],
+  "archive": {
+    "header_magic": "HEADER_MAGIC",
+    "blocks": [
+      80001(["@b1", {"type": 0x24, "data": {"uncompressed_data": {"data": 'x'}}}]),
+      80001(["@b2", {"type": 0x24, "data": {"uncompressed_data": {"data": 'y'}}}]),
+      80001(["@meta", {"type": 0x10, "data": {"uncompressed_data": {"data": {
+        "entry_parents": [0],
+        "file_params": [{"file_offset": ["@b1", "@meta"]}, {"file_offset": ["@b2", "@meta"]}],
+        "entries": [{"entry_name": "a", "original_size": undefined}, {"entry_name": "b", "original_size": undefined}],
+      }}}}]),
+    ],
+    "footer_magic": "FOOTER_MAGIC",
+  },
+  "interpreted": {"root": {"children": {"a": {"content": 'x'}, "b": {"content": 'y'}}}},
+  "repaired": {"root": {"children": {"a": {"content": 'x'}, "b": {"content": 'y'}}}},
+  "salvaged": {"root": {"children": {"a": {"content": 'x'}, "b": {"content": 'y'}}}},
+}

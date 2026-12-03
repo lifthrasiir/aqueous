@@ -1931,6 +1931,18 @@ mod tests {
         assert!(r.bytes[start] == 0x41 && r.bytes[start..].len() > data.end - start);
         assert_eq!(got[..2], [Some(want[0].clone()), Some(want[1].clone())]);
         assert_eq!(got[2], None);
+        // each content given, the lost one its failure, whatever the order the leaves fail in
+        let natives = natives();
+        let a = super::super::open_salvaging(&r.bytes, &natives, false).unwrap();
+        let each = std::sync::Mutex::new(vec![None; 3]);
+        a.each_content(4, |k, d| {
+            each.lock().unwrap()[k] = Some(d.ok());
+            Ok(())
+        })
+        .unwrap();
+        let each = each.into_inner().unwrap();
+        assert_eq!(each[..2], [Some(Some(want[0].clone())), Some(Some(want[1].clone()))]);
+        assert_eq!(each[2], Some(None));
         // its size garbled too: the blocks read astray, those up to the metadata block lost
         let mut d = m.clone();
         d[start + 1..start + 3].copy_from_slice(&[0x10, 0]);

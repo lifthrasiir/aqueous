@@ -469,6 +469,9 @@ fn parse_flags(all: Vec<OsString>) -> Result<(Args, Flags), String> {
                 z if z == "interpret=repaired" => {
                     (m.info, m.list, m.interpret) = (true, false, Some(crate::interpret::As::Repaired))
                 }
+                z if z == "interpret=salvaged" => {
+                    (m.info, m.list, m.interpret) = (true, false, Some(crate::interpret::As::Salvaged))
+                }
                 z => zopts.push(z),
             },
             "-o" | "--output" => a.output = Some(value("-o")?.into()),

@@ -9,8 +9,9 @@ not expected is told apart (`resource`): any case allows it. An overlay archive 
 skipped: `aqr` takes no base (a standalone archive's base changes nothing). The cases are checked
 `-j` at a time (by default, as many as there are processors), told in their order.
 
-A case with `repaired` is also interpreted repaired (`aqr -Z interpret=repaired`) against it, its
-file damaged as `damage` says for both.
+A case with `repaired` is also interpreted repaired (`aqr -Z interpret=repaired`) against it, and
+one with `salvaged` salvaged (`aqr -Z interpret=salvaged`), its file damaged as `damage` says for
+all.
 """
 
 import argparse
@@ -95,9 +96,10 @@ def check(path, aqr, work):
         o.write(data)
     here = os.path.dirname(os.path.abspath(path))
     status, msg = interpreted(case, aqr, f, "interpret", case["interpreted"], case.get("partial"), here)
-    if status == "ok" and "repaired" in case:
-        r_status, r_msg = interpreted(case, aqr, f, "interpret=repaired", case["repaired"], None, here)
-        status, msg = r_status, (f"{msg}; repaired: {r_msg}" if r_status == "ok" else f"repaired: {r_msg}")
+    for key in ("repaired", "salvaged"):
+        if status == "ok" and key in case:
+            r_status, r_msg = interpreted(case, aqr, f, f"interpret={key}", case[key], None, here)
+            status, msg = r_status, (f"{msg}; {key}: {r_msg}" if r_status == "ok" else f"{key}: {r_msg}")
     return status, msg
 
 

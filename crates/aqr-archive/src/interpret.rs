@@ -27,21 +27,70 @@ pub fn archive_value(c: &[u8], sealed: bool, runner: &dyn Runner, threads: usize
     };
     let value = a.value(threads)?;
     drop(a);
-    let mut out = Vec::new();
     match value {
-        Value::File(d) => {
+        Value::File(d) => written(c, sealed, None, &[Some(d)]),
+        Value::Tree(t, contents) => written(c, sealed, Some(&t), &contents.into_iter().map(Some).collect::<Vec<_>>()),
+    }
+}
+
+/// [`archive_value`] of archive `c` salvaged (recovery.bs, "Salvage"; [`super::open_salvaging`],
+/// of its bytes repaired as salvaging does): a file or a fork lost, its leaf block failing or
+/// not there, has `null` in place of its content (`content`, or its value in `forks`). Files
+/// whose names are not known, salvaged apart, are left out. A resource failure is still the
+/// archive's, never a loss.
+pub fn salvaged_value(c: &[u8], sealed: bool, runner: &dyn Runner, threads: usize) -> Decoded<Vec<u8>> {
+    use std::sync::Mutex;
+    let a = super::open_salvaging(c, runner, sealed)?;
+    // (each lost where it fails, but for a resource failure, the archive's)
+    let got = |r: Decoded<Vec<u8>>| match r {
+        Ok(d) => Ok(Some(d)),
+        Err(e @ super::Failure::Resource(_)) => Err(e),
+        Err(_) => Ok(None),
+    };
+    match a.tree() {
+        None => {
+            let leaves: Mutex<Vec<Option<Vec<u8>>>> = Mutex::new(vec![None; a.leaves_len()]);
+            a.each_leaf(threads, |i, outputs| {
+                leaves.lock().unwrap()[i] = got(outputs.map(|o| o.concat()))?;
+                Ok(())
+            })?;
+            let leaves = leaves.into_inner().unwrap();
+            let content = leaves.iter().all(Option::is_some).then(|| leaves.into_iter().flatten().flatten().collect());
+            drop(a);
+            written(c, sealed, None, &[content])
+        }
+        Some(t) => {
+            let t = t.clone();
+            let files: Mutex<Vec<Option<Vec<u8>>>> = Mutex::new(vec![None; a.contents_len()]);
+            a.each_content(threads, |k, d| {
+                files.lock().unwrap()[k] = got(d)?;
+                Ok(())
+            })?;
+            drop(a);
+            written(c, sealed, Some(&t), &files.into_inner().unwrap())
+        }
+    }
+}
+
+/// The archive value of archive `c` (the payload of an encrypted archive where `sealed`) as
+/// CBOR, of its tree `t` (none: of a single file) and its contents (by [`EntryNode::File`]; a
+/// content lost, salvaging, `null`).
+fn written(c: &[u8], sealed: bool, t: Option<&Tree>, contents: &[Option<Vec<u8>>]) -> Decoded<Vec<u8>> {
+    let mut out = Vec::new();
+    match t {
+        None => {
             head(&mut out, 5, 1);
             text(&mut out, "root");
             head(&mut out, 5, 1);
             text(&mut out, "content");
-            bytes(&mut out, &d);
+            content(&mut out, &contents[0]);
         }
-        Value::Tree(t, contents) => {
+        Some(t) => {
             let i = inspect::inspect(c, sealed, &|_| None, None)?;
             let extra = archive_extra(&i)?;
             head(&mut out, 5, if extra.is_empty() { 1 } else { 2 });
             text(&mut out, "root");
-            Nodes::new(&i, &t, &contents).node(&mut out, None, &mut Vec::new())?;
+            Nodes::new(&i, t, contents).node(&mut out, None, &mut Vec::new())?;
             if !extra.is_empty() {
                 text(&mut out, "extra");
                 head(&mut out, 5, extra.len() as u64);
@@ -53,6 +102,14 @@ pub fn archive_value(c: &[u8], sealed: bool, runner: &dyn Runner, threads: usize
         }
     }
     Ok(out)
+}
+
+/// A content as a byte string, or `null` where it is lost.
+fn content(out: &mut Vec<u8>, d: &Option<Vec<u8>>) {
+    match d {
+        Some(d) => bytes(out, d),
+        None => out.push(0xf6),
+    }
 }
 
 /// The archive-wide members of the segments, each set in turn (spec, "Interpreting an
@@ -83,7 +140,7 @@ fn archive_extra<'i>(i: &'i inspect::Inspection) -> Decoded<Vec<(&'i [u8], &'i [
 struct Nodes<'a, 'c> {
     i: &'a inspect::Inspection<'c>,
     tree: &'a Tree,
-    contents: &'a [Vec<u8>],
+    contents: &'a [Option<Vec<u8>>],
     /// By entry (by index in the tree, or the root), its entries.
     children: HashMap<Option<usize>, Vec<usize>>,
     /// By path (names as they are encoded), the entry of a segment that is the node, and the
@@ -92,7 +149,7 @@ struct Nodes<'a, 'c> {
 }
 
 impl<'a, 'c> Nodes<'a, 'c> {
-    fn new(i: &'a inspect::Inspection<'c>, tree: &'a Tree, contents: &'a [Vec<u8>]) -> Self {
+    fn new(i: &'a inspect::Inspection<'c>, tree: &'a Tree, contents: &'a [Option<Vec<u8>>]) -> Self {
         let mut children: HashMap<Option<usize>, Vec<usize>> = HashMap::new();
         for (k, e) in tree.entries.iter().enumerate() {
             children.entry(e.parent).or_default().push(k);
@@ -163,7 +220,7 @@ impl<'a, 'c> Nodes<'a, 'c> {
             }
             EntryNode::File(c) => {
                 text(out, "content");
-                bytes(out, &self.contents[*c]);
+                content(out, &self.contents[*c]);
             }
             EntryNode::Link(target) => {
                 text(out, "target");
@@ -208,7 +265,7 @@ impl<'a, 'c> Nodes<'a, 'c> {
             head(out, 5, x.forks.len() as u64);
             for (name, (_, c)) in fork_names.iter().zip(&x.forks) {
                 out.extend_from_slice(name);
-                bytes(out, &self.contents[*c]);
+                content(out, &self.contents[*c]);
             }
         }
         Ok(())

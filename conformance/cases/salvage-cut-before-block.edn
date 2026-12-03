@@ -1,0 +1,25 @@
+# Cut short within the data block of the second file, after the mirror block of the metadata block:
+# repairing doesn't restore a block past the end, salvaging does, the bytes from the last block
+# whole to it lost as a hole; the second file's block is no longer there.
+{
+  "title": "An archive cut short within a block, its metadata block restored past the end",
+  "spec": ["#R79", "#R83"],
+  "archive": {
+    "header_magic": "HEADER_MAGIC",
+    "blocks": [
+      80001(["@b1", {"type": 0x24, "data": {"uncompressed_data": {"data": 'x'}}}]),
+      80001(["@m", {"type": 0xC10, "data": {"mirror_magic": "MIRROR_MAGIC", "target_offset": ["@m", "@meta", 1]}}]),
+      80001(["@b2", {"type": 0x24, "data": {"uncompressed_data": {"data": 'y'}}}]),
+      80001(["@meta", {"type": 0x10, "data": {"uncompressed_data": {"data": {
+        "entry_parents": [0],
+        "file_params": [{"file_offset": ["@b1", "@meta"]}, {"file_offset": ["@b2", "@meta"]}],
+        "entries": [{"entry_name": "a", "original_size": undefined}, {"entry_name": "b", "original_size": undefined}],
+      }}}}]),
+    ],
+    "footer_magic": "FOOTER_MAGIC",
+  },
+  "damage": [{"cut": ["@b2", 2]}],
+  "interpreted": "invalid",
+  "repaired": "invalid",
+  "salvaged": {"root": {"children": {"a": {"content": 'x'}, "b": {"content": null}}}},
+}

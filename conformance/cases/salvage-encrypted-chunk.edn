@@ -1,0 +1,40 @@
+# An encrypted archive of three chunks: the first file and the mirror block of the metadata block in
+# the first, the second file alone in the middle one, the metadata block in the last.
+# The middle chunk damaged: read from the second file's block, the blocks reach the metadata block a
+# mirror block tells, and each block with an untrusted byte is lost (a spacer block in its place),
+# the second file with it.
+{
+  "title": "An encrypted chunk not authenticating salvaged",
+  "spec": ["#R80", "#R88", "#R89"],
+  "passphrase": "correct horse",
+  "archive": {
+    "encrypted_header_magic": "ENCRYPTED_HEADER_MAGIC",
+    "lg_work_factor": 12,
+    "scrypt_ephemeral_secret": h'a1a2a3a4a5a6a7a8a9aaabacadaeafa0',
+    "payload_nonce": h'b1b2b3b4b5b6b7b8b9babbbcbdbebfb0',
+    "file_key": h'c1c2c3c4c5c6c7c8c9cacbcccdcecfc0',
+    "key_passphrase": "correct horse",
+    "payload": {
+      "header_magic": "HEADER_MAGIC",
+      "size_hint_block": {"type": 4, "data": {}},
+      "blocks": [
+        80001(["@b1", {"type": 0x24, "data": {"uncompressed_data": {"data": 'x'}}}]),
+        80001(["@m", {"type": 0xC10, "data": {"mirror_magic": "MIRROR_MAGIC", "target_offset": ["@m", "@meta", 1]}}]),
+        # (the second file's data block at the start of the chunk 1, the metadata block of the chunk 2)
+        80001(["@sp1", {"type": 2, "size": 65440, "data": {}}]),
+        80001(["@b2", {"type": 0x24, "data": {"uncompressed_data": {"data": 'y'}}}]),
+        80001(["@sp2", {"type": 2, "size": 65518, "data": {}}]),
+        80001(["@meta", {"type": 0x10, "data": {"uncompressed_data": {"data": {
+          "entry_parents": [0],
+          "file_params": [{"file_offset": ["@b1", "@meta"]}, {"file_offset": ["@b2", "@meta"]}],
+          "entries": [{"entry_name": "a", "original_size": undefined}, {"entry_name": "b", "original_size": undefined}],
+        }}}}]),
+      ],
+      "footer_magic": "FOOTER_MAGIC",
+    },
+  },
+  "damage": [{"at": ["@b2", 2], "xor": h'01'}],
+  "interpreted": "invalid",
+  "repaired": "invalid",
+  "salvaged": {"root": {"children": {"a": {"content": 'x'}, "b": {"content": null}}}},
+}

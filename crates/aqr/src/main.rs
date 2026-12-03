@@ -129,7 +129,7 @@
 //!   path's entry in every segment (those before an update too), its metadata and formula in full.
 //! - `-Z interpret ARCHIVE`: a verb, though of `-Z` (not stable): the archive value it is
 //!   interpreted to, in EDN, as the conformance suite writes it ([`interpret`]);
-//!   `-Z interpret=repaired`, of the archive repaired first.
+//!   `-Z interpret=repaired`, of the archive repaired first; `-Z interpret=salvaged`, salvaged.
 //! - `--delete ARCHIVE PATH...`: the paths of the archive given (a directory with what is under
 //!   it) taken out of it in place, by a segment of tombstones appended and committed as `-a`
 //!   commits ([`edit`]); their bytes stay in the file. A path not in it is an error, before
@@ -565,7 +565,8 @@ General:
                         Wasm modules in this process, not in workers locked down;
                         -Z interpret ARCHIVE, a command, prints the archive value an
                         archive is interpreted to (the spec's Archive model) in EDN
-                        (-Z interpret=repaired: repaired first, not salvaged)
+                        (-Z interpret=repaired: repaired first, not salvaged;
+                        -Z interpret=salvaged: salvaged, files lost null)
   -h, --help            show this help; with -v, the manual (man 1 aqr; on Windows
                         man.html where installed, else the site's page)
   -V, --version         show the version

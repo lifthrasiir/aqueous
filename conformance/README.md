@@ -43,17 +43,18 @@ archive written field by field in EDN, and the archive value or failure they int
   in full (extras, forks, the order of every map; link groups up to a renaming). An overlay
   archive given a base is skipped. The cases are checked `-j N` at a time (all processors by
   default). Python 3.14: under 3.12, `limits-depth-path-cbor` passes the fixed limit of C
-  recursion. A case with `repaired` is interpreted repaired too (`-Z interpret=repaired`). CI
-  (`.github/workflows/test.yml`) checks the suite natively and with `-Z wasm` wherever aqr is
-  tested, and a change here selects aqr.
+  recursion. A case with `repaired` or `salvaged` is interpreted so too (`-Z interpret=repaired`,
+  `-Z interpret=salvaged`). CI (`.github/workflows/test.yml`) checks the suite natively and with
+  `-Z wasm` wherever aqr is tested, and a change here selects aqr.
 
 The cases are named by what they test, `fail-*` and `unsupported-*` those of a failure, `repair-*`
-those of an archive damaged (`damage`, edits to the bytes assembled) and what it is repaired into
-(`repaired`, checked with `aqr -Z interpret=repaired`). Where nothing of the archive value depends
+and `salvage-*` those of an archive damaged (`damage`, edits to the bytes assembled) and what it is
+repaired into (`repaired`, checked with `aqr -Z interpret=repaired`) or salvaged into (`salvaged`,
+its files lost `null`; `aqr -Z interpret=salvaged`). Where nothing of the archive value depends
 on what is at fault (a block no file refers to, a module block never applied), a decompressor
 needn't read it, and `partial` gives the result of one that doesn't: either conforms. A case that
 `aqr` doesn't pass is not wrong for that: `check.py` lists where `aqr` differs from the
 specification as well as where a case is wrong.
 
-Left: registered dictionaries, partial access, salvaging, and the suites of extraction and of
-compressors; `waived.txt` names the numbers each would cite.
+Left: registered dictionaries, partial access, salvaging formula blocks that don't read, and the
+suites of extraction and of compressors; `waived.txt` names the numbers each would cite.

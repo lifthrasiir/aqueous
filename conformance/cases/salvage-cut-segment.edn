@@ -1,0 +1,30 @@
+# Two segments, cut short before the second's metadata block: repairing makes no footer, salvaging
+# loses that segment's blocks and makes the footer after the first's (the files of the blocks lost
+# may be salvaged without their names, which this leaves out).
+{
+  "title": "An archive cut short before the metadata block of its last segment",
+  "spec": ["#R81"],
+  "archive": {
+    "header_magic": "HEADER_MAGIC",
+    "blocks": [
+      80001(["@b1", {"type": 0x24, "data": {"uncompressed_data": {"data": 'x'}}}]),
+      80001(["@meta", {"type": 0x10, "data": {"uncompressed_data": {"data": {
+        "entry_parents": [],
+        "file_params": [{"file_offset": ["@b1", "@meta"]}],
+        "entries": [{"entry_name": "a", "original_size": undefined}],
+      }}}}]),
+      80001(["@b2", {"type": 0x24, "data": {"uncompressed_data": {"data": 'y'}}}]),
+      80001(["@meta2", {"type": 0x10, "data": {"uncompressed_data": {"data": {
+        "previous_metadata_offset": ["@meta", "@meta2"],
+        "entry_parents": [],
+        "file_params": [{"file_offset": ["@b2", "@meta2"]}],
+        "entries": [{"entry_name": "b", "original_size": undefined}],
+      }}}}]),
+    ],
+    "footer_magic": "FOOTER_MAGIC",
+  },
+  "damage": [{"cut": "@meta2"}],
+  "interpreted": "invalid",
+  "repaired": "invalid",
+  "salvaged": {"root": {"children": {"a": {"content": 'x'}}}},
+}

@@ -1114,6 +1114,36 @@ impl<'c, 'n> Archive<'c, 'n> {
             Ok(())
         })
     }
+
+    /// Evaluates every leaf, giving `f` each content of the tree (by [`EntryNode::File`]) once,
+    /// or the failure of its leaf (or of its size): as [`Archive::contents`], but every leaf
+    /// evaluated whatever the others give, as salvaging wants (a failure of reading the formula
+    /// blocks, before any is evaluated, and one of `f`, is returned).
+    pub fn each_content(
+        &self,
+        threads: usize,
+        f: impl Fn(usize, Decoded<Vec<u8>>) -> Decoded<()> + Sync,
+    ) -> Decoded<()> {
+        let Some((_, refs)) = &self.tree else { return invalid("an archive of a single file") };
+        // by leaf, its outputs taken: output, content, size
+        let mut of: Vec<Vec<(usize, usize, u64)>> = vec![Vec::new(); self.leaves_len()];
+        refs.iter().enumerate().for_each(|(c, &(l, o, n))| of[l].push((o, c, n)));
+        self.each_leaf_into(threads, None, None, &|i, outputs| {
+            let mut outputs = match outputs {
+                Ok(o) => o,
+                Err(e) => return of[i].iter().try_for_each(|&(_, c, _)| f(c, Err(e.clone()))),
+            };
+            for &(o, c, n) in &of[i] {
+                let d = match outputs.get_mut(o).map(std::mem::take) {
+                    None => invalid("a file or a fork of an output its leaf block does not have"),
+                    Some(d) if d.len() as u64 != n => invalid("a file of another size than its entry's"),
+                    Some(d) => Ok(d),
+                };
+                f(c, d)?;
+            }
+            Ok(())
+        })
+    }
 }
 
 /// The slot of non-leaf item `n` before it is sliced.

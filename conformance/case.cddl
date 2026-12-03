@@ -3,7 +3,8 @@
 ; A case is a single EDN document (one CBOR data item) of `aqr-case`. Its `archive` describes
 ; the bytes of an archive in the structures of the specification, field by field under the
 ; specification's names; `interpreted` gives what interpreting those bytes results in, and `repaired` what interpreting
-; them repaired first does (recovery.bs, "Repair"), of an archive `damage` has damaged.
+; them repaired first does (recovery.bs, "Repair"), `salvaged` what salvaging them does, of an
+; archive `damage` has damaged.
 ; (Tags are written as CDDL has them here, `#6.80001(x)`; in EDN they are `80001(x)`.)
 ;
 ; Notation, everywhere in `archive` except where the specification takes a CBOR data item
@@ -53,6 +54,7 @@ aqr-case = {
   "interpreted": archive-value / failure,
   ? "partial": archive-value / failure,   ; also conforming: see below
   ? "repaired": archive-value / failure,  ; interpreted after repairing (recovery.bs, R47)
+  ? "salvaged": archive-value / failure,  ; salvaged (recovery.bs, "Salvage"): files lost null
 }
 
 ; Damage done to the bytes of the file (`leading` and `trailing` included): bytes put in place of
@@ -376,11 +378,13 @@ name = tstr / #6.273(bstr) / bstr
 
 node-common = (
   ? "extra": any / null,              ; aqr-entry-extra without `forks`
-  ? "forks": { * any => bytes },      ; fork names as the CBOR items they are
+  ? "forks": { * any => bytes / null },   ; fork names as the CBOR items they are
 )
 
 directory-node = { "children": { * name => node }, node-common }
-file-node = { "content": bytes / ext, ? "link_group": tstr / int / null, node-common }
+; Of `salvaged` alone, the content of a file or a fork lost is null; the files salvaged without
+; their names (R81) are left out.
+file-node = { "content": bytes / ext / null, ? "link_group": tstr / int / null, node-common }
 link-node = { "target": name, node-common }
 special-node = {
   "kind": "fifo" / "char-device" / "block-device",
