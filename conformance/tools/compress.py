@@ -751,14 +751,14 @@ def judge(case, variant, root, final, passphrase, aqr, pw):
 
 
 def recovery_problems(ratio, notes):
-    """#R30, #R37: the ranges of the recovery sets hold every block that is not a recovery block, and each set
-    has at least `ratio` of its data shards as parity shards stored."""
+    """#R100, #R37: the recovery sets cover the archive (their ranges hold every block but the recovery blocks
+    and the size hint block), and each set has at least `ratio` of its data shards as parity shards stored."""
     out = []
     if not notes.sets:
         return ["feature recovery: the archive has no recovery set"]
     ranges = sorted((rs, rs + rl) for rs, rl, *_ in notes.sets)
     for start, end, t in notes.blocks:
-        if t in (0xC1, 0xC2, 0xC4, 0xC5, 0xC6, 4):  # (a recovery block, or the size hint block, written again at the end)
+        if t in (0xC1, 0xC2, 0xC4, 0xC5, 0xC6, 4):  # (a recovery block, or the size hint block)
             continue
         if not any(a <= start and end <= b for a, b in ranges) and not covered(start, end, ranges):
             out.append(f"feature recovery: the block at {start} of {end - start} bytes is in no recovery set's range")

@@ -532,6 +532,8 @@ and every recovery block MUST start at or after [=recovery/range_end=],
 i.e. [=recovery/range_offset=] ≥ [=recovery/range_length=].
 The range MAY start or end in the middle of a block, and MAY contain recovery blocks of other recovery sets and mirror blocks.
 <a class=req id=R91 href=#R91>R91</a>The ranges of two recovery sets of an archive MUST NOT overlap.
+<a class=req id=R100 href=#R100>R100</a>The recovery sets of an archive <dfn id=cover>cover</dfn> it
+when the union of their ranges contains every block of the archive other than recovery blocks and a <a href="../index.html#size-hint-block">size hint block</a>.
 
 The <dfn>slice size</dfn> |S| is 2<sup>[=recovery/lg_slice_size=]</sup>,
 and the number of parity shards |p| is [=recovery/parity_count=].
@@ -737,6 +739,18 @@ In an encrypted archive, the [=slice size=] SHOULD be 64 KiB or greater.
   or |p| scattered damaged regions.
   For example, a range of 1 GiB with |S| = 64 KiB has 16,384 or 16,385 data shards,
   and 164 parity shards (about 1%, 10.25 MiB) restore a burst of about 10 MiB.
+</div>
+
+<div class=note>
+  How much of an archive its recovery sets protect, and with how many parity shards, is up to the compressor;
+  [=cover|covering=] the archive is what protecting it as a whole means.
+  Recovery blocks are left out as they need no parity of their own:
+  an [=index block=] is checked by its own checksums, and a lost [=parity block=] only lowers what its set restores.
+  A size hint block is left out as it holds nothing parity would have to restore:
+  its [=szhint/size_hint=] equals the footer's (<a href="../index.html#C28">C28</a>),
+  which is mirrored or else made again by a repair (<a href="#R75">R75</a>), as is a size hint block of the length an encrypted archive's has (<a href="#R76">R76</a>).
+  Leaving it out also lets a compressor fill it in once the archive's length is known,
+  after the parity of the range holding it has been computed.
 </div>
 
 <div class=note>

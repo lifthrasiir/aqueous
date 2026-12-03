@@ -1,7 +1,7 @@
 # Two states of an archive with recovery sets: the sets cover the archive as it ends.
 {
   "title": "Updating an archive with recovery sets",
-  "spec": ["#R30", "#R39"],
+  "spec": ["#R30", "#R39", "#R100"],
   "input": [
     {
       "children": {

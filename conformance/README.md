@@ -212,7 +212,7 @@ inputs; the runner takes them from the file system.
 | Feature | Meaning | Spec |
 |---|---|---|
 | `"encrypted": {"passphrase": TEXT}` | an encrypted archive that opens by that passphrase | index.bs, "Encrypted archives" |
-| `"recovery": R` (0 < R <= 0.25) | recovery sets whose ranges together hold every block but the recovery blocks and the size hint block, each with at least max(1, ceil(R n)) of the n parity shards of its range stored | recovery.bs, "Recovery sets" |
+| `"recovery": R` (0 < R <= 0.25) | recovery sets covering the archive (#R100), each with at least max(1, ceil(R n)) of the n parity shards of its range stored | recovery.bs, "Recovery sets" |
 | `"archival": true` | the archival profile and a mirrored archive | index.bs, "Archival profile"; recovery.bs, "Mirrored archives" |
 | `"metadata": [KEY, ...]` | keep these keys of `optional-metadata.bs` (`crtime ctime mtime atime arctime comment xattrs win-link-type win-attrs unix-mode unix-uid unix-gid unix-uname unix-gname mac-flags zip-extras`): every node of the final tree that has one has it in the archive, equal to the file system's (what the case's input gives is what the file system then has) | optional-metadata.bs, the key of each |
 
@@ -226,11 +226,9 @@ Cases: `empty-file`, `empty-dirs`, `nested`, `names`, `big-file`, `many-files`, 
 `encrypted`, `recovery-5`, `recovery-20`, `archival`, `archival-recovery`, `encrypted-archival`,
 `encrypted-recovery`, `metadata-all` (features); `update-add`, `-delete`, `-move`, `-sync`, `-states`,
 `-encrypted`, `-recovery`, `-archival`, `-hardlinks` (successive states). What the vocabulary needed that
-the specification doesn't name: a ratio of recovery, and "the whole archive" (it gives the sets, and a
-note on choosing their slice sizes by a ratio); that a compressor keeps metadata when asked (it gives
-the keys); and the size hint block at the start of an encrypted archive's payload, which a compressor
-fills in once the size is known (after the recovery sets covering it were computed; repairing makes it
-again, R76), left out of a range.
+the specification leaves to a compressor: a ratio of recovery (it gives the sets, their covering the
+archive, and a note on choosing their slice sizes by a ratio); and that a compressor keeps metadata
+when asked (it gives the keys).
 
 `tools/compress.py` (aqr): the features become `-P` (the passphrase on its standard input),
 `--recovery PCT`, `-A`, and `-p` where `atime` or `ctime` is asked; a case of successive states is made by

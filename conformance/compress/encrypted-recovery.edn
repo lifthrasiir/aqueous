@@ -1,7 +1,7 @@
 # An encrypted archive with recovery sets of 10%.
 {
   "title": "Encrypted with recovery",
-  "spec": ["#E7", "#R39"],
+  "spec": ["#E7", "#R39", "#R100"],
   "input": {
     "children": {
       "a.bin": {"content": {"random": 150000, "seed": 90}},
