@@ -29,7 +29,6 @@ import concurrent.futures
 import glob
 import json
 import os
-import shlex
 import shutil
 import subprocess
 import sys
@@ -451,7 +450,7 @@ def main(argv):
     cases = a.cases or sorted(glob.glob(os.path.join(here, "..", "cases", "*.edn")))
     work = a.work or tempfile.mkdtemp(prefix="aqr-partial-")
     os.makedirs(work, exist_ok=True)
-    aqr = check.runner(shlex.split(a.aqr), here)
+    aqr = check.runner(check.command(a.aqr), here)
     failed = 0
     with concurrent.futures.ProcessPoolExecutor(max(a.jobs, 1)) as pool:
         for c, (status, msg) in zip(cases, pool.map(checked, cases, [aqr] * len(cases), [work] * len(cases))):

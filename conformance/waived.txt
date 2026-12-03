@@ -14,7 +14,6 @@ E10 the mirrored fields of a mirrored header not intact: used in repairing alone
 # file system; the cases citing X* are those it checks a requirement on):
 X5 extraction: a MAY, of ignoring extras
 X6-X7 extraction: ownership, flags and attributes of privileges, applied only where asked (by root)
-X11-X12 extraction: link targets and kinds of links on Windows, which the checker doesn't run on
 X13 extraction: a link the file system can't make, which no case can bring about portably
 X14 extraction: the metadata of a link not applied to its target (modes; aqr's names_unix tests)
 # Recovery: what a tool reports, the requirements on mirror and recovery blocks that no case of

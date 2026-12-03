@@ -1,0 +1,45 @@
+# Links of each kind on Windows: of no `win-link-type`, `ld` to directory `d`, `lr` to the root
+# (`.`) and `lx` through `ld` are links to a directory, and `lf` to file `d/f`, `ll` through `ld` to
+# it and `ln` to nothing of the archive links to a file; `lt` to `d` of type 0 is a link to a file
+# and `lu` to `d/f` of type 1 one to a directory, as their types say. The targets of `/` are
+# written with `\` (`d\f`, `ld\f`).
+{
+  "title": "Links to directories and files on Windows",
+  "spec": ["#X11", "#X12"],
+  "level": 0,
+  "archive": {
+    "header_magic": "HEADER_MAGIC",
+    "blocks": [
+      80001(["@b", {"type": 0x20, "data": {"uncompressed_data": {"data": 'f'}}}]),
+      80001(["@m", {"type": 0x10, "data": {"uncompressed_data": {"data": {
+        "entry_parents": [1, 0, 0, 0, 0, 0, 0, 0, 0],
+        "file_params": [{"file_offset": ["@b", "@m"]}],
+        "entries": [
+          {"entry_name": "d"},
+          {"entry_name": "f", "original_size": undefined},
+          {"entry_name": "ld", "special_kind": 1, "link_target": "d"},
+          {"entry_name": "lf", "special_kind": 1, "link_target": "d/f"},
+          {"entry_name": "lr", "special_kind": 1, "link_target": "."},
+          {"entry_name": "ln", "special_kind": 1, "link_target": "none"},
+          {"entry_name": "lt", "special_kind": 1, "link_target": "d"},
+          {"entry_name": "lu", "special_kind": 1, "link_target": "d/f"},
+          {"entry_name": "ll", "special_kind": 1, "link_target": "ld/f"},
+          {"entry_name": "lx", "special_kind": 1, "link_target": "ld"},
+        ],
+        "extensible_metadata": {-2: [null, null, null, null, null, null, null, {-60: 0}, {-60: 1}, null, null]},
+      }}}}]),
+    ],
+    "footer_magic": "FOOTER_MAGIC",
+  },
+  "interpreted": {"root": {"children": {
+    "d": {"children": {"f": {"content": 'f'}}},
+    "ld": {"target": "d"},
+    "lf": {"target": "d/f"},
+    "lr": {"target": "."},
+    "ln": {"target": "none"},
+    "lt": {"target": "d", "extra": {-60: 0}},
+    "lu": {"target": "d/f", "extra": {-60: 1}},
+    "ll": {"target": "ld/f"},
+    "lx": {"target": "ld"},
+  }}},
+}

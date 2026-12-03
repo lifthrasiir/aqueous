@@ -190,7 +190,7 @@ jobs:
           while IFS= read -r a; do args+=("$a"); done <<< "$ARGS"
           cargo nextest run --profile ci --cargo-profile release-test --locked --no-tests=warn "${args[@]}"
       # (Python 3.14: 3.12's fixed limit of C recursion fails limits-depth-path-cbor)
-      - if: matrix.os != 'windows' && needs.select.outputs.conformance == '1'
+      - if: needs.select.outputs.conformance == '1'
         uses: actions/setup-python@v7.1.0
         with:
           python-version: '3.14'
@@ -205,12 +205,18 @@ jobs:
           python conformance/tools/check.py -j 4 --aqr "$aqr -Z wasm" || status=1
           python conformance/tools/partial.py -j 4 --aqr "$aqr" || status=1
           exit $status
-      # (what aqr -d writes, and what aqr -c writes judged by validate.py, on each file system:
-      # no Windows yet, the checkers' links and attributes being of Unix)
-      - if: matrix.os != 'windows' && needs.select.outputs.conformance == '1'
+      # (what aqr -d writes, on each file system, and what aqr -c writes judged by validate.py:
+      # compress.py not on Windows, its trees' links and attributes being of Unix)
+      - if: needs.select.outputs.conformance == '1'
+        shell: bash
         run: |
           cargo build --profile release-test --locked -p aqr --bin aqr
+          aqr=$PWD/target/release-test/aqr
+          # (Windows: the path as Windows has it, for Python's split of --aqr there)
+          if [ "$RUNNER_OS" = Windows ]; then aqr=$(cygpath -w "$aqr.exe"); fi
           status=0
-          python conformance/tools/extract.py -j 4 --aqr "$PWD/target/release-test/aqr" || status=1
-          python conformance/tools/compress.py -j 4 --aqr "$PWD/target/release-test/aqr" || status=1
+          python conformance/tools/extract.py -j 4 --aqr "$aqr" || status=1
+          if [ "$RUNNER_OS" != Windows ]; then
+            python conformance/tools/compress.py -j 4 --aqr "$aqr" || status=1
+          fi
           exit $status

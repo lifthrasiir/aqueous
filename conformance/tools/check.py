@@ -141,6 +141,14 @@ def compare(want, got, err, stdout, here):
     return "ok", "value"
 
 
+def command(s):
+    """Command line `s` (as `--aqr` gives it) split into words: on Windows by spaces and double
+    quotes alone, `\\` the separator of paths there rather than an escape."""
+    if os.name == "nt":
+        return [w[1:-1] if len(w) > 1 and w[0] == w[-1] == '"' else w for w in shlex.split(s, posix=False)]
+    return shlex.split(s)
+
+
 def runner(aqr, here):
     """The command to run aqr by, of `aqr` given: run once alone first (at once, `cargo aqr` would
     build its binaries over one another), then for `cargo aqr` its runner, aqr-bincache, itself
@@ -201,7 +209,7 @@ def main(argv):
     cases = a.cases or sorted(glob.glob(os.path.join(here, "..", "cases", "*.edn")))
     work = a.work or tempfile.mkdtemp(prefix="aqr-conformance-")
     os.makedirs(work, exist_ok=True)
-    aqr = runner(shlex.split(a.aqr), here)
+    aqr = runner(command(a.aqr), here)
     failed = 0
     with concurrent.futures.ProcessPoolExecutor(max(a.jobs, 1)) as pool:
         for c, (status, msg) in zip(cases, pool.map(checked, cases, [aqr] * len(cases), [work] * len(cases))):

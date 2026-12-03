@@ -33,7 +33,6 @@ import hashlib
 import math
 import os
 import pwd
-import shlex
 import shutil
 import stat
 import subprocess
@@ -889,7 +888,7 @@ def main(argv):
             jobs += jobs_for(name)
     work = a.work or tempfile.mkdtemp(prefix="aqr-compress-")
     os.makedirs(work, exist_ok=True)
-    aqr = check.runner(shlex.split(a.aqr), HERE)
+    aqr = check.runner(check.command(a.aqr), HERE)
     counts = {}
     with concurrent.futures.ProcessPoolExecutor(max(a.threads, 1)) as pool:
         for name, (status, msg) in pool.map(checked, jobs, [aqr] * len(jobs), [work] * len(jobs)):

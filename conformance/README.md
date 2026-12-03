@@ -76,9 +76,15 @@ archive written field by field in EDN, and the archive value or failure they int
   nothing outside the destination changes (X1); no two nodes are found at one file (X4, X15); an
   entry no node is found at was reported (X3); no link made escapes, resolved through the
   archive's links 40 at most (X10, X18); no special or unknown node is made (X16, X17); a fork is
-  written or reported (X8, X9). The cases citing an `X` requirement are those it checks it on,
-  the `extract-*` cases made for it. CI runs it on Linux, and on macOS where that runs; not on
-  Windows yet.
+  written or reported (X8, X9). On Windows names are looked up as UTF-16 (WTF-8's lone
+  surrogates and all; a name of bytes not of UTF-8 is reported), forks are alternate data
+  streams (none of a link), a link's target has `\` for each `/` (X11), and a link is of the
+  kind `win-link-type` gives, else one to a directory where its target resolves to a directory
+  node, else one to a file (X12). A junction (2) may be made a link to a directory, as aqr makes
+  it, and only so: a junction's target is absolute, so that the tree extracted would break moved,
+  and aqr's own archives give a junction as a link to a directory (1), so that only archives
+  converted give 2. The cases citing an `X` requirement are those it checks it on, the
+  `extract-*` cases made for it. CI runs it on Linux, Windows, and macOS where that runs.
 - `tools/partial.py [CASE.edn...]` — checks the partial results of aqr (spec, "Partial access"):
   what `aqr --ipc` lists and reads (aqripc(7): an archive opened by its metadata, `list`, `stat`,
   `read` of a byte range), `aqr -t --json` lists and `aqr -d ARCHIVE PATH -o -` writes (options as
@@ -128,8 +134,7 @@ entries in a metadata block (G10, a second 850 KB file of `tools/many-entries.py
 `writes-recovery-too-many` is 256 MiB assembled (a spacer; its hashes are a data file of zeros) and
 `writes-module-*` 16 MiB: they take seconds, and aqr a bit more.
 
-Left: registered dictionaries and extraction on Windows; `waived.txt` names the numbers each
-would cite.
+Left: registered dictionaries; `waived.txt` names the numbers they would cite.
 
 ## The suite of compressors
 
