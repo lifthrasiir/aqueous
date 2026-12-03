@@ -21,16 +21,15 @@ R8 recovery: unwidened mirror blocks, what every case of a mirror block but one 
 R10-R11 recovery: mirror block types
 R15-R17 recovery: mirror block fields
 R21-R32 recovery: restoring from mirror blocks, mirrored archives, recovery sets
-R34-R42 recovery: recovery sets and parity shards
-R45-R46 recovery: restoring from recovery blocks, reports
-R48-R55 recovery: decrypting a damaged encrypted archive
-R58-R59 recovery: mirror blocks of an encrypted archive by reading blocks, recovery blocks found
-R62-R63 recovery: repairing from recovery sets
-R65-R69 recovery: restoring from a recovery set
+R36 recovery: n + m at most 65,536, for a compressor (a decompressor restores within it)
+R38 recovery: no parity block of a set of no parity shard, for a compressor
+R46 recovery: reports
+R48-R50 recovery: a damaged encrypted header, as interpreting reads it already (encrypted-mirror-damaged)
+R63 recovery: repairing again after a recovery set restored bytes
 R71 recovery: a footer ending at the end, as every intact archive has
 R76 recovery: the size hint set, which the archive value doesn't tell
 R77-R90 recovery: salvaging
-R91-R92 recovery: recovery sets of ranges apart, and a repair ignoring one overlapping a set before it
+R91 recovery: recovery sets of ranges apart, for a compressor
 R93 recovery: no memory for a hole of salvaging
 R94-R98 recovery: the header and chunk checksums of mirror and recovery blocks
 R99 recovery: no mirror block of a u64 size field

@@ -1,0 +1,38 @@
+# An encrypted archive of three chunks, its metadata block alone (with the footer) in the last one
+# and its mirror block in the first.
+# A recovery set of the blocks, of slices of 64 KiB (the chunks) and a parity block, without an index
+# block: the middle chunk damaged, its slice is erased as untrusted, and restored.
+{
+  "title": "A damaged encrypted chunk restored from a recovery set",
+  "spec": ["#R34", "#R67", "#R69"],
+  "passphrase": "correct horse",
+  "archive": {
+    "encrypted_header_magic": "ENCRYPTED_HEADER_MAGIC",
+    "lg_work_factor": 12,
+    "scrypt_ephemeral_secret": h'a1a2a3a4a5a6a7a8a9aaabacadaeafa0',
+    "payload_nonce": h'b1b2b3b4b5b6b7b8b9babbbcbdbebfb0',
+    "file_key": h'c1c2c3c4c5c6c7c8c9cacbcccdcecfc0',
+    "key_passphrase": "correct horse",
+    "payload": {
+      "header_magic": "HEADER_MAGIC",
+      "size_hint_block": {"type": 4, "data": {}},
+      "blocks": [
+        80001(["@blk", {"type": 0x24, "data": {"uncompressed_data": {"data": 'x'}}}]),
+        80001(["@m", {"type": 0xC10, "data": {"mirror_magic": "MIRROR_MAGIC", "target_offset": ["@m", "@meta", 1]}}]),
+        # (the metadata block at the start of the chunk 2)
+        80001(["@sp", {"type": 2, "size": 130984, "data": {}}]),
+        80002([80001(["@meta", {"type": 0x10, "data": {"uncompressed_data": {"data": {
+          "entry_parents": [],
+          "file_params": [{"file_offset": ["@blk", "@meta"]}],
+          "entries": [{"entry_name": "a", "original_size": undefined}],
+        }}}}]), "@end"]),
+        80001(["@p", {"type": 0xC2, "data": {"recovery_magic": "RECOVERY_MAGIC", "range_offset": ["@blk", "@p"],
+          "range_length": ["@blk", "@end"], "lg_slice_size": 16, "parity_count": 1, "shard_index": 0}}]),
+      ],
+      "footer_magic": "FOOTER_MAGIC",
+    },
+  },
+  "damage": [{"at": ["@sp", 70000], "xor": h'01'}],
+  "interpreted": "invalid",
+  "repaired": {"root": {"children": {"a": {"content": 'x'}}}},
+}

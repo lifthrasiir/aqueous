@@ -57,8 +57,10 @@ aqr-case = {
 
 ; Damage done to the bytes of the file (`leading` and `trailing` included): bytes put in place of
 ; those at a position, bytes XORed into them, or the file cut short at a position. A position is a
-; number, a label of the archive's bytes (not of an encrypted payload's) or a label and an offset
-; from it (`["@meta", 6]`); damage stays within the file.
+; number, a label or a label and an offset from it (`["@meta", 6]`); damage stays within the file.
+; A label of an encrypted payload is the position of the byte encrypting it (in its chunk), and the
+; chunks and mirrored headers of an encrypted archive are labelled `@chunk-N` (from 0) and
+; `@mirrored-header-K` (from 1) where they start, to damage or cut them by the chunk.
 damage = { "at": position, "put": bytes } / { "at": position, "xor": bytes } / { "cut": position }
 position = uint / label / [label, int]
 
@@ -323,6 +325,8 @@ mirror-block = {
 
 ; --- Recovery blocks (#recovery-sets)
 
+; A parity block (C1, C2) or an index block (C4 to C6). What is inferred of the range is of the
+; bytes before the block (R31): `range_offset` and `range_length` as differences of labels.
 recovery-block = {
   "recovery_magic": "RECOVERY_MAGIC" / "OVERLAY_RECOVERY_MAGIC" / rawb,
   ? "archive_offset": inum,
@@ -331,9 +335,10 @@ recovery-block = {
   "lg_slice_size": num,
   "parity_count": num,
   ? "shard_index": num,               ; a parity block
-  ? "shard": ibytes,                  ; a parity block: inferred from the range
-  ? "slice_hashes": [* ibytes] / infer / rawb,   ; an index block
-  ? "recovery_checksum": ibytes,
+  ? "header_checksum": ibytes,
+  ? "shard": ibytes,                  ; a parity block: inferred from the range (tools/rs.py)
+  ? "slice_hashes": [* (uint / bytes)] / infer / rawb,   ; an index block: inferred from the range
+  ? "chunk_checksums": ibytes,        ; inferred: of shard or slice_hashes
 }
 
 ; --- Encrypted archive (#encrypted-archive)

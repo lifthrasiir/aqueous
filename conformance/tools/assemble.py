@@ -368,13 +368,18 @@ class Assembler:
                 raise CaseError("chunks: give file_key and payload to infer them")
             pw = Writer()
             self.field(pw, a["payload"], self.payload)
-            self.commit(pw)
+            self.payload_space = self.commit(pw)
+            # (where each chunk and mirrored header is, labelled: `@chunk-N`, `@mirrored-header-K`)
+            self.chunk_starts = []
             k = 0
             for m, c in enumerate(age.encrypt_payload(file_key, nonce, bytes(pw.buf))):
                 if mirrored and (m + 1 in (2, 4, 8, 16, 32) or (m + 1) % 64 == 0):
                     k += 1
                     h = CONSTANTS["ENCRYPTED_MIRROR_MAGIC"] + ule(k, 4) + fields
+                    w.labels.append((f"@mirrored-header-{k}", len(w)))
                     w.put(h + ule(xxh64(h), 8))
+                w.labels.append((f"@chunk-{m}", len(w)))
+                self.chunk_starts.append(len(w))
                 w.put(c)
 
         self.field(w, a.get("chunks", UNDEFINED), go_chunks)
@@ -421,6 +426,7 @@ class Assembler:
 
         data = Writer()
         content = {}
+        self.outer = w  # (the bytes before the block, of a recovery set's range)
         self.field(
             data, b["data"], lambda d, v: self.block_data(d, v, t, kind, info, b, start, content, header)
         )
@@ -506,6 +512,8 @@ class Assembler:
             self.formula(w, v, info, start, content)
         elif kind == "mirror":
             self.mirror(w, v, t, start, header)
+        elif kind == "recovery":
+            self.recovery(w, v, info, start, header)
         else:
             raise CaseError(f"block type {t:#x}: give its data as bytes (not assembled yet)")
 
@@ -966,6 +974,75 @@ class Assembler:
 
         self.field(w, v.get("chunk_checksums", UNDEFINED), go_sums)
 
+    # --- Recovery blocks
+
+    def recovery(self, w, v, info, start, header):
+        """A parity or index block: its shard or slice hashes, of the bytes of its range written
+        before it in this pass (R31), as its fields give the range."""
+        import rs
+
+        outer = self.outer
+        self.magic(w, v, "recovery_magic")
+        self.put_num(w, v, "archive_offset", leb128, start - self.archive_start)
+        offset = self.put_num(w, v, "range_offset", leb128)
+        length = self.put_num(w, v, "range_length", leb128)
+        lg = self.put_num(w, v, "lg_slice_size", lambda n: ule(n, 1))
+        p = self.put_num(w, v, "parity_count", leb128)
+        if info["parity"]:
+            index = self.put_num(w, v, "shard_index", leb128)
+        size = 1 << lg if isinstance(lg, int) and 12 <= lg <= 27 else None
+
+        def data_shards():
+            if not all(isinstance(x, int) for x in (offset, length, size)):
+                raise CaseError("shard, slice_hashes: give range_offset, range_length and lg_slice_size to infer them")
+            r0 = start - offset
+            r1 = r0 + length
+            o = self.archive_start - 6
+            if not (o + 6 <= r0 < r1 <= start):
+                # (labels not settled yet, or the range not before the block: assembled again)
+                self.unresolved = True
+                if self.prev:
+                    self.stale = f"recovery block at {start}: range {r0}..{r1} not within the blocks before it"
+                return []
+            k0 = (r0 - o) // size
+            n = -(-(r1 - o) // size) - k0
+            shards = []
+            for i in range(n):
+                s0 = o + (k0 + i) * size
+                a, b = max(s0, r0), min(s0 + size, r1)
+                within = bytes(outer.buf[a:b])
+                shards.append((within, bytes(a - s0) + within + bytes(s0 + size - b)))
+            return shards
+
+        if info["parity"]:
+            m = v.get("shard", UNDEFINED)
+            if is_infer(m):
+                if not isinstance(p, int) or not isinstance(index, int) or index >= p:
+                    raise CaseError("shard: give parity_count and a shard_index below it to infer it")
+                ds = data_shards()
+                m = rs.parity([d for _, d in ds], p, index)[0] if ds else bytes(size)
+            else:
+                m = self.bytes_of(m, "shard")
+        else:
+            m = v.get("slice_hashes", UNDEFINED)
+            if is_infer(m):
+                m = b"".join(ule(xxh64(within), 8) for within, _ in data_shards())
+            elif isinstance(self.unlabel(m), list):
+                m = b"".join(self.bytes_of(h, "slice_hashes") if not isinstance(h, int) else ule(h, 8) for h in self.unlabel(m))
+            else:
+                m = self.bytes_of(m, "slice_hashes")
+        sums = b"".join(ule(xxh64(m[i : i + 256], i // 256), 8) for i in range(0, len(m), 256))
+
+        def go_head(w, x):
+            if is_infer(x):
+                w.put(ule(xxh64(header(len(w) + 8 + len(m) + len(sums)) + bytes(w.buf)), 8))
+            else:
+                w.put(self.bytes_of(x, "header_checksum"))
+
+        self.field(w, v.get("header_checksum", UNDEFINED), go_head)
+        self.field(w, v.get("shard" if info["parity"] else "slice_hashes", UNDEFINED), lambda w, x: w.put(m))
+        self.field(w, v.get("chunk_checksums", UNDEFINED), lambda w, x: w.put(sums if is_infer(x) else self.bytes_of(x, "chunk_checksums")))
+
     # --- Metadata block
 
     def metadata(self, w, v, info, start):
@@ -1259,6 +1336,10 @@ def classify(t):
         return "formula", {"dictionary": bool(t & 4)}
     if 0xC10 <= t <= 0xC17 or 0xC50 <= t <= 0xC67 or 0xC70 <= t <= 0xC77:
         return "mirror", {}
+    if t in (0xC1, 0xC2):
+        return "recovery", {"parity": True}
+    if 0xC4 <= t <= 0xC6:
+        return "recovery", {"parity": False}
     return "other", {}
 
 
@@ -1285,9 +1366,19 @@ def damage(asm, edits, out):
             if v not in asm.prev:
                 raise CaseError(f"{what}: no label {v!r}")
             space, pos = asm.prev[v]
-            if space != asm.root_space:
-                raise CaseError(f"{what}: label {v!r} is not of the archive's bytes (an encrypted payload?)")
-            v = asm.root_at + pos + k
+            if space == getattr(asm, "payload_space", None):
+                # (of an encrypted payload, the byte of the chunk encrypting it)
+                import age
+
+                pos += k
+                m = pos // age.CHUNK
+                if m >= len(asm.chunk_starts):
+                    raise CaseError(f"{what}: {v!r} + {k} past the end of the payload")
+                v = asm.root_at + asm.chunk_starts[m] + pos % age.CHUNK
+            elif space == asm.root_space:
+                v = asm.root_at + pos + k
+            else:
+                raise CaseError(f"{what}: label {v!r} is neither of the archive's bytes nor of its payload")
         elif isinstance(v, int) and k == 0:
             pass
         else:

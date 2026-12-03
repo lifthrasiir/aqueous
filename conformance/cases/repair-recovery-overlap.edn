@@ -1,0 +1,28 @@
+# Two recovery sets: one of all the blocks and a parity shard, one of the blocks before the metadata
+# block and two. Two slices before it damaged: the first set, of the greater range_end, is taken
+# first and can't restore them, and the second, overlapping it, is ignored.
+{
+  "title": "A recovery set overlapping one taken before it",
+  "spec": ["#R62", "#R92"],
+  "archive": {
+    "header_magic": "HEADER_MAGIC",
+    "blocks": [
+      80001(["@blk", {"type": 0x24, "data": {"uncompressed_data": {"data": 'x'}}}]),
+      {"type": 2, "size": 9000, "data": {}},
+      80002([80001(["@meta", {"type": 0x10, "data": {"uncompressed_data": {"data": {
+        "entry_parents": [],
+        "file_params": [{"file_offset": ["@blk", "@meta"]}],
+        "entries": [{"entry_name": "a", "original_size": undefined}],
+      }}}}]), "@end"]),
+      80001(["@ix", {"type": 0xC5, "data": {"recovery_magic": "RECOVERY_MAGIC", "range_offset": ["@blk", "@ix"], "range_length": ["@blk", "@end"], "lg_slice_size": 12, "parity_count": 1}}]),
+      80001(["@px", {"type": 0xC1, "data": {"recovery_magic": "RECOVERY_MAGIC", "range_offset": ["@blk", "@px"], "range_length": ["@blk", "@end"], "lg_slice_size": 12, "parity_count": 1, "shard_index": 0}}]),
+      80001(["@iy", {"type": 0xC5, "data": {"recovery_magic": "RECOVERY_MAGIC", "range_offset": ["@blk", "@iy"], "range_length": ["@blk", "@meta"], "lg_slice_size": 12, "parity_count": 2}}]),
+      80001(["@py0", {"type": 0xC1, "data": {"recovery_magic": "RECOVERY_MAGIC", "range_offset": ["@blk", "@py0"], "range_length": ["@blk", "@meta"], "lg_slice_size": 12, "parity_count": 2, "shard_index": 0}}]),
+      80001(["@py1", {"type": 0xC1, "data": {"recovery_magic": "RECOVERY_MAGIC", "range_offset": ["@blk", "@py1"], "range_length": ["@blk", "@meta"], "lg_slice_size": 12, "parity_count": 2, "shard_index": 1}}]),
+    ],
+    "footer_magic": "FOOTER_MAGIC",
+  },
+  "damage": [{"at": ["@blk", 2], "xor": h'01'}, {"at": ["@meta", -100], "xor": h'01'}],
+  "interpreted": "invalid",
+  "repaired": "invalid",
+}

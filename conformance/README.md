@@ -25,8 +25,9 @@ archive written field by field in EDN, and the archive value or failure they int
 - `tools/many-entries.py` — makes `cases/data/entries-2-20.bin`, the metadata block of 2^20
   entries of `limits-entries.edn` (Python 3.14, for `compression.zstd`).
 - `tools/assemble.py CASE.edn [-o OUT]` — makes the bytes of a case (Python 3, no packages).
-  Encrypted and unencrypted archives of every block but recovery blocks (given as their bytes); module blocks of
-  the stored form. What it infers of a formula block (num_outputs, sizes, checksums) it takes from
+  Encrypted and unencrypted archives of every block (module blocks of the stored form; the parity
+  shards of recovery blocks by `tools/rs.py`, as the specification gives them, slow but enough for
+  a few shards), damaged as `damage` says. What it infers of a formula block (num_outputs, sizes, checksums) it takes from
   running the formula on what it knows; a Compressed_Block tells what it decodes to (`decoded`).
 - `tools/reqs.py [--list] [--strict]` — the numbered requirements of the specification
   (`<a class=req id=F12 …>` before the sentence or step stating one) against what the cases cite
@@ -54,6 +55,5 @@ needn't read it, and `partial` gives the result of one that doesn't: either conf
 `aqr` doesn't pass is not wrong for that: `check.py` lists where `aqr` differs from the
 specification as well as where a case is wrong.
 
-Left: registered dictionaries, partial access, of repair the encrypted archives damaged, recovery
-sets (`assemble.py` takes recovery blocks as their bytes) and salvaging, and the suites of extraction
-and of compressors; `waived.txt` names the numbers each would cite.
+Left: registered dictionaries, partial access, salvaging, and the suites of extraction and of
+compressors; `waived.txt` names the numbers each would cite.

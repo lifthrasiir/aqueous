@@ -1312,11 +1312,13 @@ fn repair_from(a: &[u8], c: &Check, salvage: bool, erased: &[Range<usize>], roun
         let h = m.target + m.head.len();
         b[m.target..h].copy_from_slice(&m.head);
         b[h..end].copy_from_slice(&a[m.data.clone()]);
-        // (the padding, as the spec restores it)
+        // (the padding, as the spec restores it, trusted with the block)
+        let mut padded = end;
         if (end - m.target) % 2 == 1 && end < b.len() {
             b[end] = 0;
+            padded += 1;
         }
-        trusted.push(m.target..end);
+        trusted.push(m.target..padded);
         restored.insert(m.target);
     }
     trusted.sort_by_key(|r| r.start);
@@ -1357,6 +1359,8 @@ fn repair_from(a: &[u8], c: &Check, salvage: bool, erased: &[Range<usize>], roun
         }
     }
     let mut cut_off = None;
+    // (where the footer is made again, the bytes cut off for it: no longer there to be untrusted)
+    let mut footer_at = None;
     if headed {
         let b = v.as_deref().unwrap_or(a);
         let (blocks, ended) = blocks(b);
@@ -1369,10 +1373,14 @@ fn repair_from(a: &[u8], c: &Check, salvage: bool, erased: &[Range<usize>], roun
             .is_ok_and(|ty| ty > 0x03 && super::critical(ty) && ty != FOOTER_TYPE && ty != OVERLAY_FOOTER_TYPE);
         let after_ok = |i: usize| !cut_content && blocks[i + 1..].iter().all(|b| b.1 <= 0x03 || !super::critical(b.1));
         // (salvaging, an archive cut short in a segment after the last metadata block whole: that
-        // segment's blocks lost, the footer made again after the metadata block)
-        if ended == Ended::Cut
-            && let Some(i) = last_meta.filter(|&i| salvage || after_ok(i))
-        {
+        // segment's blocks lost, the footer made again after the metadata block; and a footer
+        // with bytes not to be trusted made again as one cut off would be)
+        let remake = match ended {
+            Ended::Cut => last_meta.filter(|&i| salvage || after_ok(i)),
+            Ended::Footer if untrusted.iter().any(|u| u.end > cut) => last_meta.filter(|&i| after_ok(i)),
+            _ => None,
+        };
+        if let Some(i) = remake {
             let meta = blocks[i].0;
             let last = if after_ok(i) { blocks.last().unwrap() } else { &blocks[i] };
             let e = last.2.end + (last.2.end - last.0) % 2;
@@ -1387,6 +1395,7 @@ fn repair_from(a: &[u8], c: &Check, salvage: bool, erased: &[Range<usize>], roun
             varint::put(&mut f, (e + 8 - meta) as u64);
             // (its padding, where cut off, restored as a zero byte)
             b.resize(e)?;
+            footer_at = Some(e);
             let overlay = b.starts_with(&OVERLAY_HEADER_MAGIC);
             b.extend_from_slice(if overlay { &OVERLAY_FOOTER_MAGIC } else { &FOOTER_MAGIC })?;
             b.extend_from_slice(&(f.len() as u16).to_le_bytes())?;
@@ -1403,7 +1412,10 @@ fn repair_from(a: &[u8], c: &Check, salvage: bool, erased: &[Range<usize>], roun
         return unchanged(recovered, untrusted);
     }
     let bytes = v.expect("changed");
-    let untrusted = subtract(&untrusted, &lost);
+    let mut untrusted = subtract(&untrusted, &lost);
+    if let Some(e) = footer_at {
+        untrusted = untrusted.into_iter().filter(|u| u.start < e).map(|u| u.start..u.end.min(e)).collect();
+    }
     Ok(Some(Repaired { bytes, restored: restored.len(), header, footer, lost, cut_off, untrusted, recovered }))
 }
 
@@ -1856,7 +1868,7 @@ mod tests {
 
     /// Bytes not to be trusted left after repairing: none of a block restored from its mirror
     /// block, all of a non-leaf block (no mirror block's target) where not salvaging (nothing
-    /// repaired), and none of it salvaging, as it is lost instead.
+    /// repaired), and none of it salvaging, as it is lost instead; none of a footer, made again.
     #[test]
     fn tells_untrusted_left() {
         let m = mirrored(&segment(&[0, 3000, 3000], false, Some(1)), 4096, false);
@@ -1874,6 +1886,11 @@ mod tests {
         assert_eq!(repair(&d, &check(&d), false, std::slice::from_ref(&e)).unwrap(), None);
         let r = repair(&d, &check(&d), true, std::slice::from_ref(&e)).unwrap().unwrap();
         assert!(r.lost.len() == 1 && r.untrusted.is_empty(), "{:?}", r.untrusted);
+        // the footer alone untrusted, as it is: made again, none left
+        let n = u16::from_le_bytes([m[m.len() - 2], m[m.len() - 1]]) as usize;
+        let e = m.len() - (10 + n)..m.len();
+        let r = repair(&m, &check(&m), false, std::slice::from_ref(&e)).unwrap().unwrap();
+        assert!(r.footer && r.untrusted.is_empty() && r.bytes[..] == m[..], "{:?}", r.untrusted);
     }
 
     /// Bytes not to be trusted (an encrypted archive's chunk that does not authenticate): a block
