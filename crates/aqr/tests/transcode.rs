@@ -185,6 +185,31 @@ fn link_decoded() {
     fs::remove_dir_all(&d).unwrap();
 }
 
+/// A link to a name of no declared encoding no entry has, of bytes no set likely here decodes
+/// (0xFF is none of EUC-KR's, Shift_JIS's, ...): wherever it is not kept as its bytes, the name it
+/// is made to is told (spec, "Extraction": a name substituted is reported), as the guess the
+/// names of entries are decoded by is, or as a name replaced.
+#[test]
+fn link_decoded_told() {
+    let d = scratch("link-told");
+    let e = |parent, name: Vec<u8>, node| Entry { parent, name, node, extra: Extra::default() };
+    let t = Tree {
+        entries: vec![
+            e(None, b"d".to_vec(), EntryNode::Dir),
+            e(Some(0), b"link".to_vec(), EntryNode::Link(raw(b"\xff\xc1\xfe"))),
+        ],
+        ..Tree::default()
+    };
+    let (ok, told, names) = extract(&d, &t, &[]);
+    assert!(ok, "{told}");
+    assert_eq!(names, paths(&["d", "d/link"]), "{told}");
+    let target = fs::read_link(d.join("out/d/link")).unwrap();
+    if target.as_os_str().as_bytes() != b"\xff\xc1\xfe" {
+        assert!(told.contains("of no declared encoding read as") || told.contains(", made to "), "{told}");
+    }
+    fs::remove_dir_all(&d).unwrap();
+}
+
 /// A ZIP archive of `entries` (names and data, stored) made on MS-DOS, its names of no declared
 /// encoding.
 fn dos_zip(entries: &[(&[u8], &[u8])]) -> Vec<u8> {

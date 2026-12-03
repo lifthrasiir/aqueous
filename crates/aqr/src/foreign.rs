@@ -151,14 +151,16 @@ pub(crate) fn decompress_foreign(a: &Args, input: &Path, to: &To, format: aqr_un
             }
             let picked = a.select.as_ref().map(|s| s.picked(&done.tree));
             let sizes = sink.sizes.into_inner().unwrap();
-            if let Some(x) = &x {
-                tell_names(a, input, x.names_told());
-            }
             let (n, total, out) = match x {
-                Some(x) => match x.finish(&done.tree)? {
-                    Some((n, t, o)) => (n, t, Some(o)),
-                    None => return Ok(None),
-                },
+                Some(x) => {
+                    let names = x.names();
+                    let finished = x.finish(&done.tree)?;
+                    tell_names(a, input, names.told());
+                    match finished {
+                        Some((n, t, o)) => (n, t, Some(o)),
+                        None => return Ok(None),
+                    }
+                }
                 None => done.tree.entries.iter().enumerate().fold((0, 0, None), |(n, t, o), (i, e)| match e.node {
                     EntryNode::File(c) if picked.as_ref().is_none_or(|p| p[i]) => {
                         (n + 1, t + sizes.get(c).copied().unwrap_or(0), o)

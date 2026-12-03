@@ -196,7 +196,7 @@ pub struct Extractor<'a> {
     ap: &'a meta::Applier,
     seen: &'a stats::Seen,
     /// The names as this system writes them ([`names`]).
-    names: Names,
+    names: std::sync::Arc<Names>,
     s: RwLock<State>,
     /// The forks of links, written once the links are: the entry, the fork's index, the data.
     later: Mutex<Vec<(usize, usize, Vec<u8>)>>,
@@ -253,7 +253,7 @@ struct State {
     /// How the file system extracted into takes names as one (decided as the first entries are
     /// made), and the entries of each directory by the key of their names so taken.
     folding: Option<(Folding, bool)>,
-    taken: HashMap<(Option<usize>, String), usize>,
+    taken: HashMap<(Option<usize>, std::ffi::OsString), usize>,
     /// By entry, where it is not made as its name is one that the file system takes as an
     /// earlier entry's of its directory: that entry (`Some`), or `None` where one above it is
     /// not made so (spec, "Extraction").
@@ -324,7 +324,7 @@ impl<'a> Extractor<'a> {
             keep: std::env::current_dir().and_then(fs::canonicalize).into_iter().collect(),
             ap,
             seen,
-            names: Names::new(opts, folding.0 == Folding::Exact),
+            names: std::sync::Arc::new(Names::new(opts, folding.0 == Folding::Exact)),
             s: RwLock::new(State { top, ours, folding: Some(folding), ..State::default() }),
             later: Mutex::default(),
             written: Mutex::default(),
@@ -383,7 +383,9 @@ impl<'a> Extractor<'a> {
         }
         if !s.root && s.ours {
             s.root = true;
-            for (k, f) in t.root.forks.iter().enumerate() {
+            let apart =
+                self.ap.forks_apart(s.top.as_deref().unwrap(), Kind::Dir, t.root.forks.iter().map(|f| &f.0[..]));
+            for (k, f) in t.root.forks.iter().enumerate().filter(|&(k, _)| apart[k]) {
                 grow(&mut s.forks, f.1).push((None, k, f.0.clone(), Kind::Dir));
             }
         }
@@ -408,11 +410,9 @@ impl<'a> Extractor<'a> {
                 continue;
             }
             let os = self.names.name(&e.name).os;
-            if let Some(key) = folding.key(&os) {
-                let j = *s.taken.entry((e.parent, key)).or_insert(i);
-                if j != i {
-                    s.clashed[i] = Some(Some(j));
-                }
+            let j = *s.taken.entry((e.parent, folding.key(&os))).or_insert(i);
+            if j != i {
+                s.clashed[i] = Some(Some(j));
             }
             // (of short names too: FAT on Windows takes a name as another's short name, by the
             // best fit of the OEM code page, `pÀq` as `paq`; and FAT and NTFS take a short name
@@ -598,7 +598,8 @@ impl<'a> Extractor<'a> {
                 }
             }
             if s.linked[i].is_none() && s.picks[i] != Some(Pick::Above) {
-                for (k, f) in e.extra.forks.iter().enumerate() {
+                let apart = self.ap.forks_apart(&path, kind, e.extra.forks.iter().map(|f| &f.0[..]));
+                for (k, f) in e.extra.forks.iter().enumerate().filter(|&(k, _)| apart[k]) {
                     grow(&mut s.forks, f.1).push((Some(i), k, f.0.clone(), kind));
                 }
             }
@@ -711,9 +712,10 @@ impl<'a> Extractor<'a> {
         m.os
     }
 
-    /// What is told of the names of the entries made ([`Names::told`]).
-    pub fn names_told(&self) -> Vec<String> {
-        self.names.told()
+    /// The names of the archive, what is told of them ([`Names::told`]) to be taken once
+    /// [`Self::finish`] made the links (the names of their targets counted as they are made).
+    pub fn names(&self) -> std::sync::Arc<Names> {
+        self.names.clone()
     }
 
     /// Takes content `c` as lost (not to be written): its files made so far (empty, or hard links
@@ -860,7 +862,7 @@ impl<'a> Extractor<'a> {
                     continue;
                 }
                 Err(Refused::Loop) => {
-                    self.ap.tell(path, "a link going round in a loop of links, not created");
+                    self.ap.tell(path, "a link through more than 40 links (as round a loop of them), not created");
                     continue;
                 }
                 Err(Refused::Unsure(name)) => {
@@ -1021,13 +1023,14 @@ impl Folding {
     }
 
     /// The key of `name` (a name on this system) by which names this file system takes as one
-    /// are alike; `None` where it takes them as they are.
-    fn key(self, name: &std::ffi::OsStr) -> Option<String> {
+    /// are alike: the name itself where it takes them as they are (entries of one name, as of text
+    /// and of bytes alike, are alike still).
+    fn key(self, name: &std::ffi::OsStr) -> std::ffi::OsString {
         match self {
-            Folding::Exact => None,
-            Folding::Normalization => Some(fold::normalized(name)),
-            Folding::Full => Some(fold::fold(name)),
-            Folding::FullAstral => Some(fold::fold_astral(name)),
+            Folding::Exact => name.to_owned(),
+            Folding::Normalization => fold::normalized(name).into(),
+            Folding::Full => fold::fold(name).into(),
+            Folding::FullAstral => fold::fold_astral(name).into(),
         }
     }
 }
@@ -1267,8 +1270,8 @@ fn replace_with_dir(path: &Path) -> Result<(), String> {
 enum Refused {
     /// It reaches out of the directory extracted into.
     Out,
-    /// Following the tree's links on its way does not end: they go round in a loop (or there
-    /// are more of them on the way than the tree has entries).
+    /// More than 40 of the tree's links are followed on its way, as where they go round in a
+    /// loop (which counts as reaching out; spec, "Extraction").
     Loop,
     /// A name of its target, `.0`, could be a link of the tree as the file system takes names, or
     /// not: what it leads to is not known.
@@ -1279,7 +1282,7 @@ enum Refused {
 /// tree (`by_name`, of the entries not made aside): the entry (`None`: none of the tree). Refused
 /// where it reaches out of the directory it is extracted into, by an absolute target or by one
 /// going above it (or out of the entry of names `within`, where given: the one extracted as the
-/// root); where the links on its way go round in a loop; or where a name of it could be a link as some file system takes names (by case, by
+/// root); where more than 40 links are on its way (as round a loop); or where a name of it could be a link as some file system takes names (by case, by
 /// normalization, or as a short name of Windows) and not as others: a link is followed only
 /// where the name is the link's as it is, and the link the only entry of names taken as one
 /// there (spec, "Extraction").
@@ -1319,14 +1322,13 @@ fn resolve_link(
         }
         at.into_iter().flatten().collect()
     };
-    // (the tree's own links followed, as many as there are entries at most, and nested no more
-    // than `DEPTH`: Linux follows 40 at most, so that no real chain is this long)
-    const DEPTH: usize = 256;
+    // (the tree's own links followed, `LINKS` at most in all, nested or one after another: more,
+    // as through a loop, counts as reaching out; spec, "Extraction")
+    const LINKS: usize = 40;
     struct Follow {
         budget: usize,
-        depth: usize,
     }
-    let mut follow = Follow { budget: t.entries.len() + 1, depth: 0 };
+    let mut follow = Follow { budget: LINKS };
     fn resolve(
         t: &Tree,
         names: &Names,
@@ -1364,12 +1366,7 @@ fn resolve_link(
                         }
                         let EntryNode::Link(next) = &t.entries[j].node else { unreachable!() };
                         follow.budget = follow.budget.checked_sub(1).ok_or(Refused::Loop)?;
-                        if follow.depth == DEPTH {
-                            return Err(Refused::Loop);
-                        }
-                        follow.depth += 1;
                         at = resolve(t, names, path_of(t.entries[j].parent), next, follow, find, path_of)?;
-                        follow.depth -= 1;
                     } else if made && there.is_empty() {
                         return Err(unsure());
                     }
@@ -1435,9 +1432,12 @@ mod tests {
             .unwrap()
     }
 
+    /// A target resolved through 40 links at most (spec, "Extraction"): `l0`'s through `l1` to
+    /// `l{n-1}`, `n - 1` of them.
     #[test]
     fn long_chain_of_links() {
-        assert!(matches!(chain(40), Ok(Some(40))));
+        assert!(matches!(chain(41), Ok(Some(41))));
+        assert!(matches!(chain(42), Err(Refused::Loop)));
         assert!(matches!(chain(100_000), Err(Refused::Loop)));
     }
 

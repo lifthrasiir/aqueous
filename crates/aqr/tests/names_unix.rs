@@ -268,7 +268,10 @@ fn link_loops() {
     };
     let (out, err) = extract(&d, &tree, false);
     for name in ["l1", "l2", "s", "d"] {
-        assert!(err.contains(&format!("{name}: a link going round in a loop of links, not created")), "{name}: {err}");
+        assert!(
+            err.contains(&format!("{name}: a link through more than 40 links (as round a loop of them), not created")),
+            "{name}: {err}"
+        );
         assert!(fs::symlink_metadata(out.join(name)).is_err(), "{name} made");
     }
     assert!(!err.contains("reaching out"), "{err}");

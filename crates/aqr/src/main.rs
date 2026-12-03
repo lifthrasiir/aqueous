@@ -182,9 +182,9 @@
 //!   told.
 //! - `--links`: decompressing, which links are made ([`extract::Links`]): by default those
 //!   whose targets stay in the directory extracted into, through the archive's own links, the
-//!   others told and not made (spec, "Extraction"); with `all`, every one as it is, those
-//!   reaching out of it, going round in a loop of links or through names a file system may
-//!   take as a link of the archive or not.
+//!   others told and not made (spec, "Extraction"), as those through more than 40 links (as
+//!   round a loop of them); with `all`, every one as it is, those reaching out of it, through
+//!   that many links or through names a file system may take as a link of the archive or not.
 //! - `-Z`: developer options ([`aqr_common::zopt`]), declared by the crates where they are read:
 //!   bounds, thresholds and switches of the stages, set without a rebuild (`-Z help` lists
 //!   them, `-Z NS:help` those of a namespace). This crate's are [`WASM`] (`-Z wasm`) and

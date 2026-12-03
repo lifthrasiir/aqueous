@@ -86,7 +86,7 @@ pub struct Names {
     /// them and they are not to be replaced.
     bytes: bool,
     decision: OnceLock<Decision>,
-    /// The names decoded, and normalized (of the entries made).
+    /// The names decoded, and normalized (of the entries made and the targets of their links).
     counts: Mutex<(usize, usize)>,
 }
 
@@ -184,8 +184,9 @@ impl Names {
         OsString::from(s)
     }
 
-    /// The target of link `target` (encoded) as this system writes it: each of its names mapped
-    /// (on Windows, `\` between them); and whether a name was replaced.
+    /// The target of link `target` (encoded), of a link made, as this system writes it: each of its
+    /// names mapped (on Windows, `\` between them) and counted as an entry's ([`Self::count`]); and
+    /// whether a name was replaced.
     pub fn link(&self, target: &[u8]) -> (OsString, bool) {
         let (b, raw) = name_bytes(target);
         let (mut out, mut replaced) = (OsString::new(), false);
@@ -197,6 +198,8 @@ impl Names {
                 b"" | b"." | b".." => out.push(crate::meta::os_from(part)),
                 _ => {
                     let m = self.part(part, raw);
+                    // (decoded as guessed or normalized: told as of the names of entries)
+                    self.count(&m);
                     replaced |= m.replaced;
                     out.push(m.os);
                 }

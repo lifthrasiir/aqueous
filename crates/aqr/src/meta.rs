@@ -413,6 +413,23 @@ impl Applier {
         }
     }
 
+    /// Of forks `names` of a `kind` at `path`, whether each is to be written: not where it would
+    /// be written as an earlier one is (an extended attribute of the same name; on Windows a
+    /// stream of a name differing in case alone), which is told (spec, "Extraction").
+    pub fn forks_apart<'a>(&self, path: &Path, kind: Kind, names: impl IntoIterator<Item = &'a [u8]>) -> Vec<bool> {
+        let mut seen = std::collections::HashSet::new();
+        let mut out = Vec::new();
+        for name in names {
+            let apart = seen.insert(os::fork_key(kind, name));
+            if !apart {
+                let shown = String::from_utf8_lossy(name);
+                self.tell(path, &format!("fork {shown} not written: written as another fork of it is"));
+            }
+            out.push(apart);
+        }
+        out
+    }
+
     /// Writes fork `name` of `data` to `path`, a `kind` (told where it cannot be written).
     pub fn fork(&self, path: &Path, kind: Kind, name: &[u8], data: &[u8]) {
         if self.unmarked && Mark::is(name) {
@@ -769,6 +786,11 @@ mod os {
         Some(name)
     }
 
+    /// What fork `name` of a `kind` is written as, the same as another's where they clash.
+    pub fn fork_key(kind: Kind, name: &[u8]) -> Vec<u8> {
+        fork_xattr(kind, name).unwrap_or(name).to_vec()
+    }
+
     pub fn fork(path: &Path, kind: Kind, name: &[u8], data: &[u8]) -> io::Result<()> {
         #[cfg(target_os = "macos")]
         if name == super::RESOURCE_FORK && kind == Kind::File {
@@ -1118,6 +1140,12 @@ mod os {
             }
             at += next;
         }
+    }
+
+    /// What fork `name` is written as, the same as another's where they clash: a stream, its
+    /// name's case not told apart (as NTFS's names, mostly).
+    pub fn fork_key(_: Kind, name: &[u8]) -> Vec<u8> {
+        String::from_utf8_lossy(name).to_uppercase().into_bytes()
     }
 
     pub fn fork(path: &Path, kind: Kind, name: &[u8], data: &[u8]) -> io::Result<()> {

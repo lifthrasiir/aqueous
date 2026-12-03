@@ -673,8 +673,10 @@ fn decompress_into(a: &Args, input: &Path, to: &To) -> Result<bool, String> {
                 let lost = not_given(r, &given.into_inner().unwrap(), wanted.as_deref())
                     .map_err(|e| exit::seen(e).to_string())?;
                 lost.iter().try_for_each(|&(c, _)| x.lose(c))?;
-                tell_names(a, input, x.names_told());
-                Ok(x.finish(t)?.map(|r| (r, lost)))
+                let names = x.names();
+                let done = x.finish(t)?;
+                tell_names(a, input, names.told());
+                Ok(done.map(|r| (r, lost)))
             })?;
             match r {
                 Some(((n, total, out), l)) => {
