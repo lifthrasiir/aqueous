@@ -833,8 +833,16 @@ pub(crate) fn decoded_upto(
     Ok(out)
 }
 
+/// The failure of libzstd's error `e`: a window larger than the context takes (2^27 bytes, its
+/// default `WindowLogMax`) a resource failure (spec, C18), the others invalid.
 fn zstd_failure(e: zstd_safe::ErrorCode) -> Failure {
-    Failure::Invalid(format!("zstd: {}", zstd_safe::get_error_name(e)))
+    use zstd_safe::zstd_sys::ZSTD_ErrorCode::ZSTD_error_frameParameter_windowTooLarge as TOO_LARGE;
+    let what = format!("zstd: {}", zstd_safe::get_error_name(e));
+    // (as zstd-safe tells its codes: negated)
+    match e == (TOO_LARGE as usize).wrapping_neg() {
+        true => Failure::Resource(what),
+        false => Failure::Invalid(what),
+    }
 }
 
 /// Zstandard `blocks` of `window` making exactly `size` bytes, with dictionary `dict`: their
@@ -915,4 +923,22 @@ fn unzstd_with(dctx: &mut zstd_safe::DCtx, window: u8, blocks: &[u8], size: u64,
         return invalid("zstd data of another size than declared");
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A window of 2^27 bytes decoded; a larger one a resource failure, not an invalid archive
+    /// (spec, C18): of a raw block of one byte, its window descriptor's exponent 17, then 18, and
+    /// 17 with a mantissa.
+    #[test]
+    fn windows_past_2_27_resource() {
+        let block = [9, 0, 0, b'x'];
+        assert_eq!(unzstd(17 << 3, &block, 1, 1, None).unwrap(), b"x");
+        for window in [18 << 3, 17 << 3 | 1] {
+            let r = unzstd(window, &block, 1, 1, None);
+            assert!(matches!(r, Err(Failure::Resource(_))), "{window:#x}: {r:?}");
+        }
+    }
 }
