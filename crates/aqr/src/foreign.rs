@@ -150,10 +150,12 @@ pub(crate) fn decompress_foreign(a: &Args, input: &Path, to: &To, format: aqr_un
                 s.check(&done.tree, &|_| Vec::new()).map_err(|e| err(&exit::seen(e)))?;
             }
             let picked = a.select.as_ref().map(|s| s.picked(&done.tree));
+            let mut refused = 0;
             let sizes = sink.sizes.into_inner().unwrap();
             let (n, total, out) = match x {
                 Some(x) => {
                     let names = x.names();
+                    refused = x.refused();
                     let finished = x.finish(&done.tree)?;
                     tell_names(a, input, names.told());
                     match finished {
@@ -168,7 +170,8 @@ pub(crate) fn decompress_foreign(a: &Args, input: &Path, to: &To, format: aqr_un
                     _ => (n, t, o),
                 }),
             };
-            Ok(Some((n, total, Some(done.tree), done.skipped, out)))
+            // (with the entries not made as this system does not take their paths)
+            Ok(Some((n, total, Some(done.tree), done.skipped + refused, out)))
         })?;
         match r {
             Some(r) => r,

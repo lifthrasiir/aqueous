@@ -438,3 +438,51 @@ fn force_over_directories() {
     assert!(inner.is_file(), "{err}");
     fs::remove_dir_all(&d).unwrap();
 }
+
+/// Names and paths longer than this system takes (spec, "Extraction"), the same on every
+/// system: a name past 255 units (bytes; UTF-16 units on macOS) written shortened, its extension
+/// kept, and told, a link to it made to the name shortened, and with `--bad-names fail` the
+/// extraction failed; a path past what the system takes (directories nested past `PATH_MAX`)
+/// left out with what is under it, told, the rest extracted, and the extraction failing at its
+/// end.
+#[test]
+fn names_and_paths_too_long() {
+    let d = scratch(&std::env::temp_dir(), "too-long");
+    let long = format!("{}.txt", "n".repeat(300));
+    let hangul = "가".repeat(260);
+    let mut entries = vec![
+        entry(&long, EntryNode::File(0), None),
+        entry(&hangul, EntryNode::File(1), None),
+        entry("ok", EntryNode::File(2), None),
+        entry("l", EntryNode::Link(long.as_str().into()), None),
+    ];
+    // (30 directories of 200 bytes: 6 KB, past Linux's 4096 and macOS's 1024)
+    for k in 0..30 {
+        let parent = (k > 0).then(|| entries.len() - 1);
+        entries.push(Entry { parent, ..entry(&"d".repeat(200), EntryNode::Dir, None) });
+    }
+    entries.push(Entry { parent: Some(entries.len() - 1), ..entry("deep", EntryNode::File(3), None) });
+    let tree = Tree { root: Extra::default(), entries };
+    let (out, err) = extract(&d, &tree, false);
+    let names = names_in(&out);
+    let short = names.iter().find(|n| n.starts_with("nnn")).unwrap_or_else(|| panic!("{names:?}; {err}"));
+    assert!(short.len() <= 255 && short.ends_with(".txt") && short.contains('~'), "{short}; {err}");
+    assert!(err.contains(&format!("not a name this system takes, written as {short}")), "{err}");
+    assert_eq!(fs::read(out.join(short)).unwrap(), b"content 0", "{err}");
+    assert_eq!(fs::read(out.join("l")).unwrap(), b"content 0", "{err}");
+    let other = names.iter().find(|n| n.starts_with('가')).unwrap_or_else(|| panic!("{names:?}; {err}"));
+    assert!(other.contains('~') && other.encode_utf16().count() <= 255, "{other}; {err}");
+    if cfg!(target_os = "macos") {
+        assert!(other.chars().count() == 255, "{other}");
+    } else {
+        assert!(other.len() <= 255, "{other}");
+    }
+    assert_eq!(fs::read(out.join("ok")).unwrap(), b"content 2", "{err}");
+    assert!(err.contains("not extracted, nor what is under it: a path this system does not take"), "{err}");
+    assert!(err.contains("1 entry not extracted"), "{err}");
+    // (with --bad-names fail, failed as any name replaced)
+    fs::remove_dir_all(&out).unwrap();
+    let (_, err) = extract_with(&d, &tree, false, &["--bad-names", "fail"]);
+    assert!(err.contains("not a name this system takes as it is (--bad-names fail)"), "{err}");
+    fs::remove_dir_all(&d).unwrap();
+}

@@ -1,6 +1,7 @@
 //! Names of entries as this system writes them (`docs/names-design.md`): names of no declared
 //! encoding (`raw`) decoded or kept as bytes (`-E`), Unicode names normalized (`--normalize`),
-//! and what this system cannot write replaced or failed (`--bad-names`).
+//! and what this system cannot write (of characters it does not take, or too long) replaced or
+//! failed (`--bad-names`).
 //!
 //! Each name is mapped alone, the same each time ([`Names::name`]): the extractor takes names
 //! as one, resolves links and makes files by the names mapped, so that a link reaches the name
@@ -75,7 +76,7 @@ pub struct Mapped {
     /// Normalized otherwise than it was.
     pub normalized: bool,
     /// Not written as it is: bytes, a lone surrogate, characters this system does not take,
-    /// replaced.
+    /// replaced; too long, shortened.
     pub replaced: bool,
 }
 
@@ -153,12 +154,20 @@ impl Names {
             }
         };
         #[cfg(windows)]
-        if let Some(sub) = windows_name(&os) {
-            m.replaced = true;
-            m.os = sub;
-            return m;
-        }
-        m.os = os;
+        let os = match windows_name(&os) {
+            Some(sub) => {
+                m.replaced = true;
+                sub
+            }
+            None => os,
+        };
+        m.os = match shortened(&os) {
+            Some(short) => {
+                m.replaced = true;
+                short
+            }
+            None => os,
+        };
         m
     }
 
@@ -357,6 +366,30 @@ pub fn compose(s: &str) -> String {
     }
     out.extend(run.nfc());
     out
+}
+
+/// Name `name` shortened where it is longer than this system takes ([`aqr_sfx::shortened`]):
+/// past 255 bytes on Linux and the BSDs, 255 UTF-16 units on macOS and Windows. `None` where it
+/// fits.
+fn shortened(name: &std::ffi::OsStr) -> Option<OsString> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::{OsStrExt, OsStringExt};
+        let w: Vec<u16> = name.encode_wide().collect();
+        aqr_sfx::shortened(&w, |u| (0xdc00..0xe000).contains(&u)).map(|w| OsString::from_wide(&w))
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::{OsStrExt, OsStringExt};
+        if cfg!(target_os = "macos")
+            && let Some(s) = name.to_str()
+        {
+            let w: Vec<u16> = s.encode_utf16().collect();
+            return aqr_sfx::shortened(&w, |u| (0xdc00..0xe000).contains(&u))
+                .map(|w| OsString::from(String::from_utf16(&w).unwrap()));
+        }
+        aqr_sfx::shortened(name.as_bytes(), |b| b & 0xc0 == 0x80).map(OsString::from_vec)
+    }
 }
 
 /// The name `name` takes on Windows where it cannot be as it is ([`windows_wide`]). `None`

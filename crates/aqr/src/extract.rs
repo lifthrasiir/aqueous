@@ -207,6 +207,8 @@ pub struct Extractor<'a> {
     bytes: AtomicU64,
     /// Whether it was stopped ([`Extractor::stop`]): no content written any more.
     stopped: AtomicBool,
+    /// The entries not made as this system does not take their paths ([`PROBED`]).
+    refused: AtomicUsize,
 }
 
 /// What was extracted ([`Extractor::finish`]): the files written and their bytes, and the
@@ -255,8 +257,8 @@ struct State {
     folding: Option<(Folding, bool)>,
     taken: HashMap<(Option<usize>, std::ffi::OsString), usize>,
     /// By entry, where it is not made as its name is one that the file system takes as an
-    /// earlier entry's of its directory: that entry (`Some`), or `None` where one above it is
-    /// not made so (spec, "Extraction").
+    /// earlier entry's of its directory: that entry (`Some`), or `None` where it is not made as
+    /// this system does not take its path, or one above it is not made (spec, "Extraction").
     clashed: Vec<Option<Option<usize>>>,
     /// Where the file system has short names, the entries of each directory by their short
     /// names, where their names may be ones ([`short_key`]); and the first entry of each
@@ -279,6 +281,12 @@ fn kind_of(node: &EntryNode) -> Kind {
         _ => Kind::Special,
     }
 }
+
+/// Paths of fewer bytes are taken by every system (the least `PATH_MAX`, macOS's, is 1024 with
+/// the NUL); of an entry, one of as many or more is probed before it is made, and where the
+/// system does not take it, the entry is left out and told ([`Extractor::refused`]): a name too
+/// long is shortened ([`names`]), a path too long is so (spec, "Extraction").
+const PROBED: usize = 1000;
 
 fn err(p: &Path, e: std::io::Error) -> String {
     format!("{}: {e}", p.display())
@@ -331,6 +339,7 @@ impl<'a> Extractor<'a> {
             files: AtomicUsize::new(0),
             bytes: AtomicU64::new(0),
             stopped: AtomicBool::new(false),
+            refused: AtomicUsize::new(0),
         })
     }
 
@@ -457,6 +466,10 @@ impl<'a> Extractor<'a> {
         for &i in new {
             let e = &t.entries[i];
             let kind = kind_of(&e.node);
+            // (under a directory not made, as its path is not taken)
+            if s.clashed[i].is_none() && e.parent.is_some_and(|p| s.clashed[p].is_some()) {
+                s.clashed[i] = Some(None);
+            }
             match s.clashed[i] {
                 Some(Some(j)) if s.paths[i].as_os_str().is_empty() => {
                     // (told once: its path kept to tell it once)
@@ -498,6 +511,17 @@ impl<'a> Extractor<'a> {
                 }
             }
             let path = s.paths[i].clone();
+            // (a path this system does not take, too long: not made, nor what is under it; told)
+            if path.as_os_str().len() >= PROBED
+                && let Err(x) = fs::symlink_metadata(&path)
+                && x.kind() == std::io::ErrorKind::InvalidFilename
+            {
+                let what = if kind == Kind::Dir { ", nor what is under it" } else { "" };
+                self.ap.tell(&path, &format!("not extracted{what}: a path this system does not take ({x})"));
+                self.refused.fetch_add(1, Relaxed);
+                s.clashed[i] = Some(None);
+                continue;
+            }
             // (of what is there, the directory asked of once: written over, or skipped)
             if let Place::Into(dir, Some(ask)) = self.place
                 && !force
@@ -710,6 +734,12 @@ impl<'a> Extractor<'a> {
         }
         self.names.count(&m);
         m.os
+    }
+
+    /// How many entries were not made as this system does not take their paths (each told, what
+    /// is under them not counted): of the entries told, all of them before [`Self::finish`].
+    pub fn refused(&self) -> usize {
+        self.refused.load(Relaxed)
     }
 
     /// The names of the archive, what is told of them ([`Names::told`]) to be taken once

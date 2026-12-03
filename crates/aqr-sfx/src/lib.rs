@@ -369,7 +369,8 @@ fn write(path: &Path, data: &[u8], mtime: Option<std::time::SystemTime>, x: &mut
 /// An entry name (WTF-8) as a path component, lossily, as a Windows name cannot escape its
 /// directory: separators and the characters a name cannot have (`<>:"|?*`, controls: a
 /// `C:x` would replace the directory, `x:y` name a stream) as `_`, a dot or a space at its end
-/// as `_`, and `_` before a device's name (`CON`, `NUL.txt`, ...; as `aqr`'s own extraction).
+/// as `_`, `_` before a device's name (`CON`, `NUL.txt`, ...), and a name past 255 UTF-16 units
+/// shortened ([`shortened`]); as `aqr`'s own extraction.
 pub fn sanitized(name: &[u8]) -> String {
     let bad = |c: char| c < ' ' || "<>:\"|?*/\\".contains(c);
     let mut s: String = String::from_utf8_lossy(name).replace(bad, "_");
@@ -380,7 +381,40 @@ pub fn sanitized(name: &[u8]) -> String {
     if is_device(&s) {
         s.insert(0, '_');
     }
-    s
+    let w: Vec<u16> = s.encode_utf16().collect();
+    match shortened(&w, |u| (0xdc00..0xe000).contains(&u)) {
+        // (of no lone surrogate: cut between the units of a character never)
+        Some(w) => String::from_utf16(&w).unwrap(),
+        None => s,
+    }
+}
+
+/// The longest name file systems take, in their units: bytes on Linux (`NAME_MAX`), UTF-16 units
+/// on Windows (NTFS, FAT, exFAT) and macOS (APFS, HFS+); a name of 255 bytes is never of more
+/// UTF-16 units.
+pub const NAME_MAX: usize = 255;
+
+/// Name `name`, of units (bytes or UTF-16 units; `cont`: whether a unit continues a character),
+/// shortened to [`NAME_MAX`] units where it is longer: as much of it as fits, `~` and eight hex
+/// digits of a hash of it whole (FNV-1a of its units: names alike but at their ends kept apart),
+/// and its extension (from its last dot, of 2 to 32 units, the dot not its first unit); never cut
+/// between the units of a character. `None` where it fits.
+pub fn shortened<T: Copy + Into<u32> + From<u8>>(name: &[T], cont: impl Fn(T) -> bool) -> Option<Vec<T>> {
+    if name.len() <= NAME_MAX {
+        return None;
+    }
+    let dot = name.iter().rposition(|&u| u.into() == u32::from(b'.'));
+    let ext = match dot {
+        Some(d) if d > 0 && (2..=32).contains(&(name.len() - d)) => &name[d..],
+        _ => &[][..],
+    };
+    let hash = name.iter().fold(0x811c_9dc5u32, |h, &u| (h ^ u.into()).wrapping_mul(0x0100_0193));
+    let tag: Vec<T> = format!("~{hash:08x}").bytes().map(T::from).collect();
+    let mut keep = NAME_MAX - tag.len() - ext.len();
+    while keep > 0 && cont(name[keep]) {
+        keep -= 1;
+    }
+    Some([&name[..keep], &tag[..], ext].concat())
 }
 
 /// Whether Windows takes a file of `name` as a device: one of `CON`, `PRN`, `AUX`, `NUL`,
@@ -396,7 +430,7 @@ pub fn is_device(name: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{extract, is_device, sanitized};
+    use super::{extract, is_device, sanitized, shortened};
 
     #[test]
     fn devices() {
@@ -598,5 +632,29 @@ mod tests {
         ] {
             assert_eq!(sanitized(name.as_bytes()), want, "{name}");
         }
+    }
+
+    /// Names past 255 UTF-16 units shortened to 255, their extensions kept, never between a
+    /// surrogate pair, names alike but at their ends kept apart; those of 255 as they are.
+    #[test]
+    fn long_names_shortened() {
+        let units = |s: &str| s.encode_utf16().count();
+        assert_eq!(sanitized("a".repeat(255).as_bytes()), "a".repeat(255));
+        let a = sanitized(format!("{}1.txt", "a".repeat(300)).as_bytes());
+        let b = sanitized(format!("{}2.txt", "a".repeat(300)).as_bytes());
+        assert!(units(&a) == 255 && a.ends_with(".txt") && a.contains('~'), "{a}");
+        assert_ne!(a, b);
+        // (a dot at the start, or an extension too long: none kept apart, the hash at the end)
+        for n in [format!(".{}", "a".repeat(300)), format!("x.{}", "a".repeat(300))] {
+            let s = sanitized(n.as_bytes());
+            assert!(s.len() == 255 && s[..2] == n[..2] && s.as_bytes()[255 - 9] == b'~', "{s}");
+        }
+        // (astral characters, two units each: none cut)
+        let e = sanitized("😀".repeat(200).as_bytes());
+        assert!(units(&e) <= 255 && e.starts_with("😀"), "{e}");
+        assert_eq!(shortened(&[b'x'; 300], |b| b & 0xc0 == 0x80).unwrap().len(), 255);
+        let h = "가".repeat(100).into_bytes();
+        let cut = shortened(&h, |b| b & 0xc0 == 0x80).unwrap();
+        assert!(cut.len() <= 255 && std::str::from_utf8(&cut).is_ok(), "{cut:?}");
     }
 }

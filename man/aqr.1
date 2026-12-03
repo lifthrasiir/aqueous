@@ -733,7 +733,10 @@ or sets such as
 or
 .Cm keep .
 .It Fl -bad-names Ar what
-Names this system cannot write as they are:
+Names this system cannot write as they are (of characters it does not take, or longer than
+255 bytes, on macOS and Windows 255 UTF-16 units: shortened, the extension kept, with
+.Ql ~
+and a hash):
 .Cm auto
 (the default),
 .Cm keep
@@ -872,7 +875,8 @@ An archive needs more than this decoder supports or is allowed
 .It 6
 An archive has a critical extension not known.
 .It 7
-Done but for what was told left out: entries not extracted, inputs not removed
+Done but for what was told left out: entries not extracted (of paths too long for this
+system too), inputs not removed
 .Pq Fl -rm .
 .It 8
 An archive is an overlay archive, which needs a base that

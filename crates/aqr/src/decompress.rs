@@ -442,6 +442,8 @@ fn decompress_into(a: &Args, input: &Path, to: &To) -> Result<bool, String> {
     }
     // (the contents lost, each with why)
     let mut lost: Vec<(usize, Failure)> = Vec::new();
+    // (the entries not made as this system does not take their paths)
+    let mut refused = 0;
     let (files, total, out) = match archive.tree() {
         // (written as it is evaluated: a file of parts is not held whole)
         None if a.testing() => {
@@ -674,13 +676,15 @@ fn decompress_into(a: &Args, input: &Path, to: &To) -> Result<bool, String> {
                     .map_err(|e| exit::seen(e).to_string())?;
                 lost.iter().try_for_each(|&(c, _)| x.lose(c))?;
                 let names = x.names();
+                let refused = x.refused();
                 let done = x.finish(t)?;
                 tell_names(a, input, names.told());
-                Ok(done.map(|r| (r, lost)))
+                Ok(done.map(|r| (r, lost, refused)))
             })?;
             match r {
-                Some(((n, total, out), l)) => {
+                Some(((n, total, out), l, k)) => {
                     lost = l;
+                    refused = k;
                     (n, total, Some(out))
                 }
                 None => return Ok(false),
@@ -775,6 +779,11 @@ fn decompress_into(a: &Args, input: &Path, to: &To) -> Result<bool, String> {
         }
         let n = lost.len();
         return Err(err(&format!("{n} file{} lost", plural(n))));
+    }
+    if refused > 0 {
+        let what = if refused == 1 { "entry" } else { "entries" };
+        exit::note(exit::Code::Incomplete);
+        return Err(err(&format!("{refused} {what} not extracted (told above)")));
     }
     // (salvaged, its files given back, but the blocks of a segment cut short lost with it, of
     // files of no name known)

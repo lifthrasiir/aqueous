@@ -344,7 +344,9 @@ def extract(path, aqr, work):
     else:
         r = subprocess.run(aqr + ["-d", f, "-C", dest], stdin=subprocess.DEVNULL, capture_output=True)
     err = r.stderr.decode("utf-8", "replace")
-    failed = r.returncode != 0
+    # (7: entries left out, each told, the rest extracted: judged as an extraction, every node
+    # missing to be reported)
+    failed = r.returncode not in (0, 7)
     if r.returncode == 5:
         return "resource", err.strip()[:300]
     c = Checker(want, dest, top, err, failed)
@@ -361,7 +363,7 @@ def extract(path, aqr, work):
         c.disk_links(os.fsdecode(root))
     if c.problems:
         return "fail", "\n      " + "\n      ".join(c.problems[:10])
-    note = f"exit {r.returncode}" if failed else "extracted"
+    note = f"exit {r.returncode}" if failed else "extracted" if r.returncode == 0 else "extracted in part"
     if c.reported:
         note += f", {c.reported} reported"
     shutil.rmtree(top, ignore_errors=True)

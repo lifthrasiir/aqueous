@@ -101,6 +101,7 @@ Windows의 `Folding::Full`은 원래도 정규화를 접어서 비교하므로 �
 | lone surrogate | `keep`: WTF-8 바이트(ED A0 80) | `replace`: U+FFFD | 네이티브 UTF-16 |
 | 해석되지 않은 바이트 | `keep`: 바이트 그대로 | `replace`: `%XX` | `replace`: `%XX` |
 | `<>:"\|?*`, 끝의 점과 공백, 장치 이름 | — | — | `replace`: `_` |
+| 255를 넘는 이름(Linux는 바이트, macOS와 Windows는 UTF-16 단위) | `replace`: 줄임 | `replace`: 줄임 | `replace`: 줄임 |
 
 - `-E auto`에서 바이트 이름을 해석하지 않는 것은 바이트를 그대로 쓸 수 있을 때, 즉 바이트
   이름을 쓸 수 있는 곳이고 `--bad-names`가 `auto`나 `keep`일 때다.
@@ -113,6 +114,14 @@ Windows의 `Folding::Full`은 원래도 정규화를 접어서 비교하므로 �
 - `%XX`는 macOS가 HFS에서 하는 방식과 같다. 해석되지 않은 바이트와 함께 이름의 `%`와 0x5C도
   `%25`, `%5C`로 쓴다(`names::escaped`; Windows에서는 0x5C가
   구분자로 읽히기 때문이다). 그래서 이름 둘이 겹치지 않는다. 대체는 일방향이며, 보고로 알린다.
+- 긴 이름은 앞에서부터 들어가는 만큼 남기고 `~`와 이름 전체의 해시(FNV-1a) 16진 8자리, 확장자
+  (마지막 점부터 2~32단위)를 붙여 255단위로 줄인다(`aqr_sfx::shortened`, 자기 압축 해제 프로그램도
+  같다). 문자 중간에서 자르지 않는다. APFS의 한도는 바이트가 아니라 문자 255개라서 macOS는
+  UTF-16 단위로 센다. 바이트 255는 UTF-16 255단위를 넘지 않으므로 Linux의 vfat, exFAT에서도 된다.
+- 경로 전체가 시스템의 한도를 넘는 항목(macOS의 `PATH_MAX` 1024, Linux의 4096, Windows의
+  32767)은 줄여서 해결할 수 없으므로 만들지 않고 그 아래도 만들지 않는다. 항목마다 보고하고 나머지는
+  풀며, 끝에서 "N entries not extracted"로 실패한다(종료 코드 7). 1000바이트 이상인 경로만
+  만들기 전에 `symlink_metadata`로 확인한다(`extract.rs`의 `PROBED`).
 - `keep`을 할 수 없는 곳의 `keep`은 `replace`다. `fail`은 대체가 필요한 이름이 있으면 해제를
   실패시킨다(스펙의 "fail or report" 중 fail).
 
@@ -148,8 +157,6 @@ mac.aqr: 1204 names composed (NFC)
 
 - 명령줄로 고른 경로와 `--rename`은 아직 저장된 이름과 비교한다. ①③을 거친 이름과 비교하고,
   정규화를 무시하고 맞춰야 한다(macOS 터미널은 NFC로 입력하는데 아카이브의 이름은 NFD일 때).
-- 디코딩하면 길이가 는다(cp932의 2바이트가 UTF-8의 3바이트). Linux의 NAME_MAX(255바이트)를 넘는
-  이름은 지금은 OS 오류로 실패한다.
 - 이름이 아닌 텍스트: ZIP 주석, tar의 uname/gname, 확장 속성의 이름.
 - 압축 쪽(aqr-pack): lone surrogate나 `raw` 이름을 ZIP과 tar에 쓰기, 옛 도구를 위한 cp932 ZIP
   (`--format zip -E shift_jis`).
