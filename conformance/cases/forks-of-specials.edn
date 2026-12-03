@@ -1,7 +1,7 @@
 # Forks of a link, a FIFO and an unknown node: of any node, not only of files and directories.
 {
   "title": "Forks of special nodes",
-  "spec": ["#A40", "#S70"],
+  "spec": ["#A40", "#S70", "#X8", "#X16", "#X17"],
   "level": 0,
   "archive": {
     "header_magic": "HEADER_MAGIC",

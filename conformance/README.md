@@ -46,15 +46,27 @@ archive written field by field in EDN, and the archive value or failure they int
   recursion. A case with `repaired` or `salvaged` is interpreted so too (`-Z interpret=repaired`,
   `-Z interpret=salvaged`). CI (`.github/workflows/test.yml`) checks the suite natively and with
   `-Z wasm` wherever aqr is tested, and a change here selects aqr.
+- `tools/extract.py [CASE.edn...]` — checks what `aqr -d` writes of each case whose `interpreted`
+  is an archive value, on the file system it runs on (spec, "Extraction"; options as
+  `check.py`'s). What a platform takes of names, links and forks varies, so nothing is compared
+  with a tree expected: each case is extracted into a sandbox of its own, and what is written
+  checked against the archive value by rules that hold on any file system. Each node is there as
+  it is, or not there and reported (a line of standard error naming its path), or `aqr` failed;
+  nothing outside the destination changes (X1); no two nodes are found at one file (X4, X15); an
+  entry no node is found at was reported (X3); no link made escapes, resolved through the
+  archive's links 40 at most (X10, X18); no special or unknown node is made (X16, X17); a fork is
+  written or reported (X8, X9). The cases citing an `X` requirement are those it checks it on,
+  the `extract-*` cases made for it. CI runs it on Linux, and on macOS where that runs; not on
+  Windows yet.
 
-The cases are named by what they test, `fail-*` and `unsupported-*` those of a failure, `repair-*`
-and `salvage-*` those of an archive damaged (`damage`, edits to the bytes assembled) and what it is
-repaired into (`repaired`, checked with `aqr -Z interpret=repaired`) or salvaged into (`salvaged`,
-its files lost `null`; `aqr -Z interpret=salvaged`). Where nothing of the archive value depends
-on what is at fault (a block no file refers to, a module block never applied), a decompressor
-needn't read it, and `partial` gives the result of one that doesn't: either conforms. A case that
-`aqr` doesn't pass is not wrong for that: `check.py` lists where `aqr` differs from the
-specification as well as where a case is wrong.
+The cases are named by what they test, `fail-*` and `unsupported-*` those of a failure, `extract-*`
+those made for what extracting does (`extract.py`), `repair-*` and `salvage-*` those of an archive
+damaged (`damage`, edits to the bytes assembled) and what it is repaired into (`repaired`, checked
+with `aqr -Z interpret=repaired`) or salvaged into (`salvaged`, its files lost `null`; `aqr -Z
+interpret=salvaged`). Where nothing of the archive value depends on what is at fault (a block no
+file refers to, a module block never applied), a decompressor needn't read it, and `partial` gives
+the result of one that doesn't: either conforms. A case that `aqr` doesn't pass is not wrong for
+that: `check.py` lists where `aqr` differs from the specification as well as where a case is wrong.
 
-Left: registered dictionaries, partial access, and the suites of extraction and of compressors;
-`waived.txt` names the numbers each would cite.
+Left: registered dictionaries, partial access, extraction on Windows and the suite of
+compressors; `waived.txt` names the numbers each would cite.

@@ -1,7 +1,7 @@
 # Special entries other than links, and a kind not defined yet.
 {
   "title": "FIFOs, devices and unknown nodes",
-  "spec": ["#S65", "#S66", "#S67"],
+  "spec": ["#S65", "#S66", "#S67", "#X16", "#X17"],
   "level": 0,
   "archive": {
     "header_magic": "HEADER_MAGIC",

@@ -24,6 +24,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 
 import assemble
 import edn
@@ -140,11 +141,48 @@ def compare(want, got, err, stdout, here):
     return "ok", "value"
 
 
+def runner(aqr, here):
+    """The command to run aqr by, of `aqr` given: run once alone first (at once, `cargo aqr` would
+    build its binaries over one another), then for `cargo aqr` its runner, aqr-bincache, itself
+    (`cargo run` links it again in place under the others)."""
+    subprocess.run(aqr + ["--version"], stdout=subprocess.DEVNULL, check=True)
+    if aqr[:2] == ["cargo", "aqr"]:
+        root = os.path.join(here, "..", "..")
+        target = os.environ.get("CARGO_TARGET_DIR", os.path.join(root, "target"))
+        aqr = [os.path.join(target, "debug", "aqr-bincache"), "aqr"] + aqr[2:]
+    return aqr
+
+
+def deep(fn, *args):
+    """`fn(*args)` on a thread of a stack of 128 MiB (Windows takes less than 256): the tools
+    recurse as deep as a case nests (limits-depth-path-cbor), past the C stack Python 3.14 has
+    on Windows' main thread."""
+    out = []
+
+    def run():
+        try:
+            out.append((True, fn(*args)))
+        except BaseException as e:
+            out.append((False, e))
+
+    old = threading.stack_size(128 << 20)
+    try:
+        t = threading.Thread(target=run)
+        t.start()
+        t.join()
+    finally:
+        threading.stack_size(old)
+    ok, v = out[0]
+    if not ok:
+        raise v
+    return v
+
+
 def checked(c, aqr, work):
     """`check`, a case found wrong an error, as is any other exception (of the tools: told of this
     case, the others checked all the same)."""
     try:
-        return check(c, aqr, work)
+        return deep(check, c, aqr, work)
     except (assemble.CaseError, edn.EdnError) as e:
         return "error", str(e)
     except Exception as e:
@@ -163,14 +201,7 @@ def main(argv):
     cases = a.cases or sorted(glob.glob(os.path.join(here, "..", "cases", "*.edn")))
     work = a.work or tempfile.mkdtemp(prefix="aqr-conformance-")
     os.makedirs(work, exist_ok=True)
-    aqr = shlex.split(a.aqr)
-    # (once alone first: run at once, `cargo aqr` would build its binaries over one another; then
-    # its runner, aqr-bincache, run itself, as `cargo run` links it again in place under the others)
-    subprocess.run(aqr + ["--version"], stdout=subprocess.DEVNULL, check=True)
-    if aqr[:2] == ["cargo", "aqr"]:
-        root = os.path.join(here, "..", "..")
-        target = os.environ.get("CARGO_TARGET_DIR", os.path.join(root, "target"))
-        aqr = [os.path.join(target, "debug", "aqr-bincache"), "aqr"] + aqr[2:]
+    aqr = runner(shlex.split(a.aqr), here)
     failed = 0
     with concurrent.futures.ProcessPoolExecutor(max(a.jobs, 1)) as pool:
         for c, (status, msg) in zip(cases, pool.map(checked, cases, [aqr] * len(cases), [work] * len(cases))):

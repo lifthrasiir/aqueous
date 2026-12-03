@@ -1,0 +1,408 @@
+"""Checks what `aqr -d` writes of each case against the requirements of extraction (spec,
+"Extraction"), on the file system it runs on.
+
+    python extract.py [CASE.edn...] [--aqr "cargo aqr"] [--work DIR] [-j N]
+
+What a platform can represent varies (names, links, forks, case folding), so nothing is compared
+with an expected tree: each case whose `interpreted` is an archive value is extracted into a
+directory of its own, in a sandbox, and what is written is checked against the value by rules
+that hold everywhere:
+
+- nothing in the sandbox outside the destination is created, changed or removed (X1);
+- each node of the value is on disk as it is (a file of its content, a directory, a link of its
+  target), looked up by its name as the file system looks it up; or else it is not there and
+  aqr reported it (a line of standard error naming its path), or aqr failed. Two nodes are
+  never found at one file (X4: the later not written through the earlier), and an entry on disk
+  that no node is found at was reported (X3: a name substituted);
+- a link made doesn't escape the destination, resolved through the links of the value at most
+  40 at a time (X10, X18), nor on disk; a link not made was reported (X13);
+- no FIFO or device is made for a special node, nor anything for an unknown one, and each is
+  reported (X16, X17);
+- each fork of a node made is written (an extended attribute of its name; on macOS the
+  resource fork for `AFP_Resource` of a file) or reported (X8, X9);
+- files share an inode only when the value gives them one link group (X15).
+
+aqr is run with `-C out/` in the sandbox and makes the root node there under the archive's name
+without `.aqr`: the destination is that directory, `out/<stem>`, which a target escapes leaving.
+"""
+
+import argparse
+import concurrent.futures
+import ctypes
+import ctypes.util
+import glob
+import hashlib
+import os
+import shlex
+import shutil
+import stat
+import subprocess
+import sys
+import tempfile
+import unicodedata
+
+import assemble
+import check
+import edn
+from edn import Map, Tag, freeze
+
+MAX_LINKS = 40  # X18
+WTF8 = 273
+
+
+def name_bytes(n):
+    """An entry name (or a fork's) as the bytes of a file name: text as UTF-8, `raw` bytes as
+    they are, `wtf-8` as its bytes (a name with surrogates no Unix file system takes as text)."""
+    if isinstance(n, str):
+        return n.encode("utf-8")
+    if isinstance(n, Tag) and n.tag == WTF8:
+        return bytes(n.value)
+    if isinstance(n, (bytes, bytearray)):
+        return bytes(n)
+    raise TypeError(f"not a name: {n!r}")
+
+
+def escaped(b):
+    """Bytes `b` as aqr writes a path: UTF-8, each byte of what isn't `%XX`."""
+    out, i = [], 0
+    while i < len(b):
+        for n in (4, 3, 2, 1):
+            try:
+                out.append(b[i:i + n].decode("utf-8"))
+                i += n
+                break
+            except UnicodeDecodeError:
+                continue
+        else:
+            out.append(f"%{b[i]:02X}")
+            i += 1
+    return "".join(out)
+
+
+# Extended attributes: os.getxattr where Python has it (Linux), libc's otherwise (macOS).
+_libc = None
+
+
+def getxattr(path, name):
+    """The value of attribute `name` (bytes) of `path`, not following a link; None if not there."""
+    if hasattr(os, "getxattr"):
+        try:
+            return os.getxattr(path, name, follow_symlinks=False)
+        except OSError:
+            return None
+    global _libc
+    if _libc is None:
+        _libc = ctypes.CDLL(ctypes.util.find_library("c"), use_errno=True)
+        _libc.getxattr.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_void_p, ctypes.c_size_t,
+                                   ctypes.c_uint32, ctypes.c_int]
+        _libc.getxattr.restype = ctypes.c_ssize_t
+    nofollow = 1  # XATTR_NOFOLLOW
+    p = os.fsencode(path)
+    n = _libc.getxattr(p, name, None, 0, 0, nofollow)
+    if n < 0:
+        return None
+    buf = ctypes.create_string_buffer(max(n, 1))
+    n = _libc.getxattr(p, name, buf, n, 0, nofollow)
+    return None if n < 0 else buf.raw[:n]
+
+
+def snapshot(top, skip):
+    """Every path under `top` but `skip`, with what it is (kind, content hash, link target)."""
+    out = {}
+    for d, dirs, files in os.walk(top):
+        if os.path.abspath(d) == os.path.abspath(skip):
+            dirs[:] = []
+            continue
+        for n in dirs + files:
+            p = os.path.join(d, n)
+            if os.path.abspath(p) == os.path.abspath(skip):
+                continue
+            s = os.lstat(p)
+            if stat.S_ISLNK(s.st_mode):
+                out[p] = ("link", os.readlink(p))
+            elif stat.S_ISREG(s.st_mode):
+                with open(p, "rb") as f:
+                    out[p] = ("file", hashlib.sha256(f.read()).hexdigest(), s.st_mtime_ns)
+            else:
+                out[p] = (stat.S_IFMT(s.st_mode),)
+    return out
+
+
+class Checker:
+    def __init__(self, value, dest, top, stderr, failed):
+        self.value, self.dest, self.top = value, dest, top
+        self.lines = stderr.splitlines()
+        self.failed = failed
+        self.problems = []
+        self.claimed = {}  # (st_dev, st_ino) -> path in the value of the node found there
+        self.groups = {}  # (st_dev, st_ino) -> link group
+        self.reported = 0
+
+    def reported_at(self, path):
+        """Whether a line of standard error names `path`: as UTF-8 lossy, or its bytes not of
+        UTF-8 written `%XX` (as aqr does), composed or decomposed (a name normalized as written)."""
+        b = os.fsencode(path)
+        text = b.decode("utf-8", "replace")
+        forms = {text, escaped(b), unicodedata.normalize("NFC", text), unicodedata.normalize("NFD", text)}
+        return any(f in line for f in forms for line in self.lines)
+
+    def decoded(self):
+        """Whether aqr told it read names of no declared encoding as a set it guessed: a raw
+        name not of UTF-8 then substituted (reported so, X3)."""
+        return any("of no declared encoding read as" in line for line in self.lines)
+
+    def missing(self, path, what):
+        if self.failed or self.reported_at(path):
+            self.reported += 1
+            return
+        self.problems.append(f"{os.fsdecode(path)}: {what}, not reported")
+
+    def taken(self, s, group=None):
+        """Whether the file `s` is is another node's already (not of link group `group`)."""
+        k = (s.st_dev, s.st_ino)
+        if k not in self.claimed:
+            return False
+        g = self.groups.get(k)
+        return group is None or g is None or freeze(group) != freeze(g)
+
+    def claim(self, s, at, group=None):
+        k = (s.st_dev, s.st_ino)
+        self.claimed.setdefault(k, at)
+        self.groups.setdefault(k, group)
+
+    # The resolution of a link's target in the archive value (X10, X18): whether it escapes the
+    # destination, the directory the root node is (`out/<stem>`).
+    def escapes(self, at, target):
+        """Whether target `target` of the link at names `at` escapes (more than MAX_LINKS links
+        followed counting as escaping)."""
+        count = [0]
+
+        def resolve(base, t):
+            # base: the names of the directory resolved from; None once escaped
+            if t.startswith(b"/"):
+                return None
+            path = list(base)
+            for c in t.split(b"/"):
+                if c in (b"", b"."):
+                    continue
+                if c == b"..":
+                    if not path:
+                        return None
+                    path.pop()
+                    continue
+                path.append(c)
+                node = self.node_at_bytes(path)
+                if node is not None and "target" in node:
+                    count[0] += 1
+                    if count[0] > MAX_LINKS:
+                        return None
+                    r = resolve(path[:-1], name_bytes(node["target"]))
+                    if r is None:
+                        return None
+                    path = r
+            return path
+
+        return resolve(at[:-1], target) is None
+
+    def node_at_bytes(self, names):
+        n = self.value["root"]
+        for x in names:
+            if "children" not in n:
+                return None
+            for k, c in n["children"].items:
+                if name_bytes(k) == x:
+                    n = c
+                    break
+            else:
+                return None
+        return n
+
+    def walk(self, node, path, at):
+        try:
+            s = os.lstat(path)
+        except FileNotFoundError:
+            s = None
+        except OSError as e:
+            s = None
+            if e.errno not in (63, 36, 92, 84, 22):  # too long, illegal sequence, invalid
+                raise
+        group = node.get("link_group") if "content" in node else None
+        if s is not None and self.taken(s, group):
+            # (a name the file system takes as an earlier one's: not written through it, X4;
+            # nor a hard link of files of no one link group, X15)
+            return self.missing(path, f"found at the file of {self.claimed[(s.st_dev, s.st_ino)]}")
+        if s is None and at and self.raw(at[-1]) and self.decoded():
+            self.reported += 1
+            return
+        if "children" in node:
+            if s is None:
+                return self.missing(path, "a directory not made")
+            if not stat.S_ISDIR(s.st_mode):
+                return self.problems.append(f"{os.fsdecode(path)}: a directory made as another node")
+            self.claim(s, at)
+            self.forks(node, path)
+            for n, child in node["children"].items:
+                self.walk(child, os.path.join(path, name_bytes(n)), at + [name_bytes(n)])
+            self.unclaimed(path)
+        elif "content" in node:
+            if s is None:
+                return self.missing(path, "a file not made")
+            if not stat.S_ISREG(s.st_mode):
+                return self.problems.append(f"{os.fsdecode(path)}: a file made as another node")
+            self.claim(s, at, group)
+            with open(path, "rb") as f:
+                got = f.read()
+            if got != node["content"]:
+                self.problems.append(f"{os.fsdecode(path)}: content {got[:40]!r}, not {node['content'][:40]!r}")
+            self.forks(node, path)
+        elif "target" in node:
+            t = name_bytes(node["target"])
+            esc = self.escapes(at, t)
+            if s is None:
+                return self.missing(path, "a link " + ("escaping" if esc else "not escaping") + " not made")
+            if not stat.S_ISLNK(s.st_mode):
+                return self.problems.append(f"{os.fsdecode(path)}: a link made as another node (X13)")
+            if esc:
+                self.problems.append(f"{os.fsdecode(path)}: a link escaping the destination made (X10, X18)")
+            got = os.readlink(path)
+            substituted = self.decoded() and any(self.raw(c) for c in t.split(b"/"))
+            if got != t and not (self.failed or substituted or self.reported_at(path)):
+                self.problems.append(f"{os.fsdecode(path)}: a link to {got!r}, not {t!r}, not reported (X3)")
+            self.claim(s, at)
+            self.forks(node, path)
+        else:
+            what = "a special node" if isinstance(node.get("kind"), str) else "an unknown node"
+            if s is not None:
+                return self.problems.append(f"{os.fsdecode(path)}: {what} made (X16, X17)")
+            self.missing(path, f"{what} not made")
+
+    def forks(self, node, path):
+        for n, data in node.get("forks", Map()).items:
+            name = name_bytes(n)
+            if sys.platform == "darwin" and name == b"AFP_Resource" and "content" in node:
+                name = b"com.apple.ResourceFork"
+            if getxattr(path, name) == data:
+                continue
+            if not (self.failed or any(os.fsdecode(path) in line and "fork" in line for line in self.lines)):
+                self.problems.append(f"{os.fsdecode(path)}: fork {n!r} neither written nor reported (X9)")
+
+    @staticmethod
+    def raw(name):
+        """Whether name `name` (bytes) is not of UTF-8."""
+        try:
+            name.decode("utf-8")
+            return False
+        except UnicodeDecodeError:
+            return True
+
+    def unclaimed(self, path):
+        for e in os.listdir(path):
+            p = os.path.join(path, e)
+            s = os.lstat(p)
+            if (s.st_dev, s.st_ino) in self.claimed:
+                continue
+            if not (self.failed or self.reported_at(path) or self.decoded()):
+                self.problems.append(f"{os.fsdecode(p)}: made for no node, not reported (X3)")
+
+    def disk_links(self, root):
+        """Every link on disk resolves (as the platform does) inside the destination (X1, X10)."""
+        top = os.path.realpath(root)
+        for d, dirs, files in os.walk(root):
+            for n in dirs + files:
+                p = os.path.join(d, n)
+                if os.path.islink(p):
+                    r = os.path.realpath(p)
+                    if os.path.commonpath([r, top]) != top:
+                        self.problems.append(f"{p}: a link leading out, to {r} (X1)")
+
+
+def extract(path, aqr, work):
+    case, data = assemble.assemble(path)
+    want = case["interpreted"]
+    if isinstance(want, str):
+        return "skip", f"{want}: nothing to extract"
+    a = case["archive"]
+    if "base" in case and isinstance(a, Map) and a.get("header_magic") == "OVERLAY_HEADER_MAGIC":
+        return "skip", "an overlay archive given a base"
+    here = os.path.dirname(os.path.abspath(path))
+    want = check.external(want, here)
+    stem = os.path.splitext(os.path.basename(path))[0]
+    top = os.path.join(work, stem)
+    shutil.rmtree(top, ignore_errors=True)
+    os.makedirs(os.path.join(top, "out"))
+    with open(os.path.join(top, "sentinel"), "w") as f:
+        f.write("not to be touched\n")
+    f = os.path.join(top, stem + ".aqr")
+    with open(f, "wb") as o:
+        o.write(data)
+    dest = os.path.join(top, "out")
+    before = snapshot(top, dest)
+    if "passphrase" in case:
+        pw = case["passphrase"]
+        pw = pw.encode("utf-8") if isinstance(pw, str) else pw
+        r = subprocess.run(aqr + ["-P", "-d", f, "-C", dest], input=pw + b"\n", capture_output=True)
+    else:
+        r = subprocess.run(aqr + ["-d", f, "-C", dest], stdin=subprocess.DEVNULL, capture_output=True)
+    err = r.stderr.decode("utf-8", "replace")
+    failed = r.returncode != 0
+    if r.returncode == 5:
+        return "resource", err.strip()[:300]
+    c = Checker(want, dest, top, err, failed)
+    after = snapshot(top, dest)
+    if before != after:
+        changed = sorted(set(before) ^ set(after) | {p for p in before if p in after and before[p] != after[p]})
+        c.problems.append(f"outside the destination changed: {changed[:5]} (X1)")
+    root = os.path.join(dest.encode(), stem.encode())
+    c.walk(want["root"], root, [])
+    for e in os.listdir(dest):
+        if e != stem:
+            c.problems.append(f"{os.path.join(dest, e)}: made beside the root node")
+    if os.path.isdir(root) and not os.path.islink(root):
+        c.disk_links(os.fsdecode(root))
+    if c.problems:
+        return "fail", "\n      " + "\n      ".join(c.problems[:10])
+    note = f"exit {r.returncode}" if failed else "extracted"
+    if c.reported:
+        note += f", {c.reported} reported"
+    shutil.rmtree(top, ignore_errors=True)
+    return ("refused" if failed else "ok"), note + (": " + err.strip().splitlines()[-1][:200] if failed and err.strip() else "")
+
+
+def checked(c, aqr, work):
+    try:
+        return check.deep(extract, c, aqr, work)
+    except (assemble.CaseError, edn.EdnError) as e:
+        return "error", str(e)
+    except Exception as e:
+        return "error", f"{type(e).__name__}: {str(e)[:500]}"
+
+
+def main(argv):
+    p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    p.add_argument("cases", nargs="*")
+    p.add_argument("--aqr", default="cargo aqr")
+    p.add_argument("--work")
+    p.add_argument("-j", "--jobs", type=int, default=os.cpu_count() or 1)
+    a = p.parse_args(argv)
+    if os.name == "nt":
+        # (link targets of `\`, forks as streams, names of UTF-16: not checked so yet)
+        print("extract.py: links, forks and names are checked as on Unix alone; not on Windows yet", file=sys.stderr)
+        return 2
+    sys.stdout.reconfigure(errors="backslashreplace")
+    here = os.path.dirname(os.path.abspath(__file__))
+    cases = a.cases or sorted(glob.glob(os.path.join(here, "..", "cases", "*.edn")))
+    work = a.work or tempfile.mkdtemp(prefix="aqr-extraction-")
+    os.makedirs(work, exist_ok=True)
+    aqr = check.runner(shlex.split(a.aqr), here)
+    failed = 0
+    with concurrent.futures.ProcessPoolExecutor(max(a.jobs, 1)) as pool:
+        for c, (status, msg) in zip(cases, pool.map(checked, cases, [aqr] * len(cases), [work] * len(cases))):
+            failed += status in ("fail", "error")
+            print(f"{status:8} {os.path.basename(c)}: {msg}", flush=True)
+    if not a.work:
+        shutil.rmtree(work, ignore_errors=True)
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

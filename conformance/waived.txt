@@ -12,7 +12,13 @@ O17-O23 reading a base from a file system and applying in place: outside interpr
 E10 the mirrored fields of a mirrored header not intact: used in repairing alone, never in interpreting
 G5 a partial result equal to the full one: partial access is left out of the suite
 G7 checksums verified in a partial result: partial access is left out of the suite
-X1-X18 writing an archive value to a file system: outside interpreting, for a suite of extraction
+# Extraction (tools/extract.py checks what aqr -d writes of every case, by rules that hold on any
+# file system; the cases citing X* are those it checks a requirement on):
+X5 extraction: a MAY, of ignoring extras
+X6-X7 extraction: ownership, flags and attributes of privileges, applied only where asked (by root)
+X11-X12 extraction: link targets and kinds of links on Windows, which the checker doesn't run on
+X13 extraction: a link the file system can't make, which no case can bring about portably
+X14 extraction: the metadata of a link not applied to its target (modes; aqr's names_unix tests)
 # Recovery: what a tool reports, the requirements on mirror and recovery blocks (on compressors:
 # a block violating them is not intact, never invalid), and what of repairing and salvaging the
 # cases of repair (`repair-*`, `salvage-*`: `damage`, `repaired`, `salvaged`) don't test yet.

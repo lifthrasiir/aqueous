@@ -1,0 +1,33 @@
+# A link resolved through another link of the archive (the spec's note on links escaping):
+# `d/e/l` leads to `../../q`, so `m`, to `d/e/l/../..`, reaches the parent of the destination
+# though lexically it is `d`, and isn't made; `n`, to `d/e/l/..`, reaches the destination
+# itself, and `ok`, to `d/e`, a directory in it: both made.
+{
+  "title": "A link escaping through another link",
+  "spec": ["#X10"],
+  "level": 0,
+  "archive": {
+    "header_magic": "HEADER_MAGIC",
+    "blocks": [
+      80001(["@meta", {"type": 0x10, "data": {"uncompressed_data": {"data": {
+        "entry_parents": [1, 2, 0, 0, 0],
+        "file_params": [],
+        "entries": [
+          {"entry_name": "d"},
+          {"entry_name": "e"},
+          {"entry_name": "l", "special_kind": 1, "link_target": "../../q"},
+          {"entry_name": "m", "special_kind": 1, "link_target": "d/e/l/../.."},
+          {"entry_name": "n", "special_kind": 1, "link_target": "d/e/l/.."},
+          {"entry_name": "ok", "special_kind": 1, "link_target": "d/e"},
+        ],
+      }}}}]),
+    ],
+    "footer_magic": "FOOTER_MAGIC",
+  },
+  "interpreted": {"root": {"children": {
+    "d": {"children": {"e": {"children": {"l": {"target": "../../q"}}}}},
+    "m": {"target": "d/e/l/../.."},
+    "n": {"target": "d/e/l/.."},
+    "ok": {"target": "d/e"},
+  }}},
+}
