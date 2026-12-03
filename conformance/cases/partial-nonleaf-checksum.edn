@@ -1,0 +1,40 @@
+# A file of a formula concatenating slices of two non-leaf blocks, the second of a wrong checksum.
+# A byte range of the first block's part needs the first block alone (G6, the note of "Partial
+# access"); the whole file computes all of the second, whose checksum is then verified (G7).
+{
+  "title": "A non-leaf block of a wrong checksum, a file read in part",
+  "spec": ["#G5", "#G6", "#G7"],
+  "archive": {
+    "header_magic": "HEADER_MAGIC",
+    "blocks": [
+      80001(["@f", {"type": 0x70, "data": {"formula_data": {
+        "compression_params": {"window_descriptor": 0},
+        "data": {"decoded": {
+          "block_ordinal_deltas": [0, 0],
+          "instructions": [
+            {"opcode": "Slice", "slice_block": 0, "slice_start": 0, "slice_length": 6},
+            {"opcode": "Slice", "slice_block": 1, "slice_start": 0, "slice_length": 6},
+            {"opcode": "Concatenate", "concat_count": 2},
+          ],
+        }},
+      }}}]),
+      {"type": 0x40, "data": {"uncompressed_data": {"data": 'first,'}}},
+      {"type": 0x40, "data": {"uncompressed_data": {"data": 'second', "checksum": h'0000000000000000'}}},
+      80001(["@meta", {"type": 0x10, "data": {"uncompressed_data": {"data": {
+        "entry_parents": [],
+        "file_params": [{"file_offset": ["@f", "@meta"]}],
+        "entries": [{"entry_name": "a", "original_size": undefined}],
+      }}}}]),
+    ],
+    "footer_magic": "FOOTER_MAGIC",
+  },
+  "interpreted": "invalid",
+  "reads": [
+    {"list": "", "result": ["a"], "or": "invalid"},
+    {"path": "a", "range": [0, 5], "result": 'first', "or": "invalid"},
+    # (the second block's checksum covers bytes these don't compute)
+    {"path": "a", "range": [4, 4], "result": "invalid", "or": 't,se'},
+    {"path": "a", "range": [8, 2], "result": "invalid", "or": 'co'},
+    {"path": "a", "result": "invalid"},
+  ],
+}

@@ -58,7 +58,21 @@ aqr-case = {
   ? "violates": [* tstr],             ; of a case of a compressor (`writes-*`): the requirements on a
                                       ; compressor the archive breaks (tools/validate.py --compressor)
   ? "archival": bool,                 ; with `violates`: also those of the archival profile (--archival)
+  ? "reads": [+ read],                ; partial results (spec, "Partial access"): see below
 }
+
+; `reads` are parts of the result computed alone (`partial-*` cases; tools/partial.py): the names of
+; a directory (`list`, names joined by "/", "" the root), or the bytes of a file at `path` (names
+; joined by "/"), of a byte range (`range`, its offset and length; past the end of the file, fewer
+; bytes or none) or whole. Each gives `result`, or `or` where it says what else conforms: the part
+; computed of an archive that fails in full may not depend on what is at fault (G6), or a checksum
+; may cover bytes that weren't computed (G7). A resource failure is allowed of any read.
+read = {
+  ("list": tstr // "path": tstr, ? "range": [uint, uint]),
+  "result": read-result,
+  ? "or": read-result,
+}
+read-result = [* name] / bytes / failure
 
 ; `violates` lists the numbers of the requirements (or the anchors of the sections whose SHOULDs are
 ; not numbered) a compressor breaks by writing this archive, each as `"#R29"`, a set: the order and

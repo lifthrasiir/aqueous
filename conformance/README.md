@@ -79,9 +79,19 @@ archive written field by field in EDN, and the archive value or failure they int
   written or reported (X8, X9). The cases citing an `X` requirement are those it checks it on,
   the `extract-*` cases made for it. CI runs it on Linux, and on macOS where that runs; not on
   Windows yet.
+- `tools/partial.py [CASE.edn...]` — checks the partial results of aqr (spec, "Partial access"):
+  what `aqr --ipc` lists and reads (aqripc(7): an archive opened by its metadata, `list`, `stat`,
+  `read` of a byte range), `aqr -t --json` lists and `aqr -d ARCHIVE PATH -o -` writes (options as
+  `check.py`'s). Of each case whose `interpreted` is an archive value, the names (by their bytes),
+  kinds, sizes and link targets listed are the value's, and each file read whole, at byte ranges
+  and alone is its content (G5; IPC serves names as `aqr -d` writes them, and lossily where they
+  aren't of UTF-8: what it lists is compared where every name of a directory is one any file
+  system takes as it is). Of a case with `reads` (case.cddl), each read gives what it says: the
+  `partial-*` cases, archives failing in full of which a part depends on nothing at fault (G6),
+  and of checksums covering what a read computes (G7). On an M4, 100 s at `-j 4`.
 
 The cases are named by what they test, `writes-*` those of what a compressor writes (below), `fail-*` and `unsupported-*` those of a failure, `extract-*`
-those made for what extracting does (`extract.py`), `repair-*` and `salvage-*` those of an archive
+those made for what extracting does (`extract.py`), `partial-*` those of parts read alone (`reads`, `partial.py`), `repair-*` and `salvage-*` those of an archive
 damaged (`damage`, edits to the bytes assembled) and what it is repaired into (`repaired`, checked
 with `aqr -Z interpret=repaired`) or salvaged into (`salvaged`, its files lost `null`; `aqr -Z
 interpret=salvaged`). Where nothing of the archive value depends on what is at fault (a block no
@@ -118,8 +128,8 @@ entries in a metadata block (G10, a second 850 KB file of `tools/many-entries.py
 `writes-recovery-too-many` is 256 MiB assembled (a spacer; its hashes are a data file of zeros) and
 `writes-module-*` 16 MiB: they take seconds, and aqr a bit more.
 
-Left: registered dictionaries, partial access and extraction on Windows; `waived.txt` names the
-numbers each would cite.
+Left: registered dictionaries and extraction on Windows; `waived.txt` names the numbers each
+would cite.
 
 ## The suite of compressors
 

@@ -10,8 +10,6 @@ C10 FOOTER_TYPE as a block: its shortest leb128 is FOOTER_MAGIC itself, so such 
 C47 a critical type read as a block of its kind: what every case reads, with C5 (unsupported-critical) for a type not implemented
 O17-O23 reading a base from a file system and applying in place: outside interpreting, for a suite of extraction
 E10 the mirrored fields of a mirrored header not intact: used in repairing alone, never in interpreting
-G5 a partial result equal to the full one: partial access is left out of the suite
-G7 checksums verified in a partial result: partial access is left out of the suite
 # Extraction (tools/extract.py checks what aqr -d writes of every case, by rules that hold on any
 # file system; the cases citing X* are those it checks a requirement on):
 X5 extraction: a MAY, of ignoring extras

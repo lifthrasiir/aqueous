@@ -12,6 +12,7 @@ name: test
 # A selection of no tests (aqr-win-install has none) is no failure.
 # Where aqr is tested, the Linux job checks the conformance suite against the aqr its tests built
 # (conformance/tools/check.py), natively and with every module run as WebAssembly (`-Z wasm`), and
+# its partial results (conformance/tools/partial.py, 100 s on an M4 at 4 jobs); also
 # what aqr -d writes of it (conformance/tools/extract.py) and what aqr -c writes
 # (conformance/tools/compress.py), both on macOS too where it runs: a change to
 # conformance/ selects aqr alone for it. On an M4 (4 jobs), 35 s each (extract.py 47 s); most of it
@@ -202,6 +203,7 @@ jobs:
           status=0
           python conformance/tools/check.py -j 4 --aqr "$aqr" || status=1
           python conformance/tools/check.py -j 4 --aqr "$aqr -Z wasm" || status=1
+          python conformance/tools/partial.py -j 4 --aqr "$aqr" || status=1
           exit $status
       # (what aqr -d writes, and what aqr -c writes judged by validate.py, on each file system:
       # no Windows yet, the checkers' links and attributes being of Unix)

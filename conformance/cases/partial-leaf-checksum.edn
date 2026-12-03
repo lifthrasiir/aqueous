@@ -1,0 +1,30 @@
+# Two files, each of a leaf block of its own, the second's checksum wrong. A decompressor reading
+# the first alone needn't read the second's block, nor the names any block (G6); one reading the
+# second verifies the checksum covering what it computed (G7); reading a part of the
+# block, it needn't.
+{
+  "title": "Files read alone, the block of one of a wrong checksum",
+  "spec": ["#G5", "#G6", "#G7"],
+  "archive": {
+    "header_magic": "HEADER_MAGIC",
+    "blocks": [
+      80001(["@b1", {"type": 0x24, "data": {"uncompressed_data": {"data": 'good'}}}]),
+      80001(["@b2", {"type": 0x24, "data": {"uncompressed_data": {"data": 'bad', "checksum": h'0000000000000000'}}}]),
+      80001(["@meta", {"type": 0x10, "data": {"uncompressed_data": {"data": {
+        "entry_parents": [0],
+        "file_params": [{"file_offset": ["@b1", "@meta"]}, {"file_offset": ["@b2", "@meta"]}],
+        "entries": [{"entry_name": "a", "original_size": undefined}, {"entry_name": "b", "original_size": undefined}],
+      }}}}]),
+    ],
+    "footer_magic": "FOOTER_MAGIC",
+  },
+  "interpreted": "invalid",
+  "reads": [
+    {"list": "", "result": ["a", "b"], "or": "invalid"},
+    {"path": "a", "result": 'good', "or": "invalid"},
+    {"path": "a", "range": [1, 2], "result": 'oo', "or": "invalid"},
+    {"path": "b", "result": "invalid"},
+    # (the checksum covers bytes not computed)
+    {"path": "b", "range": [0, 1], "result": "invalid", "or": 'b'},
+  ],
+}
