@@ -46,6 +46,16 @@ archive written field by field in EDN, and the archive value or failure they int
   recursion. A case with `repaired` or `salvaged` is interpreted so too (`-Z interpret=repaired`,
   `-Z interpret=salvaged`). CI (`.github/workflows/test.yml`) checks the suite natively and with
   `-Z wasm` wherever aqr is tested, and a change here selects aqr.
+- `tools/validate.py ARCHIVE [--passphrase P] [--value]` — an independent reader of archives,
+  written from the specification alone (no code of aqr's read): the failure interpreting an
+  archive gives, or its archive value, without aqr. It runs no module: what an Apply computes is
+  unknown (`80100(length)` in the value), and a verdict that could depend on it says
+  `unchecked: modules`. Formula work past the floor F57 sets is a resource failure, and shorthand
+  blocks are unsupported (it knows no registry). `--cases [CASE.edn...] [-j N]` checks it against
+  the cases (on an M4, 82 s at `-j 10`): of 713, 632 agree, 80 depend on modules it doesn't run,
+  and `fail-dictionary-reach-tables` it doesn't detect (D11: libzstd takes a match before a
+  dictionary's content). `encrypted-work-factor-22` (scrypt of 4 GiB) is best left out. It is to
+  judge what compressors write (the suite of compressors).
 - `tools/extract.py [CASE.edn...]` — checks what `aqr -d` writes of each case whose `interpreted`
   is an archive value, on the file system it runs on (spec, "Extraction"; options as
   `check.py`'s). What a platform takes of names, links and forks varies, so nothing is compared

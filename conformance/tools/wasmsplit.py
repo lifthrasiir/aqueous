@@ -28,7 +28,7 @@ def leb_bytes(b, at, m=5):
         shift += 7
         i += 1
         if not x & 0x80:
-            return b[at:i], v
+            return b[at:i], v & (1 << 64) - 1  # (the bits past the 64th are dropped, M13)
 
 
 def write(n):
