@@ -1,0 +1,25 @@
+# Trimming reads the last metadata block from the whole located archive, so a block running over
+# the footer is read all the same, ending past the footer (the step 4.1's e after f): nothing
+# is trimmed, and reading the blocks forward finds the block cut by the footer.
+{
+  "title": "The last metadata block running over the footer",
+  "spec": ["#C46"],
+  "level": 0,
+  "archive": {
+    "header_magic": "HEADER_MAGIC",
+    "blocks": [
+      80001(["@blk", {"type": 0x20, "data": {"uncompressed_data": {"data": 'x'}}}]),
+      80001(["@meta", {"type": 0x10, "data": {"uncompressed_data": {"data": {
+        "entry_parents": [],
+        "file_params": [{"file_offset": ["@blk", "@meta"]}],
+        "entries": [{"entry_name": "a", "original_size": undefined}],
+      }}}}]),
+      # a metadata block of 10 bytes of data, 2 here and 8 of the footer's magic and footer_size
+      h'100a6162',
+    ],
+    "footer_magic": "FOOTER_MAGIC",
+    # the block above: its 4 bytes and the 8 of the footer before footer_start
+    "metadata_backward_offset": 12,
+  },
+  "interpreted": "invalid",
+}

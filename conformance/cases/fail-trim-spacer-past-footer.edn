@@ -1,0 +1,24 @@
+# Trimming skips the spacer blocks after a metadata block as read from the whole located
+# archive, so a spacer running over the footer is skipped all the same, ending past the footer
+# (the step 4.2's e after f): nothing is trimmed, and reading the blocks forward finds the
+# spacer cut by the footer.
+{
+  "title": "A spacer after the last metadata block running over the footer",
+  "spec": ["#C46"],
+  "level": 0,
+  "archive": {
+    "header_magic": "HEADER_MAGIC",
+    "blocks": [
+      80001(["@blk", {"type": 0x20, "data": {"uncompressed_data": {"data": 'x'}}}]),
+      80001(["@meta", {"type": 0x10, "data": {"uncompressed_data": {"data": {
+        "entry_parents": [],
+        "file_params": [{"file_offset": ["@blk", "@meta"]}],
+        "entries": [{"entry_name": "a", "original_size": undefined}],
+      }}}}]),
+      # a spacer of 8 bytes, all of them the footer's magic and footer_size
+      h'0008',
+    ],
+    "footer_magic": "FOOTER_MAGIC",
+  },
+  "interpreted": "invalid",
+}
