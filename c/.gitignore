@@ -1,0 +1,8 @@
+/daqr
+/daqr-san
+/daqr-fuzz
+/*.dSYM/
+/fuzz-seeds/
+/fuzz-corpus/
+/fuzz-crashes/
+/fuzz-logs/
