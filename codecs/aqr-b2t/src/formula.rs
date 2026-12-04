@@ -123,20 +123,44 @@ fn worth_a_look(d: &[u8]) -> u8 {
 const CHUNK: usize = 1 << 20;
 
 /// [`worth_a_look`] of `d` on this thread.
+///
+/// Any run of length at least `MIN_LINE` contains a byte at stride `MIN_LINE` whose `CLASS` is
+/// non-zero (Standard and UrlSafe are supersets of HexLower and HexUpper, so `CLASS[c] == 0`
+/// means `c` belongs to no alphabet). Probing at stride `MIN_LINE` skips non-qualifying text
+/// without inspecting every byte.
 fn worth_a_look_in(d: &[u8]) -> u8 {
-    let mut n = [0usize; 4];
     let mut found = 0u8;
-    for &c in d {
-        let k = CLASS[c as usize];
-        for (i, n) in n.iter_mut().enumerate() {
-            *n = if k >> i & 1 != 0 { *n + 1 } else { 0 };
-            if *n >= MIN_LINE {
-                found |= 1 << i;
+    let mut pos = 0;
+    while pos + MIN_LINE <= d.len() {
+        let q = pos + MIN_LINE - 1;
+        if CLASS[d[q] as usize] == 0 {
+            pos = q + 1;
+            continue;
+        }
+        let mut s = q;
+        while s > pos && CLASS[d[s - 1] as usize] != 0 {
+            s -= 1;
+        }
+        let mut e = q + 1;
+        while e < d.len() && CLASS[d[e] as usize] != 0 {
+            e += 1;
+        }
+        if e - s >= MIN_LINE {
+            let mut n = [0usize; 4];
+            for &c in &d[s..e] {
+                let k = CLASS[c as usize];
+                for (i, n) in n.iter_mut().enumerate() {
+                    *n = if k >> i & 1 != 0 { *n + 1 } else { 0 };
+                    if *n >= MIN_LINE {
+                        found |= 1 << i;
+                    }
+                }
+                if found == 15 {
+                    return 15;
+                }
             }
         }
-        if found == 15 {
-            break;
-        }
+        pos = e + 1;
     }
     found
 }
@@ -238,35 +262,52 @@ fn run_len(d: &[u8], at: usize, bit: u8) -> usize {
 pub fn long_runs(d: &[u8]) -> [Vec<usize>; 4] {
     let runs_in = |a: usize, b: usize| {
         let mut runs: [Vec<usize>; 4] = Default::default();
-        // the start of each alphabet's run going on; none (`usize::MAX`) for a run started
-        // before `a`, which is not this chunk's
+        // Probe at stride MIN_LINE: any maximal run [s, e) with a <= s < b and e - s >= MIN_LINE
+        // must cross a byte where CLASS[c] != 0. Spans of CLASS != 0 shorter than MIN_LINE cannot
+        // contain any qualifying run of any alphabet.
         const NONE: usize = usize::MAX;
-        let mut start = [NONE; 4];
-        let before = if a > 0 { CLASS[d[a - 1] as usize] } else { 0 };
-        let mut mine = [0, 1, 2, 3].map(|i| before >> i & 1 == 0);
-        let mut p = a;
-        while p <= d.len() {
-            let k = if p < d.len() { CLASS[d[p] as usize] } else { 0 };
-            for i in 0..4 {
-                if k >> i & 1 != 0 {
-                    if start[i] == NONE && mine[i] && p < b {
-                        start[i] = p;
-                    }
-                } else {
-                    mine[i] = true;
-                    if start[i] != NONE {
-                        if p - start[i] >= MIN_LINE {
-                            runs[i].push(start[i]);
+        let mut pos = a;
+        while pos < b && pos + MIN_LINE <= d.len() {
+            let q = pos + MIN_LINE - 1;
+            if CLASS[d[q] as usize] == 0 {
+                pos = q + 1;
+                continue;
+            }
+            let mut s = q;
+            while s > pos && CLASS[d[s - 1] as usize] != 0 {
+                s -= 1;
+            }
+            let mut e = q + 1;
+            while e < d.len() && CLASS[d[e] as usize] != 0 {
+                e += 1;
+            }
+            if s < b && e - s >= MIN_LINE {
+                let before = if s > 0 { CLASS[d[s - 1] as usize] } else { 0 };
+                let mut mine = [0, 1, 2, 3].map(|i| s > a || before >> i & 1 == 0);
+                let mut start = [NONE; 4];
+                for p in s..=e {
+                    let k = if p < e { CLASS[d[p] as usize] } else { 0 };
+                    for i in 0..4 {
+                        if k >> i & 1 != 0 {
+                            if start[i] == NONE && mine[i] && p < b {
+                                start[i] = p;
+                            }
+                        } else {
+                            mine[i] = true;
+                            if start[i] != NONE {
+                                if p - start[i] >= MIN_LINE {
+                                    runs[i].push(start[i]);
+                                }
+                                start[i] = NONE;
+                            }
                         }
-                        start[i] = NONE;
+                    }
+                    if p >= b && start == [NONE; 4] {
+                        break;
                     }
                 }
             }
-            p += 1;
-            // (past the chunk, the runs started in it followed to their ends)
-            if p >= b && start == [NONE; 4] {
-                break;
-            }
+            pos = e + 1;
         }
         runs
     };
