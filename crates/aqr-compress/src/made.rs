@@ -247,7 +247,7 @@ aqr_common::zopt! {
     /// The bytes of a window of the sample that aqr-log, aqr-xsv and the text path are compared on
     /// ([`table_sample`]).
     pub(crate) static TABLE_WINDOW: Opt<usize> =
-        Opt::size("table:window", 256 << 10, "bytes of a window of the sample that log, xsv and text are compared on");
+        Opt::size("table:window", 64 << 10, "bytes of a window of the sample that log, xsv and text are compared on");
     /// The bytes of a window of the sample for a container of XML values ([`Nest::Column`]): a
     /// column of short values, which log, xsv and text are compared on at a sixteenth of the cost
     /// (SwissProt 121 -> 107 G instructions from windows of 64 KiB to 16 KiB, DBLP 229 -> 212, PubMed
@@ -333,7 +333,7 @@ aqr_common::zopt! {
 /// tags rather than at lines (an XML file may have no line to speak of). A window starts at the
 /// `<` of a tag and ends after a `>`.
 fn xml_sample(d: &[u8]) -> Cow<'_, [u8]> {
-    windowed(d, TABLE_WINDOW.get(), |at, to| {
+    windowed(d, (256 << 10).max(TABLE_WINDOW.get()), |at, to| {
         let from = d[at..to].iter().position(|&b| b == b'<').map_or(to, |p| at + p);
         let j = d[from..to].iter().rposition(|&b| b == b'>')?;
         Some(from..from + j + 1)
@@ -344,16 +344,46 @@ fn xml_sample(d: &[u8]) -> Cow<'_, [u8]> {
 /// each compressed by zstd -3 on its own as the containers are recompressed, are at most
 /// [`XML_PERCENT`] of the sample so compressed, and at most [`XML_LOG_PERCENT`] of the share that
 /// a table coder's streams make of their sample (`table`, [`table_pick`]) where one takes the text.
+/// Compresses slices with a single reusable zstd `Compressor` and scratch buffer to avoid
+/// allocating a new `ZSTD_CCtx` per stream during sampling.
+struct SampleZstd {
+    comp: Option<zstd::bulk::Compressor<'static>>,
+    buf: Vec<u8>,
+}
+
+impl SampleZstd {
+    fn new(level: i32) -> Self {
+        Self { comp: zstd::bulk::Compressor::new(level).ok(), buf: Vec::new() }
+    }
+
+    fn size(&mut self, b: &[u8]) -> usize {
+        if b.is_empty() {
+            return 0;
+        }
+        let Some(comp) = &mut self.comp else {
+            return b.len();
+        };
+        let bound = zstd::zstd_safe::compress_bound(b.len());
+        if self.buf.len() < bound {
+            self.buf.resize(bound, 0);
+        }
+        comp.compress_to_buffer(b, &mut self.buf).unwrap_or(b.len())
+    }
+
+    fn coded(&mut self, f: Formula) -> usize {
+        f.streams.iter().map(|s| self.size(&s.data)).sum()
+    }
+}
+
 fn xml_wins(d: &[u8], table: Option<f64>) -> bool {
     let _s = aqr_common::trace::span("xml:sample");
     let s = &*xml_sample(d);
-    let level = TABLE_ZSTD_LEVEL.get();
-    let z = |b: &[u8]| zstd::bulk::compress(b, level).map_or(b.len(), |c| c.len());
     let (f, containers) = aqr_xml::formula::encode_with(s, &aqr_xml::formula::Limits::default());
     if containers == 0 {
         return false;
     }
-    let share = f.streams.iter().map(|s| z(&s.data)).sum::<usize>() as f64 / z(s).max(1) as f64;
+    let mut z = SampleZstd::new(TABLE_ZSTD_LEVEL.get());
+    let share = z.coded(f) as f64 / z.size(s).max(1) as f64;
     let percent = if d.len() < XML_SMALL_LEN.get() { XML_SMALL_PERCENT.get() } else { XML_PERCENT.get() };
     share * 100.0 <= percent as f64 && table.is_none_or(|t| share * 100.0 <= t * XML_LOG_PERCENT.get() as f64)
 }
@@ -368,19 +398,21 @@ fn xml_wins(d: &[u8], table: Option<f64>) -> bool {
 fn table_pick(d: &[u8], xsv: bool, window: usize) -> (Option<Format>, Option<f64>) {
     let _s = aqr_common::trace::span("table:sample");
     let s = &*table_sample(d, window);
-    let level = TABLE_ZSTD_LEVEL.get();
-    let z = |b: &[u8]| zstd::bulk::compress(b, level).map_or(b.len(), |c| c.len());
-    let coded = |f: Formula| f.streams.iter().map(|s| z(&s.data)).sum::<usize>();
-    let log = aqr_log::formula::encode(s, 1).map(coded);
-    let x = xsv.then(|| aqr_xsv::formula::encode(s, 1).map(coded)).flatten();
-    let text = z(s);
-    let format = pick_table(log, x, || text, xsv, LOG_PERCENT.get());
+    let mut z = SampleZstd::new(TABLE_ZSTD_LEVEL.get());
+    let log = aqr_log::formula::encode_probe(s).map(|f| z.coded(f));
+    let x = xsv.then(|| aqr_xsv::formula::encode(s, 1).map(|f| z.coded(f))).flatten();
+    let mut text = None;
+    let format = pick_table(log, x, || *text.get_or_insert_with(|| z.size(s)), xsv, LOG_PERCENT.get());
     let size = match format {
         Some(Format::Log) => log,
         Some(Format::Xsv) => x,
         _ => None,
     };
-    (format, size.map(|n| n as f64 / text.max(1) as f64))
+    let share = size.map(|n| {
+        let t = *text.get_or_insert_with(|| z.size(s));
+        n as f64 / t.max(1) as f64
+    });
+    (format, share)
 }
 
 /// [`table_pick`]'s choice, of the sizes of the sample's streams by aqr-log (`log`) and by

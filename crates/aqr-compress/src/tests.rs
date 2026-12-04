@@ -20,7 +20,7 @@ fn table_sample_spreads() {
     // (the lines are in order, and some are from the middle)
     let ids: Vec<usize> = text.lines().map(|l| l[..8].parse().unwrap()).collect();
     assert!(ids.windows(2).all(|w| w[0] < w[1]));
-    assert!(ids.iter().any(|&i| (140_000..160_000).contains(&i)));
+    assert!(ids.iter().any(|&i| (120_000..180_000).contains(&i)));
 }
 
 /// A formula kept beside its data holds its streams but those of the alternatives within it,

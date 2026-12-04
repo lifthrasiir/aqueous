@@ -793,9 +793,41 @@ fn trial(toks: &[(usize, &[u8])], style: Style) -> usize {
     packed(&nums) + packed(&types) + packed(&desc)
 }
 
+/// Compresses `b` at `level` using a thread-local reusable `Compressor` and scratch buffer
+/// (avoiding a ~1 MB `ZSTD_CCtx` allocation per call).
+fn zstd_size(b: &[u8], level: i32) -> usize {
+    if b.is_empty() {
+        return 0;
+    }
+    thread_local! {
+        static TL: std::cell::RefCell<(i32, Option<zstd::bulk::Compressor<'static>>, Vec<u8>)> =
+            const { std::cell::RefCell::new((0, None, Vec::new())) };
+    }
+    TL.with(|cell| {
+        let mut guard = cell.borrow_mut();
+        let (lvl, comp_opt, buf) = &mut *guard;
+        if comp_opt.is_none() || *lvl != level {
+            *lvl = level;
+            *comp_opt = zstd::bulk::Compressor::new(level).ok();
+        }
+        let Some(comp) = comp_opt.as_mut() else {
+            return b.len();
+        };
+        let bound = zstd::zstd_safe::compress_bound(b.len());
+        if buf.len() < bound {
+            buf.resize(bound, 0);
+        }
+        let res = comp.compress_to_buffer(b, buf).unwrap_or(b.len());
+        if buf.capacity() > (4 << 20) {
+            *buf = Vec::new();
+        }
+        res
+    })
+}
+
 /// The size of `b` compressed fast, which tells predictors apart.
 fn packed(b: &[u8]) -> usize {
-    zstd::bulk::compress(b, 1).map_or(b.len(), |c| c.len())
+    zstd_size(b, 1)
 }
 
 /// The streams of a file: a segment's are put one after the other.
@@ -846,38 +878,68 @@ impl Streams {
 
 /// Appends segment `seg` (the last of the file if `last`) to `s`: its params, and the bytes of
 /// its lines kept as they are.
-fn segment(seg: &[u8], last: bool, s: &mut Streams) -> (Params, usize) {
+fn segment(seg: &[u8], last: bool, s: &mut Streams, max_raw: Option<usize>, probe: bool) -> Option<(Params, usize)> {
+    if separators(seg, true) == separators(seg, false) {
+        return segment_with(seg, last, s, false, max_raw, probe);
+    }
     // the separators: those the streams of the first MiB come out smaller with
     let mut n = seg.len().min(TRIAL.get());
     if n < seg.len() {
         n = seg[..n].iter().rposition(|&b| b == b'\n').map_or(n, |i| i + 1);
     }
-    let size = |wide: bool| -> usize {
+    let whole = n == seg.len();
+    let trial_max = max_raw.map(|m| if whole { m } else { m.max(n / 4) });
+    let run_trial = |wide: bool| -> Option<(usize, Streams, Params, usize)> {
         let mut t = Streams::default();
-        segment_with(&seg[..n], false, &mut t, wide);
-        [&t.layout, &t.raw, &t.templates, &t.columns, &t.text, &t.nums, &t.widths, &t.types, &t.desc]
+        let (params, raw) = segment_with(&seg[..n], whole && last, &mut t, wide, trial_max, probe)?;
+        let sz = [&t.layout, &t.raw, &t.templates, &t.columns, &t.text, &t.nums, &t.widths, &t.types, &t.desc]
             .iter()
-            .map(|v| zstd::bulk::compress(v, 3).map_or(v.len(), |c| c.len()))
-            .sum()
+            .map(|v| zstd_size(v, 3))
+            .sum();
+        Some((sz, t, params, raw))
     };
-    let wide = separators(seg, true) != separators(seg, false) && size(true) <= size(false);
-    segment_with(seg, last, s, wide)
+    let (res_t, res_f) = (run_trial(true), run_trial(false));
+    let wide = match (&res_t, &res_f) {
+        (Some(t), Some(f)) => t.0 <= f.0,
+        (Some(_), None) => true,
+        (None, Some(_)) => false,
+        (None, None) => return None,
+    };
+    if whole {
+        let (_, t, params, raw) = if wide { res_t.unwrap() } else { res_f.unwrap() };
+        s.append(t);
+        return Some((params, raw));
+    }
+    segment_with(seg, last, s, wide, max_raw, probe)
 }
 
-/// [`segment`] with the separators `wide` or not.
-fn segment_with(seg: &[u8], last: bool, s: &mut Streams, wide: bool) -> (Params, usize) {
+/// [`segment`] with the separators `wide` or not. Returns `None` early if `max_raw` is reached
+/// during pass 2 (which is a strict lower bound on pass 3's raw bytes).
+fn segment_with(seg: &[u8], last: bool, s: &mut Streams, wide: bool, max_raw: Option<usize>, probe: bool) -> Option<(Params, usize)> {
     let mut cl = Classifier::new(seg, wide);
     // the second pass: templates, and the samples of the numbers' styles
     let mut samples: Vec<Sample> = Vec::new();
     // (the templates the lines have, for the third pass: the same ones, only not made again)
     let mut ids: Vec<u32> = Vec::new();
+    let mut raw_pass2 = 0usize;
+    let mut line_count = 0usize;
     for line in lines_of(seg) {
+        line_count += 1;
         let id = cl.line(line);
         if ids.len() < CACHE_LINES {
             ids.push(id);
         }
         if id == 0 {
+            raw_pass2 += line.len() + 1;
+            if max_raw.is_some_and(|m| raw_pass2 >= m) {
+                return None;
+            }
             continue;
+        }
+        // In probe mode (table_pick), abort early on prose/HTML/source code where over half of
+        // lines create brand-new unique templates (structured logs have repeating templates).
+        if probe && line_count >= 256 && cl.col0.len() * 2 > line_count {
+            return None;
         }
         if samples.len() < cl.marks.len() {
             samples.resize_with(cl.marks.len(), Sample::default);
@@ -1052,7 +1114,7 @@ fn segment_with(seg: &[u8], last: bool, s: &mut Streams, wide: bool) -> (Params,
         columns: cl.marks.len(),
         numbers,
     };
-    (params, raw)
+    Some((params, raw))
 }
 
 /// The formula of `input` as lines of text, or `None` where it is shorter than [`MIN_LEN`],
@@ -1065,11 +1127,24 @@ pub fn encode(input: &[u8], threads: usize) -> Option<Formula> {
     encode_in(input, SEGMENT.get(), true, threads)
 }
 
+/// Like [`encode`] on a sample for format selection: aborts early when over half of lines
+/// produce unique templates (prose, HTML, source code) instead of completing full encoding.
+pub fn encode_probe(input: &[u8]) -> Option<Formula> {
+    if !starts(input) {
+        return None;
+    }
+    encode_in_mode(input, SEGMENT.get(), true, 1, true)
+}
+
 /// [`encode`] in segments of `segment` bytes of lines at least (the test of segments at lengths
 /// shorter than [`SEGMENT`]); `check` that no tenth of the file is kept as it is. `None` for
 /// an empty file. The segments are coded apart, on `threads`, and put in order: the same
 /// formula whatever `threads` is.
 pub fn encode_in(input: &[u8], segment_len: usize, check: bool, threads: usize) -> Option<Formula> {
+    encode_in_mode(input, segment_len, check, threads, false)
+}
+
+fn encode_in_mode(input: &[u8], segment_len: usize, check: bool, threads: usize, probe: bool) -> Option<Formula> {
     if input.is_empty() {
         return None;
     }
@@ -1084,15 +1159,17 @@ pub fn encode_in(input: &[u8], segment_len: usize, check: bool, threads: usize) 
         }
         cuts.push(end);
     }
+    let max_raw = check.then(|| (input.len() * MAX_RAW_PCT.get()).div_ceil(100));
     let done = aqr_common::pool::par_map(cuts.len() - 1, threads.min(AT_ONCE.get()), |k| {
         let mut s = Streams::default();
-        let (params, raw) = segment(&input[cuts[k]..cuts[k + 1]], cuts[k + 1] == input.len(), &mut s);
-        (s, params, raw)
+        let (params, raw) = segment(&input[cuts[k]..cuts[k + 1]], cuts[k + 1] == input.len(), &mut s, max_raw, probe)?;
+        Some((s, params, raw))
     });
     let mut s = Streams::default();
     let mut parts: Vec<(Params, [u64; 9], u64)> = Vec::new();
     let mut raw = 0;
-    for (k, (t, params, r)) in done.into_iter().enumerate() {
+    for (k, item) in done.into_iter().enumerate() {
+        let (t, params, r) = item?;
         raw += r;
         parts.push((params, std::array::from_fn(|j| t.lens()[j] as u64), (cuts[k + 1] - cuts[k]) as u64));
         s.append(t);
@@ -1252,7 +1329,7 @@ mod tests {
         // smaller: not on every table)
         let wide = |t: &str| {
             let mut s = Streams::default();
-            segment_with(t.as_bytes(), true, &mut s, true);
+            segment_with(t.as_bytes(), true, &mut s, true, None, false);
             String::from_utf8_lossy(&s.templates).into_owned()
         };
         for t in [&a, &b, &c] {
@@ -1293,7 +1370,7 @@ mod tests {
         m += "\r\n\r\n\r;5\r\n7;\r\r";
         roundtrip(m.as_bytes());
         let mut s = Streams::default();
-        segment_with(m.as_bytes(), true, &mut s, true);
+        segment_with(m.as_bytes(), true, &mut s, true, None, false);
         let t = String::from_utf8_lossy(&s.templates).into_owned();
         assert!(t.contains("\x03;\x03;\x03\r\n") && t.contains("\x03;\x03;\x03\n"), "{t:?}");
     }
@@ -1351,7 +1428,7 @@ mod tests {
         roundtrip(d.as_bytes());
         // (the wide separators, which a segment takes where its streams come out smaller)
         let mut s = Streams::default();
-        segment_with(d.as_bytes(), true, &mut s, true);
+        segment_with(d.as_bytes(), true, &mut s, true, None, false);
         // (padded fixed, mode 6, of the price: not the values at 8 decimals)
         assert!(s.desc.contains(&6), "{:?}", &s.desc[..20.min(s.desc.len())]);
         assert!(s.nums.len() < 4000 * 8, "{}", s.nums.len());

@@ -199,7 +199,32 @@ fn values(vals: &[i64], pred: u8) -> Vec<u8> {
 
 /// The size of `b` compressed fast, which tells predictors apart.
 fn packed(b: &[u8]) -> usize {
-    zstd::bulk::compress(b, 1).map_or(b.len(), |c| c.len())
+    if b.is_empty() {
+        return 0;
+    }
+    thread_local! {
+        static TL: std::cell::RefCell<(Option<zstd::bulk::Compressor<'static>>, Vec<u8>)> =
+            const { std::cell::RefCell::new((None, Vec::new())) };
+    }
+    TL.with(|cell| {
+        let mut guard = cell.borrow_mut();
+        let (comp_opt, buf) = &mut *guard;
+        if comp_opt.is_none() {
+            *comp_opt = zstd::bulk::Compressor::new(1).ok();
+        }
+        let Some(comp) = comp_opt.as_mut() else {
+            return b.len();
+        };
+        let bound = zstd::zstd_safe::compress_bound(b.len());
+        if buf.len() < bound {
+            buf.resize(bound, 0);
+        }
+        let res = comp.compress_to_buffer(b, buf).unwrap_or(b.len());
+        if buf.capacity() > (4 << 20) {
+            *buf = Vec::new();
+        }
+        res
+    })
 }
 
 /// Puts the fields `ids` of column `c` of `d` (at their records' order) into the streams.
