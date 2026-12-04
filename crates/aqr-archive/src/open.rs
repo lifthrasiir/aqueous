@@ -79,7 +79,7 @@ impl Archival {
 /// those evaluated at once.
 pub struct Archive<'c, 'n> {
     pub(crate) kept: Archived<'c>,
-    runner: &'n dyn Runner,
+    pub(crate) runner: &'n dyn Runner,
     /// The modules loaded, by module block, as they are first applied.
     loaded: Vec<OnceLock<Decoded<Box<dyn Loaded + 'n>>>>,
     /// The tree, and its contents (each a leaf, an output of it and its size).
@@ -338,7 +338,7 @@ fn open_with<'c, 'n>(
     salvaging: bool,
     upto: Option<usize>,
 ) -> Decoded<Archive<'c, 'n>> {
-    let (blocks, tree, status, journal, archive) = opened(c, sealed, salvaging, upto)?;
+    let (blocks, tree, status, journal, archive) = opened(c, sealed, salvaging, upto, runner)?;
     let loaded = blocks.modules.iter().map(|_| OnceLock::new()).collect();
     let kept = Archived::Parsed(Box::new(blocks));
     Ok(Archive {
@@ -404,8 +404,14 @@ pub(crate) type Opened<'c> =
 /// `salvaging`), its tree, its status, its journal points and its archive-wide members: what
 /// [`open_with`] opens, ended after the segment whose metadata block is at `upto` where it is
 /// given.
-pub(crate) fn opened(c: &[u8], sealed: bool, salvaging: bool, upto: Option<usize>) -> Decoded<Opened<'_>> {
-    opened_with(c, sealed, salvaging, upto, None)
+pub(crate) fn opened<'c>(
+    c: &'c [u8],
+    sealed: bool,
+    salvaging: bool,
+    upto: Option<usize>,
+    runner: &dyn Runner,
+) -> Decoded<Opened<'c>> {
+    opened_with(c, sealed, salvaging, upto, None, runner)
 }
 
 /// [`opened`], each segment read told too, in `segments` where it is given.
@@ -415,6 +421,7 @@ pub(crate) fn opened_with<'c>(
     salvaging: bool,
     upto: Option<usize>,
     mut segments: Option<&mut Vec<tree::SegmentInfo>>,
+    runner: &dyn Runner,
 ) -> Decoded<Opened<'c>> {
     // (an overlay archive read as far as it is without its base: a base failure then, spec S50)
     let overlay = c.starts_with(&OVERLAY_HEADER_MAGIC);
@@ -422,7 +429,7 @@ pub(crate) fn opened_with<'c>(
     // (salvaging an encrypted archive's payload, its blocks lost are spacer blocks, its size
     // hint block among them maybe: not required then)
     let d = &c[HEADER_MAGIC.len()..archive_end];
-    let mut blocks = parse(d, 0, size_hint, metadata != 0, sealed && !salvaging, overlay)?;
+    let mut blocks = parse(d, 0, size_hint, metadata != 0, sealed && !salvaging, overlay, runner)?;
     if metadata != 0 {
         // (a place before the archive's start is none: not the last segment's none either)
         let at = usize::try_from(metadata).ok().and_then(|b| fields_start.checked_sub(b));
@@ -553,7 +560,7 @@ impl<'c, 'n> Archive<'c, 'n> {
     pub(crate) fn parsed(&self) -> Decoded<&Blocks<'c>> {
         match &self.kept {
             Archived::Parsed(b) => Ok(b.as_ref()),
-            Archived::Indexed(i) => i.parsed(self.tree.as_ref().map(|t| &t.1)),
+            Archived::Indexed(i) => i.parsed(self.tree.as_ref().map(|t| &t.1), self.runner),
         }
     }
 
@@ -815,8 +822,7 @@ impl<'c, 'n> Archive<'c, 'n> {
 
     /// How far the archive conforms to the archival profile (spec, "Archival profile"), as its
     /// blocks tell: its leaf data blocks without a checksum, and its formula blocks with an output
-    /// no Checksum instruction covers (every formula block read). An archive opened is standalone
-    /// (a dictionary shorthand block, which is not supported yet, is not opened at all).
+    /// no Checksum instruction covers (every formula block read).
     pub fn archival(&self) -> Decoded<Archival> {
         let blocks = self.parsed()?;
         let mut a = Archival::default();
@@ -875,7 +881,7 @@ impl<'c, 'n> Archive<'c, 'n> {
         let blocks = match (&self.kept, only) {
             (Archived::Indexed(i), Some(o)) => {
                 let picked: Vec<usize> = (0..i.leaves_len()).filter(|&l| o.get(l) == Some(&true)).collect();
-                partial = i.blocks_for(&picked);
+                partial = i.blocks_for(&picked, self.runner);
                 &partial
             }
             _ => self.parsed()?,

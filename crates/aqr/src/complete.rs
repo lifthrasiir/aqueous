@@ -181,6 +181,8 @@ pub const OPTIONS: &[Opt] = &[
     opt(Some('T'), Some("threads"), Value::Text, "threads to use"),
     opt(Some('M'), Some("memory"), Value::Of(|| of(&["avail", "0"])), "about the most heap to take at once"),
     opt(None, Some("application-bound"), Value::Of(|| of(&["unlimited"])), "the most memory a module may need"),
+    many(None, Some("dictionary-registry"), Value::Dir, "know the dictionaries of DIR's files"),
+    many(None, Some("module-registry"), Value::Dir, "know the modules of DIR's files"),
     many(Some('Z'), None, Value::Of(zopts), "a developer option (-Z help lists them)"),
     opt(Some('h'), Some("help"), Value::None, "show the help"),
     opt(Some('V'), Some("version"), Value::None, "show the version"),

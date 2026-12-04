@@ -45,6 +45,7 @@ aqr-case = {
                                       ; anchors ("#module-execution") where not numbered yet
   ? "level": 0..2,                    ; the conformance level needed to get `interpreted`
   ? "requires": [* known-hash],       ; dictionaries and modules a decompressor has to know
+                                      ; (cases/data/dictionaries, cases/data/modules)
   ? "leading": bytes,                 ; bytes before the archive in the file (locating an archive)
   "archive": unencrypted-archive / encrypted-archive / rawb,
   ? "trailing": bytes,                ; bytes after the archive

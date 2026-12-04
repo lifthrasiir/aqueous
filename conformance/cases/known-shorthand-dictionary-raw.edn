@@ -1,0 +1,32 @@
+# A shorthand dictionary block naming a known raw content dictionary whose content begins with the
+# Zstandard dictionary magic (dictionary-magic-content's): raw as the hash gives it, not of entropy
+# tables.
+{
+  "title": "A shorthand block of a known raw content dictionary beginning with the magic number",
+  "spec": ["#S78", "#S23", "#D10"],
+  "level": 0,
+  "requires": [h'1e9c3a2b3b0a43e1c1390cbd9bba28e3a78d96dd6a5021191fa04c23ec25172f'],
+  "archive": {
+    "header_magic": "HEADER_MAGIC",
+    "blocks": [
+      # a shorthand dictionary block: conformance/cases/data/dictionaries/magic-raw.dict, raw content
+      {"type": 0x50, "data": h'1e9c3a2b3b0a43e1c1390cbd9bba28e3a78d96dd6a5021191fa04c23ec25172f'},
+      # leaf, Zstandard with a dictionary, XXH64: 001 10 1 00; by zstd's raw content dictionary
+      80001(["@blk", {"type": 0x34, "data": {
+        "dictionary_index": 0,
+        "compressed_data": {
+          "compression_params": {"window_descriptor": 0},
+          "data": [{"block_type": "Compressed_Block", "content": h'083b02008010aea980',
+                    "decoded": 'raw dictionary content: hello, hello, world; aqueous'}],
+        },
+      }}]),
+      80001(["@meta", {"type": 0x10, "data": {"uncompressed_data": {"data": {
+        "entry_parents": [],
+        "file_params": [{"file_offset": ["@blk", "@meta"]}],
+        "entries": [{"entry_name": "a", "original_size": undefined}],
+      }}}}]),
+    ],
+    "footer_magic": "FOOTER_MAGIC",
+  },
+  "interpreted": {"root": {"children": {"a": {"content": 'raw dictionary content: hello, hello, world; aqueous'}}}},
+}

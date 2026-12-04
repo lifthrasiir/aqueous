@@ -1,0 +1,31 @@
+# A shorthand dictionary block naming a known dictionary with entropy tables (zstd-dictionary-tables'
+# dictionary; in cases/data/dictionaries as zstd --train writes it), and a block
+# compressed with it, of its tables: the hash also gives has_entropy_tables.
+{
+  "title": "A shorthand block of a known dictionary with entropy tables",
+  "spec": ["#S78", "#S23", "#D7", "#D8"],
+  "level": 0,
+  "requires": [h'8f7b8048dfbcf360a10c48eecb49f557694ceacf8a4ae6741f39941323c83e7c'],
+  "archive": {
+    "header_magic": "HEADER_MAGIC",
+    "blocks": [
+      # a shorthand dictionary block: conformance/cases/data/dictionaries/greek.dict, with entropy tables
+      {"type": 0x50, "data": h'8f7b8048dfbcf360a10c48eecb49f557694ceacf8a4ae6741f39941323c83e7c'},
+      80001(["@blk", {"type": 0x30, "data": {
+        "dictionary_index": 0,
+        "compressed_data": {
+          "original_size_delta": 233,
+          "compression_params": {"window_descriptor": 0x10},
+          "data": h'7d0200607239393a6e6d7570696d6e7520fc226264d6350e48efe4337d8388f7c3c36766f36a08637e208b59d08b47647cef0c481d21a8eba38a49b5ee2e8b3eef613c869dfa94aa20513231f4b829c8b442',
+        },
+      }}]),
+      80001(["@meta", {"type": 0x11, "data": {"uncompressed_data": {"data": {
+        "entry_parents": [],
+        "file_params": [{"file_offset": ["@blk", "@meta"]}],
+        "entries": [{"entry_name": "a", "original_size": 315}],
+      }}}}]),
+    ],
+    "footer_magic": "FOOTER_MAGIC",
+  },
+  "interpreted": {"root": {"children": {"a": {"content": 80003("data/zstd-dict-tables.txt")}}}},
+}

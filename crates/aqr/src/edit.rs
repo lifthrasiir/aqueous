@@ -199,7 +199,7 @@ fn compact(a: &Args, path: &Path, o: &append::Opened, t: &Tree) -> Result<(u64, 
 /// What becomes of the journal points of archive `c` written again: as `--keep-since` and
 /// `--drop-history` tell; an error where it has some and neither is given.
 fn history_of(a: &Args, c: &[u8]) -> Result<aqr_archive::History, String> {
-    let archive = aqr_archive::open(c, &aqr_archive::NoModules).map_err(|e| e.to_string())?;
+    let archive = aqr_archive::open(c, &crate::registry::NoModules).map_err(|e| e.to_string())?;
     let points = archive.journal();
     let kept = match &a.mode {
         Mode::Edit { compact: Some(kept), .. } | Mode::Compact(kept) => kept,

@@ -1,6 +1,6 @@
 .\" The manual page of aqr, in mdoc(7). Every option of `aqr --help` is here: a test of
 .\" crates/aqr (`man_page_has_every_option`) checks it.
-.Dd November 27, 2026
+.Dd December 4, 2026
 .Dt AQR 1
 .Os
 .Sh NAME
@@ -777,6 +777,18 @@ Compressing (default 256M, or
 .Cm unlimited ) ,
 recompressions needing more are not used; decompressing (default 512M, which every
 decoder supports), an archive needing more fails.
+.It Fl -dictionary-registry Ar dir , Fl -module-registry Ar dir
+Decoding, know the dictionaries or the modules of the files of
+.Ar dir
+(not of its subdirectories; each option as often as given), by the SHA-512/256 hashes of
+their bytes, as shorthand blocks name them, beside the modules
+.Nm
+carries.
+A dictionary file is the decoded data of a raw content dictionary; one starting with the
+Zstandard dictionary magic number (as
+.Ql zstd --train
+makes it) is also a dictionary with entropy tables, of the bytes after its magic number and
+dictionary ID.
 .It Fl Z Ar name Ns Op = Ns Ar value
 A developer option, not stable across versions: a bound, threshold or switch of a stage
 set without a rebuild.

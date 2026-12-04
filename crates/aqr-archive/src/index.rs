@@ -10,6 +10,7 @@
 //! Where every leaf is evaluated, or the archive is told of as a whole, its blocks are all read
 //! as [`super::open`] reads them ([`Index::parsed`]), and checked to be those its metadata tells.
 
+use crate::Runner;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::OnceLock;
 
@@ -20,7 +21,7 @@ use super::{
     BlockSizes, Blocks, ContentRef, Counts, DATA_POINTER, Decoded, Failure, HEADER_MAGIC, Import, LeafBlock, ModuleSrc,
     NonLeaf, Payload, Pointer, Resource, SIZE_HINT, Segmented, critical, decoded, decoded_with, defined, dict,
     formula_head, import_type, imports_of, invalid, leb, opened, parsed_dictionary, parsed_module, parsed_resource,
-    pointed_size_holds, pointer_fields, shorthand_dictionary, tree_of,
+    pointed_size_holds, pointer_fields, shorthand_dictionary_of, tree_of,
 };
 
 /// A segment's blocks as its metadata block tells where they are.
@@ -343,7 +344,9 @@ type Walked = BTreeMap<usize, (usize, usize)>;
 /// opened, then those before them that data pointer blocks point to, each the one before the
 /// last, as they are read), the walks over each, the non-leaf items by where they are, and the
 /// module, resource and dictionary blocks; the imports of the import blocks read.
-struct Reading<'c> {
+struct Reading<'c, 'r> {
+    /// What knows the dictionaries of shorthand dictionary blocks.
+    runner: &'r dyn Runner,
     segments: Vec<SegmentIndex>,
     walked: Vec<Walked>,
     /// (by where their blocks are, and their places in them)
@@ -369,14 +372,14 @@ impl<'c> Index<'c> {
 
     /// The archive's blocks read whole, as [`super::open`] reads them: an invalid archive where
     /// they are not those its metadata blocks tell, of contents `refs` (of the tree, by leaf).
-    pub(super) fn parsed(&self, refs: Option<&Vec<ContentRef>>) -> Decoded<&Blocks<'c>> {
+    pub(super) fn parsed(&self, refs: Option<&Vec<ContentRef>>, runner: &dyn Runner) -> Decoded<&Blocks<'c>> {
         let r = self.parsed.get_or_init(|| {
             // (opened for some paths, of all segments or not: its tree of those alone, not of the
             // blocks read whole; what the leaves taken alone are, `blocks_for`)
             if !self.whole || self.of_paths {
                 return invalid("the archive read for some of its paths alone, not whole");
             }
-            let (blocks, tree, ..) = opened(self.p.whole(self.threads)?, self.p.sealed(), false, self.upto)?;
+            let (blocks, tree, ..) = opened(self.p.whole(self.threads)?, self.p.sealed(), false, self.upto, runner)?;
             let leaves_at = blocks.leaves.iter().map(|l| l.at).eq(self.leaf_at.iter().copied());
             if !leaves_at || tree.map(|t| t.1).as_ref() != refs {
                 return invalid("leaf blocks not those the metadata blocks tell");
@@ -387,11 +390,11 @@ impl<'c> Index<'c> {
     }
 
     /// Dictionary `d` (by index among all, of segment `seg`) decoded, once.
-    fn dictionary(&self, seg: &SegmentIndex, d: usize, aux: &mut Auxiliary<'c>) -> Decoded<()> {
+    fn dictionary(&self, seg: &SegmentIndex, d: usize, aux: &mut Auxiliary<'c>, runner: &dyn Runner) -> Decoded<()> {
         let r = aux.dictionaries.entry(d).or_insert_with(|| {
             let at = seg.dictionary_at[d - seg.first.dictionaries];
             match frame(self.p, at, seg.end)? {
-                (0x50, ..) => Err(shorthand_dictionary()),
+                (0x50, data, _) => shorthand_dictionary_of(data, runner),
                 (ty @ 0x51..=0x57, data, _) => parsed_dictionary(ty, data),
                 _ => invalid("module, resource or dictionary offsets not those of the blocks"),
             }
@@ -435,12 +438,13 @@ impl<'c> Index<'c> {
         d: &'c [u8],
         has: bool,
         aux: &mut Auxiliary<'c>,
+        runner: &dyn Runner,
     ) -> Decoded<(&'c [u8], Option<usize>)> {
         let first = seg.first.dictionaries;
         let before = first + seg.dictionary_at.partition_point(|&d| d < at);
         let (d, dict) = super::dictionary_of(d, has, first, before)?;
         if let Some(i) = dict {
-            self.dictionary(seg, i, aux)?;
+            self.dictionary(seg, i, aux, runner)?;
         }
         Ok((d, dict))
     }
@@ -448,7 +452,7 @@ impl<'c> Index<'c> {
     /// The segment (by index in `r.segments`) `back` + 1 segments before segment `s`: of those
     /// before the ones read as the archive was opened, read (each one's metadata block, as far
     /// back as it is), their dictionaries numbered after all the others.
-    fn segment_back(&self, s: usize, back: u64, r: &mut Reading<'c>) -> Decoded<usize> {
+    fn segment_back(&self, s: usize, back: u64, r: &mut Reading<'c, '_>) -> Decoded<usize> {
         let n = self.segments.len();
         let missing = || Failure::Invalid("a data pointer block to an item not there".into());
         let not_before = || Failure::Invalid("a metadata block not pointing to the one before it".into());
@@ -511,7 +515,7 @@ impl<'c> Index<'c> {
     /// their blocks are; along walks before (`r.walked`), which it takes into its own. A data
     /// pointer block is resolved as it is walked over: the segment it points to walked from its
     /// start as far as the item it points to.
-    fn walk(&self, s: usize, from: usize, need: usize, r: &mut Reading<'c>) -> Decoded<()> {
+    fn walk(&self, s: usize, from: usize, need: usize, r: &mut Reading<'c, '_>) -> Decoded<()> {
         let end = r.segments[s].end;
         let (mut at, mut n) = (from, 0);
         while n < need {
@@ -526,7 +530,7 @@ impl<'c> Index<'c> {
             match ty {
                 0x40..=0x4b => {
                     let seg = r.segments[s].clone();
-                    let (data, dict) = self.dictionary_of(&seg, at, data, ty & 0x08 != 0, &mut r.aux)?;
+                    let (data, dict) = self.dictionary_of(&seg, at, data, ty & 0x08 != 0, &mut r.aux, r.runner)?;
                     r.items.insert((at, 0), NonLeaf::data(data, ty & 0x0c != 0, dict));
                     n += 1;
                 }
@@ -590,7 +594,7 @@ impl<'c> Index<'c> {
     fn leaf(
         &self,
         l: usize,
-        r: &mut Reading<'c>,
+        r: &mut Reading<'c, '_>,
         formulas: &mut Vec<FormulaRecord<'c>>,
     ) -> Decoded<(LeafBlock<'c>, Option<usize>)> {
         let (at, s) = (self.leaf_at[l], self.leaf_segment[l]);
@@ -606,12 +610,12 @@ impl<'c> Index<'c> {
         };
         match ty {
             0x20..=0x37 => {
-                let (data, dict) = self.dictionary_of(seg, at, data, ty & 0x10 != 0, &mut r.aux)?;
+                let (data, dict) = self.dictionary_of(seg, at, data, ty & 0x10 != 0, &mut r.aux, r.runner)?;
                 told(dict)?;
                 Ok((LeafBlock::Stored(data, ty & 0x18 != 0, ty & 0x04 != 0, dict), None))
             }
             0x70..=0x77 => {
-                let (data, dict) = self.dictionary_of(seg, at, data, ty & 0x04 != 0, &mut r.aux)?;
+                let (data, dict) = self.dictionary_of(seg, at, data, ty & 0x04 != 0, &mut r.aux, r.runner)?;
                 told(dict)?;
                 let (outputs, data) = formula_head(data)?;
                 // the lists of what it refers to, before its instructions
@@ -656,9 +660,10 @@ impl<'c> Index<'c> {
     /// The blocks of leaves `picked` (by index, in their order) read, as [`Blocks`] of all the
     /// leaves (the others not read) and of the module, resource, dictionary and non-leaf blocks
     /// that those refer to (the others empty); a leaf whose blocks do not read is its failure.
-    pub(super) fn blocks_for(&self, picked: &[usize]) -> Blocks<'c> {
+    pub(super) fn blocks_for(&self, picked: &[usize], runner: &dyn Runner) -> Blocks<'c> {
         let mut leaves: Vec<LeafBlock<'c>> = (0..self.leaf_at.len()).map(|_| LeafBlock::Unread).collect();
         let mut r = Reading {
+            runner,
             segments: self.segments.clone(),
             walked: (0..self.segments.len()).map(|_| Walked::new()).collect(),
             items: BTreeMap::new(),

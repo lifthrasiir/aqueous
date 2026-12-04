@@ -27,6 +27,7 @@ aqr-sfx = { workspace = true, features = ["encode", "xz"] }
 aqr-unpack.workspace = true
 memmap2.workspace = true
 serde_json.workspace = true
+sha2.workspace = true
 unicode-normalization.workspace = true
 zstd.workspace = true
 
@@ -38,7 +39,6 @@ windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_Storage
 
 [dev-dependencies]
 encoding_rs.workspace = true
-sha2.workspace = true
 
 [build-dependencies]
 aqr-version.workspace = true

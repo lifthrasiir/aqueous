@@ -266,6 +266,11 @@
 //!   is kept as it would be if no recompressor took it (`-v` and `--stats` tell what fell back);
 //!   decompressing (512 MiB by default, which the spec has every decoder support), an archive
 //!   with an application over it fails as a resource failure before the module is applied.
+//! - `--dictionary-registry DIR` and `--module-registry DIR` (each as often as given) make the
+//!   dictionaries and modules of DIR's files known to decoding by the hashes of their bytes, as
+//!   shorthand blocks name them (spec/shorthand.bs), beside the modules aqr carries ([`registry`];
+//!   a dictionary file starting with Zstandard's dictionary magic is known both ways). Reading
+//!   an archive's blocks without decoding it (listing, the journal) knows them too.
 //! - `--stats` tells, after each archive made or decoded, what stands out of its files by kind
 //!   and of where the time went, sampled as it ran ([`stats`]); `--stats=FILE.json` writes all
 //!   of it as well, and `--stats=FILE.html` a page showing it (opened on a terminal). Either
@@ -336,6 +341,7 @@ mod names;
 mod pass;
 #[cfg(all(windows, target_vendor = "win7"))]
 mod random;
+mod registry;
 mod rollback;
 mod serve;
 mod session;
@@ -559,6 +565,9 @@ General:
                         recompressions needing more are not used (default 256M, or
                         unlimited); decompressing, an archive needing more fails
                         (default 512M, which every decoder supports); independent of -M
+      --dictionary-registry DIR, --module-registry DIR
+                        decoding, know the dictionaries or modules of DIR's files (by
+                        the hashes of their bytes) that shorthand blocks name
   -Z NAME[=VALUE]       a developer option, not stable across versions (-Z help lists
                         them, -Z NS:help those of NS:; a switch also as -Z no-NAME):
                         -Z wasm runs every module as WebAssembly, -Z no-sandbox the

@@ -59,6 +59,15 @@ pub trait Runner: Sync {
         let _ = hash;
         resource("this runner knows no registered modules")
     }
+
+    /// The known dictionary a shorthand dictionary block's `hash` names (spec/shorthand.bs,
+    /// "Shorthand blocks"): whether it has entropy tables, and its decoded data; an unsupported
+    /// failure if it is not known. A runner with a registry overrides this; the default knows
+    /// none.
+    fn dictionary(&self, hash: &[u8; 32]) -> Decoded<(bool, Vec<u8>)> {
+        let _ = hash;
+        Err(crate::parse::shorthand_dictionary())
+    }
 }
 
 /// A module made ready to apply ([`Runner::load`]).

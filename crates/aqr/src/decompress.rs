@@ -1107,10 +1107,15 @@ impl aqr_archive::Runner for Decoder {
         }
     }
 
-    /// The modules this program carries, which a self-extracting program's archive names by
-    /// their hashes alone (`--format sfx`).
+    /// The modules of `--module-registry`, and those this program carries, which a
+    /// self-extracting program's archive names by their hashes alone (`--format sfx`).
     fn registered(&self, hash: &[u8; 32]) -> aqr_archive::Decoded<Vec<u8>> {
-        self.native.registered(hash)
+        crate::registry::module(hash).map_or_else(|| self.native.registered(hash), Ok)
+    }
+
+    /// The dictionaries of `--dictionary-registry`.
+    fn dictionary(&self, hash: &[u8; 32]) -> aqr_archive::Decoded<(bool, Vec<u8>)> {
+        crate::registry::NoModules.dictionary(hash)
     }
 }
 

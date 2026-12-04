@@ -3,6 +3,10 @@
     python validate.py ARCHIVE [--passphrase TEXT] [--value] [--compressor [--archival]]
     python validate.py --cases [CASE.edn...] [-j N]
 
+Both take `--dictionary-registry DIR` and `--module-registry DIR`, as aqr does: the dictionaries and
+modules that shorthand blocks name, known by the SHA-512/256 hashes of DIR's files (--cases knows
+those of cases/data/dictionaries and cases/data/modules).
+
 The first form reads the archive file (an archive standing alone, encrypted or not, or one found in
 other bytes as "Locating an archive" tells) and prints a verdict:
 
@@ -11,7 +15,7 @@ other bytes as "Locating an archive" tells) and prints a verdict:
                                   the validator doesn't execute WebAssembly
     invalid: REASON (#S12)        an invalid archive failure, and the requirement broken
     unsupported: REASON           an unsupported failure (a critical type not defined, a shorthand
-                                  block, which no registry has an entry of yet)
+                                  block naming what is not known)
     decryption: REASON            a decryption failure
     base: REASON                  a base failure (an overlay archive is given no base)
     resource: REASON              a resource failure, where the specification allows one
@@ -81,6 +85,34 @@ import edn
 import wasmsplit
 from edn import UNDEFINED, Map, Simple, Tag
 from xxh64 import xxh64
+
+# The dictionaries and modules known by their hashes (spec/shorthand.bs, "Shorthand blocks"):
+# `--dictionary-registry` and `--module-registry`, as aqr takes them.
+REGISTRY = {"dictionaries": {}, "modules": {}}
+DICT_MAGIC = (0xEC30A437).to_bytes(4, "little")
+
+
+def load_registry(dictionaries, modules):
+    """Knows the files of directories `dictionaries` and `modules` (not of their subdirectories) by
+    the SHA-512/256 hashes of their bytes: a dictionary file a raw content dictionary's decoded
+    data, and one starting with the Zstandard dictionary magic also a dictionary with entropy
+    tables of the bytes after its magic and ID; a module file a wasm_module."""
+    def files(d):
+        for name in sorted(os.listdir(d)):
+            p = os.path.join(d, name)
+            if os.path.isfile(p):
+                with open(p, "rb") as f:
+                    yield f.read()
+
+    sha = lambda b: hashlib.new("sha512_256", b).digest()
+    for d in dictionaries:
+        for b in files(d):
+            if b.startswith(DICT_MAGIC) and len(b) >= 8:
+                REGISTRY["dictionaries"][sha(b[8:])] = (True, b[8:])
+            REGISTRY["dictionaries"][sha(b)] = (False, b)
+    for d in modules:
+        for b in files(d):
+            REGISTRY["modules"][sha(b)] = b
 
 # --- Failures
 
@@ -1238,8 +1270,14 @@ class Interp:
         for b in self.blocks:
             if b.kind == "reserved":
                 raise Unsupported(f"the critical block type {b.type:#x} is not defined", "S47")
-            if b.kind in ("shorthand-dictionary", "shorthand-module") and b.size == 32:
-                raise Unsupported(f"a shorthand block (type {b.type:#x}) naming what no registry has", "S22")
+            if b.kind in ("shorthand-dictionary", "shorthand-module") and b.size == 32 and self.known(b) is None:
+                raise Unsupported(f"a shorthand block (type {b.type:#x}) naming what is not known", "S22")
+
+    def known(self, b):
+        """What shorthand block `b` names (S78): a dictionary (whether it has entropy tables, its
+        decoded data) or a wasm_module, of the registry of its kind (S24); None if not known."""
+        kind = "dictionaries" if b.kind == "shorthand-dictionary" else "modules"
+        return REGISTRY[kind].get(bytes(self.a[b.dstart : b.dend]))
 
     def segments(self):
         """The segments of the blocks (S11, S12), and the footer's backward offset (S57)."""
@@ -1279,6 +1317,9 @@ class Interp:
     # -- decoding blocks
 
     def dictionary_of(self, b):
+        if b.decoded is None and b.kind == "shorthand-dictionary":
+            tables, d = self.known(b)
+            b.decoded = Dictionary(d, tables)
         if b.decoded is None:
             d = decode_shared(self.a, b.dstart, b.dend, True, True, None, "a dictionary block", MAX_STORED)
             b.decoded = Dictionary(d, b.info["tables"])
@@ -1304,7 +1345,9 @@ class Interp:
         return b.decoded
 
     def module_form(self, b):
-        """The wasm_module of a module block (M2 to M4, M9 to M11)."""
+        """The wasm_module of a module block (M2 to M4, M9 to M11), or the one a shorthand block names."""
+        if b.decoded is None and b.kind == "shorthand-module":
+            b.decoded = self.known(b)
         if b.decoded is None:
             d = decode_shared(self.a, b.dstart, b.dend, True, True, None, "a module block", MAX_STORED)
             need(d[:1] in (b"\x00", b"\x0d"), "a module block that is neither the stored nor the split form", "M4")
@@ -2647,12 +2690,17 @@ def run_case_safely(path):
 
 def run_cases(paths, jobs):
     counts = {}
-    with concurrent.futures.ProcessPoolExecutor(max(jobs, 1)) as pool:
+    registry = (list(REGISTRY_DIRS[0]), list(REGISTRY_DIRS[1]))
+    with concurrent.futures.ProcessPoolExecutor(max(jobs, 1), initializer=load_registry, initargs=registry) as pool:
         for path, (status, msg) in zip(paths, pool.map(run_case_safely, paths)):
             counts[status] = counts.get(status, 0) + 1
             print(f"{status:12} {os.path.basename(path)}: {msg}", flush=True)
     print(", ".join(f"{k} {counts.get(k, 0)}" for k in ("ok", "resource", "undetectable", "fail", "error")), f"of {len(paths)}")
     return 1 if counts.get("fail") or counts.get("error") else 0
+
+
+# (the directories of `--dictionary-registry` and `--module-registry`, loaded where they are used)
+REGISTRY_DIRS = ([], [])
 
 
 def main(argv):
@@ -2663,15 +2711,25 @@ def main(argv):
     p.add_argument("--compressor", action="store_true", help="also check the requirements on a compressor (violates: ...)")
     p.add_argument("--archival", action="store_true", help="with --compressor, also the archival profile and a mirrored archive")
     p.add_argument("--cases", action="store_true", help="check the cases (all of conformance/cases by default)")
+    p.add_argument("--dictionary-registry", action="append", default=[], metavar="DIR",
+                   help="know the dictionaries of DIR's files by their hashes (--cases: those of cases/data/ too)")
+    p.add_argument("--module-registry", action="append", default=[], metavar="DIR",
+                   help="know the modules of DIR's files by their hashes (--cases: those of cases/data/ too)")
     p.add_argument("-j", "--jobs", type=int, default=os.cpu_count() or 1)
     a = p.parse_args(argv)
     sys.stdout.reconfigure(errors="backslashreplace")
+    REGISTRY_DIRS[0].extend(a.dictionary_registry)
+    REGISTRY_DIRS[1].extend(a.module_registry)
     if a.cases:
         here = os.path.dirname(os.path.abspath(__file__))
+        dictionaries, modules = check.registry(here)
+        REGISTRY_DIRS[0].append(dictionaries)
+        REGISTRY_DIRS[1].append(modules)
         paths = a.archive or sorted(glob.glob(os.path.join(here, "..", "cases", "*.edn")))
         return run_cases(paths, a.jobs)
     if len(a.archive) != 1:
         p.error("one archive file is wanted")
+    load_registry(*REGISTRY_DIRS)
     with open(a.archive[0], "rb") as f:
         res = validate_bytes(f.read(), a.passphrase, compressor=a.compressor or a.archival, archival=a.archival)
     print(res.verdict())

@@ -149,16 +149,24 @@ def command(s):
     return shlex.split(s)
 
 
+def registry(here):
+    """The directories of the dictionaries and modules the cases name by their hashes
+    (cases/data/dictionaries, cases/data/modules), for `validate.py` and as `aqr` takes them."""
+    data = os.path.join(here, "..", "cases", "data")
+    return os.path.join(data, "dictionaries"), os.path.join(data, "modules")
+
+
 def runner(aqr, here):
     """The command to run aqr by, of `aqr` given: run once alone first (at once, `cargo aqr` would
     build its binaries over one another), then for `cargo aqr` its runner, aqr-bincache, itself
-    (`cargo run` links it again in place under the others)."""
+    (`cargo run` links it again in place under the others); knowing the cases' registry."""
     subprocess.run(aqr + ["--version"], stdout=subprocess.DEVNULL, check=True)
     if aqr[:2] == ["cargo", "aqr"]:
         root = os.path.join(here, "..", "..")
         target = os.environ.get("CARGO_TARGET_DIR", os.path.join(root, "target"))
         aqr = [os.path.join(target, "debug", "aqr-bincache"), "aqr"] + aqr[2:]
-    return aqr
+    dictionaries, modules = registry(here)
+    return aqr + ["--dictionary-registry", dictionaries, "--module-registry", modules]
 
 
 def deep(fn, *args):

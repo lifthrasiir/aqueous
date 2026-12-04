@@ -462,14 +462,15 @@ pub(crate) enum LeafBlock<'c> {
 /// The blocks `d` of an archive of `size_hint` with a metadata block or not, the payload of an
 /// encrypted archive where `sealed`; `d` starting `base` bytes after the header magic (a
 /// segment after the first, [`inspect`]), where the blocks are told to be.
-pub(crate) fn parse(
-    d: &[u8],
+pub(crate) fn parse<'c>(
+    d: &'c [u8],
     base: usize,
     size_hint: u64,
     metadata: bool,
     sealed: bool,
     overlay: bool,
-) -> Decoded<Blocks<'_>> {
+    runner: &dyn Runner,
+) -> Decoded<Blocks<'c>> {
     let mut b = Blocks {
         leaves: Vec::new(),
         segments: Vec::new(),
@@ -560,14 +561,14 @@ pub(crate) fn parse(
                     b.sizes.non_leaf.push(if k == 0 { size } else { 0 });
                 }
             }
-            // a shorthand block: the hash of a registered dictionary, none of which is known
-            // (spec, S48)
-            0x50 => return Err(shorthand_dictionary()),
-            // dictionary blocks: `0101 0tss`
-            0x51..=0x57 => {
+            // dictionary blocks: `0101 0tss`, and a shorthand block naming a known dictionary
+            0x50..=0x57 => {
                 b.sizes.dictionaries.push(size);
                 b.dictionary_at.push(at);
-                b.dictionaries.push(parsed_dictionary(ty, data)?);
+                b.dictionaries.push(match ty {
+                    0x50 => shorthand_dictionary_of(data, runner)?,
+                    _ => parsed_dictionary(ty, data)?,
+                });
             }
             // a shorthand block: the hash of a registered module (resolved on first use)
             0x60..=0x63 => {
@@ -718,9 +719,18 @@ pub(crate) fn dictionary_of(d: &[u8], has: bool, first: usize, before: usize) ->
     }
 }
 
-/// The error of a shorthand dictionary block: none is registered yet (spec, S48).
+/// The failure of a shorthand dictionary block of a dictionary not known (spec/shorthand.bs, S22).
 pub(crate) fn shorthand_dictionary() -> Failure {
-    Failure::Unsupported("a shorthand dictionary block of a dictionary not known (none registered yet)".into())
+    Failure::Unsupported("a shorthand dictionary block of a dictionary not known".into())
+}
+
+/// The dictionary of the data `data` of a shorthand dictionary block (0x50), the known
+/// dictionary `runner` has by its hash (spec/shorthand.bs, S20, S78).
+pub(crate) fn shorthand_dictionary_of(data: &[u8], runner: &dyn Runner) -> Decoded<dict::Dictionary> {
+    let hash: &[u8; 32] =
+        data.try_into().map_err(|_| Failure::Invalid("a dictionary shorthand block not 32 bytes".into()))?;
+    let (tables, d) = runner.dictionary(hash)?;
+    dict::Dictionary::read(d, tables)
 }
 
 /// The dictionary of the data `data` of a dictionary block of type `ty` (`0101 0tss`, not 0x50).

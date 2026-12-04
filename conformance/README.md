@@ -14,6 +14,14 @@ archive written field by field in EDN, and the archive value or failure they int
   modules in `cases/data/modules/` (`NAME@VERSION.wasm`, the stored form, as they were when the case
   was made) and the rest in `cases/data/real/NAME/`. A decompressor not knowing a module runs it as
   WebAssembly: `check.py --aqr "cargo aqr -Z wasm"` has aqr do so with every module.
+- `cases/data/dictionaries/`, `cases/data/modules/` — the known dictionaries and modules that
+  the cases' shorthand blocks name (`requires`; spec/shorthand.bs, "Shorthand blocks"): which ones a
+  decompressor knows is its own matter, and a runner gives it these. aqr and `validate.py` take
+  them as directories (`--dictionary-registry`, `--module-registry`), each file known by the
+  SHA-512/256 of its bytes: a dictionary file is the decoded data of a raw content dictionary,
+  and one starting with the Zstandard dictionary magic is also known as one with entropy tables,
+  of the bytes after its magic and ID (as `zstd --train` writes it). `check.py`, `extract.py`,
+  `partial.py` and `compress.py` give aqr both.
 - `tools/real-cases.py [NAME...]` — makes the cases of real modules again (all, or those NAMEs),
   from its table of files; `tools/disassemble.py ARCHIVE --data DIR` — what it takes them apart
   with: an archive of a single file as the `archive` of a case (Python 3.14).
@@ -51,10 +59,12 @@ archive written field by field in EDN, and the archive value or failure they int
   written from the specification alone (no code of aqr's read): the failure interpreting an
   archive gives, or its archive value, without aqr. It runs no module: what an Apply computes is
   unknown (`80100(length)` in the value), and a verdict that could depend on it says
-  `unchecked: modules`. Formula work past the floor F57 sets is a resource failure, and shorthand
-  blocks are unsupported (it knows no registry). `--cases [CASE.edn...] [-j N]` checks it against
-  the cases (on an M4, about 3 minutes at `-j 10`): of 799, 718 agree, 80 depend on modules it doesn't run,
-  and `fail-dictionary-reach-tables` it doesn't detect (D11: libzstd takes a match before a
+  `unchecked: modules`. Formula work past the floor F57 sets is a resource failure, and a shorthand
+  block is unsupported unless it names a dictionary or module of `--dictionary-registry DIR` or
+  `--module-registry DIR` (with `--cases`, those of `cases/data/`). `--cases [CASE.edn...] [-j N]`
+  checks it against the cases (on an M4, about 3 minutes at `-j 10`): of 805, 728 agree (one a
+  resource failure, as the case allows), 76 depend on modules it doesn't run, and
+  `fail-dictionary-reach-tables` it doesn't detect (D11: libzstd takes a match before a
   dictionary's content). `encrypted-work-factor-22` (scrypt of 4 GiB) is best left out. It is to
   judge what compressors write: `--compressor [--archival]` also reports the requirements on a
   writer that no decompressor fails on (`violates: #R29 ...`; padding, spacers, window sizes,
@@ -129,12 +139,10 @@ profile and a mirrored archive, and encrypted archives (E9, mirrored headers, sl
 Not made: R15 (no archive that parses has a mirror block overlapping its target), R36 at the
 edge (a set of 65,535 shards, whose hashes validate.py would compute: minutes), more than 2^20
 entries in a metadata block (G10, a second 850 KB file of `tools/many-entries.py`), a shorthand block
-(`#shorthand-block`: validate.py has no registry to tell a known one).
+(`#shorthand-block`: what the readers meant to read an archive know is not in its bytes).
 
 `writes-recovery-too-many` is 256 MiB assembled (a spacer; its hashes are a data file of zeros) and
 `writes-module-*` 16 MiB: they take seconds, and aqr a bit more.
-
-Left: registered dictionaries; `waived.txt` names the numbers they would cite.
 
 ## The suite of compressors
 

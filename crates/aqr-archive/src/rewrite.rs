@@ -279,7 +279,8 @@ pub fn rewrite_payload(
         _ => None,
     };
     let until = layers.until;
-    let (blocks, tree, _, _, mut archive) = opened(c, false, false, keeping.map(|k| k.0).or(until)).map_err(fail)?;
+    let (blocks, tree, _, _, mut archive) =
+        opened(c, false, false, keeping.map(|k| k.0).or(until), &crate::NoModules).map_err(fail)?;
     let (own, mut refs) = tree.ok_or_else(|| Error::new("an archive of a single file, not of paths"))?;
     // (the segments before the first point kept, as one state; and each segment as it is told)
     let mut infos: Vec<SegmentInfo> = Vec::new();
@@ -298,11 +299,11 @@ pub fn rewrite_payload(
     };
     let base_n = match keeping {
         None if whole => {
-            opened_with(c, false, false, until, Some(&mut infos)).map_err(fail)?;
+            opened_with(c, false, false, until, Some(&mut infos), &crate::NoModules).map_err(fail)?;
             0
         }
         Some((from, _)) => {
-            opened_with(c, false, false, until, Some(&mut infos)).map_err(fail)?;
+            opened_with(c, false, false, until, Some(&mut infos), &crate::NoModules).map_err(fail)?;
             let k = blocks.segments.iter().position(|s| at(s) == Some(from));
             let k = k.ok_or_else(|| Error::new("no metadata block where the first point is"))? + 1;
             if k > end_n {
@@ -321,7 +322,7 @@ pub fn rewrite_payload(
         |leaf: usize| blocks.segments.iter().position(|s| (s.first.leaves..s.end.leaves).contains(&leaf));
     if !whole && !blocks.imports.is_empty() {
         if infos.is_empty() {
-            opened_with(c, false, false, until, Some(&mut infos)).map_err(fail)?;
+            opened_with(c, false, false, until, Some(&mut infos), &crate::NoModules).map_err(fail)?;
         }
         let wholes = whole_imports(&blocks).map_err(fail)?;
         let trees = Lookup::new(&infos);
@@ -1174,16 +1175,16 @@ mod tests {
             label: Some(b"vol"[..].into()),
             extensions: vec![ext("org.example.k", 2), ext("j", 0)],
         };
-        assert_eq!(opened(&c, false, false, None).unwrap().4, merged);
+        assert_eq!(opened(&c, false, false, None, &crate::NoModules).unwrap().4, merged);
         // (the first file taken away: the segments of the others written again, the second
         // telling what the three told)
         let mut t = open(&c, &natives()).unwrap().tree().unwrap().clone();
         t.entries.retain(|e| e.name != b"a");
         let (out, r) = written(&c, &t);
         assert_eq!(r.segments, (2, 3));
-        assert_eq!(opened(&out, false, false, None).unwrap().4, merged);
+        assert_eq!(opened(&out, false, false, None, &crate::NoModules).unwrap().4, merged);
         let mut infos = Vec::new();
-        opened_with(&out, false, false, None, Some(&mut infos)).unwrap();
+        opened_with(&out, false, false, None, Some(&mut infos), &crate::NoModules).unwrap();
         assert_eq!((infos[0].archive.is_empty(), &infos[1].archive), (true, &merged));
         let got = open(&out, &natives()).unwrap().tree().unwrap().clone();
         for (e, k) in got.entries.iter().zip(1..) {

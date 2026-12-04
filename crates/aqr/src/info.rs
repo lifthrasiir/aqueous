@@ -97,8 +97,8 @@ fn info_of(a: &Args, input: &Path) -> Result<String, String> {
         }
     };
     let cut = if a.verbose { None } else { Some(64) };
-    let i =
-        inspect::inspect(payload, encrypted, &aqr_decompress::identify, cut).map_err(|e| err(&crate::exit::seen(e)))?;
+    let i = inspect::inspect_with(payload, encrypted, &aqr_decompress::identify, cut, &crate::registry::NoModules)
+        .map_err(|e| err(&crate::exit::seen(e)))?;
     if paths.is_empty() {
         if encrypted {
             let _ = writeln!(s, "  payload: {} B", payload.len());

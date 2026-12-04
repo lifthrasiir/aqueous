@@ -34,7 +34,7 @@ pub fn rollback(a: &Args) -> Result<(), String> {
         // checksums tell
         let map = unsafe { memmap2::Mmap::map(&prior.file) }.map_err(io)?;
         let c = &map[prior.at.start as usize..prior.at.end as usize];
-        let archive = aqr_archive::open(c, &aqr_archive::NoModules).map_err(|e| err(&e))?;
+        let archive = aqr_archive::open(c, &crate::registry::NoModules).map_err(|e| err(&e))?;
         let points = archive.journal();
         let picked = journal::pick(points, at).map_err(|e| err(&format!("--rollback: {e}")))?;
         let n = points.iter().position(|p| p.metadata == picked.metadata && p.time == picked.time).unwrap_or(0);

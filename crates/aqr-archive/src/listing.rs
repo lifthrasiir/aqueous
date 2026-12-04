@@ -333,7 +333,7 @@ impl Archive<'_, '_> {
                 let mut leaves = vec![false; i.leaves_len()];
                 refs.iter().enumerate().filter(|&(c, _)| taken(c)).for_each(|(_, r)| leaves[r.0] = true);
                 let picked: Vec<usize> = (0..leaves.len()).filter(|&l| leaves[l]).collect();
-                partial = i.blocks_for(&picked);
+                partial = i.blocks_for(&picked, self.runner);
                 &partial
             }
             super::Archived::Parsed(b) => b,

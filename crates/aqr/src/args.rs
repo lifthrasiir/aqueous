@@ -412,6 +412,7 @@ fn parse_flags(all: Vec<OsString>) -> Result<(Args, Flags), String> {
     let (mut list_stdin, mut listed) = (false, false);
     let mut memory = None;
     let mut application_bound = None;
+    let (mut dictionary_registry, mut module_registry) = (Vec::new(), Vec::new());
     // (`--lossy[=SPEC]`, checked once all are read)
     let mut lossy: Option<String> = None;
     // (`-C`: the directory so far, by input the one it was given in, and the last given)
@@ -576,6 +577,8 @@ fn parse_flags(all: Vec<OsString>) -> Result<(Args, Flags), String> {
                 let v = text(value("--application-bound")?);
                 application_bound = Some(bound_of(&v)?);
             }
+            "--dictionary-registry" => dictionary_registry.push(PathBuf::from(value("--dictionary-registry")?)),
+            "--module-registry" => module_registry.push(PathBuf::from(value("--module-registry")?)),
             "--ipc" => a.ipc = true,
             "--json" => a.json = true,
             "--setup-autocomplete" => return Err("--setup-autocomplete is a command alone (no other argument)".into()),
@@ -686,6 +689,9 @@ fn parse_flags(all: Vec<OsString>) -> Result<(Args, Flags), String> {
         // (what a user asked for also bounds the memories of an application of a module in Wasm:
         // its concurrency is lowered to fit, and it fails if it does not at 1)
         aqr_decompress::set_application_bound(limit);
+    }
+    if !dictionary_registry.is_empty() || !module_registry.is_empty() {
+        crate::registry::set(&dictionary_registry, &module_registry)?;
     }
     match application_bound {
         // (compressing: the most an application may need to be made, which the archive's check

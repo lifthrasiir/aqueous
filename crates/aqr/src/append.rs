@@ -101,7 +101,7 @@ pub fn open(path: &Path, quiet: bool) -> Result<Opened, String> {
         if aqr_archive::block_at(a, aqr_archive::HEADER_MAGIC.len()).is_some_and(|(ty, _)| ty == 4) {
             return Err(err(&"an archive of a size hint block is not appended to"));
         }
-        let archive = aqr_archive::open(a, &aqr_archive::NoModules).map_err(|e| err(&e))?;
+        let archive = aqr_archive::open(a, &crate::registry::NoModules).map_err(|e| err(&e))?;
         let old = archive.tree().cloned().ok_or_else(|| err(&"an archive of a single file, not of paths"))?;
         let sizes: Vec<u64> = (0..archive.contents_len()).map(|c| archive.content_size(c).unwrap_or(0)).collect();
         let sums = archive.content_sums().unwrap_or_default();

@@ -207,7 +207,7 @@ pub fn upto(input: &Path, bytes: &[u8], at: &At, quiet: bool) -> Result<usize, S
     if aqr_archive::envelope::is_encrypted(bytes) {
         return Err(err(&"--at: not of an encrypted archive yet (--convert --no-passphrase makes it plain)"));
     }
-    let archive = aqr_archive::open(bytes, &aqr_archive::NoModules).map_err(|e| err(&e))?;
+    let archive = aqr_archive::open(bytes, &crate::registry::NoModules).map_err(|e| err(&e))?;
     let points = archive.journal();
     let picked = pick(points, at).map_err(|e| err(&format!("--at: {e}")))?;
     if !quiet {
@@ -391,14 +391,14 @@ pub fn diff_all(a: &crate::Args) -> Result<(), String> {
     if aqr_archive::envelope::is_encrypted(bytes) {
         return Err(err(&"--diff: not of an encrypted archive yet (--convert --no-passphrase makes it plain)"));
     }
-    let whole = aqr_archive::open(bytes, &aqr_archive::NoModules).map_err(|e| err(&e))?;
+    let whole = aqr_archive::open(bytes, &crate::registry::NoModules).map_err(|e| err(&e))?;
     let points = whole.journal();
     let find = |at: &At| pick(points, at).map_err(|e| err(&e));
     let index = |p: &JournalPoint| points.iter().position(|q| q.metadata == p.metadata && q.time == p.time);
     let named = |p: &JournalPoint| format!("#{} {:?}", index(p).map_or(0, |i| i + 1), p.label);
     let state = |p: Option<&JournalPoint>| -> Result<Seens, String> {
         match p {
-            Some(p) => aqr_archive::open_upto(bytes, &aqr_archive::NoModules, p.metadata)
+            Some(p) => aqr_archive::open_upto(bytes, &crate::registry::NoModules, p.metadata)
                 .map(|x| seen(&x))
                 .map_err(|e| err(&e)),
             None => Ok(Default::default()),
@@ -451,7 +451,8 @@ fn compare(
         Some(at) => {
             let p = pick(whole.journal(), at).map_err(|e| err(&e))?;
             let n = whole.journal().iter().position(|q| q.metadata == p.metadata && q.time == p.time).unwrap_or(0);
-            let archive = aqr_archive::open_upto(bytes, &aqr_archive::NoModules, p.metadata).map_err(|e| err(&e))?;
+            let archive =
+                aqr_archive::open_upto(bytes, &crate::registry::NoModules, p.metadata).map_err(|e| err(&e))?;
             (quick(&archive), format!("#{} {:?}", n + 1, p.label))
         }
         None => (quick(whole), "the archive now".to_string()),
@@ -487,8 +488,8 @@ pub fn history(input: &Path, bytes: &[u8], json: bool) -> Result<String, String>
         false => None,
     };
     let archive = match &decrypting {
-        Some(d) => aqr_archive::open_decrypting(d, &aqr_archive::NoModules),
-        None => aqr_archive::open(bytes, &aqr_archive::NoModules),
+        Some(d) => aqr_archive::open_decrypting(d, &crate::registry::NoModules),
+        None => aqr_archive::open(bytes, &crate::registry::NoModules),
     };
     let archive = archive.map_err(|e| err(&e))?;
     if json {

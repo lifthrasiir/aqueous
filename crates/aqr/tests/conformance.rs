@@ -30,14 +30,23 @@ fn between<'a>(text: &'a str, open: &str, close: &str) -> Vec<&'a str> {
     out
 }
 
-/// Every registered module a case requires (`"requires"`, by its hash) is one that aqr knows,
-/// and every module file such a case gives in full is one of them: a module rebuilt into other
-/// bytes (a new hash) leaves the cases naming the old one passing as resource failures, which
-/// test nothing (bcj-delta@1 after 8517e676).
+/// Every registered module or dictionary a case requires (`"requires"`, by its hash) is one that
+/// aqr knows (a dictionary of `cases/data/dictionaries`), and every module file such a case gives
+/// in full is one of them: a module rebuilt into other bytes (a new hash) leaves the cases naming
+/// the old one passing as resource failures, which test nothing (bcj-delta@1 after 8517e676).
 #[test]
 fn required_modules_known() {
-    let known: Vec<String> = aqr_modules::KNOWN.iter().map(|k| hex(&k.sha512_256)).collect();
+    let mut known: Vec<String> = aqr_modules::KNOWN.iter().map(|k| hex(&k.sha512_256)).collect();
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../conformance/cases");
+    // (and the dictionaries of cases/data/dictionaries, as --dictionary-registry knows them: one
+    // starting with the Zstandard dictionary magic both ways)
+    for e in std::fs::read_dir(dir.join("data/dictionaries")).unwrap() {
+        let d = std::fs::read(e.unwrap().path()).unwrap();
+        if d.starts_with(&0xEC30A437u32.to_le_bytes()) {
+            known.push(hex(&Sha512_256::digest(&d[8..])));
+        }
+        known.push(hex(&Sha512_256::digest(&d)));
+    }
     let mut wrong = Vec::new();
     let mut seen = 0;
     for (name, text) in cases() {

@@ -28,8 +28,10 @@ pub fn archive_value(c: &[u8], sealed: bool, runner: &dyn Runner, threads: usize
     let value = a.value(threads)?;
     drop(a);
     match value {
-        Value::File(d) => written(c, sealed, None, &[Some(d)]),
-        Value::Tree(t, contents) => written(c, sealed, Some(&t), &contents.into_iter().map(Some).collect::<Vec<_>>()),
+        Value::File(d) => written(c, sealed, None, &[Some(d)], runner),
+        Value::Tree(t, contents) => {
+            written(c, sealed, Some(&t), &contents.into_iter().map(Some).collect::<Vec<_>>(), runner)
+        }
     }
 }
 
@@ -57,7 +59,7 @@ pub fn salvaged_value(c: &[u8], sealed: bool, runner: &dyn Runner, threads: usiz
             let leaves = leaves.into_inner().unwrap();
             let content = leaves.iter().all(Option::is_some).then(|| leaves.into_iter().flatten().flatten().collect());
             drop(a);
-            written(c, sealed, None, &[content])
+            written(c, sealed, None, &[content], runner)
         }
         Some(t) => {
             let t = t.clone();
@@ -67,7 +69,7 @@ pub fn salvaged_value(c: &[u8], sealed: bool, runner: &dyn Runner, threads: usiz
                 Ok(())
             })?;
             drop(a);
-            written(c, sealed, Some(&t), &files.into_inner().unwrap())
+            written(c, sealed, Some(&t), &files.into_inner().unwrap(), runner)
         }
     }
 }
@@ -75,7 +77,13 @@ pub fn salvaged_value(c: &[u8], sealed: bool, runner: &dyn Runner, threads: usiz
 /// The archive value of archive `c` (the payload of an encrypted archive where `sealed`) as
 /// CBOR, of its tree `t` (none: of a single file) and its contents (by [`EntryNode::File`]; a
 /// content lost, salvaging, `null`).
-fn written(c: &[u8], sealed: bool, t: Option<&Tree>, contents: &[Option<Vec<u8>>]) -> Decoded<Vec<u8>> {
+fn written(
+    c: &[u8],
+    sealed: bool,
+    t: Option<&Tree>,
+    contents: &[Option<Vec<u8>>],
+    runner: &dyn Runner,
+) -> Decoded<Vec<u8>> {
     let mut out = Vec::new();
     match t {
         None => {
@@ -86,7 +94,7 @@ fn written(c: &[u8], sealed: bool, t: Option<&Tree>, contents: &[Option<Vec<u8>>
             content(&mut out, &contents[0]);
         }
         Some(t) => {
-            let i = inspect::inspect(c, sealed, &|_| None, None)?;
+            let i = inspect::inspect_with(c, sealed, &|_| None, None, runner)?;
             let extra = archive_extra(&i)?;
             head(&mut out, 5, if extra.is_empty() { 1 } else { 2 });
             text(&mut out, "root");

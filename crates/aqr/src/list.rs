@@ -102,7 +102,7 @@ fn list(a: &Args, input: &Path) -> Result<String, String> {
             Some(at) => Some(crate::journal::upto(input, crate::located(&c, input, a.quiet), at, a.quiet)?),
             None => None,
         };
-        let archive = crate::by_index(payload, &aqr_archive::NoModules, a.opt.threads, paths.as_deref(), upto)
+        let archive = crate::by_index(payload, &crate::registry::NoModules, a.opt.threads, paths.as_deref(), upto)
             .map_err(|e| err(&crate::exit::seen(e)))?;
         if a.quiet {
             return listed(a, input, &archive, Vec::new(), &err, None);
@@ -142,16 +142,16 @@ fn list(a: &Args, input: &Path) -> Result<String, String> {
     };
     // (no module is run)
     let archive = match &decrypted {
-        Some(d) => aqr_archive::open_payload(d, &aqr_archive::NoModules),
+        Some(d) => aqr_archive::open_payload(d, &crate::registry::NoModules),
         None => {
             let bytes = crate::located(&c, input, a.quiet);
             match a.at() {
                 Some(at) => aqr_archive::open_upto(
                     bytes,
-                    &aqr_archive::NoModules,
+                    &crate::registry::NoModules,
                     crate::journal::upto(input, bytes, at, a.quiet)?,
                 ),
-                None => aqr_archive::open(bytes, &aqr_archive::NoModules),
+                None => aqr_archive::open(bytes, &crate::registry::NoModules),
             }
         }
     }

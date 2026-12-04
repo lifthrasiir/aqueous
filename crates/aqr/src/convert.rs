@@ -245,8 +245,8 @@ fn convert_aqr(a: &Args, input: &Path, file: &fs::File, map: &[u8]) -> Result<()
     }
     let read: &[u8] = restored.as_ref().map_or(plain, |r| &r.bytes);
     let opened = match sealed {
-        true => aqr_archive::open_payload(read, &aqr_archive::NoModules),
-        false => aqr_archive::open(read, &aqr_archive::NoModules),
+        true => aqr_archive::open_payload(read, &crate::registry::NoModules),
+        false => aqr_archive::open(read, &crate::registry::NoModules),
     };
     let mut archive = opened.map_err(|e| err(&exit::seen(e)))?;
     // (as of the point --keep-until picks, where segments follow its own: opened again up to it)
@@ -267,8 +267,8 @@ fn convert_aqr(a: &Args, input: &Path, file: &fs::File, map: &[u8]) -> Result<()
             let m = p.metadata;
             drop(archive);
             let opened = match sealed {
-                true => aqr_archive::open_payload_upto(read, &aqr_archive::NoModules, m),
-                false => aqr_archive::open_upto(read, &aqr_archive::NoModules, m),
+                true => aqr_archive::open_payload_upto(read, &crate::registry::NoModules, m),
+                false => aqr_archive::open_upto(read, &crate::registry::NoModules, m),
             };
             archive = opened.map_err(|e| err(&exit::seen(e)))?;
         }
