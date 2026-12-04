@@ -171,14 +171,42 @@ impl Fx {
 
 type Map<V> = HashMap<Box<[u8]>, V, BuildHasherDefault<Fx>>;
 
+const TOK_CLASS: [u8; 256] = {
+    let mut t = [0u8; 256];
+    let mut i = 0;
+    while i < 256 {
+        let c = i as u8;
+        if c.is_ascii_alphabetic() {
+            t[i] = 1;
+        } else if c == b'<' || c == b'&' {
+            t[i] = 2;
+        }
+        i += 1;
+    }
+    t
+};
+
+const NAME_BYTE: [bool; 256] = {
+    let mut t = [false; 256];
+    let mut i = 0;
+    while i < 256 {
+        let c = i as u8;
+        t[i] = c.is_ascii_alphanumeric() || matches!(c, b':' | b'_' | b'.' | b'-');
+        i += 1;
+    }
+    t
+};
+
 /// Whether `c` may be in the name of a tag after its first letter.
+#[inline(always)]
 fn name_byte(c: u8) -> bool {
-    c.is_ascii_alphanumeric() || matches!(c, b':' | b'_' | b'.' | b'-')
+    NAME_BYTE[c as usize]
 }
 
 /// The end of the run of `d` from `i` of bytes `f` takes.
+#[inline(always)]
 fn run(d: &[u8], mut i: usize, f: impl Fn(u8) -> bool) -> usize {
-    while i < d.len() && f(d[i]) {
+    while i < d.len() && f(unsafe { *d.get_unchecked(i) }) {
         i += 1;
     }
     i
@@ -186,6 +214,7 @@ fn run(d: &[u8], mut i: usize, f: impl Fn(u8) -> bool) -> usize {
 
 /// The end of the markup at `d[i]` (`<` or `&`), if any: `<` and a name, `</`, a name and `>`,
 /// `&`, letters and `;`, or `&#`, digits and `;`.
+#[inline]
 fn markup(d: &[u8], i: usize) -> Option<usize> {
     let at = |j: usize| d.get(j).copied().unwrap_or(0);
     let e = match d[i] {
@@ -195,7 +224,7 @@ fn markup(d: &[u8], i: usize) -> Option<usize> {
         }
         b'<' if at(i + 1).is_ascii_alphabetic() => return Some(run(d, i + 2, name_byte)),
         b'&' if at(i + 1) == b'#' => run(d, i + 2, |c| c.is_ascii_digit()).max(i + 2),
-        b'&' => run(d, i + 1, |c| c.is_ascii_alphabetic()),
+        b'&' => run(d, i + 1, |c| TOK_CLASS[c as usize] == 1),
         _ => return None,
     };
     (e > i + 1 + (at(i + 1) == b'#') as usize && at(e) == b';').then_some(e + 1)
@@ -203,17 +232,24 @@ fn markup(d: &[u8], i: usize) -> Option<usize> {
 
 /// Calls `f` with the start and end of each token of `d` in order, and whether it is a word:
 /// the runs of letters, and the markup ([`markup`]) but within other markup.
+#[inline(always)]
 fn tokens(d: &[u8], mut f: impl FnMut(usize, usize, bool)) {
+    let len = d.len();
+    let ptr = d.as_ptr();
     let mut i = 0;
-    while i < d.len() {
-        let c = d[i];
-        if c.is_ascii_alphabetic() {
-            let e = run(d, i + 1, |c| c.is_ascii_alphabetic());
+    while i < len {
+        // SAFETY: `i < len`.
+        let cls = TOK_CLASS[unsafe { *ptr.add(i) } as usize];
+        if cls == 0 {
+            i += 1;
+        } else if cls == 1 {
+            let mut e = i + 1;
+            while e < len && TOK_CLASS[unsafe { *ptr.add(e) } as usize] == 1 {
+                e += 1;
+            }
             f(i, e, true);
             i = e;
-        } else if (c == b'<' || c == b'&')
-            && let Some(e) = markup(d, i)
-        {
+        } else if let Some(e) = markup(d, i) {
             f(i, e, false);
             i = e;
         } else {
@@ -232,25 +268,42 @@ enum Case {
 
 /// Token `t` as an entry would be (in `buf`), and its case; `None` where no entry may be it: a
 /// word of one letter or of mixed case, or a token longer than `max` ([`MAX_TOKEN`]).
-fn entry<'a>(t: &[u8], word: bool, max: usize, buf: &'a mut [u8; TOKEN_CAP]) -> Option<(&'a [u8], Case)> {
-    if t.len() > max || word && t.len() < 2 {
+#[inline(always)]
+fn entry<'a>(t: &'a [u8], word: bool, max: usize, buf: &'a mut [u8; TOKEN_CAP]) -> Option<(&'a [u8], Case)> {
+    let n = t.len();
+    if n > max || word && n < 2 {
         return None;
     }
-    let e = &mut buf[..t.len()];
-    e.copy_from_slice(t);
     if !word {
-        return Some((e, Case::Lower));
+        return Some((t, Case::Lower));
     }
-    let case = if t.iter().all(u8::is_ascii_lowercase) {
-        Case::Lower
-    } else if t.iter().all(u8::is_ascii_uppercase) {
-        Case::Up
-    } else if t[0].is_ascii_uppercase() && t[1..].iter().all(u8::is_ascii_lowercase) {
+    let first_upper = (t[0] & 0x20) == 0;
+    let mut rest_upper = false;
+    let mut rest_lower = false;
+    for &b in &t[1..] {
+        if (b & 0x20) == 0 {
+            rest_upper = true;
+        } else {
+            rest_lower = true;
+        }
+    }
+    if !first_upper {
+        if rest_upper {
+            return None;
+        }
+        return Some((t, Case::Lower));
+    }
+    let case = if !rest_upper {
         Case::Cap
+    } else if !rest_lower {
+        Case::Up
     } else {
         return None;
     };
-    e.make_ascii_lowercase();
+    let e = &mut buf[..n];
+    for (dst, &b) in e.iter_mut().zip(t) {
+        *dst = b | 0x20;
+    }
     Some((e, case))
 }
 
@@ -336,8 +389,24 @@ fn count(d: &[u8]) -> (Map<u32>, [u64; 256]) {
             }
         }
     });
+    let mut b0 = [0u64; 256];
+    let mut b1 = [0u64; 256];
+    let mut b2 = [0u64; 256];
+    let mut b3 = [0u64; 256];
+    let (chunks, rem) = d.as_chunks::<4>();
+    for &[c0, c1, c2, c3] in chunks {
+        b0[c0 as usize] += 1;
+        b1[c1 as usize] += 1;
+        b2[c2 as usize] += 1;
+        b3[c3 as usize] += 1;
+    }
+    for &c in rem {
+        b0[c as usize] += 1;
+    }
     let mut bytes = [0u64; 256];
-    d.iter().for_each(|&b| bytes[b as usize] += 1);
+    for i in 0..256 {
+        bytes[i] = b0[i] + b1[i] + b2[i] + b3[i];
+    }
     (counts, bytes)
 }
 
@@ -423,11 +492,19 @@ impl Dictionary {
         let esc = layout.flags[ESC];
         let mut text = Vec::with_capacity(d.len());
         let lit = |out: &mut Vec<u8>, s: &[u8]| {
-            for &b in s {
+            let mut start = 0;
+            for (idx, &b) in s.iter().enumerate() {
                 if class[b as usize] != LIT {
+                    if idx > start {
+                        out.extend_from_slice(&s[start..idx]);
+                    }
                     out.push(esc);
+                    out.push(b);
+                    start = idx + 1;
                 }
-                out.push(b);
+            }
+            if start < s.len() {
+                out.extend_from_slice(&s[start..]);
             }
         };
         let (mut at, mut buf, max) = (0, [0; TOKEN_CAP], max_token());
@@ -435,18 +512,58 @@ impl Dictionary {
         // (the entry of the token from `s` to `e`, its case and where it ends: the token, or the
         // longest start of a word with one ([`PREFIX`]), the rest of its letters left as they are)
         let find = |s: usize, e: usize, word: bool, buf: &mut [u8; TOKEN_CAP]| {
-            if let Some((t, case)) = entry(&d[s..e], word, max, buf)
-                && let Some(&i) = self.index.get(t)
-            {
-                return Some((i, case, e));
-            }
-            if !word || prefix == 0 || e - s <= prefix {
+            let tok = &d[s..e];
+            if let Some((t, case)) = entry(tok, word, max, buf) {
+                if let Some(&i) = self.index.get(t) {
+                    return Some((i, case, e));
+                }
+                if !word || prefix == 0 || tok.len() <= prefix {
+                    return None;
+                }
+                for l in (prefix..tok.len()).rev() {
+                    if let Some(&i) = self.index.get(&t[..l]) {
+                        return Some((i, case, s + l));
+                    }
+                }
                 return None;
             }
-            for l in (prefix..(e - s).min(max + 1)).rev() {
-                if let Some((t, case)) = entry(&d[s..s + l], true, max, buf)
-                    && let Some(&i) = self.index.get(t)
-                {
+            if !word || prefix == 0 || tok.len() <= prefix {
+                return None;
+            }
+            let cap = tok.len().min(max);
+            let first_upper = (tok[0] & 0x20) == 0;
+            let (case, valid_len) = if !first_upper {
+                let mut l = 1;
+                while l < cap && (tok[l] & 0x20) != 0 {
+                    l += 1;
+                }
+                (Case::Lower, l)
+            } else if (tok[1] & 0x20) != 0 {
+                let mut l = 2;
+                while l < cap && (tok[l] & 0x20) != 0 {
+                    l += 1;
+                }
+                (Case::Cap, l)
+            } else {
+                let mut l = 2;
+                while l < cap && (tok[l] & 0x20) == 0 {
+                    l += 1;
+                }
+                (Case::Up, l)
+            };
+            if valid_len < prefix {
+                return None;
+            }
+            let lower: &[u8] = if case == Case::Lower {
+                &tok[..valid_len]
+            } else {
+                for (dst, &b) in buf[..valid_len].iter_mut().zip(&tok[..valid_len]) {
+                    *dst = b | 0x20;
+                }
+                &buf[..valid_len]
+            };
+            for l in (prefix..=valid_len.min(tok.len() - 1)).rev() {
+                if let Some(&i) = self.index.get(&lower[..l]) {
                     return Some((i, case, s + l));
                 }
             }
