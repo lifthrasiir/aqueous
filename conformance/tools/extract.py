@@ -277,6 +277,10 @@ class Checker:
                 raise
         except ValueError:  # (a path longer than Windows takes, told by Python itself)
             s = None
+        if WINDOWS and at and at[-1][-1:] in (b".", b" "):
+            # (a name Windows takes for itself without its trailing dots and spaces: what is
+            # found there is another node's or none, the name itself not made, X3)
+            s = None
         group = node.get("link_group") if "content" in node else None
         if s is not None and self.taken(s, group):
             # (a name the file system takes as an earlier one's: not written through it, X4;
@@ -387,7 +391,15 @@ class Checker:
             return True
 
     def unclaimed(self, path):
-        for e in os.listdir(path):
+        try:
+            entries = os.listdir(path)
+        except OSError as e:
+            # (Windows: a directory at the limit of a path's length, which listing it (`\*.*`
+            # appended) passes; ERROR_PATH_NOT_FOUND and ERROR_FILENAME_EXCED_RANGE)
+            if getattr(e, "winerror", None) not in (3, 206):
+                raise
+            return
+        for e in entries:
             p = os.path.join(path, e)
             s = os.lstat(p)
             if (s.st_dev, s.st_ino) in self.claimed:
