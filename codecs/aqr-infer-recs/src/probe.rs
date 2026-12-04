@@ -39,18 +39,22 @@ pub fn estimate(data: &[u8]) -> Estimate {
     let probes = PROBES.get();
     let starts =
         if n <= w * probes { (0..n / w.max(1)).map(|i| i * w).collect() } else { crate::linspace(n - w, probes) };
+    if starts.is_empty() {
+        return Estimate { saves: 1.0, hits: 0, windows: 0 };
+    }
     let (mut before, mut after, mut hits) = (0usize, 0usize, 0usize);
+    let mut skipped = Vec::new();
     let mut counts = Vec::new();
     let mut t = Vec::with_capacity(w);
     for &s in &starts {
         let a = &data[s..s + w];
-        let z = zcost::len(&[a]);
-        before += z;
-        let (k, gain, h0) = fixed::scan_window(a, fixed::MAX_K.get(), &mut counts);
+        let (k, gain, h0) = fixed::scan_window_max_h0(a, fixed::MAX_K.get(), 7.8, &mut counts);
         if k == 1 || gain < 0.05 || h0 > 7.8 {
-            after += z;
+            skipped.push(s);
             continue;
         }
+        let z = zcost::len(&[a]);
+        before += z;
         let rows = w / k;
         t.clear();
         for j in 0..k {
@@ -83,6 +87,14 @@ pub fn estimate(data: &[u8]) -> Estimate {
         } else {
             after += z;
         }
+    }
+    if hits == 0 {
+        return Estimate { saves: 0.0, hits: 0, windows: starts.len() };
+    }
+    for s in skipped {
+        let z = zcost::len(&[&data[s..s + w]]);
+        before += z;
+        after += z;
     }
     Estimate { saves: 1.0 - after as f64 / before.max(1) as f64, hits, windows: starts.len() }
 }

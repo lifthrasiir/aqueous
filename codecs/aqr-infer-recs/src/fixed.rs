@@ -42,10 +42,13 @@ const SCAN_KS: usize = 8;
 /// Only a few k are so measured: those at which the window's bytes equal the bytes k before
 /// most often (records repeat their constant and slowly changing bytes), and their divisors.
 pub fn scan_window(a: &[u8], max_k: usize, counts: &mut Vec<u16>) -> (usize, f64, f64) {
+    scan_window_max_h0(a, max_k, f64::INFINITY, counts)
+}
+
+pub fn scan_window_max_h0(a: &[u8], max_k: usize, max_h0: f64, counts: &mut Vec<u16>) -> (usize, f64, f64) {
     let t = kt::tables();
     let n = a.len();
     let top = max_k.min(n / MIN_RECORDS.get());
-    counts.resize(top.max(1) * 256, 0);
     let models = |k: usize| {
         // n % k columns of n / k + 1 bytes, the rest of n / k
         let (q, r) = (n / k, n % k);
@@ -57,6 +60,11 @@ pub fn scan_window(a: &[u8], max_k: usize, counts: &mut Vec<u16>) -> (usize, f64
         base -= t.sym[c0[b as usize] as usize];
         c0[b as usize] += 1;
     }
+    let h0 = base / n as f64;
+    if h0 > max_h0 {
+        return (1, 0.0, h0);
+    }
+    counts.resize(top.max(1) * 256, 0);
     let mut best = (base, 1);
     let q = &a[..(n / 4).max(2 * top + 1).min(n)];
     let mut by_eq: Vec<(usize, usize)> = (2..=top).map(|k| (equal_bytes(&q[k..], q), k)).collect();
@@ -76,9 +84,13 @@ pub fn scan_window(a: &[u8], max_k: usize, counts: &mut Vec<u16>) -> (usize, f64
                 *c += 1;
             }
         }
-        for chunk in a.chunks(k) {
-            for (col, &b) in chunk.iter().enumerate() {
-                counts[col * 256 + b as usize] = 0;
+        if k * 256 <= n {
+            counts[..k * 256].fill(0);
+        } else {
+            for chunk in a.chunks(k) {
+                for (col, &b) in chunk.iter().enumerate() {
+                    counts[col * 256 + b as usize] = 0;
+                }
             }
         }
         if bits < best.0 {
