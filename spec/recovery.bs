@@ -990,7 +990,7 @@ To <dfn>reconstruct the footer</dfn> of a [=byte sequence=] |a| starting with a 
 
 <div class=note>
   The header magic is not restored: it is a constant, and an archive whose header magic is damaged
-  is restored from the mirror blocks only, whose implied start of the archive tells where the header magic was.
+  is restored from the mirror and recovery blocks only, whose implied start of the archive tells where the header magic was.
 </div>
 
 

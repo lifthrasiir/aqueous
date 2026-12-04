@@ -62,7 +62,7 @@ archive written field by field in EDN, and the archive value or failure they int
   `unchecked: modules`. Formula work past the floor F57 sets is a resource failure, and a shorthand
   block is unsupported unless it names a dictionary or module of `--dictionary-registry DIR` or
   `--module-registry DIR` (with `--cases`, those of `cases/data/`). `--cases [CASE.edn...] [-j N]`
-  checks it against the cases (on an M4, about 3 minutes at `-j 10`): of 807, 730 agree (one a
+  checks it against the cases (on an M4, about 3 minutes at `-j 10`): of 809, 732 agree (one a
   resource failure, as the case allows), 76 depend on modules it doesn't run, and
   `fail-dictionary-reach-tables` it doesn't detect (D11: libzstd takes a match before a
   dictionary's content). `encrypted-work-factor-22` (scrypt of 4 GiB) is best left out. It is to

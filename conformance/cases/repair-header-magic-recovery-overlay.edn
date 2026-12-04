@@ -1,0 +1,23 @@
+# The recovery blocks of an overlay archive restore OVERLAY_HEADER_MAGIC, no mirror block there:
+# the archive then wants its base, which isn't given.
+{
+  "title": "A damaged header magic restored as an overlay archive's by a recovery set",
+  "spec": ["#R60"],
+  "archive": {
+    "header_magic": "OVERLAY_HEADER_MAGIC",
+    "blocks": [
+      80001(["@blk", {"type": 0x24, "data": {"uncompressed_data": {"data": 'x'}}}]),
+      80002([80001(["@meta", {"type": 0x10, "data": {"uncompressed_data": {"data": {
+        "entry_parents": [],
+        "file_params": [{"file_offset": ["@blk", "@meta"]}],
+        "entries": [{"entry_name": "a", "original_size": undefined}],
+      }}}}]), "@end"]),
+      80001(["@i", {"type": 0xC5, "data": {"recovery_magic": "OVERLAY_RECOVERY_MAGIC", "range_offset": ["@blk", "@i"], "range_length": ["@blk", "@end"], "lg_slice_size": 12, "parity_count": 1}}]),
+      80001(["@p0", {"type": 0xC1, "data": {"recovery_magic": "OVERLAY_RECOVERY_MAGIC", "range_offset": ["@blk", "@p0"], "range_length": ["@blk", "@end"], "lg_slice_size": 12, "parity_count": 1, "shard_index": 0}}]),
+    ],
+    "footer_magic": "OVERLAY_FOOTER_MAGIC",
+  },
+  "damage": [{"at": 0, "put": h'000000000000'}],
+  "interpreted": "invalid",
+  "repaired": "base",
+}

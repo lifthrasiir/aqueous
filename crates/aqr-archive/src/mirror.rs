@@ -1172,8 +1172,8 @@ fn failing_non_leaf(out: &mut Vec<u8>, n: usize) {
 /// Archive `a` repaired (spec, "Repair") by what [`check`] found of it (`c`), where anything
 /// was:
 ///
-/// - The header magic restored where the mirror blocks (found by their magic) tell the archive
-///   starts after it.
+/// - The header magic restored where the mirror and recovery blocks (found by their magic) tell
+///   the archive starts after it.
 /// - The target blocks not as an intact mirror block tells restored from the first of them (a
 ///   block past the end of `a` too, where it starts within it; where `salvage`, one starting
 ///   further too, the bytes from the end of the last block whole to it a spacer block).
@@ -1250,12 +1250,23 @@ fn repair_from(a: &[u8], c: &Check, salvage: bool, erased: &[Range<usize>], roun
     let mut v: Option<Bytes> = None;
     let mut header = false;
     let mut headed = a.starts_with(&HEADER_MAGIC) || a.starts_with(&OVERLAY_HEADER_MAGIC);
+    // (the start the mirror and recovery blocks imply, and whether of an overlay archive: R60)
+    let implied: Vec<(usize, bool)> = mirrors
+        .iter()
+        .map(|m| (m.archive_start, m.overlay))
+        .chain(
+            c.recovery
+                .iter()
+                .filter(|r| !erased.iter().any(|e| overlap(e, &(r.at..r.end))))
+                .map(|r| (r.archive_start, r.overlay)),
+        )
+        .collect();
     if !headed
         && a.len() >= HEADER_MAGIC.len()
-        && !mirrors.is_empty()
-        && mirrors.iter().all(|m| m.archive_start == HEADER_MAGIC.len())
+        && !implied.is_empty()
+        && implied.iter().all(|&(start, _)| start == HEADER_MAGIC.len())
     {
-        let overlay = mirrors[0].overlay;
+        let overlay = implied.iter().any(|&(_, overlay)| overlay);
         let b = v.get_or_insert_with(|| a.to_vec().into());
         b[..6].copy_from_slice(if overlay { &OVERLAY_HEADER_MAGIC } else { &HEADER_MAGIC });
         (header, headed) = (true, true);
