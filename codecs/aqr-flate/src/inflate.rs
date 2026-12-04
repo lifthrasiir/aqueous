@@ -120,8 +120,9 @@ impl<'a> Bits<'a> {
         if self.n > 56 {
             return;
         }
-        if let Some(w) = self.d.get(self.pos..self.pos + 8) {
-            let w = u64::from_le_bytes(w.try_into().unwrap());
+        if self.pos + 8 <= self.d.len() {
+            // SAFETY: `self.pos + 8 <= self.d.len()`.
+            let w = unsafe { (self.d.as_ptr().add(self.pos) as *const u64).read_unaligned().to_le() };
             self.buf |= w << self.n;
             let k = (63 - self.n) / 8;
             self.pos += k as usize;
@@ -269,11 +270,17 @@ impl Table {
     /// Decodes a symbol (15 bits must be buffered).
     #[inline(always)]
     fn decode(&self, b: &mut Bits) -> Result<u32> {
-        let mut e = self.t[(b.buf & self.mask) as usize];
+        let idx = (b.buf & self.mask) as usize;
+        debug_assert!(idx < self.t.len());
+        // SAFETY: `build()` always resizes `self.t` to at least `1 << self.bits = self.mask + 1`,
+        // and every `SUB` entry's `off + (1 << sb) <= self.t.len()`.
+        let mut e = unsafe { *self.t.get_unchecked(idx) };
         if e & SUB != 0 {
             b.bits(self.bits);
             let sb = (e >> 16) & 0xff;
-            e = self.t[(e & 0xffff) as usize + (b.buf & ((1 << sb) - 1)) as usize];
+            let sidx = (e & 0xffff) as usize + (b.buf & ((1 << sb) - 1)) as usize;
+            debug_assert!(sidx < self.t.len());
+            e = unsafe { *self.t.get_unchecked(sidx) };
         }
         let l = e >> 16;
         if l == 0 {
@@ -675,14 +682,14 @@ pub fn parse_head_max<S: Sink>(raw: &[u8], segment: usize, max: usize, sink: &mu
                 Body::Stored { pad, len }
             }
             1 => {
-                tokens_into(&mut b, &fixed.0, &fixed.1, sink, &mut olen, &mut tlen, &mut st)?;
+                tokens_into::<_, false>(&mut b, &fixed.0, &fixed.1, sink, &mut olen, &mut tlen, &mut st)?;
                 Body::Fixed { tokens: vec![] }
             }
             2 => {
                 let header = parse_header(&mut b)?;
                 lit.build(header.lit_lens())?;
                 dist.build(header.dist_lens())?;
-                tokens_into(&mut b, &lit, &dist, sink, &mut olen, &mut tlen, &mut st)?;
+                tokens_into::<_, false>(&mut b, &lit, &dist, sink, &mut olen, &mut tlen, &mut st)?;
                 Body::Dynamic { header, tokens: vec![] }
             }
             _ => return Err(Error::Invalid("reserved block type")),
@@ -775,13 +782,13 @@ pub fn tokens_of<S: Sink>(raw: &[u8], sink: &mut S, codes: &mut Codes) -> Result
             1 => {
                 lit.build(&huffman::fixed_lit_lens())?;
                 dist.build(&huffman::FIXED_DIST_LENS)?;
-                tokens_into(&mut b, lit, dist, sink, &mut olen, &mut tlen, &mut st)?;
+                tokens_into::<_, true>(&mut b, lit, dist, sink, &mut olen, &mut tlen, &mut st)?;
             }
             2 => {
                 let header = parse_header(&mut b)?;
                 lit.build(header.lit_lens())?;
                 dist.build(header.dist_lens())?;
-                tokens_into(&mut b, lit, dist, sink, &mut olen, &mut tlen, &mut st)?;
+                tokens_into::<_, true>(&mut b, lit, dist, sink, &mut olen, &mut tlen, &mut st)?;
             }
             _ => return Err(Error::Invalid("reserved block type")),
         }
@@ -994,7 +1001,7 @@ fn parse_header(b: &mut Bits) -> Result<DynHeader> {
 }
 
 #[inline(always)]
-fn tokens_into<S: Sink>(
+fn tokens_into<S: Sink, const LEAN: bool>(
     bits: &mut Bits,
     lit: &Table,
     dist: &Table,
@@ -1007,6 +1014,7 @@ fn tokens_into<S: Sink>(
     let (mut lf, mut df) = ([0u32; 288], [0u32; 32]);
     let (mut max_dist, mut far) = (st.max_dist, st.far);
     let (mut o, mut t) = (*olen, *tlen);
+    debug_assert!(lit.t.len() > lit.mask as usize);
     let r = loop {
         sink.reserve();
         // A token takes at most 15 + 5 + 15 + 13 = 48 bits.
@@ -1014,7 +1022,7 @@ fn tokens_into<S: Sink>(
         if b.pos > b.d.len() + 16 {
             break Err(Error::Truncated);
         }
-        if o >= st.next {
+        if !LEAN && o >= st.next {
             if o > st.max {
                 break Err(Error::Limit);
             }
@@ -1024,22 +1032,27 @@ fn tokens_into<S: Sink>(
             Ok(s) => s,
             Err(e) => break Err(e),
         };
-        lf[sym as usize] += 1;
+        if !LEAN {
+            lf[sym as usize] += 1;
+        }
         if sym < 256 {
             sink.lit(sym as u8);
             o += 1;
             t += 1;
             // Two more literals fit in the bits left (at least 56 - 15, and these come
             // from the primary table), unless a segment may start before them.
-            if o + 2 < st.next {
+            if LEAN || o + 2 < st.next {
                 for _ in 0..2 {
-                    let e = lit.t[(b.buf & lit.mask) as usize];
+                    // SAFETY: `lit.mask == (1 << lit.bits) - 1 < lit.t.len()`.
+                    let e = unsafe { *lit.t.get_unchecked((b.buf & lit.mask) as usize) };
                     let sym = e & 0xffff;
                     if e & SUB != 0 || sym >= 256 || e >> 16 == 0 {
                         break;
                     }
                     b.bits(e >> 16);
-                    lf[sym as usize] += 1;
+                    if !LEAN {
+                        lf[sym as usize] += 1;
+                    }
                     sink.lit(sym as u8);
                     o += 1;
                     t += 1;
@@ -1064,26 +1077,32 @@ fn tokens_into<S: Sink>(
         if dc >= 30 {
             break Err(Error::Invalid("invalid distance symbol"));
         }
-        df[dc] += 1;
+        if !LEAN {
+            df[dc] += 1;
+        }
         b.refill();
         let d = DIST_BASE[dc] as usize + b.bits(DIST_EXTRA[dc] as u32) as usize;
         if d > o {
             break b.check().and(Err(Error::Invalid("distance before start of data")));
         }
-        max_dist = max_dist.max(d as u16);
-        // Length codes 0 and 1 are lengths 3 and 4; distance codes 24 and 26 start past
-        // 4096 and 8192.
-        far |= (c == 0 && dc >= 24) as u8 | ((c == 0 && dc >= 26) as u8) << 1 | ((c <= 1 && dc >= 24) as u8) << 2;
+        if !LEAN {
+            max_dist = max_dist.max(d as u16);
+            // Length codes 0 and 1 are lengths 3 and 4; distance codes 24 and 26 start past
+            // 4096 and 8192.
+            far |= (c == 0 && dc >= 24) as u8 | ((c == 0 && dc >= 26) as u8) << 1 | ((c <= 1 && dc >= 24) as u8) << 2;
+        }
         sink.mat(len, d as u16, alt258);
         o += len as usize;
         t += 1;
     };
     (*olen, *tlen) = (o, t);
     *bits = b;
-    if !st.lean {
+    if !LEAN && !st.lean {
         st.freqs.push((lf, df));
     }
-    (st.max_dist, st.far) = (max_dist, far);
+    if !LEAN {
+        (st.max_dist, st.far) = (max_dist, far);
+    }
     r
 }
 

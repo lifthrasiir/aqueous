@@ -486,13 +486,18 @@ impl<'a> Reader<'a> {
             return Err(Error::Corrupt);
         }
         let slot = self.x & (TOTAL - 1);
-        let mut s = m.lut[(slot >> LUT_SHIFT) as usize] as usize;
-        while m.cum[s + 1] <= slot {
+        // SAFETY: `slot < TOTAL`, so `slot >> LUT_SHIFT < m.lut.len()`, and since
+        // `m.cum[ALPHABET] == TOTAL > slot`, `s` stays strictly below `ALPHABET`.
+        let mut s = unsafe { *m.lut.get_unchecked((slot >> LUT_SHIFT) as usize) } as usize;
+        while unsafe { *m.cum.get_unchecked(s + 1) } <= slot {
             s += 1;
         }
-        let mut x = m.freq[s] * (self.x >> PROB_BITS) + slot - m.cum[s];
+        let mut x = unsafe { *m.freq.get_unchecked(s) } * (self.x >> PROB_BITS) + slot - unsafe { *m.cum.get_unchecked(s) };
         while x < RANS_L {
-            let b = *self.rans.get(self.at).ok_or(Error::Corrupt)?;
+            if self.at >= self.rans.len() {
+                return Err(Error::Corrupt);
+            }
+            let b = unsafe { *self.rans.get_unchecked(self.at) };
             self.at += 1;
             x = x << 8 | b as u32;
         }

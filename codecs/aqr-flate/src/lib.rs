@@ -526,6 +526,7 @@ struct Split<'a, F: FnMut(usize, Vec<Token>)> {
     cuts: &'a [usize],
     seg: usize,
     n: usize,
+    next_cut: usize,
     cur: Vec<Token>,
     send: F,
 }
@@ -535,11 +536,19 @@ impl<F: FnMut(usize, Vec<Token>)> Split<'_, F> {
     fn push(&mut self, t: Token) {
         self.cur.push(t);
         self.n += 1;
+        if self.n == self.next_cut {
+            self.flush_cuts();
+        }
+    }
+
+    #[cold]
+    fn flush_cuts(&mut self) {
         while self.cuts.get(self.seg + 1) == Some(&self.n) {
             let next = self.cuts.get(self.seg + 2).map_or(0, |&c| c - self.n);
             (self.send)(self.seg, std::mem::replace(&mut self.cur, Vec::with_capacity(next)));
             self.seg += 1;
         }
+        self.next_cut = self.cuts.get(self.seg + 1).copied().unwrap_or(usize::MAX);
     }
 }
 
@@ -622,8 +631,11 @@ fn code_streamed(raw: &[u8], f: &Flat, rule: Rule, ranges: &[Range], threads: us
 /// Parses `raw` again, giving `send` the tokens of each segment (as `cuts` mark them) in order
 /// as it is complete, those at the end without tokens too.
 fn split_parsed(raw: &[u8], cuts: &[usize], send: impl FnMut(usize, Vec<Token>)) -> Result<()> {
-    let mut split = Split { cuts, seg: 0, n: 0, cur: Vec::new(), send };
-    let r = inflate::parse_head(raw, usize::MAX, &mut split);
+    let next_cut = cuts.get(1).copied().unwrap_or(usize::MAX);
+    let init_cap = cuts.get(1).copied().unwrap_or(0);
+    let mut split = Split { cuts, seg: 0, n: 0, next_cut, cur: Vec::with_capacity(init_cap), send };
+    let mut codes = inflate::Codes::new();
+    let r = inflate::tokens_of(raw, &mut split, &mut codes);
     // segments without tokens at the end (none at all in a stream of stored blocks)
     while split.seg + 1 < split.cuts.len() {
         (split.send)(split.seg, std::mem::take(&mut split.cur));

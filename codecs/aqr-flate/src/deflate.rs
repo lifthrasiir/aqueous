@@ -479,28 +479,62 @@ fn write_blocks(w: &mut BitWriter, blocks: &[Block], data: &[u8], pos: &mut usiz
 fn write_tokens(w: &mut BitWriter, tokens: &[Token], ll: &[u8], dl: &[u8], pos: &mut usize) -> Result<()> {
     let lc = huffman::codes(ll);
     let dc = huffman::codes(dl);
-    let put = |w: &mut BitWriter, lens: &[u8], codes: &[u16], sym: usize| match lens.get(sym) {
-        Some(&l) if l > 0 => {
-            w.bits(l as u32, codes[sym] as u32);
-            Ok(())
+    // Pack `(code << 8) | len` into fixed tables so the token loop has no slice bounds checks
+    // and can combine Huffman code + extra bits into a single `BitWriter::bits` call.
+    let mut lt = [0u32; 288];
+    for i in 0..ll.len().min(288) {
+        let l = ll[i] as u32;
+        if l > 0 {
+            lt[i] = ((lc[i] as u32) << 8) | l;
         }
-        _ => Err(Error::Invalid("symbol without a code")),
-    };
+    }
+    let mut dt = [0u32; 32];
+    for i in 0..dl.len().min(32) {
+        let l = dl[i] as u32;
+        if l > 0 {
+            dt[i] = ((dc[i] as u32) << 8) | l;
+        }
+    }
+    let mut span_sum = 0usize;
     for &t in tokens {
         match t {
-            Token::Lit(b) => put(w, ll, &lc, b as usize)?,
+            Token::Lit(b) => {
+                let e = lt[b as usize];
+                if e == 0 {
+                    return Err(Error::Invalid("symbol without a code"));
+                }
+                w.bits(e & 0xff, e >> 8);
+                span_sum += 1;
+            }
             Token::Match { len, dist, alt258 } => {
                 let c = if alt258 { 27 } else { huffman::len_code(len) };
-                put(w, ll, &lc, 257 + c)?;
-                w.bits(LEN_EXTRA[c] as u32, (len - LEN_BASE[c]) as u32);
+                let le = lt[257 + c];
+                if le == 0 {
+                    return Err(Error::Invalid("symbol without a code"));
+                }
+                let ll_bits = le & 0xff;
+                let le_bits = LEN_EXTRA[c] as u32;
+                w.bits(ll_bits + le_bits, (le >> 8) | (((len - LEN_BASE[c]) as u32) << ll_bits));
+
                 let d = huffman::dist_code(dist);
-                put(w, dl, &dc, d)?;
-                w.bits(DIST_EXTRA[d] as u32, (dist - DIST_BASE[d]) as u32);
+                let de = dt[d];
+                if de == 0 {
+                    return Err(Error::Invalid("symbol without a code"));
+                }
+                let dl_bits = de & 0xff;
+                let de_bits = DIST_EXTRA[d] as u32;
+                w.bits(dl_bits + de_bits, (de >> 8) | (((dist - DIST_BASE[d]) as u32) << dl_bits));
+                span_sum += len as usize;
             }
         }
-        *pos += t.span();
     }
-    put(w, ll, &lc, 256)
+    *pos += span_sum;
+    let eob = lt[256];
+    if eob == 0 {
+        return Err(Error::Invalid("symbol without a code"));
+    }
+    w.bits(eob & 0xff, eob >> 8);
+    Ok(())
 }
 
 #[cfg(test)]

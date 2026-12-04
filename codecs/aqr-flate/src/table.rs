@@ -307,7 +307,8 @@ pub fn common(d: &[u8], a: usize, p: usize, max: usize) -> usize {
         }
         l += 8;
     }
-    while l < max && d[a + l] == d[p + l] {
+    // SAFETY: `a < p && p + max <= d.len()` is a caller invariant.
+    while l < max && unsafe { *d.get_unchecked(a + l) == *d.get_unchecked(p + l) } {
         l += 1;
     }
     l
@@ -592,19 +593,59 @@ impl Core {
             };
         }
         let chain = !self.prev.is_empty() && !self.own;
-        let (bits, lshift, ways) = (self.bits, self.lshift, self.ways);
+        let (bits, lshift) = (self.bits, self.lshift);
         let (m, long) = if K == ANY { (mask_of(self.key), self.long) } else { (mask::<K>(), L) };
         let (t, t2, prev) = (&mut self.t[..], &mut self.t2[..], &mut self.prev[..]);
         let ring = prev.len().wrapping_sub(1);
-        for q in from..to {
-            let v = q as u32 + 1;
-            let b = Self::bucket_in::<W>(t, ways, Self::hash(load32(d, q) & m, bits));
-            if chain {
-                prev[q & ring] = b[0];
+        let buckets = 1usize << bits;
+        assert!(t.len() >= W * buckets && (!long || t2.len() >= buckets) && (!chain || prev.len() > ring));
+        let t_ptr = t.as_mut_ptr() as *mut [u32; W];
+        let t2_ptr = t2.as_mut_ptr();
+        let prev_ptr = prev.as_mut_ptr();
+        // SAFETY: `Self::hash(_, bits) < buckets`, `Self::h2(_, _, bits, lshift) < buckets`,
+        // `q & ring <= ring < prev.len()`, and `to + 7 <= d.len()` (caller invariant).
+        match (chain, long) {
+            (true, true) => {
+                for q in from..to {
+                    let v = q as u32 + 1;
+                    let h = Self::hash(load32(d, q) & m, bits);
+                    unsafe {
+                        let b = &mut *t_ptr.add(h);
+                        *prev_ptr.add(q & ring) = b[0];
+                        push::<W>(b, v);
+                        push(&mut *t2_ptr.add(Self::h2(d, q, bits, lshift)), v);
+                    }
+                }
             }
-            Self::push_in::<W>(b, v);
-            if long {
-                push(&mut t2[Self::h2(d, q, bits, lshift)], v);
+            (true, false) => {
+                for q in from..to {
+                    let v = q as u32 + 1;
+                    let h = Self::hash(load32(d, q) & m, bits);
+                    unsafe {
+                        let b = &mut *t_ptr.add(h);
+                        *prev_ptr.add(q & ring) = b[0];
+                        push::<W>(b, v);
+                    }
+                }
+            }
+            (false, true) => {
+                for q in from..to {
+                    let v = q as u32 + 1;
+                    let h = Self::hash(load32(d, q) & m, bits);
+                    unsafe {
+                        push::<W>(&mut *t_ptr.add(h), v);
+                        push(&mut *t2_ptr.add(Self::h2(d, q, bits, lshift)), v);
+                    }
+                }
+            }
+            (false, false) => {
+                for q in from..to {
+                    let v = q as u32 + 1;
+                    let h = Self::hash(load32(d, q) & m, bits);
+                    unsafe {
+                        push::<W>(&mut *t_ptr.add(h), v);
+                    }
+                }
             }
         }
     }
@@ -625,6 +666,7 @@ impl Core {
     ) -> (usize, usize) {
         // Candidates as length << 32 | !distance: the greatest is the best.
         let order = |l: usize, dist: usize| (l as u64) << 32 | (!(dist as u32)) as u64;
+        debug_assert!(max >= 8);
         let x = load64(d, p);
         let mut top = if best.0 > 0 { order(best.0, best.1) } else { 0 };
         let mut long = 0u32;
@@ -634,7 +676,7 @@ impl Core {
             // An invalid entry reads position 0 and is masked out.
             let cc = if ok { c } else { 0 };
             let l8 = ((load64(d, cc) ^ x).trailing_zeros() / 8) as usize;
-            let l = if ok && l8 >= key { l8.min(max) } else { 0 };
+            let l = if ok && l8 >= key { l8 } else { 0 };
             long |= ((l == 8) as u32) << i;
             let k = if l > 0 { order(l, p - cc) } else { 0 };
             top = top.max(k);
@@ -642,8 +684,9 @@ impl Core {
         while long != 0 {
             let i = long.trailing_zeros() as usize;
             long &= long - 1;
-            let c = bucket[i] as usize - 1;
-            top = top.max(order(common(d, c, p, max), p - c));
+            // SAFETY: only bits `0..N` are set in `long`, and first 8 bytes matched.
+            let c = unsafe { *bucket.get_unchecked(i) } as usize - 1;
+            top = top.max(order(8 + common(d, c + 8, p + 8, max - 8), p - c));
         }
         if top == 0 { (0, 0) } else { ((top >> 32) as usize, !(top as u32) as usize) }
     }
@@ -674,11 +717,16 @@ impl Core {
         if p + key > d.len() {
             return (0, 0);
         }
-        let bucket = Self::bucket::<W>(&self.t, self.h1k::<K>(d, p));
+        let h1 = self.h1k::<K>(d, p);
+        debug_assert!(h1 < (1usize << self.bits) && self.t.len() >= (W << self.bits));
+        // SAFETY: `h1 < 1 << self.bits` and `self.t` is allocated with `W << self.bits` entries.
+        let bucket = unsafe { &*(self.t.as_ptr() as *const [u32; W]).add(h1) };
         if p + 8 <= d.len() {
             let mut best = Self::best_of(d, p, window, max, key, bucket, (0, 0));
             if if any { self.long } else { L } {
-                let b2 = &self.t2[Self::h2(d, p, self.bits, self.lshift)];
+                let h2 = Self::h2(d, p, self.bits, self.lshift);
+                debug_assert!(h2 < self.t2.len());
+                let b2 = unsafe { self.t2.get_unchecked(h2) };
                 best = Self::best_of(d, p, window, max, key, b2, best);
             }
             return if best.0 < 3 { (0, 0) } else { best };
