@@ -488,6 +488,9 @@ def main(argv):
     cases = a.cases or sorted(glob.glob(os.path.join(here, "..", "cases", "*.edn")))
     work = a.work or tempfile.mkdtemp(prefix="aqr-extraction-")
     os.makedirs(work, exist_ok=True)
+    # (as the platform resolves it: Windows' %TEMP% may be of 8.3 names, RUNNER~1 on GitHub's
+    # runners, which realpath expands, and the links' targets resolved would seem to lead out)
+    work = os.path.realpath(work)
     aqr = check.runner(check.command(a.aqr), here)
     failed = 0
     with concurrent.futures.ProcessPoolExecutor(max(a.jobs, 1)) as pool:
