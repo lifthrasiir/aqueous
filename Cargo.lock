@@ -2635,9 +2635,9 @@ checksum = "5905ec755cc8386d7928353e4d356d2be3e89e81e5ca01fe630a1ca4d08dc175"
 
 [[package]]
 name = "flate-zoo"
-version = "1.0.1"
+version = "1.0.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d1bbfe9670880d981d0f93034d6a8350ec47573171142580b8d5210dd85b09a7"
+checksum = "7b449c92cd2f6659c66c02e7b11418d784075cf68364c1db76d48eae5446ecac"
 dependencies = [
  "cc",
  "deflate",
