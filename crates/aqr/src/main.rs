@@ -68,8 +68,9 @@
 //!   to standard output where no `-o` is given (never to a terminal, but with `-f`). An archive
 //!   of several files is written to standard output as it is made (never committed: stopped,
 //!   what was written is cut short); an archive of a single file, encrypted or of another
-//!   format, made whole first. Decompressing, `-` is an Aqueous archive (read whole first, for
-//!   now), extracted to standard output where no `-o` is given; standard output takes the file
+//!   format, made whole first. Decompressing, `-` is an Aqueous archive, extracted into a
+//!   directory segment by segment as it comes in ([`incoming`]; else read whole first), and
+//!   to standard output where no `-o` is given; standard output takes the file
 //!   of an archive of a single file, or the one file of the paths given (`-d ARCHIVE PATH -o
 //!   -`). No input given, and standard input not a terminal, it is the input (but listing).
 //! - `-C DIR` (`--directory`), as tar has it: compressing, the inputs after it found in `DIR`
@@ -330,6 +331,7 @@ mod fold;
 mod foreign;
 mod gather;
 mod hooks;
+mod incoming;
 mod info;
 mod interpret;
 mod ipc;

@@ -45,6 +45,7 @@ pub(crate) mod eval;
 mod evaluate;
 #[cfg(any(fuzzing, test))]
 pub mod fuzzing;
+pub mod incoming;
 mod index;
 pub mod inspect;
 pub mod interpret;

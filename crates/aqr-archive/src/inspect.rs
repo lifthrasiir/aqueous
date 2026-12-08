@@ -258,7 +258,7 @@ pub fn inspect_with<'c>(
     for &(a, b) in &cuts {
         let start = framed.get(a).map_or(d.len(), |f| f.0);
         let end = framed.get(b).map_or(d.len(), |f| f.0);
-        let mut p = parse(&d[start..end], start, size_hint, has_metadata, sealed && start == 0, overlay, runner)?;
+        let mut p = parse(&d[start..end], start, Some(size_hint), has_metadata, sealed && start == 0, overlay, runner)?;
         let mut seg = Segment { blocks: a..b, ..Segment::default() };
         let sizes = &p.sizes;
         // (by their names alone in the formulas, their versions apart)

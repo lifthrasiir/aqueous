@@ -748,6 +748,53 @@ impl<'a> Extractor<'a> {
         self.names.clone()
     }
 
+    /// Takes entries `gone` of `t` away, told before and no longer in the tree (a later segment of
+    /// the archive took them away, or put something of another kind in their place), each after
+    /// what is under it: what was made of them removed, their names free again, and nothing of
+    /// them made or applied any more (they are not told again). A directory that holds what the
+    /// archive did not put there is left, told. Not to be called while a content is written.
+    pub fn remove(&self, t: &Tree, gone: &[usize]) -> Result<(), String> {
+        let mut s = self.s.write().unwrap();
+        let s = &mut *s;
+        let n = t.entries.len();
+        s.clashed.resize(n, None);
+        let mut gone = gone.to_vec();
+        gone.sort_unstable();
+        for &i in gone.iter().rev() {
+            if i >= s.made.len() || s.clashed[i].is_some() {
+                s.clashed.get_mut(i).map(|c| *c = Some(None));
+                continue;
+            }
+            if let Some(c) = s.content[i].take() {
+                let f = &mut s.files[c];
+                f.0.retain(|&j| j != i);
+                f.1 -= 1;
+            }
+            s.forks.iter_mut().for_each(|f| f.retain(|g| g.0 != Some(i)));
+            s.groups.values_mut().for_each(|g| g.retain(|&j| j != i));
+            s.linked.iter_mut().filter(|l| **l == Some(i)).for_each(|l| *l = None);
+            s.soon[i] = None;
+            match s.made[i] {
+                Some(Kind::Dir) => {
+                    s.made[i] = None;
+                    let p = &s.paths[i];
+                    if let Err(x) = fs::remove_dir(p) {
+                        match fs::read_dir(p).is_ok_and(|mut d| d.next().is_some()) {
+                            true => self.ap.tell(p, "taken away by the archive, but left: not empty"),
+                            false => return Err(err(p, x)),
+                        }
+                    }
+                }
+                _ => _ = unmake(s, i)?,
+            }
+            s.clashed[i] = Some(None);
+            s.taken.retain(|_, j| *j != i);
+            s.taken_short.retain(|_, j| *j != i);
+            s.long_named.retain(|_, j| *j != i);
+        }
+        Ok(())
+    }
+
     /// Takes content `c` as lost (not to be written): its files made so far (empty, or hard links
     /// to one of them) removed, and their metadata not applied.
     pub fn lose(&self, c: usize) -> Result<(), String> {

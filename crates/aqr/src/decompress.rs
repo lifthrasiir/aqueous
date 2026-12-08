@@ -10,12 +10,7 @@ pub(crate) fn decompress_all(a: &Args) -> Result<(), String> {
 }
 
 fn decompress_each(a: &Args) -> Result<(), String> {
-    // (standard input read whole first, for now)
-    let spooled = match a.stdin {
-        true => vec![stdio::spool_in()?],
-        false => Vec::new(),
-    };
-    for input in if a.stdin { &spooled } else { &a.inputs } {
+    for input in &a.inputs {
         // an archive of another format by its name (`.zip`, `.tar.gz`, ...), else an Aqueous one
         let name = input.file_name().map(os_bytes).unwrap_or_default();
         let foreign = aqr_unpack::by_name(&name);
@@ -57,6 +52,8 @@ fn decompress_each(a: &Args) -> Result<(), String> {
         };
         let done = match foreign {
             Some((f, _)) => decompress_foreign(a, input, &to, f)?,
+            // (as it comes in, segment by segment)
+            None if a.stdin => incoming::decompress_stdin(a, &to)?,
             None => decompress_into(a, input, &to)?,
         };
         if done && let Some(g) = gone {
@@ -333,13 +330,18 @@ aqr_common::zopt! {
 /// Decodes (or tests) `input`, an Aqueous archive, to `to`: whether it was (not skipped, as a
 /// frontend answers).
 fn decompress_into(a: &Args, input: &Path, to: &To) -> Result<bool, String> {
-    let err = |e: &dyn std::fmt::Display| format!("{}: {e}", stdio::shown(input));
     // (mapped, so that what is read of it is the system's to drop)
     let c = map_archive(input, &stdio::shown(input))?;
+    decompress_bytes(a, input, &c, to)
+}
+
+/// [`decompress_into`] of archive `c`, the bytes of `input` (`-`: standard input, read whole).
+pub(crate) fn decompress_bytes(a: &Args, input: &Path, c: &[u8], to: &To) -> Result<bool, String> {
+    let err = |e: &dyn std::fmt::Display| format!("{}: {e}", stdio::shown(input));
     // an encrypted one decrypted as it is read, into memory (not backed by a file, so that
     // nothing decrypted is written out but the output)
-    let decrypting = match aqr_archive::envelope::is_encrypted(&c) || aqr_archive::envelope::is_damaged_encrypted(&c) {
-        true => Some(unlock(&c, input)?),
+    let decrypting = match aqr_archive::envelope::is_encrypted(c) || aqr_archive::envelope::is_damaged_encrypted(c) {
+        true => Some(unlock(c, input)?),
         false if pass::keys().given() => {
             exit::note(exit::Code::Decryption);
             return Err(err(&"not encrypted, though a passphrase was given (-P)"));
@@ -350,7 +352,7 @@ fn decompress_into(a: &Args, input: &Path, to: &To) -> Result<bool, String> {
     let runner: &dyn aqr_archive::Runner = &decoder;
     let plain: &[u8] = match decrypting {
         Some(_) => &[],
-        None => located(&c, input, a.quiet),
+        None => located(c, input, a.quiet),
     };
     // of a tree, read by its index: the blocks of the files taken alone, tested too (so that what
     // is tested is what is extracted; its mirror blocks then checked apart), and of a single
@@ -363,7 +365,7 @@ fn decompress_into(a: &Args, input: &Path, to: &To) -> Result<bool, String> {
     let paths: Option<Vec<Vec<Vec<u8>>>> = a.select.as_ref().map(|s| s.paths.iter().map(|p| p.0.clone()).collect());
     // (the archive as it was at a journal point: ended after the segment of the point)
     let upto = match a.at() {
-        Some(at) => Some(journal::upto(input, if decrypting.is_some() { &c } else { plain }, at, a.quiet)?),
+        Some(at) => Some(journal::upto(input, if decrypting.is_some() { c } else { plain }, at, a.quiet)?),
         None => None,
     };
     let indexed = match payload.of_tree() {
@@ -885,7 +887,7 @@ fn salvage_unnamed(
 
 /// The contents wanted (all, or those `wanted` marks) not given (`given`) where evaluating them
 /// failed (`r`): each lost, with the failure. The failure, where it is of no content.
-fn not_given(
+pub(crate) fn not_given(
     r: Result<(), Failure>,
     given: &[bool],
     wanted: Option<&[bool]>,

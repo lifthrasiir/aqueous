@@ -512,8 +512,9 @@ pub fn rewrite_payload(
             let nl = seg.first.non_leaf;
             // (of each item, whether it is of a data pointer block: made a data block of what it
             // points to, but where every segment is written as it is)
-            let pointer: Vec<bool> =
-                (nl..seg.end.non_leaf).map(|o| history != History::Whole && blocks.non_leaf[o].item.pointer.is_some()).collect();
+            let pointer: Vec<bool> = (nl..seg.end.non_leaf)
+                .map(|o| history != History::Whole && blocks.non_leaf[o].item.pointer.is_some())
+                .collect();
             let whole = live[leaves.clone()].iter().all(|&l| l) && !pointer.contains(&true);
             let mut keep = vec![whole; seg.end.non_leaf - nl];
             let mut programs: HashMap<usize, Referred> = HashMap::new();

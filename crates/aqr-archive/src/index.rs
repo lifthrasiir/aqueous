@@ -57,8 +57,8 @@ pub(super) struct Index<'c> {
     leaf_dictionary: Vec<Option<u64>>,
     /// The blocks read whole, once all of them are wanted ([`Index::parsed`]).
     parsed: OnceLock<Decoded<Blocks<'c>>>,
-    /// Where the metadata block of the last segment is, where the archive ends before its own.
-    upto: Option<usize>,
+    /// Where it is read to ([`super::Ends`]).
+    ends: super::Ends,
 }
 
 /// What [`open`] makes of an archive: its index, its tree and contents, its status, its journal
@@ -152,18 +152,22 @@ fn wanted(entries: &tree::Entries, open: &mut Vec<&[Vec<u8>]>) -> (Vec<bool>, Ve
 pub(super) fn open<'c>(
     p: Payload<'c>,
     threads: usize,
-    footer: (usize, usize, u64, u64),
+    footer: (usize, usize, Option<u64>, u64),
     paths: Option<&[Vec<Vec<u8>>]>,
-    upto: Option<usize>,
+    ends: super::Ends,
 ) -> Decoded<Indexed<'c>> {
     let (fields_start, archive_end, size_hint, metadata) = footer;
+    let upto = match ends {
+        super::Ends::Upto(u) => Some(u),
+        _ => None,
+    };
     if p.sealed() {
         let (ty, data, _) = frame(p, HEADER_MAGIC.len(), archive_end)?;
         let mut q = 0;
         if ty != SIZE_HINT {
             return invalid("an encrypted archive's payload without a size hint block");
         }
-        if leb(data, &mut q)? != size_hint || q != data.len() {
+        if Some(leb(data, &mut q)?) != size_hint || q != data.len() {
             return invalid("bad size hint block");
         }
     }
@@ -192,6 +196,10 @@ pub(super) fn open<'c>(
                 true => "no metadata block where the footer points",
                 false => "a metadata block not pointing to the one before it",
             });
+        }
+        // (a prefix ends with its last metadata block)
+        if metas.is_empty() && matches!(ends, super::Ends::Prefix(_)) && next != archive_end {
+            return invalid("bytes after the metadata block the archive is to end with");
         }
         // (of paths looked up, the extras of the entries at them and under them alone)
         // (and of those, the entries on the way to them alone in the tree: `wanted`)
@@ -319,7 +327,7 @@ pub(super) fn open<'c>(
         leaf_segment,
         leaf_dictionary,
         parsed: OnceLock::new(),
-        upto,
+        ends,
     };
     Ok((index, tree, status, journal, archive))
 }
@@ -379,7 +387,7 @@ impl<'c> Index<'c> {
             if !self.whole || self.of_paths {
                 return invalid("the archive read for some of its paths alone, not whole");
             }
-            let (blocks, tree, ..) = opened(self.p.whole(self.threads)?, self.p.sealed(), false, self.upto, runner)?;
+            let (blocks, tree, ..) = opened(self.p.whole(self.threads)?, self.p.sealed(), false, self.ends, runner)?;
             let leaves_at = blocks.leaves.iter().map(|l| l.at).eq(self.leaf_at.iter().copied());
             if !leaves_at || tree.map(|t| t.1).as_ref() != refs {
                 return invalid("leaf blocks not those the metadata blocks tell");

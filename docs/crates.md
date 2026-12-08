@@ -341,6 +341,16 @@ What the READMEs may not say up front: how each was made and what is left in bri
   footer after the old one, then makes the old one a spacer block by its first 2 bytes; a stop
   (first Ctrl-C) ends the archive as it is, telling what it left out (`segment-status`). Not with
   `-P` (nonces) nor `-A` (Mirroring owns the footer), which end as they are but do not commit.
+- An archive from standard input (`aqr -d - -o DIR`) is extracted segment by segment as it comes
+  in (`crates/aqr/src/incoming.rs`): its bytes kept in a file of no name, framed as they come
+  (`aqr_archive::incoming`), the archive opened as it is after each metadata block whole
+  (`open_indexed_prefix`, no footer after it) and that segment's new contents extracted; a
+  later segment's changes made again and what it takes away removed (`Extractor::remove`). A
+  content is known by its leaf and output (`Archive::content_at`), as the tree's numbers change
+  where files are taken away. Read whole first, as a file: encrypted, tested, of a single file,
+  to standard output, `--at`, and one not opening before its first segment (to be repaired).
+  Each prefix opened reads the metadata blocks of all segments so far (quadratic in their
+  number), and its tree is compared whole with what was told.
 - Internal import blocks (58–5B) are read (`parse::Import`, an item each import); external ones
   (5C–5F) are invalid, as no overlay archive is read. An import is resolved as its item is first
   sliced (`open::Imports`): the archive opened again as it is after the segment before the

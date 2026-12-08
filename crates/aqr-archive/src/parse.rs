@@ -465,7 +465,7 @@ pub(crate) enum LeafBlock<'c> {
 pub(crate) fn parse<'c>(
     d: &'c [u8],
     base: usize,
-    size_hint: u64,
+    size_hint: Option<u64>,
     metadata: bool,
     sealed: bool,
     overlay: bool,
@@ -519,7 +519,8 @@ pub(crate) fn parse<'c>(
             0x00..=0x03 => {}
             SIZE_HINT if base + start == 0 => {
                 let mut p = 0;
-                if leb(data, &mut p)? != size_hint || p != data.len() {
+                // (of a prefix of the archive, that of the archive whole: not known)
+                if size_hint.is_some_and(|h| leb(data, &mut p).ok() != Some(h) || p != data.len()) {
                     return invalid("bad size hint block");
                 }
             }

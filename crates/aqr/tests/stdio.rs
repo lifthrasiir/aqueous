@@ -148,3 +148,113 @@ fn passphrase_from() {
     }
     fs::remove_dir_all(&d).unwrap();
 }
+
+/// The files under `d`, by their paths from it (`/` between names; a directory as its path
+/// and a `/`), with their bytes.
+fn files_of(d: &Path) -> Vec<(String, Vec<u8>)> {
+    let mut out = Vec::new();
+    let mut walk = vec![d.to_owned()];
+    while let Some(p) = walk.pop() {
+        for e in fs::read_dir(&p).unwrap() {
+            let e = e.unwrap().path();
+            let rel = e.strip_prefix(d).unwrap().to_string_lossy().replace('\\', "/");
+            match e.is_dir() {
+                true => {
+                    out.push((rel + "/", Vec::new()));
+                    walk.push(e);
+                }
+                false => out.push((rel, fs::read(&e).unwrap())),
+            }
+        }
+    }
+    out.sort();
+    out
+}
+
+/// An archive of several segments from standard input is extracted as it comes, segment by
+/// segment: the files of its first segment are there before the rest of it is given. Its later
+/// segments (of an append taking files away, and putting a directory in the place of a file)
+/// change what the earlier ones made, as the archive extracted from a file has it.
+#[test]
+fn segments_as_they_come() {
+    use aqr_archive::incoming::{Arrived, Incoming};
+    let d = scratch("segments");
+    let tmp = d.join("tmp");
+    fs::create_dir(&tmp).unwrap();
+    // (bytes that do not compress: a segment of about two files)
+    let bytes = |seed: u64, n: usize| -> Vec<u8> {
+        let mut x = seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1;
+        (0..n)
+            .map(|_| {
+                x ^= x << 13;
+                x ^= x >> 7;
+                x ^= x << 17;
+                x as u8
+            })
+            .collect()
+    };
+    fs::create_dir_all(d.join("t/sub")).unwrap();
+    for k in 0..12 {
+        fs::write(d.join(format!("t/f{k:02}")), bytes(k, 40_000)).unwrap();
+    }
+    fs::write(d.join("t/sub/g"), bytes(99, 1000)).unwrap();
+    let (ok, _, err) = aqr(&d, &tmp, &["-q", "-S", "64K", "-B", "64K", "-o", "seg.aqr", "t"], b"");
+    assert!(ok, "{err}");
+    // (changed, taken away, a file made a directory, added)
+    fs::write(d.join("t/f01"), bytes(101, 30_000)).unwrap();
+    fs::remove_file(d.join("t/f02")).unwrap();
+    fs::remove_dir_all(d.join("t/sub")).unwrap();
+    fs::remove_file(d.join("t/f03")).unwrap();
+    fs::create_dir(d.join("t/f03")).unwrap();
+    fs::write(d.join("t/f03/in"), bytes(103, 5000)).unwrap();
+    fs::write(d.join("t/new"), bytes(104, 5000)).unwrap();
+    let (ok, _, err) = aqr(&d, &tmp, &["-qs", "-S", "64K", "-B", "64K", "-o", "seg.aqr", "t"], b"");
+    assert!(ok, "{err}");
+    let archive = fs::read(d.join("seg.aqr")).unwrap();
+    let mut i = Incoming::new();
+    let arrived = i.take(&archive).unwrap();
+    let metas: Vec<usize> = (arrived.iter())
+        .filter_map(|a| match a {
+            Arrived::Metadata { end, .. } => Some(*end),
+            _ => None,
+        })
+        .collect();
+    assert!(metas.len() >= 4, "{metas:?}");
+    let (ok, _, err) = aqr(&d, &tmp, &["-dq", "seg.aqr", "-o", "want"], b"");
+    assert!(ok, "{err}");
+    let want = files_of(&d.join("want"));
+    let names: Vec<&str> = want.iter().map(|f| &f.0[..]).collect();
+    assert!(names.contains(&"f03/in") && !names.iter().any(|n| n.starts_with("sub")), "{names:?}");
+
+    // the first segment given, its files written before the rest is given
+    let mut c = Command::new(env!("CARGO_BIN_EXE_aqr"))
+        .current_dir(&d)
+        .env("TMPDIR", &tmp)
+        .args(["-dq", "-", "-o", "got"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut input = c.stdin.take().unwrap();
+    input.write_all(&archive[..metas[0]]).unwrap();
+    input.flush().unwrap();
+    let first = d.join("got/f00");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    while fs::read(&first).ok().as_deref() != Some(&bytes(0, 40_000)[..]) {
+        assert!(std::time::Instant::now() < deadline, "the first segment not extracted as it came");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    input.write_all(&archive[metas[0]..]).unwrap();
+    drop(input);
+    let o = c.wait_with_output().unwrap();
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    assert!(files_of(&d.join("got")) == want, "extracted as it came: not as from a file");
+
+    // cut short after a segment: what came before kept, an error
+    let (ok, _, err) = aqr(&d, &tmp, &["-dq", "-", "-o", "cut"], &archive[..metas[1] + 3]);
+    assert!(!ok && err.contains("cut short"), "{err}");
+    assert!(d.join("cut/f00").exists());
+    assert!(fs::read_dir(&tmp).unwrap().next().is_none(), "left in TMPDIR");
+    fs::remove_dir_all(&d).unwrap();
+}
