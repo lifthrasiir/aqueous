@@ -165,6 +165,63 @@ impl Incoming {
     }
 }
 
+/// How a segment's tree merges into the segments before it (spec, "Merging segments"), beside
+/// the tree itself ([`Segments::open`]).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Merging {
+    /// Whether the root and each entry (by index, after the root's) has an entry extra: a
+    /// directory of none keeps the extra and forks it had.
+    pub given: Vec<bool>,
+    /// The tombstones: the directory each is in (an entry of the tree, or the root) and its name.
+    pub tombstones: Vec<(Option<usize>, Vec<u8>)>,
+}
+
+/// The segments of an archive coming in, opened one after another as each comes whole
+/// ([`Incoming`]): what is read of each kept, so that each metadata block is read once and the
+/// segments before one are not merged again.
+#[derive(Default)]
+pub struct Segments {
+    g: super::index::Growing,
+    status: Option<super::Status>,
+    journal: Vec<super::JournalPoint>,
+    archive: super::ArchiveExtra,
+}
+
+impl Segments {
+    pub fn new() -> Segments {
+        Segments::default()
+    }
+
+    /// The segment after those opened, of `c`: the bytes of the archive from its header magic to
+    /// the end of the segment's metadata block, at `at` (with its padding), no footer after it.
+    /// Opened as the archive is after it, but of the tree of that segment alone, its contents
+    /// numbered among its own ([`super::Archive::content_at`] telling their leaves, numbered
+    /// among those of all segments); with how the tree merges into those before. Its status,
+    /// journal points and archive-wide members are those of the segments so far. Its contents
+    /// are to be taken by [`super::Archive::contents_of`], given which (the other leaves are not
+    /// its tree's, and it is not read whole). A segment that does not open is not taken: the
+    /// next one is not to be opened after it.
+    pub fn open<'c, 'n>(
+        &mut self,
+        c: &'c [u8],
+        runner: &'n dyn crate::Runner,
+        threads: usize,
+        at: usize,
+    ) -> Decoded<(super::Archive<'c, 'n>, Merging)> {
+        if !c.starts_with(&HEADER_MAGIC) {
+            return invalid("bad header magic");
+        }
+        let r = self.g.read(super::Payload::Plain(c), at, c.len())?;
+        self.status = Some(r.status);
+        self.journal.extend(r.journal);
+        self.archive.merge(r.archive);
+        let t = r.tree;
+        let merging = Merging { given: t.given, tombstones: t.tombstones };
+        let told = (self.status, self.journal.clone(), self.archive.clone());
+        Ok((super::of_segments(c, &self.g, runner, threads, (t.tree, t.refs), told), merging))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -249,6 +306,42 @@ mod tests {
             assert!(leaves.iter().all(|&(l, o, _)| l <= k && o == 0));
             // (not ending with it: not opened)
             assert!(crate::open_indexed_prefix(&a[..end + 1], &nat, 1, at).is_err());
+        }
+    }
+
+    /// Segments opened one after another: each of its own tree, the tombstone told apart, its
+    /// contents those of the archive whole after that segment; one not ending its bytes not taken.
+    #[test]
+    fn segments_one_by_one() {
+        let a = segmented(4);
+        let nat = natives();
+        let metas = crate::open(&a, &nat).unwrap().segment_metadata().unwrap();
+        let mut s = Segments::new();
+        for (k, &at) in metas.iter().enumerate() {
+            let end = crate::block_at(&a, at).unwrap().1;
+            assert!(s.open(&a[..end + 1], &nat, 1, at).is_err());
+            let (p, m) = s.open(&a[..end], &nat, 1, at).unwrap();
+            let t = p.tree().unwrap();
+            assert_eq!(t.entries.len(), 1);
+            assert_eq!(t.entries[0].name, format!("f{k}").into_bytes());
+            let tombstones: Vec<(Option<usize>, Vec<u8>)> = match k {
+                3 => vec![(None, b"f0".to_vec())],
+                _ => vec![],
+            };
+            assert_eq!(m.tombstones, tombstones);
+            assert_eq!(p.status(), Some(if k == 3 { Status::Complete } else { Status::None }));
+            let (leaf, output, _) = p.content_at(0).unwrap();
+            assert_eq!((leaf, output), (k, 0));
+            // (decoded as the archive whole decodes it)
+            let u = crate::open_upto(&a, &nat, at).unwrap();
+            let c = (0..u.contents_len()).find(|&c| u.content_at(c).unwrap().0 == k).unwrap();
+            let all = |x: &crate::Archive| {
+                let got = std::sync::Mutex::new(std::collections::BTreeMap::new());
+                let only = vec![true; x.contents_len()];
+                x.contents_of(1, Some(&only), |c, d| Ok(_ = got.lock().unwrap().insert(c, d))).unwrap();
+                got.into_inner().unwrap()
+            };
+            assert_eq!(all(&p)[&0], all(&u)[&c], "segment {k}");
         }
     }
 

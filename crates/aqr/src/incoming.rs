@@ -1,7 +1,7 @@
 //! An Aqueous archive from standard input, extracted as it comes in: its bytes kept in a file of
 //! no name ([`aqr_common::fsio::temp_file`]) as they are read, framed as they are
 //! ([`aqr_archive::incoming`]), and each segment extracted once its metadata block is whole, the
-//! archive opened as it is after it ([`aqr_archive::open_indexed_prefix`]) while the rest comes.
+//! segment opened alone ([`aqr_archive::incoming::Segments`]) while the rest comes.
 //! The bytes are kept to the end: a later segment's data pointer blocks read those of earlier
 //! ones.
 //!
@@ -9,7 +9,7 @@
 //! again is made again, one it takes away (or puts something of another kind in the place of)
 //! removed ([`extract::Extractor::remove`]). The entries are numbered as they are first told
 //! ([`Told`]), and the contents by their leaf blocks and outputs, which a later segment does not
-//! number otherwise; the archive's own numbers are its tree's, that of the segments so far.
+//! number otherwise; the archive's own numbers are its tree's, that of the segment alone.
 //!
 //! Standard input is read whole first, as a file would be, where it is not an unencrypted
 //! archive of a tree extracted into a directory: an encrypted or overlay archive, one of no
@@ -18,7 +18,7 @@
 //! where it can be). Damaged after a segment was extracted, what came before is kept, told.
 
 use super::*;
-use aqr_archive::incoming::{Arrived, Incoming, Kind};
+use aqr_archive::incoming::{Arrived, Incoming, Kind, Merging, Segments};
 use std::collections::HashMap;
 use std::io::Read;
 use std::sync::mpsc;
@@ -98,8 +98,9 @@ struct Changed {
 }
 
 impl Told {
-    /// Takes the tree of `archive`, as it is after a segment more than when last taken.
-    fn take(&mut self, archive: &aqr_archive::Archive) -> Changed {
+    /// Takes the tree of a segment more, `archive`'s (of that segment alone), merging it into
+    /// those before as `merging` tells (spec, "Merging segments").
+    fn take(&mut self, archive: &aqr_archive::Archive, merging: &Merging) -> Changed {
         let m = archive.tree().expect("an archive of a tree");
         let first_new = self.contents.len();
         let mine: Vec<usize> = (0..archive.contents_len())
@@ -114,8 +115,11 @@ impl Told {
             x.forks.iter_mut().for_each(|f| f.1 = mine[f.1]);
             x
         };
-        self.t.root = extra(&m.root);
-        let mut seen = vec![false; self.t.entries.len()];
+        // (a directory of no entry extra keeps the one it had, and its forks)
+        let given = |k: usize| merging.given.get(k).copied().unwrap_or(true);
+        if given(0) {
+            self.t.root = extra(&m.root);
+        }
         let mut at = vec![0; m.entries.len()];
         let (mut told, mut gone) = (Vec::new(), Vec::new());
         for (k, e) in m.entries.iter().enumerate() {
@@ -124,19 +128,22 @@ impl Told {
                 EntryNode::File(c) => EntryNode::File(mine[c]),
                 ref n => n.clone(),
             };
-            let entry = Entry { parent, name: e.name.clone(), node, extra: extra(&e.extra) };
             let key = (parent, e.name.clone());
-            let dir = entry.node == EntryNode::Dir;
-            match self.by_path.get(&key).copied() {
+            let dir = node == EntryNode::Dir;
+            let was = self.by_path.get(&key).copied();
+            let mut entry = Entry { parent, name: e.name.clone(), node, extra: extra(&e.extra) };
+            match was {
                 Some(j) if (self.t.entries[j].node == EntryNode::Dir) == dir => {
-                    seen[j] = true;
                     at[k] = j;
+                    if dir && !given(k + 1) {
+                        entry.extra = self.t.entries[j].extra.clone();
+                    }
                     if self.t.entries[j] != entry {
                         self.t.entries[j] = entry;
                         told.push(j);
                     }
                 }
-                was => {
+                _ => {
                     // (of another kind than it was: that taken away, and what was under it)
                     if let Some(j) = was {
                         self.gone[j] = true;
@@ -145,25 +152,31 @@ impl Told {
                     let j = self.t.entries.len();
                     self.t.entries.push(entry);
                     self.gone.push(false);
-                    seen.push(true);
                     self.by_path.insert(key, j);
                     at[k] = j;
                     told.push(j);
                 }
             }
         }
-        for j in 0..seen.len() {
-            if !seen[j] && !self.gone[j] {
+        for (dir, name) in &merging.tombstones {
+            if let Some(j) = self.by_path.remove(&(dir.map(|d| at[d]), name.clone())) {
                 self.gone[j] = true;
                 gone.push(j);
-                let e = &self.t.entries[j];
-                let key = (e.parent, e.name.clone());
-                if self.by_path.get(&key) == Some(&j) {
-                    self.by_path.remove(&key);
-                }
+            }
+        }
+        // (under those taken away; each entry after its parent)
+        for j in 0..self.t.entries.len() {
+            if let Some(p) = self.t.entries[j].parent
+                && self.gone[p]
+                && !self.gone[j]
+            {
+                self.gone[j] = true;
+                gone.push(j);
+                self.by_path.remove(&(Some(p), self.t.entries[j].name.clone()));
             }
         }
         told.sort_unstable();
+        gone.sort_unstable();
         Changed { told, gone, mine, first_new }
     }
 
@@ -210,9 +223,9 @@ pub(crate) fn decompress_stdin(a: &Args, to: &To) -> Result<bool, String> {
     let stopped = || requested.load(std::sync::atomic::Ordering::SeqCst);
     let mut x: Option<extract::Extractor> = None;
     let mut told = Told::default();
-    // (the last segment's metadata block, its status, and its tree where paths are selected)
+    // (the last segment's metadata block, and its status)
     let mut last: Option<(usize, Option<aqr_archive::Status>)> = None;
-    let mut last_tree: Option<Tree> = None;
+    let mut segments = Segments::new();
     let mut footer: Option<(usize, usize, bool)> = None;
     let mut broken: Option<String> = None;
     let mut whole = !framing;
@@ -246,8 +259,8 @@ pub(crate) fn decompress_stdin(a: &Args, to: &To) -> Result<bool, String> {
             // SAFETY: the bytes read so far, written once and not again (the file is this
             // process's alone, of no name)
             let map = unsafe { memmap2::MmapOptions::new().len(end).map(&*spool) }.map_err(|e| err(&e))?;
-            let mut archive = match aqr_archive::open_indexed_prefix(&map, &runner, a.opt.threads, at) {
-                Ok(archive) => archive,
+            let (mut archive, merging) = match segments.open(&map, &runner, a.opt.threads, at) {
+                Ok(r) => r,
                 // (before its first segment: read whole, repaired where it can be)
                 Err(_) if x.is_none() => {
                     whole = true;
@@ -298,10 +311,7 @@ pub(crate) fn decompress_stdin(a: &Args, to: &To) -> Result<bool, String> {
                     s => view.tell(s),
                 })));
             }
-            let changed = told.take(&archive);
-            if a.select.is_some() {
-                last_tree = archive.tree().cloned();
-            }
+            let changed = told.take(&archive, &merging);
             xr.remove(&told.t, &changed.gone)?;
             match xr.entries(&told.t, &changed.told) {
                 Err(_) if xr.skipped() => return Ok(None),
@@ -404,8 +414,8 @@ pub(crate) fn decompress_stdin(a: &Args, to: &To) -> Result<bool, String> {
         exit::note(exit::Code::Invalid);
         return Err(err(&format!("{m} (the segments before extracted)")));
     }
-    if let (Some(s), Some(t)) = (&a.select, &last_tree) {
-        s.check(t, &|_| Vec::new()).map_err(|e| err(&e))?;
+    if let Some(s) = &a.select {
+        s.check(&told.alive(), &|_| Vec::new()).map_err(|e| err(&e))?;
     }
     if !lost.is_empty() {
         let paths = tree_content_paths(&told.t);

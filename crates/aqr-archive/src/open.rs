@@ -142,8 +142,10 @@ pub struct Archive<'c, 'n> {
     /// The payload decrypted as its data blocks are read, where it is ([`open_decrypting`]).
     sealed: Option<&'c envelope::Decrypting<'c>>,
     /// The archive as it is read, opened again as it was before a segment to resolve its imports
-    /// ([`Imports`]).
+    /// ([`Imports`]); and where its bytes end with a metadata block of no footer after it, that
+    /// block ([`Ends::prefix`]).
     payload: Payload<'c>,
+    prefix: Option<usize>,
 }
 
 /// A journal point of an archive (spec, "`journal`"): the state after a segment, named by a time
@@ -335,7 +337,40 @@ fn open_indexed_with<'c, 'n>(
         let_go: false,
         sealed: None,
         payload: p,
+        prefix: ends.prefix(),
     })
+}
+
+/// The archive of the segments of `g` read ([`index::Growing`]) of bytes `c`, ending with the last
+/// one's metadata block, of tree `tree` (that segment's alone) and what else is told of it.
+pub(crate) fn of_segments<'c, 'n>(
+    c: &'c [u8],
+    g: &index::Growing,
+    runner: &'n dyn Runner,
+    threads: usize,
+    tree: (Tree, Vec<ContentRef>),
+    told: (Option<Status>, Vec<JournalPoint>, tree::ArchiveExtra),
+) -> Archive<'c, 'n> {
+    let p = Payload::Plain(c);
+    let index = g.index(p, threads);
+    let loaded = (0..index.modules_len()).map(|_| OnceLock::new()).collect();
+    let (status, journal, archive) = told;
+    Archive {
+        kept: Archived::Indexed(Box::new(index)),
+        runner,
+        loaded,
+        tree: Some(tree),
+        status,
+        journal,
+        archive,
+        budget: None,
+        tell: None,
+        items: Vec::new(),
+        let_go: false,
+        sealed: None,
+        payload: p,
+        prefix: g.last(),
+    }
 }
 
 /// The payload `d` of an encrypted archive (decrypted as it is read) opened as [`open_payload`]
@@ -409,18 +444,21 @@ fn open_with<'c, 'n>(
         let_go: false,
         sealed: None,
         payload: Payload::Plain(c),
+        prefix: None,
     })
 }
 
 /// Where an archive is read to: its footer; the segment whose metadata block is at the offset
 /// given, as if the archive ended there ([`open_upto`]); or that metadata block, the bytes ending
-/// with it and no footer after it (an archive coming in, as far as it came: [`open_indexed_prefix`]).
+/// with it and no footer after it (an archive coming in, as far as it came: [`open_indexed_prefix`]),
+/// and of those, as if it ended after an earlier segment (`PrefixUpto(last, upto)`: an import's).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum Ends {
     #[default]
     Footer,
     Upto(usize),
     Prefix(usize),
+    PrefixUpto(usize, usize),
 }
 
 impl Ends {
@@ -428,7 +466,15 @@ impl Ends {
     pub(crate) fn upto(self) -> Option<usize> {
         match self {
             Ends::Footer => None,
-            Ends::Upto(m) | Ends::Prefix(m) => Some(m),
+            Ends::Upto(m) | Ends::Prefix(m) | Ends::PrefixUpto(_, m) => Some(m),
+        }
+    }
+
+    /// Where the bytes end with a metadata block, of no footer after it: that block.
+    pub(crate) fn prefix(self) -> Option<usize> {
+        match self {
+            Ends::Prefix(m) | Ends::PrefixUpto(m, _) => Some(m),
+            _ => None,
         }
     }
 }
@@ -442,7 +488,7 @@ impl From<Option<usize>> for Ends {
 /// [`footer_fields_as`] of archive `p` read to `ends`; of a prefix ([`Ends::Prefix`]), made up as
 /// a footer after it would have them, of no size hint (that of the archive whole, not known).
 pub(crate) fn fields_to(p: Payload, overlay: bool, ends: Ends) -> Decoded<(usize, usize, Option<u64>, u64)> {
-    let Ends::Prefix(at) = ends else {
+    let Some(at) = ends.prefix() else {
         let (fields, end, size_hint, metadata) = footer_fields_as(p, overlay)?;
         return Ok((fields, end, Some(size_hint), metadata));
     };
@@ -1422,7 +1468,8 @@ impl<'a, 'c, 'n> Imports<'a, 'c, 'n> {
                 self.kept.lock().unwrap().keys().filter(|k| k.0 == prior).map(|k| k.1.clone()).collect();
             paths.sort();
             let a = self.archive;
-            let archive = open_indexed_with(a.payload, a.runner, self.threads, Some(&paths), Ends::Upto(prior))?;
+            let ends = a.prefix.map_or(Ends::Upto(prior), |m| Ends::PrefixUpto(m, prior));
+            let archive = open_indexed_with(a.payload, a.runner, self.threads, Some(&paths), ends)?;
             let t = archive.tree().expect("an archive of a tree");
             // (each entry by its directory and name)
             let by: HashMap<(Option<usize>, &[u8]), usize> =

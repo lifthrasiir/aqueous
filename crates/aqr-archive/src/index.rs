@@ -158,7 +158,7 @@ pub(super) fn open<'c>(
 ) -> Decoded<Indexed<'c>> {
     let (fields_start, archive_end, size_hint, metadata) = footer;
     let upto = match ends {
-        super::Ends::Upto(u) => Some(u),
+        super::Ends::Upto(u) | super::Ends::PrefixUpto(_, u) => Some(u),
         _ => None,
     };
     if p.sealed() {
@@ -239,42 +239,10 @@ pub(super) fn open<'c>(
     let mut leaves: Vec<(usize, usize)> = Vec::new();
     let mut first = Counts::default();
     for (k, (at, _, m, _)) in metas.iter().enumerate() {
-        let (at, start) = (*at, if k == 0 { start } else { metas[k - 1].1 });
-        let within = |o: u64| usize::try_from(o).ok().and_then(|o| at.checked_sub(o)).filter(|&b| b >= start);
-        let places = |offsets: &[u64]| -> Decoded<Vec<usize>> {
-            let at: Option<Vec<usize>> = offsets.iter().map(|&o| within(o)).collect();
-            match at {
-                Some(at) if at.is_sorted_by(|a, b| a < b) => Ok(at),
-                _ => invalid("module, resource or dictionary offsets not those of the blocks"),
-            }
-        };
-        let s = SegmentIndex {
-            start,
-            end: at,
-            prev: at.wrapping_sub(m.prev as usize),
-            module_at: places(&m.modules)?,
-            resource_at: places(&m.resources)?,
-            dictionary_at: places(&m.dictionaries)?,
-            first,
-        };
-        let files = m.entries.iter().filter_map(|(_, _, r)| match *r {
-            Read::File { offset, .. } => Some(offset),
-            _ => None,
-        });
-        let forks = m.forks.iter().flatten().map(|(_, f)| f.0);
-        for o in files.chain(forks) {
-            match within(o) {
-                Some(b) => leaves.push((b, k)),
-                None => return invalid("a file or a fork not at a leaf block"),
-            }
-        }
-        first = Counts {
-            leaves: 0,
-            non_leaf: 0,
-            modules: first.modules + s.module_at.len(),
-            resources: first.resources + s.resource_at.len(),
-            dictionaries: first.dictionaries + s.dictionary_at.len(),
-        };
+        let start = if k == 0 { start } else { metas[k - 1].1 };
+        let (s, at) = segment_index(*at, start, m, first)?;
+        leaves.extend(at.into_iter().map(|b| (b, k)));
+        first = s.after();
         segments.push(s);
     }
     leaves.sort_unstable();
@@ -330,6 +298,149 @@ pub(super) fn open<'c>(
         ends,
     };
     Ok((index, tree, status, journal, archive))
+}
+
+/// The segment whose metadata block `m` is at `at` (its blocks from `start`, the module, resource
+/// and dictionary blocks of those before it `first`), indexed: and where its leaf blocks are
+/// (those of its files and forks, maybe more than once).
+fn segment_index(at: usize, start: usize, m: &tree::Metadata, first: Counts) -> Decoded<(SegmentIndex, Vec<usize>)> {
+    let within = |o: u64| usize::try_from(o).ok().and_then(|o| at.checked_sub(o)).filter(|&b| b >= start);
+    let places = |offsets: &[u64]| -> Decoded<Vec<usize>> {
+        let at: Option<Vec<usize>> = offsets.iter().map(|&o| within(o)).collect();
+        match at {
+            Some(at) if at.is_sorted_by(|a, b| a < b) => Ok(at),
+            _ => invalid("module, resource or dictionary offsets not those of the blocks"),
+        }
+    };
+    let s = SegmentIndex {
+        start,
+        end: at,
+        prev: at.wrapping_sub(m.prev as usize),
+        module_at: places(&m.modules)?,
+        resource_at: places(&m.resources)?,
+        dictionary_at: places(&m.dictionaries)?,
+        first,
+    };
+    let files = m.entries.iter().filter_map(|(_, _, r)| match *r {
+        Read::File { offset, .. } => Some(offset),
+        _ => None,
+    });
+    let forks = m.forks.iter().flatten().map(|(_, f)| f.0);
+    let leaves = files.chain(forks).map(|o| within(o).ok_or(())).collect::<Result<Vec<_>, ()>>();
+    match leaves {
+        Ok(leaves) => Ok((s, leaves)),
+        Err(()) => invalid("a file or a fork not at a leaf block"),
+    }
+}
+
+impl SegmentIndex {
+    /// The module, resource and dictionary blocks of the segments up to this one.
+    fn after(&self) -> Counts {
+        Counts {
+            leaves: 0,
+            non_leaf: 0,
+            modules: self.first.modules + self.module_at.len(),
+            resources: self.first.resources + self.resource_at.len(),
+            dictionaries: self.first.dictionaries + self.dictionary_at.len(),
+        }
+    }
+}
+
+/// What [`Growing::read`] reads of a segment.
+pub(super) struct SegmentRead {
+    pub status: Status,
+    pub journal: Vec<JournalPoint>,
+    pub archive: tree::ArchiveExtra,
+    pub tree: tree::SegmentTree,
+}
+
+/// The segments of an archive coming in, read one after another as each comes whole
+/// ([`super::incoming::Segments`]): what [`open`] makes of them, kept, so that each metadata
+/// block is read once.
+#[derive(Default)]
+pub(super) struct Growing {
+    segments: Vec<SegmentIndex>,
+    leaf_at: Vec<usize>,
+    leaf_segment: Vec<usize>,
+    leaf_dictionary: Vec<Option<u64>>,
+    /// Where the last metadata block read is, and where it ends.
+    last: Option<(usize, usize)>,
+}
+
+impl Growing {
+    /// Reads the segment after those read, whose metadata block is at `at` of `p`, ending by
+    /// `end`: its status, journal points and archive-wide members, and its tree alone (its contents numbered among its own, of the leaf
+    /// blocks of all segments). Nothing is kept of a segment that does not read.
+    pub(super) fn read(&mut self, p: Payload, at: usize, end: usize) -> Decoded<SegmentRead> {
+        let (prev, start) = self.last.map_or((HEADER_MAGIC.len() - 1, HEADER_MAGIC.len()), |l| l);
+        if at < start {
+            return invalid("no metadata block where the archive is to end");
+        }
+        let (ty, data, next) = frame(p, at, end)?;
+        if !crate::locate::metadata(ty) {
+            return invalid("no metadata block where the archive is to end");
+        }
+        if next != end {
+            return invalid("bytes after the metadata block the archive is to end with");
+        }
+        let m = tree::read(&decoded(data, ty & 0x04 != 0, true)?)?;
+        if self.last.is_none() && m.entries.is_empty() {
+            return invalid("the first segment of no entries");
+        }
+        let first = self.segments.last().map_or(Counts::default(), SegmentIndex::after);
+        let (s, mut leaves) = segment_index(at, start, &m, first)?;
+        leaves.sort_unstable();
+        leaves.dedup();
+        let k = self.segments.len();
+        let mut leaf_at = self.leaf_at.clone();
+        let mut leaf_dictionary = self.leaf_dictionary.clone();
+        let from = leaf_at.len();
+        leaf_at.extend_from_slice(&leaves);
+        leaf_dictionary.resize(leaf_at.len(), None);
+        let mut leaf_of = |b: usize, dictionary: Option<u64>| -> Decoded<Option<(usize, Option<u64>)>> {
+            let Ok(l) = leaf_at[from..].binary_search(&b).map(|l| from + l) else { return Ok(None) };
+            if let Some(d) = dictionary {
+                match leaf_dictionary[l] {
+                    None => leaf_dictionary[l] = Some(d),
+                    Some(e) if e != d => return invalid("files of a leaf block of other dictionaries"),
+                    Some(_) => {}
+                }
+            }
+            Ok(Some((l, None)))
+        };
+        let status = m.status;
+        let journal =
+            (m.journal.iter()).map(|(time, label)| JournalPoint { metadata: at, time: *time, label: label.clone() });
+        let (journal, archive) = (journal.collect(), m.archive.clone());
+        let tree = tree_of(m, at, prev, &mut leaf_of, leaf_at.len(), None, None)?;
+        self.leaf_segment.resize(leaf_at.len(), k);
+        (self.leaf_at, self.leaf_dictionary) = (leaf_at, leaf_dictionary);
+        self.segments.push(s);
+        self.last = Some((at, end));
+        Ok(SegmentRead { status, journal, archive, tree })
+    }
+
+    /// Where the last metadata block read is.
+    pub(super) fn last(&self) -> Option<usize> {
+        self.last.map(|l| l.0)
+    }
+
+    /// The index of `p` (the bytes of the segments read, to the end of the last's metadata
+    /// block), its tree not that of the segments merged ([`Index::parsed`] refused).
+    pub(super) fn index<'c>(&self, p: Payload<'c>, threads: usize) -> Index<'c> {
+        Index {
+            p,
+            threads,
+            whole: true,
+            of_paths: true,
+            segments: self.segments.clone(),
+            leaf_at: self.leaf_at.clone(),
+            leaf_segment: self.leaf_segment.clone(),
+            leaf_dictionary: self.leaf_dictionary.clone(),
+            parsed: OnceLock::new(),
+            ends: super::Ends::Prefix(self.last.map_or(0, |l| l.0)),
+        }
+    }
 }
 
 /// The module, resource and dictionary blocks read as the leaves taken need them, by index

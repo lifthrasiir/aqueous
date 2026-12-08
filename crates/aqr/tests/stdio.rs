@@ -208,6 +208,8 @@ fn segments_as_they_come() {
     fs::create_dir(d.join("t/f03")).unwrap();
     fs::write(d.join("t/f03/in"), bytes(103, 5000)).unwrap();
     fs::write(d.join("t/new"), bytes(104, 5000)).unwrap();
+    // (moved: imported from the segment before)
+    fs::rename(d.join("t/f04"), d.join("t/f04-moved")).unwrap();
     let (ok, _, err) = aqr(&d, &tmp, &["-qs", "-S", "64K", "-B", "64K", "-o", "seg.aqr", "t"], b"");
     assert!(ok, "{err}");
     let archive = fs::read(d.join("seg.aqr")).unwrap();
