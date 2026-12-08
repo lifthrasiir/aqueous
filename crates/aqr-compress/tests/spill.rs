@@ -59,8 +59,12 @@ fn spilled() {
     // (on one thread: on 4, the peaks are of what the threads hold at once, as they happen to run,
     // each of a choice of aqr-log or aqr-xsv on a sample of its file (up to 2 MiB, encoded both
     // ways) besides: 57-78 MB spilling and 98-115 MB not, on an M4, which failed the bound below
-    // on CI's Windows runner)
+    // on CI's Windows runner; and every worker of the pool taken, so that the prevalidation of
+    // a content made, which runs on a worker beside the making as one is free, runs as it is
+    // submitted instead: else the peak spilling, as it overlaps the next file's inflating or
+    // not, was 14.8 or 23.2 MB on a loaded runner, failing the bound below)
     let opt = Options { threads: 1, ..Options::default() };
+    let _workers = aqr_common::pool::reserve(usize::MAX);
     let (heap, heap_used) = peak(|| aqr_compress::compress(&d, &opt));
     let path = std::env::temp_dir().join(format!("aqr-compress-spilled-{}", std::process::id()));
     std::fs::create_dir_all(&path).unwrap();
@@ -69,8 +73,9 @@ fn spilled() {
     println!("peak {:.1} MB, {:.1} MB spilling", heap_used as f64 / 1e6, spilled_used as f64 / 1e6);
     assert!(spilled == heap);
     assert!(aqr_decompress::decompress(&spilled, 1).unwrap() == d);
-    // (26.0 MB, and 39.8 MB without: the data of the files before held as the next is made)
-    assert!(spilled_used + (8 << 20) < heap_used, "{spilled_used} spilling, {heap_used} not");
+    // (14.8 MB, and 23.3 MB without: the data of the file before, 8 MiB, held as the next is
+    // made)
+    assert!(spilled_used + (6 << 20) < heap_used, "{spilled_used} spilling, {heap_used} not");
     assert!(std::fs::read_dir(&path).unwrap().next().is_none());
     std::fs::remove_dir(&path).unwrap();
 }
