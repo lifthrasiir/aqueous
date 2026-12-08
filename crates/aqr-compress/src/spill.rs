@@ -7,8 +7,8 @@
 //!
 //! A file is a segment of the regions, `PREFIX._$pill$PID.N` (the spill's prefix, the process's
 //! id, the segment's number; aqr's prefix is `.` and the output's name, beside it), sparse,
-//! closed once they are all dropped, and gone once closed: deleted on close (Windows, hidden and
-//! not indexed until then), or unlinked as it is made (Unix). A region of a known length is taken
+//! closed once they are all dropped, and nameless as it is made ([`aqr_common::fsio::nameless`]:
+//! where the system cannot, hidden until it is closed and deleted then). A region of a known length is taken
 //! of the free runs of the segments (the smallest that fits; the bytes of a region dropped are
 //! taken again by those after it, so that the spill takes about the space of the regions held,
 //! not of all made); one larger than half a segment has a segment of its own, the rest of it
@@ -19,7 +19,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::ffi::OsString;
-use std::fs::{File, OpenOptions};
+use std::fs::File;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, Weak};
@@ -270,15 +270,8 @@ impl Spill {
     /// A new segment of `n` bytes (the magic, and regions to fill the rest), a file of its own
     /// (of the next number not taken), sparse.
     fn grow(&self, state: &mut State, n: usize) -> io::Result<Arc<Segment>> {
-        let mut o = OpenOptions::new();
-        o.read(true).write(true).create_new(true);
-        #[cfg(windows)]
-        {
-            use std::os::windows::fs::OpenOptionsExt;
-            // FILE_FLAG_DELETE_ON_CLOSE; shared to read, write and delete; hidden (from Explorer
-            // while it is there) and not indexed (Windows Search would read the segments)
-            o.custom_flags(0x0400_0000).share_mode(7).attributes(0x2 | 0x2000);
-        }
+        // (nameless once made: gone however the process ends)
+        let o = aqr_common::fsio::temp_options();
         let (file, path, id) = loop {
             let mut path = OsString::from(&self.prefix);
             path.push(format!("._$pill${}.{}", std::process::id(), state.made));
@@ -289,9 +282,7 @@ impl Spill {
                 r => break (r?, path, state.made - 1),
             }
         };
-        if cfg!(unix) {
-            std::fs::remove_file(path)?;
-        }
+        aqr_common::fsio::nameless(&file, &path)?;
         sparse(&file)?;
         file.set_len(n as u64)?;
         aqr_common::fsio::write_all_at(&file, &MAGIC, 0)?;
@@ -456,6 +447,13 @@ mod tests {
         let (at, small) = take(&spill, 4096, 9);
         assert_eq!(at, b.as_ptr().addr() + b.len().next_multiple_of(REGION_ALIGN));
         assert_eq!(spill.state.lock().unwrap().made, 1);
+        // (its segment nameless, though held, where the system makes files so: as a probe is)
+        let probe = dir.join("probe");
+        let p = aqr_common::fsio::temp_options().open(&probe).unwrap();
+        let gone = aqr_common::fsio::nameless(&p, &probe).unwrap();
+        let names = std::fs::read_dir(&dir).unwrap().count();
+        drop(p);
+        assert_eq!(names, if gone { 0 } else { 2 });
         drop((b, small, spill));
         std::fs::remove_dir(&dir).unwrap();
     }

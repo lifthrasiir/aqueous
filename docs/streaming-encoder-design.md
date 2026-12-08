@@ -7,7 +7,8 @@ execution"). 끝낸 일의 경과(단계별 커밋과 중간 수치)는 git 이�
 ## 지금의 구조 (2026-11-27)
 
 - **스필 = 스테이징** (`aqr_formula::store`, `crates/aqr-compress/src/spill.rs`). 큰 버퍼는 출력과 같은 디렉터리의
-  파일(`PREFIX._$pill$PID.N`)에 positioned write로 쓰고 읽기 전용 매핑으로 읽는다. 쓴 페이지는 시스템의 파일 캐시에
+  파일(`PREFIX._$pill$PID.N`, 만들자마자 이름을 지움: `aqr_common::fsio::nameless`)에 positioned write로 쓰고
+  읽기 전용 매핑으로 읽는다. 쓴 페이지는 시스템의 파일 캐시에
   있어 시스템이 써 내고 버린다. 길이를 모르는 스트림은 `store::Writer`(heap 8 MiB, 넘으면 영역을 4배씩 키움).
   매핑된 입력은 `store::known`으로 등록해 `store::find`가 복사 없이 공유한다. 레벨 2 미만은 스필이 없고 배치를
   만드는 대로 쓴다(`ed3e36be`).
