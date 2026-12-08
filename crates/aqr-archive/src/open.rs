@@ -1409,23 +1409,48 @@ impl<'a, 'c, 'n> Imports<'a, 'c, 'n> {
             got.into_inner().unwrap().ok_or_else(|| Failure::Invalid("an import of a file not evaluated".into()))
         });
         // (let go of once no import of it is left)
-        {
+        let last = {
             let mut kept = self.kept.lock().unwrap();
-            if let Some(k) = kept.get_mut(&key) {
-                k.1 = k.1.saturating_sub(1);
-                if k.1 == 0 {
-                    kept.remove(&key);
+            match kept.get_mut(&key) {
+                Some(k) => {
+                    k.1 = k.1.saturating_sub(1);
+                    k.1 == 0 && kept.remove(&key).is_some()
                 }
+                None => false,
             }
-        }
-        let content = content.as_ref().map_err(Failure::clone)?;
-        let range = usize::try_from(i.offset)
-            .ok()
-            .zip(usize::try_from(i.size).ok())
-            .and_then(|(s, n)| content.get(s..s.checked_add(n)?))
-            .ok_or_else(|| Failure::Invalid("an import past the end of its file".into()))?;
-        imported_holds(i, range)?;
-        Ok(range.to_vec())
+        };
+        let range = {
+            let content = content.as_ref().map_err(Failure::clone)?;
+            let range = usize::try_from(i.offset)
+                .ok()
+                .zip(usize::try_from(i.size).ok())
+                .and_then(|(s, n)| Some(s..s.checked_add(n)?))
+                .filter(|r| r.end <= content.len())
+                .ok_or_else(|| Failure::Invalid("an import past the end of its file".into()))?;
+            imported_holds(i, &content[range.clone()])?;
+            range
+        };
+        // (the last import of a file takes its content, cut to its range, where nothing else holds
+        // it: not copied, as a file imported whole was twice its size in memory)
+        let file = match last {
+            true => match Arc::try_unwrap(file).map(OnceLock::into_inner) {
+                Ok(Some(Ok(c))) => {
+                    return Ok(match Arc::try_unwrap(c) {
+                        Ok(mut d) => {
+                            d.truncate(range.end);
+                            d.drain(..range.start);
+                            d
+                        }
+                        Err(c) => c[range].to_vec(),
+                    });
+                }
+                Ok(_) => return invalid("an import of a file not evaluated"),
+                Err(file) => file,
+            },
+            false => file,
+        };
+        let content = file.get().expect("evaluated").as_ref().map_err(Failure::clone)?;
+        Ok(content[range].to_vec())
     }
 }
 

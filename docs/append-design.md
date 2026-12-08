@@ -40,9 +40,10 @@ aqr-compress의 `Output`·`Stop`·`Appending`, `crates/aqr-archive/src/rewrite.r
   스트림이 작은 편집에도 통째로 바뀌는 경우(WRT는 새 낱말이 사전을 바꾼다: 400 KB 글에 낱말 몇 개를 넣으면
   패치가 9.4 KB, 있던 낱말이면 수십 바이트), 옛 버전이 다른 파일과 solid하게 한 블록에 든 경우의 범위 좁히기
   (지금은 겹치는 블록 전체를 source로 쓴다).
-- **import의 메모리.** 디코더는 import의 원본 파일을 통째로 평가해 그 범위를 잘라 쓰므로, 큰 파일을 옮긴
-  경우 해제할 때 원본과 item 사본이 함께 메모리에 있다(파일 크기의 약 두 배). 원본의 범위만 평가하거나
-  출력으로 바로 넘기는 것은 남은 일이다.
+- **import의 메모리.** 디코더는 import의 원본 파일을 통째로 평가한다. 그 파일의 마지막 import는 평가한 내용을
+  복사하지 않고 제 범위로 잘라 가지므로(`open::Imports::get`) 통째 import는 파일 하나만큼 든다(200 MB 파일을
+  옮긴 아카이브에서 그 파일만 풀 때 heap peak 419 → 210 MB). 앞의 import들은 여전히 범위를 복사하고, 원본의
+  범위만 평가하는 것은 남은 일이다.
 - **`--compact`과 import.** 통째 import(aqr가 쓰는 유일한 꼴)는 가져온 파일로 접어 쓴다(`rewrite.rs`).
   파일의 일부를 가져오는 import가 있는 아카이브는 `--convert` 말고는 다시 쓰지 않는다. data pointer block은
   가리키는 블록의 아직 잘라 쓰는 바이트로 만든 data block으로 바꿔 쓴다(D35).
