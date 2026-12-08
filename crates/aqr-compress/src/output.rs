@@ -566,6 +566,7 @@ fn sunk_streams(sunk: &[aqr_archive::sink::Sunk]) -> impl Iterator<Item = Stream
         kind: s.kind,
         content: false,
         apart: false,
+        pointer: None,
         data: Bytes::sunk(k, s.len as usize),
     })
 }

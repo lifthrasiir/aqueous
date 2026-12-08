@@ -150,8 +150,17 @@ impl Pipe {
             taken.map(|(files, data)| {
                 // (what is cut out of the files mapped shared, not copied: an image's files, say)
                 let _known: Vec<_> = data.iter().map(aqr_formula::store::known).collect();
-                let a =
-                    analyze(i, &files, data, &HashSet::new(), cx.opt, cx.notes, cx.siblings.clone(), cx.src.len() == 1);
+                let a = analyze(
+                    i,
+                    &files,
+                    data,
+                    &HashSet::new(),
+                    cx.opt,
+                    cx.notes,
+                    cx.siblings.clone(),
+                    cx.src.len() == 1,
+                    &EarlierOf(cx.src),
+                );
                 (files, a)
             })
         }));

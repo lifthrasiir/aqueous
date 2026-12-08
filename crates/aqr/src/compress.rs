@@ -151,6 +151,9 @@ pub(crate) struct Gathered {
     /// By content, the file of the archive appended to that it is, imported from it rather than
     /// archived again (`-a`, [`append::reuse`]); none for all of them where empty.
     pub(crate) imports: Vec<Option<aqr_archive::Imported>>,
+    /// The earlier versions of the contents in the archive appended to (`-a`,
+    /// [`append::Earlier`]), patched against.
+    pub(crate) earlier: Option<std::sync::Arc<crate::append::Earlier>>,
 }
 
 /// The access times of the paths read as they were before (`-p`, as they are archived), put
@@ -190,6 +193,7 @@ impl Gathered {
             itself: None,
             kinds: None,
             imports: Vec::new(),
+            earlier: None,
         }
     }
 
@@ -269,6 +273,14 @@ impl aqr_compress::Source for Gathered {
 
     fn imported(&self, c: usize) -> Option<aqr_archive::Imported> {
         self.imports.get(c).cloned().flatten()
+    }
+
+    fn earlier(&self, c: usize) -> Option<Vec<aqr_archive::Sourced>> {
+        self.earlier.as_ref()?.sources(c)
+    }
+
+    fn earlier_block(&self, item: usize) -> Option<aqr_formula::Bytes> {
+        self.earlier.as_ref()?.block(item)
     }
 }
 

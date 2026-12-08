@@ -269,6 +269,68 @@ fn reused() {
     fs::remove_dir_all(&d).unwrap();
 }
 
+/// Files changed since the archive held them, appended, are patched against the blocks of their
+/// earlier version (data pointer blocks; spec, "Data pointer block"): the archive grows by
+/// little, far less than with `-Z delta=off`, and reads back whole and file by file. A version
+/// after is patched against the same blocks (no patch of a patch). A file that was a leaf data
+/// block (incompressible, alone in its stream), which no pointer points to, is archived whole
+/// once more, then patched against that.
+#[test]
+fn patched() {
+    let d = scratch("patched");
+    let src = d.join("src");
+    fs::create_dir_all(&src).unwrap();
+    let v1 = text(5, 400_000);
+    let edit = |v: &[u8], at: usize, with: &[u8]| [&v[..at], with, &v[at..]].concat();
+    fs::write(src.join("log.txt"), &v1).unwrap();
+    fs::write(src.join("blob.bin"), noise(7, 300_000)).unwrap();
+    ok(&d, &["-q", "-o", "p.aqr", "src"]);
+    let len = |name: &str| fs::metadata(d.join(name)).unwrap().len();
+    let (start, whole) = (len("p.aqr"), len("p.aqr") as f64);
+    // a few words put in, a few appended (of words the file has: new words would change the
+    // dictionary of its text's transform, and much of its stream with it)
+    let v2 = [edit(&v1, 123_456, b"alpha 12 beta 7 "), b"gamma 3 eta 99".to_vec()].concat();
+    fs::write(src.join("log.txt"), &v2).unwrap();
+    touched(&src.join("log.txt"), 1);
+    fs::copy(d.join("p.aqr"), d.join("q.aqr")).unwrap();
+    ok(&d, &["-q", "-a", "p.aqr", "src"]);
+    ok(&d, &["-q", "-a", "-Z", "delta=off", "q.aqr", "src"]);
+    let (patched, whole_again) = (len("p.aqr") - start, len("q.aqr") - start);
+    assert!(patched * 10 < whole_again, "{patched} against {whole_again} (of {whole})");
+    assert_eq!(extracted(&d, "p.aqr"), files(&src));
+    let _ = fs::remove_dir_all(d.join("y"));
+    ok(&d, &["-q", "-d", "-o", "y", "p.aqr", "log.txt"]);
+    assert_eq!(fs::read(d.join("y/log.txt")).unwrap(), v2);
+    // a version after: patched against the first's blocks, of a patch about as small
+    let v3 = edit(&v2, 300_000, b"theta 5 zeta 55 ");
+    fs::write(src.join("log.txt"), &v3).unwrap();
+    touched(&src.join("log.txt"), 2);
+    let before = len("p.aqr");
+    ok(&d, &["-q", "-a", "p.aqr", "src"]);
+    assert!(len("p.aqr") - before < patched * 2, "{} after {patched}", len("p.aqr") - before);
+    assert_eq!(extracted(&d, "p.aqr"), files(&src));
+    // the leaf data block: archived whole again, then patched
+    let mut blob = noise(7, 300_000);
+    blob[1000..1100].fill(0);
+    for (k, whole) in [(3, true), (4, false)] {
+        blob[2000 + k] ^= 1;
+        fs::write(src.join("blob.bin"), &blob).unwrap();
+        touched(&src.join("blob.bin"), k as u64);
+        let before = len("p.aqr");
+        ok(&d, &["-q", "-a", "p.aqr", "src"]);
+        let grown = len("p.aqr") - before;
+        assert_eq!(grown > 250_000, whole, "{grown}");
+        assert_eq!(extracted(&d, "p.aqr"), files(&src));
+    }
+    ok(&d, &["-K", "p.aqr"]);
+    // written again: what the pointers point to made blocks of the segments of the patches, as
+    // the files of the blocks pointed to are left out
+    ok(&d, &["-q", "--compact", "p.aqr"]);
+    assert_eq!(extracted(&d, "p.aqr"), files(&src));
+    ok(&d, &["-K", "p.aqr"]);
+    fs::remove_dir_all(&d).unwrap();
+}
+
 /// An archive synchronized (`-s`) holds what `-c` of the inputs would: what is not among them
 /// taken away at the top too, a file made a directory and a directory a file, a single
 /// directory given archived as what it holds; the file grows all the same. `--delete` is no more.

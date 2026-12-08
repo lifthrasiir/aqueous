@@ -137,6 +137,37 @@ pub trait Source: Sync {
         let _ = c;
         None
     }
+
+    /// What the earlier version of content `c` in the archive appended to is made of, where it
+    /// is to be patched against ([`crate::delta`]): the ranges of the blocks of that archive
+    /// ([`aqr_archive::Archive::content_sources`]), which [`Source::earlier_block`] reads, and
+    /// which the segments written point to, counted back from the archive's segments
+    /// ([`Appending::segments`]); empty where none of it is of such blocks (a leaf data block's
+    /// content, which no data pointer block points to). None for a content of no earlier version.
+    fn earlier(&self, c: usize) -> Option<Vec<aqr_archive::Sourced>> {
+        let _ = c;
+        None
+    }
+
+    /// The content of the block of item `item` of the archive appended to
+    /// ([`aqr_archive::Sourced::item`], of [`Source::earlier`]).
+    fn earlier_block(&self, item: usize) -> Option<Bytes> {
+        let _ = item;
+        None
+    }
+}
+
+/// The earlier versions of a [`Source`]'s contents ([`crate::delta::Earlier`]).
+pub(crate) struct EarlierOf<'a, S: ?Sized>(pub(crate) &'a S);
+
+impl<S: Source + ?Sized> crate::delta::Earlier for EarlierOf<'_, S> {
+    fn sources(&self, c: usize) -> Option<Vec<aqr_archive::Sourced>> {
+        self.0.earlier(c)
+    }
+
+    fn block(&self, item: usize) -> Option<Bytes> {
+        self.0.earlier_block(item)
+    }
 }
 
 impl Source for [Input<'_>] {
@@ -266,6 +297,8 @@ pub struct Report {
     /// with the batch (`Node::Either`), how many of them were chosen, and the bytes they
     /// archived in alone.
     pub alternatives: (usize, usize, usize),
+    /// What was patched against the earlier versions of the files ([`crate::delta`]).
+    pub delta: crate::delta::Patched,
 }
 
 /// An archive to append to ([`compress_tree_into`]; spec, "Appending to an archive"), as written
@@ -274,13 +307,15 @@ pub struct Report {
 /// none), the groups of the segments appended taken below it. Its footer is made a spacer block
 /// by the first commit where `kill`; else the segments are written over it (from where it
 /// starts: the output cut there already), as where it crosses a sector of the file
-/// ([`aqr_archive::crossing`]).
+/// ([`aqr_archive::crossing`]). `segments`: how many segments it has, which the data pointer
+/// blocks of those appended count back to ([`Source::earlier`]).
 #[derive(Debug, Clone)]
 pub struct Appending {
     pub footer: Range<usize>,
     pub metadata: usize,
     pub link_groups: i128,
     pub kill: bool,
+    pub segments: usize,
 }
 
 /// What an archive stopped left out ([`Report::stopped`]).
@@ -528,7 +563,7 @@ fn compress_tree_noting<S: Source + ?Sized>(
         batches.pop();
     }
 
-    let w = match from {
+    let mut w = match from {
         Some(a) if a.kill => SegmentWriter::appending(a.footer.clone(), a.metadata),
         Some(a) => SegmentWriter::replacing(a.footer.start, a.metadata),
         None => {
@@ -537,6 +572,9 @@ fn compress_tree_noting<S: Source + ?Sized>(
             w
         }
     };
+    if let Some(a) = from {
+        w.set_segment(a.segments);
+    }
     let w_at = w.len();
     let weights: Vec<u64> = batches.iter().map(weight).collect();
     // (the files of no header taken apart by others: VPKs' archives, Unity's resource files)

@@ -67,6 +67,7 @@ pub(super) struct Made {
     pub(super) sets: Vec<Vec<usize>>,
     pub(super) bad: Vec<usize>,
     pub(super) alternatives: (usize, usize, usize),
+    pub(super) delta: crate::delta::Patched,
 }
 
 aqr_common::zopt! {
@@ -108,6 +109,8 @@ pub(super) struct Analyzed {
     pub(super) memo: verify::Memo,
     /// [`Report::alternatives`] of the batch.
     pub(super) alternatives: (usize, usize, usize),
+    /// What of its files was patched against their earlier versions ([`Report::delta`]).
+    pub(super) delta: crate::delta::Patched,
 }
 
 /// The formula of batch `i` of `files` (by index, the data of each in `data`), recompressed but
@@ -123,6 +126,7 @@ pub(super) fn analyze(
     notes: &Notes,
     siblings: Option<std::sync::Arc<crate::siblings::Plan>>,
     alone: bool,
+    earlier: &dyn crate::delta::Earlier,
 ) -> Analyzed {
     if !opt.recompresses() {
         return analyze_plain(i, files, data, opt, notes);
@@ -201,6 +205,14 @@ pub(super) fn analyze(
     // (what the files hold of each other, by what they are taken for: a file and the same in
     // an archive, both kept as they are; files none of which is recompressed too)
     f.share_slices(SLICE_MIN.get());
+    // (the files of an earlier version, patched against it: but those made again as they are)
+    let delta = if crate::delta::ON.get() {
+        let of: Vec<Option<usize>> =
+            files.iter().enumerate().map(|(k, file)| (!raw.contains(&k)).then_some(file.c)).collect();
+        crate::delta::patch(&mut f, &of, earlier, opt.threads)
+    } else {
+        Default::default()
+    };
     // (a text formula kept that none took)
     cx.shared.once = Default::default();
     crate::made::release_deferred(&cx, 0, &taken);
@@ -213,7 +225,7 @@ pub(super) fn analyze(
     // (the batch's modules written once whatever: shared from now on)
     enc.share_modules();
     let mut a = laid(f.into_inner(), files, enc, memo, opt);
-    a.alternatives = alternatives;
+    (a.alternatives, a.delta) = (alternatives, delta);
     // (its streams compressed now, on the workers free, rather than by the writer as it comes
     // to the batch: the writer verified a batch and only then compressed the next, which the
     // workers waited for; The Crew's 766 MB in two batches, 6 of 12.6 s)
@@ -373,7 +385,7 @@ pub(super) fn laid(
         }
         leaves.push(one);
     }
-    Analyzed { f, leaves, at, enc, memo, alternatives: (0, 0, 0) }
+    Analyzed { f, leaves, at, enc, memo, alternatives: (0, 0, 0), delta: Default::default() }
 }
 
 /// Of streams `ds` and whether each compresses alone (`alone`, [`aqr_archive::Encoder::compresses_each`]),
@@ -436,7 +448,7 @@ pub(super) fn finish<S: Source + ?Sized>(
     notes: &Notes,
     later: &Later,
 ) -> Made {
-    let Analyzed { f, leaves, at, mut enc, memo, alternatives } = a;
+    let Analyzed { f, leaves, at, mut enc, memo, alternatives, delta } = a;
     enc.on_precompress(Some(notes.encoding(i)));
     let encoding = aqr_common::trace::span("encode");
     let batch = w.batch(&enc, &f, &leaves).expect("slices within their streams");
@@ -456,7 +468,7 @@ pub(super) fn finish<S: Source + ?Sized>(
     } else {
         Vec::new()
     };
-    Made { batch, at, files: reports, solid, sets, bad, alternatives }
+    Made { batch, at, files: reports, solid, sets, bad, alternatives, delta }
 }
 
 /// A batch's blocks held back ([`Writer::hold`]): its bytes, and where the blocks are in them.

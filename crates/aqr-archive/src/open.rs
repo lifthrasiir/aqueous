@@ -55,6 +55,47 @@ pub enum Step {
 /// order: a later [`Step::Reached`] may tell less).
 pub type Telling = Arc<dyn Fn(Step) + Send + Sync>;
 
+/// A range of a non-leaf data block that a content is made of ([`Archive::content_sources`]):
+/// the block's item (by index among all of the archive's non-leaf items), its segment (by index
+/// from the first) and ordinal in it, the size and XXH64 of its content (what a data pointer
+/// block to it tells), and the range.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Sourced {
+    pub item: usize,
+    pub segment: usize,
+    pub ordinal: u64,
+    pub size: u64,
+    pub sum: u64,
+    pub start: u64,
+    pub len: u64,
+}
+
+/// Where the block of a non-leaf data item is in an archive ([`Archive::item_at`]), to be read
+/// and decoded apart from it ([`ItemAt::decode`]): the data of the block as stored (its checksum
+/// at its end), and the dictionary block it takes, whole.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ItemAt {
+    pub data: std::ops::Range<usize>,
+    pub dictionary: Option<std::ops::Range<usize>>,
+    zstd: bool,
+}
+
+impl ItemAt {
+    /// The content of the block, of `data` (the bytes at [`ItemAt::data`]) and `dictionary` (the
+    /// block at [`ItemAt::dictionary`], where it takes one), its checksum checked.
+    pub fn decode(&self, data: &[u8], dictionary: Option<&[u8]>) -> Decoded<Vec<u8>> {
+        let dict = match (&self.dictionary, dictionary) {
+            (None, _) => None,
+            (Some(_), None) => return invalid("the dictionary of a block not given"),
+            (Some(_), Some(b)) => {
+                let Some((ty, r, _)) = locate::frame_at(b, 0) else { return invalid("not a dictionary block") };
+                Some(parsed_dictionary(ty, &b[r])?)
+            }
+        };
+        decoded_with(data, self.zstd, true, dict.as_ref())
+    }
+}
+
 /// A content of a tree: its leaf, its output of it and its size.
 pub(crate) type ContentRef = (usize, usize, u64);
 
@@ -818,6 +859,111 @@ impl<'c, 'n> Archive<'c, 'n> {
             out.push(sums.get(o).copied().flatten());
         }
         Ok(out)
+    }
+
+    /// Of each content of the tree where `only` (by content) tells, the ranges of non-leaf data
+    /// blocks its leaf's formula makes it of ([`Sourced`]), as far as its instructions tell,
+    /// nothing evaluated (none of a leaf data block's content, nor of a formula block that does
+    /// not read): those a data pointer block of a later segment may point to (spec, "Data pointer
+    /// block"), as the source of a patch of what took its place. A range of an item of a data
+    /// pointer block is told as of the block it points to; one of an import is left out.
+    pub fn content_sources(&self, only: &[bool]) -> Decoded<Vec<Option<Vec<Sourced>>>> {
+        let Some((_, refs)) = &self.tree else { return invalid("an archive of a single file") };
+        let blocks = self.parsed()?;
+        let mut used = vec![false; blocks.non_leaf.len()];
+        let mut of_leaf: HashMap<usize, Option<Vec<super::program::Ranges>>> = HashMap::new();
+        // (of each item, the block it is: its segment, ordinal, size and checksum)
+        let block_of = |o: usize| -> Option<(usize, usize, u64, u64, u64)> {
+            let item = &blocks.non_leaf.get(o)?.item;
+            if item.import.is_some() {
+                return None;
+            }
+            let (segment, ordinal) = match item.pointer {
+                Some(p) => {
+                    let s = p.segment.checked_sub(usize::try_from(p.back).ok()?.checked_add(1)?)?;
+                    (s, usize::try_from(p.ordinal).ok()?)
+                }
+                None => {
+                    let s = blocks.segments.partition_point(|s| s.end.non_leaf <= o);
+                    (s, o - blocks.segments.get(s)?.first.non_leaf)
+                }
+            };
+            let target = blocks.segments.get(segment)?.first.non_leaf + ordinal;
+            let size = decoded_len(item.data, item.zstd).ok()?;
+            let sum = item.data.len().checked_sub(8).map(|e| u64::from_le_bytes(item.data[e..].try_into().unwrap()))?;
+            Some((target, segment, size, sum, ordinal as u64))
+        };
+        let mut out = Vec::with_capacity(refs.len());
+        for (c, &(l, o, _)) in refs.iter().enumerate() {
+            if !only.get(c).copied().unwrap_or(false) {
+                out.push(None);
+                continue;
+            }
+            let sources = of_leaf.entry(l).or_insert_with(|| match blocks.leaves[l].block {
+                ref leaf @ LeafBlock::Formula { data, .. } => {
+                    let d = blocks.formula_data(data).ok()?;
+                    let p = blocks.program(leaf, &d, &self.loaded, self.runner, &mut used).ok()?;
+                    let sources = p.output_sources();
+                    Some(
+                        sources
+                            .into_iter()
+                            .map(|v| v.into_iter().map(|(b, s, n)| (p.blocks[b], s, n)).collect())
+                            .collect(),
+                    )
+                }
+                _ => None,
+            });
+            out.push(sources.as_ref().and_then(|s| s.get(o)).map(|ranges| {
+                (ranges.iter())
+                    .filter_map(|&(item, start, len)| {
+                        let (item, segment, size, sum, ordinal) = block_of(item)?;
+                        Some(Sourced { item, segment, ordinal, size, sum, start, len })
+                    })
+                    .collect()
+            }));
+        }
+        Ok(out)
+    }
+
+    /// The content of non-leaf item `item` (by its index among all, as [`Sourced::item`] tells),
+    /// a non-leaf data block's.
+    pub fn item_content(&self, item: usize) -> Decoded<Vec<u8>> {
+        let blocks = self.parsed()?;
+        let Some(r) = blocks.non_leaf.get(item) else { return invalid("no such item") };
+        let t = &r.item;
+        if t.import.is_some() || t.pointer.is_some() {
+            return invalid("an item not of a non-leaf data block");
+        }
+        decoded_with(t.data, t.zstd, true, t.dict.map(|d| &blocks.dictionaries[d]))
+    }
+
+    /// Where the block of non-leaf item `item` (as [`Archive::item_content`] takes it) is in `c`,
+    /// the archive opened ([`ItemAt`]).
+    pub fn item_at(&self, c: &[u8], item: usize) -> Decoded<ItemAt> {
+        let blocks = self.parsed()?;
+        let Some(r) = blocks.non_leaf.get(item) else { return invalid("no such item") };
+        let t = &r.item;
+        if t.import.is_some() || t.pointer.is_some() {
+            return invalid("an item not of a non-leaf data block");
+        }
+        let start = (t.data.as_ptr() as usize).wrapping_sub(c.as_ptr() as usize);
+        if start > c.len() || c.len() - start < t.data.len() {
+            return invalid("an item not of the archive given");
+        }
+        let dictionary = match t.dict {
+            None => None,
+            Some(d) => {
+                let at = blocks.dictionary_at[d];
+                let Some((_, end)) = locate::block_at(c, at) else { return invalid("a dictionary block not there") };
+                Some(at..end)
+            }
+        };
+        Ok(ItemAt { data: start..start + t.data.len(), dictionary, zstd: t.zstd })
+    }
+
+    /// The archive's segments, one for each metadata block (one where there is none).
+    pub fn segments_len(&self) -> Decoded<usize> {
+        Ok(self.parsed()?.segments.len())
     }
 
     /// How far the archive conforms to the archival profile (spec, "Archival profile"), as its

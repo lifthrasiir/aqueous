@@ -392,6 +392,7 @@ impl Sink {
                             kind: classes[k].1,
                             content: false,
                             apart: false,
+                            pointer: None,
                             data: Bytes::sunk(k, 0),
                         });
                         streams.len() - 1

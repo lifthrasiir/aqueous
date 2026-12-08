@@ -380,7 +380,18 @@ impl Writer {
             let (data, files): (Vec<Bytes>, Vec<File>) =
                 read.into_iter().collect::<io::Result<Vec<_>>>()?.into_iter().unzip();
             let part = self.watched(cx, out, || {
-                analyze(i, &files, data, &HashSet::new(), cx.opt, notes, cx.siblings.clone(), cx.src.len() == 1)
+                let earlier = EarlierOf(cx.src);
+                analyze(
+                    i,
+                    &files,
+                    data,
+                    &HashSet::new(),
+                    cx.opt,
+                    notes,
+                    cx.siblings.clone(),
+                    cx.src.len() == 1,
+                    &earlier,
+                )
             })?;
             self.put(i, &files, part, cx, out)?;
         }
@@ -486,7 +497,8 @@ impl Writer {
                 let fs = &files[..];
                 let as_they_are: HashSet<usize> = raw.union(&kept).copied().collect();
                 part = self.watched(cx, out, || {
-                    analyze(i, fs, data, &as_they_are, opt, notes, cx.siblings.clone(), cx.src.len() == 1)
+                    let earlier = EarlierOf(cx.src);
+                    analyze(i, fs, data, &as_they_are, opt, notes, cx.siblings.clone(), cx.src.len() == 1, &earlier)
                 })?;
             }
         };
@@ -497,10 +509,16 @@ impl Writer {
             match self.hold {
                 false => {
                     out.write_all(self.w.pad())?;
-                    out.write_all(made.batch.blocks())?
+                    out.write_all(made.batch.blocks())?;
+                    out.write_all(made.batch.tail())?
                 }
                 true => {
-                    let (d, r) = made.batch.take_blocks();
+                    let (mut d, mut r) = made.batch.take_blocks();
+                    // (its data pointer blocks after the others, where it has)
+                    if !made.batch.tail().is_empty() {
+                        d = [&d[r], made.batch.tail()].concat().into();
+                        r = 0..d.len();
+                    }
                     self.held_len += r.len();
                     self.held.push_back(HeldBack(d, r));
                     while let Some(b) = self.held.front()
@@ -532,6 +550,7 @@ impl Writer {
         r.unverified.extend(raw.iter().map(|&k| files[k].c));
         let (a, b) = (r.alternatives, made.alternatives);
         r.alternatives = (a.0 + b.0, a.1 + b.1, a.2 + b.2);
+        r.delta.add(made.delta);
         Ok(())
     }
 
@@ -546,14 +565,14 @@ impl Writer {
         cx: &Ctx<S>,
         out: &mut Out,
     ) -> io::Result<Made> {
-        let Analyzed { f, leaves, at, mut enc, memo: _, alternatives } = part;
+        let Analyzed { f, leaves, at, mut enc, memo: _, alternatives, delta } = part;
         enc.on_precompress(Some(cx.notes.encoding(i)));
         let _s = aqr_common::trace::span("encode");
         out.write_all(self.w.pad())?;
         let batch = self.w.batch_to(&enc, &f, &leaves, out)?.expect("slices within their streams");
         let (reports, solid, sets) = report(&f, &leaves, &batch.layout, files, &at);
         cx.later.drop((enc, f));
-        Ok(Made { batch, at, files: reports, solid, sets, bad: Vec::new(), alternatives })
+        Ok(Made { batch, at, files: reports, solid, sets, bad: Vec::new(), alternatives, delta })
     }
 
     /// Closes the segment: the batches held back written, then the mirror blocks of the

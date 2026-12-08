@@ -353,6 +353,7 @@ fn sealed() {
         kind: s.kind,
         content: false,
         apart: false,
+        pointer: None,
         data: aqr_formula::Bytes::sunk(0, s.len as usize),
     }));
     let pieces: Vec<Vec<&[u8]>> = groups
@@ -428,6 +429,7 @@ fn sealed_direct() {
             kind: s.kind,
             content: false,
             apart: false,
+            pointer: None,
             data: aqr_formula::Bytes::sunk(k, s.len as usize),
         }));
         let head = enc.direct_head(&merged, &sunk, Some(checksum(&want))).unwrap();
@@ -1214,7 +1216,14 @@ fn roundtrip() {
     let mut f = sample();
     f.streams.insert(
         0,
-        Stream { class: "unused".into(), kind: Kind::Unknown, content: false, apart: false, data: vec![1; 100].into() },
+        Stream {
+            class: "unused".into(),
+            kind: Kind::Unknown,
+            content: false,
+            apart: false,
+            pointer: None,
+            data: vec![1; 100].into(),
+        },
     );
     f.root.slices_mut(&mut |s, _, _| *s += 1);
     let c = encode(&f, None, Level::Zstd(3)).unwrap();
@@ -1517,6 +1526,7 @@ fn levels() {
         kind,
         content: false,
         apart: false,
+        pointer: None,
         data: d.to_vec().into(),
     };
     let (light, full) = (Some(LIGHT_DENSE_LEVEL.get()), Some(DENSE_LEVEL.get()));
@@ -1728,7 +1738,14 @@ fn pieces() {
     let whole = Formula {
         streams: vec![
             f.streams[0].clone(),
-            Stream { class: "b".into(), kind: Kind::Unknown, content: false, apart: false, data: d.to_vec().into() },
+            Stream {
+                class: "b".into(),
+                kind: Kind::Unknown,
+                content: false,
+                apart: false,
+                pointer: None,
+                data: d.to_vec().into(),
+            },
         ],
         ..f.clone()
     };

@@ -129,6 +129,10 @@ pub struct SegmentWriter {
     /// odd, is counted in `at` but not yet written where `pad`.
     live: Option<std::ops::Range<usize>>,
     pad: bool,
+    /// The segment being written, by index from the archive's first (those of the archive
+    /// appended to counted, [`SegmentWriter::set_segment`]): what its data pointer blocks count
+    /// back from.
+    segment: usize,
 }
 
 /// What the segment being written holds so far ([`SegmentWriter`]).
@@ -154,6 +158,9 @@ struct CurrentSegment {
     journal: Vec<(u64, String)>,
     /// The archive-wide members of the next metadata block ([`SegmentWriter::set_archive_extra`]).
     archive: ArchiveExtra,
+    /// The blocks the data pointer blocks so far point to: a segment points to one once (spec,
+    /// D37).
+    pointed: HashSet<(usize, u64)>,
 }
 
 /// The blocks of a batch of leaves, to write after those before ([`SegmentWriter::commit`]).
@@ -179,12 +186,31 @@ pub struct Batch {
     /// segment) of each leaf taking one.
     dictionaries: Vec<usize>,
     leaf_dictionary: Vec<(usize, usize)>,
+    /// Of a batch held whose streams are written as data pointer blocks ([`Stream::pointer`]),
+    /// where those blocks start in its blocks, which are last, and their bytes: in
+    /// [`Batch::standalone`] they are non-leaf data blocks of the contents pointed to instead,
+    /// stored (an archive of a single file has no segment before to point to).
+    ///
+    /// [`Stream::pointer`]: aqr_formula::Stream::pointer
+    tail: Option<(usize, Vec<u8>)>,
+    /// The blocks its data pointer blocks point to (by segment and ordinal).
+    pointed: Vec<(usize, u64)>,
 }
 
 impl Batch {
-    /// Its blocks, to write after those before (none of a batch written as it was made).
+    /// Its blocks, to write after those before (none of a batch written as it was made), but its
+    /// data pointer blocks, which follow them ([`Batch::tail`]).
     pub fn blocks(&self) -> &[u8] {
-        &self.archive[self.front..self.end]
+        match &self.tail {
+            Some((at, _)) => &self.archive[self.front..self.front + at],
+            None => &self.archive[self.front..self.end],
+        }
+    }
+
+    /// Its data pointer blocks, to write after [`Batch::blocks`]: empty but of a batch held whose
+    /// streams point to blocks of segments before it.
+    pub fn tail(&self) -> &[u8] {
+        self.tail.as_ref().map_or(&[], |t| &t.1)
     }
 
     /// Bytes of its blocks, written or to write.
@@ -210,9 +236,10 @@ impl Batch {
         &self.archive
     }
 
-    /// Its bytes taken out (none left), and where its blocks are in them.
+    /// Its bytes taken out (none left), and where its blocks are in them (but those of
+    /// [`Batch::tail`], which is left).
     pub fn take_blocks(&mut self) -> (Bytes, std::ops::Range<usize>) {
-        let r = self.front..self.end;
+        let r = self.front..self.tail.as_ref().map_or(self.end, |t| self.front + t.0);
         (self.front, self.end) = (0, 0);
         (std::mem::take(&mut self.archive), r)
     }
@@ -380,7 +407,20 @@ impl SegmentWriter {
             cur: CurrentSegment::default(),
             live: None,
             pad: false,
+            segment: 0,
         }
+    }
+
+    /// Has the segment being written be the `index`th of the archive (from 0): of an archive
+    /// appended to, as many as it has ([`SegmentWriter::appending`]). Data pointer blocks count
+    /// back from it.
+    pub fn set_segment(&mut self, index: usize) {
+        self.segment = index;
+    }
+
+    /// The segment being written, by index from the archive's first.
+    pub fn segment(&self) -> usize {
+        self.segment
     }
 
     /// A segment to append to an archive whose footer is at `footer` (from its header magic),
@@ -660,6 +700,7 @@ impl SegmentWriter {
         }
         let out = self.metadata_block(enc, t, contents, usize::MAX, 0, status)?;
         self.cur = CurrentSegment::default();
+        self.segment += 1;
         self.prev = self.at;
         self.at += out.len();
         self.segment_at = self.at;
@@ -773,8 +814,30 @@ impl SegmentWriter {
         let direct = to.is_some();
         if !direct {
             enc.precompress(
-                &(0..f.streams.len()).filter(|&st| written[st]).map(|st| &f.streams[st]).collect::<Vec<_>>(),
+                &(0..f.streams.len())
+                    .filter(|&st| compressed(f, &written, st))
+                    .map(|st| &f.streams[st])
+                    .collect::<Vec<_>>(),
             )?;
+        }
+        // the streams of blocks of segments before ([`Stream::pointer`]), after all the others:
+        // each a data pointer block where the block is of a segment before this one, one block
+        // long, and not pointed to yet in this segment (spec, D37), else a data block of its
+        // content, as a pointer can always be replaced (D35)
+        let (mut fallback, mut pointing) = (Vec::new(), Vec::new());
+        let mut seen = HashSet::new();
+        for st in (0..f.streams.len()).filter(|&st| written[st]) {
+            let Some(p) = f.streams[st].pointer else { continue };
+            let key = (p.segment, p.ordinal);
+            if p.segment < self.segment
+                && super::blocks_in(f.streams[st].data.len()) == 1
+                && !self.cur.pointed.contains(&key)
+                && seen.insert(key)
+            {
+                pointing.push((st, p));
+            } else {
+                fallback.push(st);
+            }
         }
 
         let level = enc.base_level();
@@ -800,6 +863,8 @@ impl SegmentWriter {
             added: Vec::new(),
             dictionaries: Vec::new(),
             leaf_dictionary: Vec::new(),
+            tail: None,
+            pointed: Vec::new(),
         };
         let (mut modules, mut resources): (Vec<Module>, Vec<Resource>) =
             (self.cur.modules.clone(), self.cur.resources.clone());
@@ -807,6 +872,30 @@ impl SegmentWriter {
         let mut ordinals = vec![None; f.streams.len()];
         let mut non_leaf = 0u64;
         let out = &mut out;
+        // the streams of each group (by its first leaf), in their order, as the blocks after its
+        // formula blocks; those of pointers last
+        let group_streams: Vec<Vec<usize>> = (0..leaves.len())
+            .map(|first| {
+                if roots[first] != first {
+                    return Vec::new();
+                }
+                let mut streams: Vec<usize> = groups[first]
+                    .iter()
+                    .filter(|&&i| data_leaf(i).is_none())
+                    .flat_map(|&i| uses[i].streams.iter().copied())
+                    .filter(|&st| f.streams[st].pointer.is_none())
+                    .collect::<HashSet<_>>()
+                    .into_iter()
+                    .collect();
+                streams.sort_unstable();
+                streams
+            })
+            .collect();
+        let mut last: u64 = group_streams.iter().flatten().map(|&st| super::blocks_in(f.streams[st].data.len())).sum();
+        for &st in fallback.iter().chain(pointing.iter().map(|(st, _)| st)) {
+            ordinals[st] = Some(last);
+            last += super::blocks_in(f.streams[st].data.len());
+        }
 
         // the dictionaries of the blocks alike, before all of the batch's blocks
         let mut whole = vec![false; f.streams.len()];
@@ -816,7 +905,7 @@ impl SegmentWriter {
             }
         });
         let mut candidates = Vec::new();
-        for (st, s) in f.streams.iter().enumerate().filter(|&(st, _)| written[st]) {
+        for (st, s) in f.streams.iter().enumerate().filter(|&(st, _)| compressed(f, &written, st)) {
             let (class, how) = ((&*s.class, s.kind), enc.how(s));
             match whole[st] {
                 true => candidates.push(Candidate { class, data: &s.data, how }),
@@ -861,17 +950,9 @@ impl SegmentWriter {
                     }
                 }
             }
-            // the streams of the group, in their order, as the blocks after its formula blocks
-            let mut streams: Vec<usize> = members
-                .iter()
-                .filter(|&&i| data_leaf(i).is_none())
-                .flat_map(|&i| uses[i].streams.iter().copied())
-                .collect::<HashSet<_>>()
-                .into_iter()
-                .collect();
-            streams.sort_unstable();
+            let streams = &group_streams[first];
             let mut blocks = 0;
-            for &st in &streams {
+            for &st in streams {
                 ordinals[st] = Some(non_leaf + blocks);
                 blocks += super::blocks_in(f.streams[st].data.len());
             }
@@ -901,14 +982,46 @@ impl SegmentWriter {
                     }
                 }
             }
-            for &st in &streams {
+            for &st in streams {
                 let at = out.len();
                 enc.stream_blocks(out, &[&f.streams[st].data], enc.how(&f.streams[st]), dicts)?;
                 b.layout.push((Placed::NonLeaf(st), out.len() - at));
             }
             non_leaf += blocks;
         }
+        // the pointers' streams, last: those not pointed to compressed as streams are; those
+        // pointed to data pointer blocks, which a batch held has as stored data blocks of their
+        // contents, its tail written instead ([`Batch::tail`])
+        for &st in &fallback {
+            let at = out.len();
+            enc.stream_blocks(out, &[&f.streams[st].data], How::Usual, None)?;
+            b.layout.push((Placed::NonLeaf(st), out.len() - at));
+        }
+        let tail_at = out.len();
+        let mut tail = Vec::new();
+        for &(st, p) in &pointing {
+            let mut d = Vec::new();
+            [(self.segment - p.segment - 1) as u64, p.ordinal, f.streams[st].data.len() as u64]
+                .iter()
+                .for_each(|&x| varint::put(&mut d, x));
+            d.extend_from_slice(&p.sum.to_le_bytes());
+            let mut pointer = Vec::new();
+            block(&mut pointer, super::DATA_POINTER, &d);
+            b.layout.push((Placed::NonLeaf(st), pointer.len()));
+            match direct {
+                true => out.put(&pointer),
+                false => {
+                    enc.stream_blocks(out, &[&f.streams[st].data], How::Stored, None)?;
+                    tail.extend_from_slice(&pointer);
+                }
+            }
+            b.pointed.push((p.segment, p.ordinal));
+        }
         b.len = out.len;
+        if !direct && !pointing.is_empty() {
+            b.len = tail_at + tail.len();
+            b.tail = Some((tail_at, tail));
+        }
         if matches!(out.w, BlocksTo::Held(_)) {
             b.end = b.front + out.len;
             footer(out, b.end - HEADER_MAGIC.len());
@@ -953,6 +1066,7 @@ impl SegmentWriter {
         for &(i, d) in &b.leaf_dictionary {
             self.cur.leaf_dictionary.insert(b.leaf_at[i], d);
         }
+        self.cur.pointed.extend(b.pointed.iter().copied());
         self.at += b.len();
         self.cur.mirrorable += (b.layout.iter())
             .filter(|(p, _)| matches!(p, Placed::Module | Placed::Resource | Placed::Dictionary | Placed::Formula(_)))
@@ -1236,7 +1350,15 @@ fn written(f: &Formula, uses: &[Uses]) -> Vec<bool> {
 pub fn precompress_leaves(enc: &Encoder, f: &Formula, leaves: &[Leaf]) -> Result<()> {
     let (uses, _, _) = planned(f, leaves);
     let written = written(f, &uses);
-    enc.precompress(&(0..f.streams.len()).filter(|&st| written[st]).map(|st| &f.streams[st]).collect::<Vec<_>>())
+    enc.precompress(
+        &(0..f.streams.len()).filter(|&st| compressed(f, &written, st)).map(|st| &f.streams[st]).collect::<Vec<_>>(),
+    )
+}
+
+/// Whether stream `st` of `f` is written (`written`, [`written`]) as blocks compressed as streams
+/// are: not of a pointer ([`aqr_formula::Stream::pointer`]), which takes none, or is stored.
+fn compressed(f: &Formula, written: &[bool], st: usize) -> bool {
+    written[st] && f.streams[st].pointer.is_none()
 }
 
 /// What each of `leaves` takes of `f` ([`uses`]), but the streams whose slices are literals; of
@@ -1251,7 +1373,9 @@ fn planned(f: &Formula, leaves: &[Leaf]) -> (Vec<Uses>, Vec<Option<Option<usize>
         .map(|i| match (&leaves[i].outputs[..], uses[i].shared.is_empty()) {
             ([n], true) if n.is_empty() => Some(None),
             ([Node::Slice { stream, start: 0, len }], true)
-                if slicers[*stream] == 1 && *len == f.streams[*stream].data.len() as u64 =>
+                if slicers[*stream] == 1
+                    && *len == f.streams[*stream].data.len() as u64
+                    && f.streams[*stream].pointer.is_none() =>
             {
                 Some(Some(*stream))
             }
@@ -1415,6 +1539,92 @@ mod tests {
         out.extend_from_slice(&w.finish(&enc, &t, &contents).unwrap().0);
         let Ok(Value::Tree(_, files)) = decode_value(&out, &natives()) else { panic!() };
         assert_eq!(files, [b"zyxolleh".to_vec(), b"ollehzyx".to_vec()]);
+    }
+
+    /// Streams of blocks of a segment before ([`aqr_formula::Stream::pointer`]) are written as
+    /// data pointer blocks, after the batch's other blocks: a batch checked alone has data blocks
+    /// of their contents there instead, its tail written in their place. A second pointer to the
+    /// same block in a segment is a data block of its content (spec, D37); so is one to a block
+    /// of the segment itself. What contents are made of ([`Archive::content_sources`]) tells
+    /// the block pointed to.
+    #[test]
+    fn pointers_written() {
+        use aqr_formula::Pointed;
+        let old: Vec<u8> =
+            (0..4000u32).flat_map(|i| format!("line {} of the old\n", i * 7 % 1000).into_bytes()).collect();
+        let mut new = old.clone();
+        new[1000..1010].copy_from_slice(b"0123456789");
+        let enc = Encoder::new(Level::Zstd(3));
+        let mut w = SegmentWriter::new();
+        let mut out = SegmentWriter::header().to_vec();
+        let (mut t, mut contents) = (Tree::default(), Vec::new());
+        // the first segment: the old bytes reversed (a formula block, its stream a non-leaf block)
+        let mut f = Formula::default();
+        let a = f.push("a", old.clone());
+        let n = old.len() as u64;
+        let leaves = [Leaf { outputs: vec![Node::apply(REV, vec![1, 2, 3], vec![a], n)], sums: vec![None] }];
+        let mut batch = w.batch(&enc, &f, &leaves).unwrap();
+        w.commit(&batch);
+        let (d, r) = batch.take_blocks();
+        out.extend_from_slice(&d[r]);
+        t.entries.push(entry(None, "x", EntryNode::File(0)));
+        contents.push(ContentAt { leaf: batch.leaf_at[0], output: 0, size: n });
+        out.extend_from_slice(&w.close(&enc, &t, &contents).unwrap());
+        assert_eq!(w.segment(), 1);
+        // the second: the new bytes patched against the old, twice, in two batches; and the old
+        // as a pointer to the segment's own block
+        let at = Pointed { segment: 0, ordinal: 0, sum: checksum(&old) };
+        let patched = |target: &[u8]| {
+            let mut f = Formula::default();
+            let source = f.push_pointer(at, old.clone());
+            let patch = f.push_as("patch", Kind::Patch, aqr_formula::patch::make(&old, target, 3).unwrap());
+            let n = target.len() as u64;
+            (f, [Leaf { outputs: vec![Node::patch(source, patch, n)], sums: vec![Some(checksum(target))] }])
+        };
+        let (mut t, mut contents) = (Tree::default(), Vec::new());
+        for (k, (name, pointer)) in [("y", true), ("z", false)].into_iter().enumerate() {
+            let (f, leaves) = patched(&new);
+            let mut batch = w.batch(&enc, &f, &leaves).unwrap();
+            assert_eq!(decode(batch.standalone(), &natives()).unwrap(), new, "{name}");
+            assert_eq!(batch.tail().first() == Some(&0x68), pointer, "{name}");
+            assert!(batch.len() < old.len() / 4 || !pointer, "{name}: {}", batch.len());
+            w.commit(&batch);
+            let (d, r) = batch.take_blocks();
+            out.extend_from_slice(&d[r]);
+            out.extend_from_slice(batch.tail());
+            assert_eq!(w.len(), out.len());
+            t.entries.push(entry(None, name, EntryNode::File(k)));
+            contents.push(ContentAt { leaf: batch.leaf_at[0], output: 0, size: new.len() as u64 });
+        }
+        out.extend_from_slice(&w.finish(&enc, &t, &contents).unwrap().0);
+        let Ok(Value::Tree(tree, files)) = decode_value(&out, &natives()) else { panic!() };
+        let names: Vec<&[u8]> = tree.entries.iter().map(|e| &e.name[..]).collect();
+        assert_eq!(names, [b"x", b"y", b"z"]);
+        let reversed: Vec<u8> = old.iter().rev().copied().collect();
+        assert_eq!(files, [reversed, new.clone(), new.clone()]);
+        // (what each content is made of: the old block; that of z's own data block of it)
+        let natives = natives();
+        let a = open(&out, &natives).unwrap();
+        let sources = a.content_sources(&[true; 3]).unwrap();
+        let of = |s: &Option<Vec<super::super::Sourced>>| {
+            s.as_ref()
+                .unwrap()
+                .iter()
+                .map(|s| (s.segment, s.ordinal, s.start, s.len, s.size, s.sum))
+                .collect::<Vec<_>>()
+        };
+        let whole = (0, 0, 0, n, n, at.sum);
+        assert_eq!([of(&sources[0]), of(&sources[1])], [vec![whole], vec![whole]]);
+        // (the segment's items: y's patch and pointer, z's patch and data block)
+        assert_eq!(of(&sources[2]), [(1, 3, 0, n, n, at.sum)]);
+        assert_eq!(a.item_content(sources[1].as_ref().unwrap()[0].item).unwrap(), old);
+        assert_eq!(a.segments_len().unwrap(), 2);
+        // a pointer to the segment's own block: a data block of it
+        let mut w2 = SegmentWriter::new();
+        let (f, leaves) = patched(&new);
+        let batch = w2.batch(&enc, &f, &leaves).unwrap();
+        assert!(batch.tail().is_empty());
+        w2.commit(&batch);
     }
 
     /// Contents taken alone evaluate only their leaves, and decode only the non-leaf blocks those

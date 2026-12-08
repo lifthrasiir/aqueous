@@ -95,7 +95,22 @@ pub struct Stream {
     /// one that other formulas slice in pieces, each of which is to decode alone (the archive
     /// encoder stores each stream on its own).
     pub apart: bool,
+    /// The non-leaf data block of an earlier segment of the archive whose content the bytes are,
+    /// which the archive encoder writes a data pointer block to rather than the bytes (spec,
+    /// "Data pointer block"; [`Formula::push_pointer`]): such a stream is never merged nor
+    /// compacted, its bytes kept whole as the block's.
+    pub pointer: Option<Pointed>,
     pub data: Bytes,
+}
+
+/// A non-leaf data block of an earlier segment of the archive ([`Stream::pointer`]): its segment
+/// (by index from the archive's first) and its ordinal among the non-leaf items of it, and the
+/// XXH64 of its content.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Pointed {
+    pub segment: usize,
+    pub ordinal: u64,
+    pub sum: u64,
 }
 
 impl Stream {
@@ -106,6 +121,7 @@ impl Stream {
             kind: self.kind,
             content: self.content,
             apart: self.apart,
+            pointer: self.pointer,
             data: Bytes::default(),
         }
     }

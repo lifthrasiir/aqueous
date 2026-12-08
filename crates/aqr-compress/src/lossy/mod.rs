@@ -591,6 +591,14 @@ impl<S: Source + ?Sized> Source for Rewriting<'_, S> {
         self.src.imported(c)
     }
 
+    fn earlier(&self, c: usize) -> Option<Vec<aqr_archive::Sourced>> {
+        self.src.earlier(c)
+    }
+
+    fn earlier_block(&self, item: usize) -> Option<Bytes> {
+        self.src.earlier_block(item)
+    }
+
     fn name(&self, c: usize) -> &[u8] {
         self.src.name(c)
     }

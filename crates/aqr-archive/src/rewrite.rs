@@ -9,6 +9,9 @@
 //! (the ranges of the Slice instructions of the formula blocks kept, merged), compressed again
 //! without a dictionary: what was solid with the files taken away leaves the file too.
 //!
+//! A data pointer block is made so too, a data block of the bytes still sliced of what it points
+//! to (spec, D35), as the block it points to may be left out.
+//!
 //! A formula block refers to non-leaf blocks by their ordinals among those after it, and slices
 //! them by offsets (spec, "Formula data"): where blocks between it and those it refers to are
 //! left out, its ordinals are made again, and where those it slices are made again, the starts
@@ -366,13 +369,11 @@ pub fn rewrite_payload(
                 non_leaf += 1;
                 Kind::NonLeaf(non_leaf - 1)
             }
-            // (where every segment is written as it is, so is what a data pointer block points to)
-            super::DATA_POINTER if whole => {
+            // (where every segment is written as it is, so is what a data pointer block points to;
+            // else it is made a data block of what it points to, as blocks before are left out)
+            super::DATA_POINTER => {
                 non_leaf += 1;
                 Kind::NonLeaf(non_leaf - 1)
-            }
-            super::DATA_POINTER => {
-                return Err(Error::new("an archive of data pointer blocks is not written again but whole yet"));
             }
             // (an item each import: their number first in the block's data; left out with the leaves
             // of the files imported whole, written again as the files they import)
@@ -508,8 +509,12 @@ pub fn rewrite_payload(
             let leaves = seg.first.leaves..seg.end.leaves;
             // the non-leaf blocks still referred to, the bytes of each still sliced, and the
             // ordinals of each formula block's
-            let whole = live[leaves.clone()].iter().all(|&l| l);
             let nl = seg.first.non_leaf;
+            // (of each item, whether it is of a data pointer block: made a data block of what it
+            // points to, but where every segment is written as it is)
+            let pointer: Vec<bool> =
+                (nl..seg.end.non_leaf).map(|o| history != History::Whole && blocks.non_leaf[o].item.pointer.is_some()).collect();
+            let whole = live[leaves.clone()].iter().all(|&l| l) && !pointer.contains(&true);
             let mut keep = vec![whole; seg.end.non_leaf - nl];
             let mut programs: HashMap<usize, Referred> = HashMap::new();
             let mut packed: HashMap<usize, Packed> = HashMap::new();
@@ -529,9 +534,10 @@ pub fn rewrite_payload(
                         }
                     }
                 }
-                // (those a file taken away sliced too: of the bytes still sliced alone)
-                for i in (0..keep.len()).filter(|&i| keep[i] && dead[i]) {
-                    if let Some(p) = pack(&blocks, nl + i, &mut sliced[i], &enc, &ensure)? {
+                // (those a file taken away sliced too: of the bytes still sliced alone; and the data
+                // pointer blocks, of what they point to)
+                for i in (0..keep.len()).filter(|&i| keep[i] && (dead[i] || pointer[i])) {
+                    if let Some(p) = pack(&blocks, nl + i, &mut sliced[i], pointer[i], &enc, &ensure)? {
                         packed.insert(nl + i, p);
                     }
                 }
@@ -901,11 +907,12 @@ fn slices(d: &[u8], at: usize, blocks: usize) -> super::Decoded<Vec<SliceAt>> {
 
 /// Non-leaf block `o` made again of its bytes in `sliced` (the ranges sliced of it, sorted and
 /// merged here), compressed at the level of `enc` without a dictionary: none where they are all
-/// of it.
+/// of it, but `always` (a data pointer block's item, made a data block of what it points to).
 fn pack(
     blocks: &super::Blocks,
     o: usize,
     sliced: &mut Vec<(u64, u64)>,
+    always: bool,
     enc: &Encoder,
     ensure: &dyn Fn(&[u8]) -> Result<()>,
 ) -> Result<Option<Packed>> {
@@ -916,7 +923,7 @@ fn pack(
     sliced.retain(|r| r.0 < r.1);
     sliced.sort_unstable();
     let merged = aqr_formula::merge_ranges(sliced.iter().copied());
-    if merged == [(0, d.len() as u64)] {
+    if merged == [(0, d.len() as u64)] && !always {
         return Ok(None);
     }
     let mut kept = Vec::new();

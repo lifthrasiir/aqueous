@@ -33,7 +33,14 @@ impl Formula {
 
     /// Adds a stream of `kind`, returning a slice of all of it.
     pub fn push_as(&mut self, class: impl Into<Cow<'static, str>>, kind: Kind, data: impl Into<Bytes>) -> Node {
-        self.push_stream(Stream { class: class.into(), kind, content: false, apart: false, data: data.into() })
+        self.push_stream(Stream {
+            class: class.into(),
+            kind,
+            content: false,
+            apart: false,
+            pointer: None,
+            data: data.into(),
+        })
     }
 
     /// Adds a stream of [`Kind::Unknown`] that is [`Stream::apart`], returning a slice of all of it.
@@ -43,13 +50,35 @@ impl Formula {
             kind: Kind::Unknown,
             content: false,
             apart: true,
+            pointer: None,
+            data: data.into(),
+        })
+    }
+
+    /// Adds a stream of `data`, the content of non-leaf data block `at` of an earlier segment
+    /// ([`Stream::pointer`]), returning a slice of all of it: kept apart, of [`Kind::Patch`] (not
+    /// looked into, nor merged).
+    pub fn push_pointer(&mut self, at: Pointed, data: impl Into<Bytes>) -> Node {
+        self.push_stream(Stream {
+            class: "pointer".into(),
+            kind: Kind::Patch,
+            content: false,
+            apart: true,
+            pointer: Some(at),
             data: data.into(),
         })
     }
 
     /// Adds a stream of `kind` that is [`Stream::content`], returning a slice of all of it.
     pub fn push_content(&mut self, class: impl Into<Cow<'static, str>>, kind: Kind, data: impl Into<Bytes>) -> Node {
-        self.push_stream(Stream { class: class.into(), kind, content: true, apart: false, data: data.into() })
+        self.push_stream(Stream {
+            class: class.into(),
+            kind,
+            content: true,
+            apart: false,
+            pointer: None,
+            data: data.into(),
+        })
     }
 
     pub(crate) fn push_stream(&mut self, s: Stream) -> Node {
@@ -363,8 +392,9 @@ impl Formula {
                 continue;
             }
             index[i] = streams.len();
-            // (a stream sunk kept whole: its slices are where its bytes are in the sink)
-            if s.data.sunk_in().is_some() || r.iter().any(|&(_, b, _)| b > s.data.len() as u64) {
+            // (a stream sunk kept whole: its slices are where its bytes are in the sink; so is a
+            // pointer's, a block's content)
+            if s.data.sunk_in().is_some() || s.pointer.is_some() || r.iter().any(|&(_, b, _)| b > s.data.len() as u64) {
                 *r = vec![(0, u64::MAX, 0)];
                 streams.push(s);
                 continue;

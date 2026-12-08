@@ -24,6 +24,10 @@
 //! (spec, "Import block"; [`reuse`]): one of [`REUSE_MIN`] bytes at least, of no forks, whose
 //! bytes are those of a file of the archive of the same size and of the checksum its leaf block
 //! tells, the archive's file decoded to compare them.
+//!
+//! A file taken that the archive holds an earlier version of, at its path, is patched against
+//! the blocks that version is made of where that is smaller ([`earlier`], `aqr_compress::delta`):
+//! one of [`DELTA_MIN`] bytes at least, of no forks.
 
 use std::collections::HashMap;
 use std::fs;
@@ -46,6 +50,8 @@ pub struct Prior {
     /// Whether its footer can be made a spacer block in place (else written over: the file cut
     /// there already).
     pub kill: bool,
+    /// Its segments.
+    pub segments: usize,
 }
 
 /// The archive appended to, opened before the inputs are gathered (so that an archive not to be
@@ -71,7 +77,7 @@ pub fn open(path: &Path, quiet: bool) -> Result<Opened, String> {
     // (the file cut where an append not committed is cut off: once it is no longer mapped, as
     // Windows does not cut a file mapped)
     let mut cut = None;
-    let (at, footer, metadata, kill, old, sizes) = {
+    let (at, footer, metadata, kill, old, sizes, segments) = {
         // SAFETY: the archive is locked against other writers; where it changes all the same, its
         // checksums tell
         let c = unsafe { memmap2::Mmap::map(&file) }.map_err(|e| err(&e))?;
@@ -105,8 +111,9 @@ pub fn open(path: &Path, quiet: bool) -> Result<Opened, String> {
         let old = archive.tree().cloned().ok_or_else(|| err(&"an archive of a single file, not of paths"))?;
         let sizes: Vec<u64> = (0..archive.contents_len()).map(|c| archive.content_size(c).unwrap_or(0)).collect();
         let sums = archive.content_sums().unwrap_or_default();
+        let segments = archive.segments_len().map_err(|e| err(&e))?;
         let kill = !aqr_archive::crossing(at.start as u64 + footer.start as u64, aqr_archive::kill(footer.len()).len());
-        ((at.start as u64)..(at.end as u64), footer, metadata, kill, old, (sizes, sums))
+        ((at.start as u64)..(at.end as u64), footer, metadata, kill, old, (sizes, sums), segments)
     };
     let (sizes, sums) = sizes;
     if let Some(n) = cut {
@@ -117,7 +124,8 @@ pub fn open(path: &Path, quiet: bool) -> Result<Opened, String> {
         }
     }
     let link_groups = old.entries.iter().filter_map(|e| e.extra.link_group).min().unwrap_or(0).min(0);
-    Ok(Opened { prior: Prior { file, at, footer, metadata, link_groups, kill }, old, sizes, sums })
+    let prior = Prior { file, at, footer, metadata, link_groups, kill, segments };
+    Ok(Opened { prior, old, sizes, sums })
 }
 
 impl Opened {
@@ -129,6 +137,9 @@ impl Opened {
         let any = diff(g, &self.old, &self.sizes, sync);
         if any {
             reuse(g, &self, threads);
+            if aqr_compress::delta::on() {
+                g.earlier = earlier(g, &self).map(std::sync::Arc::new);
+            }
         }
         (self.prior, any)
     }
@@ -255,6 +266,127 @@ fn reuse(g: &mut Gathered, o: &Opened, threads: usize) {
     for (c, i) in same.into_inner().unwrap() {
         g.imports[c] = Some(i);
     }
+}
+
+aqr_common::zopt! {
+    /// Files of fewer bytes are archived again whole rather than patched against their earlier
+    /// version in the archive appended to ([`earlier`]): a patch takes some tens of bytes (a data
+    /// pointer block, a formula block's Patch instruction), and the earlier version is read.
+    pub(crate) static DELTA_MIN: Opt<usize> = Opt::size("delta:min", 4 << 10, "files of fewer bytes are archived whole, not patched against their earlier version in the archive appended to");
+}
+
+/// The earlier versions of the contents to append in the archive appended to ([`earlier`]):
+/// what each is made of, and where its blocks are in `file`, read as they are needed. Not
+/// mapped, as the file is cut as it is appended to; on Windows not read from the archive's file
+/// either, which its lock keeps other handles from and whose position a read through its own
+/// moves (under the writer's): copied to a file of their own first (the blocks pointed to alone,
+/// compressed).
+pub(crate) struct Earlier {
+    file: fs::File,
+    /// Where the blocks' ranges start in `file`.
+    base: u64,
+    sources: Vec<Option<Vec<aqr_archive::Sourced>>>,
+    at: HashMap<usize, aqr_archive::ItemAt>,
+}
+
+impl Earlier {
+    /// What the earlier version of content `c` is made of (empty where it is of a leaf data
+    /// block, which no data pointer block points to), where it has one.
+    pub(crate) fn sources(&self, c: usize) -> Option<Vec<aqr_archive::Sourced>> {
+        self.sources.get(c).cloned().flatten()
+    }
+
+    /// The content of the block of item `item`, read and decoded.
+    pub(crate) fn block(&self, item: usize) -> Option<aqr_formula::Bytes> {
+        let at = self.at.get(&item)?;
+        let read = |r: &Range<usize>| {
+            let mut d = vec![0; r.len()];
+            aqr_common::fsio::read_exact_at(&self.file, &mut d, self.base + r.start as u64).ok().map(|()| d)
+        };
+        let data = read(&at.data)?;
+        let dictionary = match &at.dictionary {
+            Some(r) => Some(read(r)?),
+            None => None,
+        };
+        at.decode(&data, dictionary.as_deref()).ok().map(Into::into)
+    }
+}
+
+/// The earlier versions of the contents of `g` (what is to be appended to archive `o`) at their
+/// paths in the archive ([module](self)): of each file of [`DELTA_MIN`] bytes at least, of no
+/// forks and not imported, that the archive holds a file at the path of, what that file is made
+/// of (none of a file of a leaf data block, empty of one of no ranges of blocks to point to).
+fn earlier(g: &Gathered, o: &Opened) -> Option<Earlier> {
+    let min = DELTA_MIN.get().max(1) as u64;
+    let (new_paths, old_paths) = (paths(&g.tree), paths(&o.old));
+    let was: HashMap<&[Vec<u8>], usize> = old_paths.iter().enumerate().map(|(k, p)| (&p[..], k)).collect();
+    let mut forked = vec![false; g.contents.len()];
+    g.tree.root.forks.iter().for_each(|f| forked[f.1] = true);
+    let mut of = vec![None; g.contents.len()];
+    for (k, e) in g.tree.entries.iter().enumerate() {
+        e.extra.forks.iter().for_each(|f| forked[f.1] = true);
+        if let EntryNode::File(c) = e.node
+            && e.extra.forks.is_empty()
+            && g.contents[c].2 >= min
+            && g.imports.get(c).is_none_or(Option::is_none)
+            && let Some(&w) = was.get(&new_paths[k][..])
+            && let EntryNode::File(old) = o.old.entries[w].node
+            && o.old.entries[w].extra.forks.is_empty()
+        {
+            of[c] = Some(old);
+        }
+    }
+    (0..of.len()).filter(|&c| forked[c]).for_each(|c| of[c] = None);
+    if of.iter().all(Option::is_none) {
+        return None;
+    }
+    // SAFETY: the archive is locked against other writers; where it changes all the same, its
+    // checksums tell
+    let c = unsafe { memmap2::Mmap::map(&o.prior.file) }.ok()?;
+    let a = &c[o.prior.at.start as usize..o.prior.at.end as usize];
+    let archive = aqr_archive::open(a, &aqr_archive::NoModules).ok()?;
+    let mut only = vec![false; archive.contents_len()];
+    of.iter().flatten().for_each(|&old| only[old] = true);
+    let made = archive.content_sources(&only).ok()?;
+    let sources: Vec<Option<Vec<aqr_archive::Sourced>>> =
+        of.iter().map(|o| o.map(|old| made.get(old).cloned().flatten().unwrap_or_default())).collect();
+    let mut at = HashMap::new();
+    for s in sources.iter().flatten().flatten() {
+        if let std::collections::hash_map::Entry::Vacant(v) = at.entry(s.item) {
+            v.insert(archive.item_at(a, s.item).ok()?);
+        }
+    }
+    #[cfg(unix)]
+    let (file, base) = (o.prior.file.try_clone().ok()?, o.prior.at.start);
+    #[cfg(not(unix))]
+    let (file, base) = {
+        use std::io::Write;
+        let mut f = std::io::BufWriter::new(aqr_common::fsio::temp_file("aqr-earlier").ok()?);
+        let mut copied: HashMap<Range<usize>, Range<usize>> = HashMap::new();
+        let mut len = 0;
+        let mut copy = |r: &mut Range<usize>| -> Option<()> {
+            let to = match copied.get(r) {
+                Some(to) => to.clone(),
+                None => {
+                    f.write_all(a.get(r.clone())?).ok()?;
+                    let to = len..len + r.len();
+                    len = to.end;
+                    copied.insert(r.clone(), to.clone());
+                    to
+                }
+            };
+            *r = to;
+            Some(())
+        };
+        for i in at.values_mut() {
+            copy(&mut i.data)?;
+            if let Some(d) = &mut i.dictionary {
+                copy(d)?;
+            }
+        }
+        (f.into_inner().ok()?, 0)
+    };
+    Some(Earlier { file, base, sources, at })
 }
 
 /// The path of each entry of `t`, by its names.

@@ -36,15 +36,16 @@ aqr-compress의 `Output`·`Stop`·`Appending`, `crates/aqr-archive/src/rewrite.r
 - **Windows**: 파일 잠금(`File::try_lock`)과 콘솔 닫힘의 처리는 type check만 하고 실행해 보지 않았다.
 - **10gb에서 commit의 비용과 멈출 때의 지연**은 Mac에서 재야 한다(이 머신에서 16 MB 시험 디렉터리를
   `-T 1 -B 100K -S 1`로 만들면 SIGTERM부터 끝까지 50 ms 안에 끝났다).
-- **바뀐 파일의 delta.** 옮기거나 이름을 바꾼 파일, mtime만 바뀐 파일, 복사본은 이제 import로
-  가져온다(아래 "import로 가져오기"). 내용이 바뀐 파일은 여전히 통째로 다시 저장한다. 다음 단계는 옛 버전의
-  스트림(key frame)을 data pointer block으로 가리키고 그에 대한 Patch를 저장하는 것(spec "Data pointer block",
-  `xform-design.md` §4.3)이다. 압축기가 옛 leaf의 formula를 풀어 새 formula와 모양을 맞춰야 한다.
+- **바뀐 파일의 delta에 남은 것**(아래 "바뀐 파일의 delta"): 옮기면서 바뀐 파일(같은 경로만 본다), 변환의
+  스트림이 작은 편집에도 통째로 바뀌는 경우(WRT는 새 낱말이 사전을 바꾼다: 400 KB 글에 낱말 몇 개를 넣으면
+  패치가 9.4 KB, 있던 낱말이면 수십 바이트), 옛 버전이 다른 파일과 solid하게 한 블록에 든 경우의 범위 좁히기
+  (지금은 겹치는 블록 전체를 source로 쓴다).
 - **import의 메모리.** 디코더는 import의 원본 파일을 통째로 평가해 그 범위를 잘라 쓰므로, 큰 파일을 옮긴
   경우 해제할 때 원본과 item 사본이 함께 메모리에 있다(파일 크기의 약 두 배). 원본의 범위만 평가하거나
   출력으로 바로 넘기는 것은 남은 일이다.
 - **`--compact`과 import.** 통째 import(aqr가 쓰는 유일한 꼴)는 가져온 파일로 접어 쓴다(`rewrite.rs`).
-  파일의 일부를 가져오는 import와 data pointer block이 있는 아카이브는 `--convert` 말고는 다시 쓰지 않는다.
+  파일의 일부를 가져오는 import가 있는 아카이브는 `--convert` 말고는 다시 쓰지 않는다. data pointer block은
+  가리키는 블록의 아직 잘라 쓰는 바이트로 만든 data block으로 바꿔 쓴다(D35).
 - **암호화한 증분 백업**: 별도 설계가 필요하다. 증분마다 따로 암호화한 overlay 아카이브의 사슬이나, commit마다
   새 `payload_nonce`로 STREAM을 잇는 spec 확장이 후보.
 - **시간으로 닫는 segment**(예: 10분): `-S`를 크기로 줄이면 비용이 크므로(`recovery-design.md` §5.1) 나중에
@@ -179,6 +180,32 @@ commit은 쓰기 한 번이 찢어지지 않는다는 데 기댄다.
   엔트리(파일은 옛 경로의 import)를 담은 segment 하나를 덧붙인다. 옮긴 파일은 import 체크섬을 위해 한 번
   풀린다. fork나 link group이 있는 파일, 앞의 이동이 비운 경로로 옮기는 것처럼 segment 하나로 나타낼 수
   없는 경우와 `--compact`를 함께 준 경우에는 예전처럼 다시 쓴다.
+
+## 바뀐 파일의 delta
+
+`-a`/`-s`가 넣을 파일 가운데 import하지 않는 것으로, 아카이브의 같은 경로에 옛 버전이 있는 것(4 KiB 이상,
+`-Z delta:min`; fork 없음)은 옛 버전이 만들어진 블록을 data pointer block으로 가리키고 그에 대한 Patch만
+저장한다(spec "Data pointer block", "Patch"). `-Z delta=off`로 끈다.
+
+- **옛 버전 읽기**(`append.rs`의 `earlier`): `Program::output_sources`가 옛 leaf의 formula를 기호로 평가해
+  output마다 그것이 잘라 쓰는 non-leaf 블록의 범위를 순서대로 낸다(Slice는 정확히, Split은 선형인 조각을 잘라,
+  Pack·Apply 같은 비선형 명령은 입력 전체를). `Archive::content_sources`가 이것을 파일 단위로 모으고 pointer
+  item은 그것이 가리키는 블록으로 풀어 낸다(patch의 patch를 만들지 않는다). 블록은 필요할 때 위치로 읽어 푼다:
+  덧붙이는 동안 파일을 자르므로 매핑해 두지 않고, Windows에서는 잠금이 다른 핸들의 읽기를 막고 같은 핸들은
+  쓰는 쪽의 위치를 옮기므로 가리킬 블록(압축된 채)만 임시 파일로 먼저 복사한다.
+- **패치 만들기**(`aqr-compress`의 `delta`): 새 파일의 formula를 평소대로 만든 뒤(`analyze`, `share_slices`
+  다음), 그 파일만 쓰는 스트림의 조각들을 32 MiB(`-Z delta:chunk`)씩 잘라 옛 범위의 같은 비율 자리(앞뒤로 조각
+  길이만큼 더)를 source로 `patch::make`(`-Z delta:level`, 9)를 만든다. 패치가 zstd -3의 75%(`-Z delta:keep`)
+  이하인 조각만 Patch(pointer 스트림, 패치 스트림)로 바꾼다. 변환(WRT 등)의 스트림이면 변환한 스트림끼리 맞춘다.
+- **쓰기**(`segment.rs`): pointer 스트림은 batch 끝(F3: formula block 뒤)에 data pointer block으로 쓴다. 같은
+  segment의 블록이나, 한 segment에서 이미 가리킨 item(D37)이면 그 바이트로 data block을 쓴다. batch를 따로
+  검증하는 standalone 아카이브에는 data block으로 쓰고, 진짜 아카이브에만 pointer block(`Batch::tail`)을 쓴다.
+- **key frame**: leaf data block(파일 하나가 스트림 하나인 블록)은 가리킬 수 없다. 옛 버전이 있는 파일은
+  formula의 출력이 되도록(`Concat` 하나로 감싸) 쓰므로, 옛 버전이 leaf data block이면 한 번 통째로 다시 쓰고
+  그 다음부터는 그것을 가리킨다. 다음 버전들도 모두 그 블록을 가리킨다.
+
+측정(400 KB 글 하나, 낱말 몇 개를 넣은 판을 `-a`): 덧붙인 바이트 94.3 KB → 4.6 KB(대부분 segment마다 다시
+쓰는 모듈 블록).
 
 ## `-a`의 의미
 

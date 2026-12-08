@@ -133,6 +133,7 @@ mod bundle;
 mod choose;
 mod chunked;
 mod context;
+pub mod delta;
 mod detect;
 mod dwarf;
 mod exe;

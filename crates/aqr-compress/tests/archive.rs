@@ -500,7 +500,9 @@ fn appended_log(kill: bool, once: bool, stop_after: Option<usize>) -> bool {
     let (base, _) = archived(base_files, &opt);
     let (base_names, _) = located(&base);
     let (footer, metadata) = aqr_archive::footer_of(&base).unwrap();
-    let from = aqr_compress::Appending { footer: footer.clone(), metadata: metadata.unwrap(), link_groups: 0, kill };
+    let segments = segments_of(&base);
+    let from =
+        aqr_compress::Appending { footer: footer.clone(), metadata: metadata.unwrap(), link_groups: 0, kill, segments };
     let start = if kill { base.clone() } else { base[..footer.start].to_vec() };
     let (mut tree, contents) = tree_of(new_files);
     tree.entries.retain(|e| !matches!(e.node, EntryNode::Link(_)));
@@ -1940,11 +1942,12 @@ fn appended() {
         let mut out = Vec::new();
         committed_into(first, &opt, &mut out, None);
         let (f, m) = footer_of(&out).unwrap();
+        let segments = segments_of(&out);
         if !kill {
             // (written over: cut there)
             out.truncate(f.start);
         }
-        let from = aqr_compress::Appending { footer: f, metadata: m.unwrap(), link_groups: -10, kill };
+        let from = aqr_compress::Appending { footer: f, metadata: m.unwrap(), link_groups: -10, kill, segments };
         // the rest, and a file of the first again, changed
         let mut more = second.to_vec();
         more.push(("a/t0.txt", text(5_000, 9)));
@@ -1989,7 +1992,8 @@ fn appended() {
     let mut out = Vec::new();
     committed_into(first, &Options::default(), &mut out, None);
     let (f, m) = footer_of(&out).unwrap();
-    let from = aqr_compress::Appending { footer: f, metadata: m.unwrap(), link_groups: 0, kill: true };
+    let segments = segments_of(&out);
+    let from = aqr_compress::Appending { footer: f, metadata: m.unwrap(), link_groups: 0, kill: true, segments };
     let (tree, contents) = tree_of(second);
     let inputs: Vec<Input> = contents.iter().map(|(n, d)| Input { name: n.as_bytes(), data: d }).collect();
     assert!(aqr_compress::compress_tree_into(&tree, &inputs[..], &opt, &mut out, Some(&from), None, &|_| {}).is_err());
@@ -2006,7 +2010,8 @@ fn appended_once() {
     let mut before = Vec::new();
     committed_into(first, &opt, &mut before, None);
     let (f, m) = footer_of(&before).unwrap();
-    let from = aqr_compress::Appending { footer: f, metadata: m.unwrap(), link_groups: 0, kill: true };
+    let segments = segments_of(&before);
+    let from = aqr_compress::Appending { footer: f, metadata: m.unwrap(), link_groups: 0, kill: true, segments };
     let (tree, contents) = tree_of(second);
     let inputs: Vec<Input> = contents.iter().map(|(n, d)| Input { name: n.as_bytes(), data: d }).collect();
     let mut out = Logged { bytes: before.clone(), once: true, ..Logged::default() };
@@ -2370,4 +2375,9 @@ fn shards_of_a_tensor_together() {
     let (alone, _) = archived(&[("model-1.safetensors", one.clone())], &opt);
     let (c, _) = archived(&[("model-1.safetensors", one), ("model-2.safetensors", two)], &opt);
     assert!(c.len() < alone.len() + (64 << 10), "{} against {} of the first alone", c.len(), alone.len());
+}
+
+/// The segments of archive `a`.
+fn segments_of(a: &[u8]) -> usize {
+    aqr_archive::open(a, &aqr_archive::NoModules).unwrap().segments_len().unwrap()
 }

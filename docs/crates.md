@@ -353,8 +353,16 @@ What the READMEs may not say up front: how each was made and what is left in bri
   they are resolved once all segments are parsed (`resolve_pointers`); for some paths
   (`index.rs`), as their walk reaches them, the segments before those read for the paths read
   then (`Index::segment_back`). `--convert` copies them, and import blocks too; the other
-  rewrites refuse pointers and imports of parts of files, and write a file imported whole as
-  the file it imports (`rewrite.rs`, `whole_imports`). No encoder writes pointers yet.
+  rewrites make a pointer a data block of the bytes still sliced of what it points to (D35),
+  refuse imports of parts of files, and write a file imported whole as the file it imports
+  (`rewrite.rs`, `whole_imports`).
+- Data pointer blocks are written for files changed since the archive appended to held them
+  (`docs/append-design.md`, "바뀐 파일의 delta"): `Program::output_sources` and
+  `Archive::content_sources` tell the ranges of blocks an earlier version is made of
+  (`Archive::item_at` where they are, to read them later); aqr-compress's `delta` patches the
+  file's own streams against them (`Stream::pointer` a stream of a block pointed to), and
+  `segment.rs` writes the pointers at the batch's end (`Batch::tail`; a data block where D37 or
+  the segment forbid one, and in the standalone archive verified).
 - Files imported whole: `SegmentWriter::imports` (a formula block a file, an import block of
   256 at most after them); aqr-compress takes them of `Source::imported`, written first in the
   first segment, out of the batches. aqr's `-a`/`-s` imports the files the archive holds

@@ -63,8 +63,13 @@ pub(crate) fn appended(
     let _undo = stop::undo_by(stop::Undo::Truncate(out.to_owned(), end, restore));
     let mut f = file;
     std::io::Seek::seek(&mut f, std::io::SeekFrom::End(0)).map_err(|e| err(&exit::seen(e)))?;
-    let from =
-        aqr_compress::Appending { footer: p.footer, metadata: p.metadata, link_groups: p.link_groups, kill: p.kill };
+    let from = aqr_compress::Appending {
+        footer: p.footer,
+        metadata: p.metadata,
+        link_groups: p.link_groups,
+        kill: p.kill,
+        segments: p.segments,
+    };
     let placed = std::sync::atomic::AtomicBool::new(true);
     let w = std::io::BufWriter::with_capacity(8 << 20, Held(file));
     let mut o = FileOut { w, commits: true, once: a.atomic, base: p.at.start, place: None, placed: &placed };

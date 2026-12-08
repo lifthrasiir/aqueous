@@ -290,6 +290,10 @@ impl FormulaCost {
     }
 }
 
+/// Ranges of the referenced items of a program, `(index in blocks, start, len)`
+/// ([`Program::output_sources`]).
+pub(crate) type Ranges = Vec<(usize, u64, u64)>;
+
 impl Program<'_> {
     /// What it costs ([`FormulaCost`], but for the bytes of the block), its items' contents of
     /// `item_len(o)` bytes (by ordinal among all).
@@ -396,6 +400,108 @@ impl Program<'_> {
             }
         }
         st
+    }
+
+    /// Of each output, the ranges of the referenced items its bytes are made of, as far as the
+    /// instructions tell, nothing evaluated: `(index in blocks, start, len)`, merged by item and
+    /// in the order of their first. What is sliced and put together or cut (Concatenate, Split)
+    /// goes where its bytes go; the outputs of an application, of a Pack instruction or of a Split
+    /// of them are each of all of their inputs'; a Patch instruction's output of its source's
+    /// alone (its patch is no part of what it makes); dropped items of none.
+    pub(crate) fn output_sources(&self) -> Vec<Ranges> {
+        // (each item on the stack: its pieces, a literal's as a gap (`usize::MAX`), and whether
+        // they are its bytes in turn)
+        #[derive(Clone, Default)]
+        struct V {
+            pieces: Vec<(usize, u64, u64)>,
+            linear: bool,
+        }
+        let union = |vs: Vec<V>| V { pieces: vs.into_iter().flat_map(|v| v.pieces).collect(), linear: false };
+        let mut st: Vec<V> = Vec::new();
+        let take = |st: &mut Vec<V>, n: usize| st.split_off(st.len() - n);
+        for insn in &self.insns {
+            match insn {
+                Insn::Nop | Insn::Checksum(_) => {}
+                Insn::Literal(l) => st.push(V { pieces: vec![(usize::MAX, 0, l.len() as u64)], linear: true }),
+                &Insn::Slice { block, start, len } => st.push(V { pieces: vec![(block, start, len)], linear: true }),
+                &Insn::Swap(d) => {
+                    let top = st.len() - 1;
+                    st.swap(top, top - d);
+                }
+                Insn::Drop => _ = st.pop(),
+                Insn::Apply(a) => {
+                    let v = union(take(&mut st, a.num_inputs));
+                    st.extend(std::iter::repeat_n(v, a.output_sizes.len()));
+                }
+                &Insn::Concat(n) => {
+                    let vs = take(&mut st, n);
+                    let linear = vs.iter().all(|v| v.linear);
+                    st.push(V { linear, ..union(vs) });
+                }
+                &Insn::Pack(n) => {
+                    let v = union(take(&mut st, n));
+                    st.push(v);
+                }
+                Insn::Split(sizes) => {
+                    let v = st.pop().expect("checked when read");
+                    if !v.linear {
+                        st.extend(std::iter::repeat_n(v, sizes.len()));
+                        continue;
+                    }
+                    // (the pieces cut where the outputs end)
+                    let mut pieces = v.pieces.into_iter();
+                    let mut cur = pieces.next();
+                    for &n in sizes {
+                        let mut out = V { pieces: Vec::new(), linear: true };
+                        let mut left = n;
+                        while left > 0 {
+                            let Some((b, s, l)) = cur else { break };
+                            let k = l.min(left);
+                            out.pieces.push((b, s, k));
+                            left -= k;
+                            cur = if k == l { pieces.next() } else { Some((b, s + k, l - k)) };
+                        }
+                        st.push(out);
+                    }
+                }
+                Insn::Patch(_) => {
+                    let _patch = st.pop();
+                    let source = st.pop().expect("checked when read");
+                    st.push(V { linear: false, ..source });
+                }
+            }
+        }
+        st.into_iter()
+            .map(|v| {
+                // (merged by item, in the order of their first)
+                let mut first: Vec<usize> = Vec::new();
+                let mut by: std::collections::HashMap<usize, Vec<(u64, u64)>> = Default::default();
+                for (b, s, l) in v.pieces.into_iter().filter(|&(b, _, l)| b != usize::MAX && l > 0) {
+                    by.entry(b).or_insert_with(|| {
+                        first.push(b);
+                        Vec::new()
+                    });
+                    by.get_mut(&b).unwrap().push((s, s.saturating_add(l)));
+                }
+                let mut out = Vec::new();
+                for b in first {
+                    let mut rs = by.remove(&b).unwrap();
+                    rs.sort_unstable();
+                    let mut cur: Option<(u64, u64)> = None;
+                    for (s, e) in rs {
+                        match &mut cur {
+                            Some((_, ce)) if s <= *ce => *ce = (*ce).max(e),
+                            _ => {
+                                out.extend(cur.map(|(cs, ce)| (b, cs, ce - cs)));
+                                cur = Some((s, e));
+                            }
+                        }
+                    }
+                    out.extend(cur.map(|(cs, ce)| (b, cs, ce - cs)));
+                }
+                out
+            })
+            .collect()
     }
 
     /// The most bytes on the stack at once (with the inputs and outputs of an instruction as it

@@ -2237,6 +2237,7 @@ fn finish_falls_back() {
             kind: Kind::Unknown,
             content: false,
             apart: false,
+            pointer: None,
             data: vec![1, 2, 3].into(),
         }],
         root: Node::apply(FLATE, vec![], vec![Node::slice(0, 0, 3), Node::slice(0, 0, 3)], d.len() as u64),
