@@ -7,7 +7,7 @@ use aqr_common::rans64::{self, Tables};
 use aqr_common::varint;
 
 use crate::bits::{Reader, Writer};
-use crate::model::{Contexts, ESCAPE, Keys};
+use crate::model::{ALPHABET, Contexts, ESCAPE, Keys};
 use crate::packet::{self, End, Field, Scratch, Source};
 use crate::setup::Setup;
 use crate::{Error, Result};
@@ -117,7 +117,8 @@ struct Gather<'a, 'k> {
     keys: &'k Keys,
     cx: &'k mut Contexts<'a>,
     r: Reader<'a>,
-    syms: &'k mut Vec<(u32, u16)>,
+    /// Each symbol and its key, [`sym`]'s.
+    syms: &'k mut Vec<u32>,
     values: usize,
 }
 
@@ -127,13 +128,21 @@ impl Gather<'_, '_> {
     fn put(&mut self, book: usize, mut key: u32, e: u32) {
         let (mut r, mut c) = (self.keys.rank(book, e), 0);
         while r >= ESCAPE && c + 1 < self.keys.chunks(book) {
-            self.syms.push((key, ESCAPE as u16));
+            self.syms.push(sym(key, ESCAPE));
             r -= ESCAPE;
             c += 1;
             key = self.keys.chunk(book, c);
         }
-        self.syms.push((key, r as u16));
+        self.syms.push(sym(key, r));
     }
+}
+
+/// Symbol `s` of key `k` as [`Gather`] keeps it: the key in the high 24 bits, the symbol (below
+/// [`ALPHABET`]) in the low 8, so that a stream's symbols take 4 bytes each.
+#[inline(always)]
+fn sym(k: u32, s: u32) -> u32 {
+    debug_assert!(s < ALPHABET as u32);
+    k << 8 | s
 }
 
 impl Source for Gather<'_, '_> {
@@ -158,7 +167,7 @@ impl Source for Gather<'_, '_> {
             return Some(0);
         }
         let v = self.r.bits(n)?;
-        self.syms.push((self.cx.field_key(f, n), v as u16));
+        self.syms.push(sym(self.cx.field_key(f, n), v));
         self.cx.field(f, v);
         self.values += 1;
         Some(v)
@@ -180,9 +189,14 @@ impl Source for Gather<'_, '_> {
 /// packet does not parse under `setup`.
 pub fn encode(setup: &Setup, d: &[u8]) -> Option<(usize, Vec<u8>)> {
     let keys = Keys::of(setup, true);
+    // (for [`sym`]: a key in 24 bits)
+    if keys.len() > 1 << 24 {
+        return None;
+    }
     let mut cx = Contexts::new(setup, &keys);
     let mut scratch = Scratch::new(setup);
-    let mut syms: Vec<(u32, u16)> = Vec::with_capacity(d.len() * 2);
+    // (about 1.7 symbols a byte, at most a little over 2)
+    let mut syms: Vec<u32> = Vec::with_capacity(d.len() * 2);
     let mut odd = Vec::new();
     let (mut at, mut packets) = (0, 0);
     while at + 2 <= d.len() {
@@ -203,12 +217,12 @@ pub fn encode(setup: &Setup, d: &[u8]) -> Option<(usize, Vec<u8>)> {
 
     // each key's counts; a key gets a table of its own where it pays for itself
     let mut counts: Vec<Vec<u32>> = vec![Vec::new(); keys.len()];
-    for &(k, s) in &syms {
-        let c = &mut counts[k as usize];
+    for &ks in &syms {
+        let c = &mut counts[(ks >> 8) as usize];
         if c.is_empty() {
-            *c = vec![0; keys.alphabet(k as usize)];
+            *c = vec![0; keys.alphabet((ks >> 8) as usize)];
         }
-        c[s as usize] += 1;
+        c[(ks & 255) as usize] += 1;
     }
     let mut defaults: Vec<Vec<u16>> = Vec::new();
     keys.for_each_table(setup, |w| {
@@ -258,10 +272,12 @@ pub fn encode(setup: &Setup, d: &[u8]) -> Option<(usize, Vec<u8>)> {
     let (tables, map) = tables(&keys, &defaults, own);
     let mut enc = rans64::Encoder::with_capacity(syms.len());
     let mut l = enc.local_tracked(&tables);
-    for &(k, s) in &syms {
-        l.put(map[k as usize] as usize, s as u32);
+    for &ks in &syms {
+        l.put(map[(ks >> 8) as usize] as usize, ks & 255);
     }
     enc.put_back(l);
+    // (gone before the words are made)
+    drop(syms);
     let words = enc.finish(&tables);
     let mut out = Vec::with_capacity(header.len() + 4 * words.len() + 4);
     varint::put(&mut out, header.len() as u64);
@@ -551,7 +567,8 @@ pub fn decode_into(setup: &Setup, record: &[u8], len: usize, out: &mut Vec<u8>) 
         }
         out.extend_from_slice(&[0, 0]);
         let w = Writer::after(std::mem::take(out), len);
-        let mut e = Emit { setup, keys: &keys, cx: &mut cx, map: &keys.default, dec: &mut l, w, left, bad: false, rank: 0 };
+        let mut e =
+            Emit { setup, keys: &keys, cx: &mut cx, map: &keys.default, dec: &mut l, w, left, bad: false, rank: 0 };
         let end = packet::walk_in(setup, &mut scratch, &mut e)?;
         let (bad, rest, mut w) = (e.bad, e.left, e.w);
         dec.put_back(l);

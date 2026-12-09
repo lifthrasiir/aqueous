@@ -41,6 +41,11 @@ their FSB5 banks in LZ4 blocks, 16 recoded at once) peaked at 2.10-2.38 GB, now 
 764 Vorbis banks of 14 games cut from Unity's `.resource` files (301.06 MB): 1.92-1.98 ->
 1.73-1.86 GB. Archives the same, times the same (8.2-8.5 s and 3.2-3.5 s).
 
+aqr-vorbis's encoder now keeps a symbol and its key in 4 bytes (not 8, of which 16 a byte were
+reserved) and drops them before its rANS words are made: about 14 bytes a byte, the estimate
+`heap: 16`. Unity `.resource` files at `-T 1`: 31.5 MB peaked at 152.95 -> 71.54 MB, 142.8 MB at
+282.49 -> 142.51 MB, archives byte for byte the same, times the same.
+
 16-bit PCM samples (Unity's audio clips of "PCM" compression), through aqr-raw's
 `pcm-recons`: 772 banks of 25 games, 400.22 MB, `aqr -c` 289.47 MB (72.3%: not taken before,
 aqr-compress's model of records) -> 131.67 MB (32.9%), 2.9 -> 3.2 s (one bank of 90 MB, one
