@@ -37,8 +37,8 @@ let p = aqr_lz4::formula::hc_params(&data, size, &blocks, &[12]);
 - **LZ4 frames** with independent blocks at a fast level: `LZ4F_compressFrame` and the `lz4`
   command line by default, and `--fast=N` too.
 
-- **HC blocks at levels 10-12** (`lz4hc-recons`, not wired into a container yet): Unity's bundles
-  (liblz4's `LZ4_compress_HC` at level 12 on pieces of 128 KiB).
+- **HC blocks at levels 10-12** (`lz4hc-recons`): Unity's bundles (liblz4's `LZ4_compress_HC` at
+  level 12 on pieces of 128 KiB), which aqr-bundle's Unity formula takes.
 
 The following are not reproduced: frames with linked blocks (`lz4 -BD`), frames at HC levels
 (`lz4 -3` and above), HC levels 3-9, frames with a dictionary, and the legacy frame. They stay as
@@ -87,9 +87,6 @@ not reproduced is of another liblz4 (1.9.4 gives another block of the same lengt
 
 ## Left
 
-- **Wiring `lz4hc-recons`.** Its bin in aqr-modules, a native entry in aqr-native, and aqr-bundle's
-  Unity formula making each run of reproduced LZ4 blocks one application (the blocks of LZ4 the
-  rest today).
 - **Linked blocks and other HC levels.** Frames with linked blocks (`lz4 -BD`), frames at HC levels
   (`lz4 -3` and above), HC levels 3-9 (`LZ4HC_compress_hashChain`), frames with a dictionary and the
   legacy frame stay as they are.

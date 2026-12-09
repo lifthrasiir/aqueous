@@ -250,6 +250,13 @@ impl<'a> Pieces<'a> {
         }
     }
 
+    /// `b` (bytes not of the pack's, an application's input) the rest's: its node.
+    pub fn rest_bytes(&mut self, b: &[u8]) -> aqr_formula::Node {
+        let node = aqr_formula::Node::slice(1, self.rest.len() as u64, b.len() as u64);
+        self.rest.extend_from_slice(b);
+        node
+    }
+
     /// The bytes of `r` (from where the pieces are) a content of the kind of `name`.
     pub fn content(&mut self, name: &[u8], r: std::ops::Range<usize>) {
         self.rest_to(r.start);

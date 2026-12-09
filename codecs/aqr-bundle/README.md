@@ -18,7 +18,8 @@ and stored once where the same files are archived along with it. `FORMAT.md` spe
 - **Packs of game engines** (`packs`: aqr-disk's formulas, no module), formats named
   `<engine>-<extension>` (or the middleware's or tool's):
   - `godot-pck` (versions 1 to 4; not an encrypted directory), `unity-bundle` (UnityFS formats 6 to
-    8; the nodes in blocks stored as they are, those of LZ4 or LZMA stay in the rest),
+    8; the nodes in blocks stored as they are and in blocks of LZ4 that aqr-lz4's `lz4hc-recons`
+    rebuilds, those of other LZ4 or LZMA stay in the rest),
     `unreal-pak` (versions 1 to 11; stored entries are files, zlib entries their data, their
     blocks rebuilt by aqr-flate's `flate-set`, gzip entries files of their blocks, Oodle entries
     compressed contents; not encrypted or deleted ones, not IoStore), `source-vpk`
@@ -75,10 +76,12 @@ before aqr-bundle:
 
 ## Left
 
-- **Compressed packs.** Unity's LZ4 blocks (LZ4HC, which aqr-lz4 does not reproduce) and LZMA, XNB's
-  LZX and LZ4, and Oodle are not recompressed. What was measured (2026-12-09, FORMAT.md's design
-  notes): Unity's LZ4HC is liblz4's level 12 (the optimal parser), the open lead; XNB's LZX was
-  wired and lost. Unreal's zlib entries beyond 1 GiB of data in a pak stay files of their blocks.
+- **Compressed packs.** Unity's LZ4 blocks not reproduced (12 of 625 blocks, of A Short Hike's
+  TextMesh Pro font bundles: neither level 10, 11 nor 12) and LZMA, XNB's LZX and LZ4, and Oodle are
+  not recompressed. What was measured (2026-12-09, FORMAT.md's design notes): XNB's LZX was wired
+  and lost. Unity's textures in a run of LZ4 blocks are contents, their pixels not rebuilt (only
+  those of stored blocks are). Unreal's zlib entries beyond 1 GiB of data in a pak stay files of
+  their blocks.
 - **IoStore** (`.utoc`/`.ucas`), encrypted directories and files, and packs embedded in an
   executable are not read.
 - **Unverified formats.** `cri-cpk`, `cri-afs`, `wwise-pck` and the formats listed above have no

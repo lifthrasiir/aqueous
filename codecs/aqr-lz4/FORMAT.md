@@ -325,4 +325,5 @@ With `ip = anchor = 0` and, if `n ≥ 12`, `E = n − 12`, while `ip ≤ E`:
 The last literals `[anchor, n)` close the block.
 
 *(encoder)* `formula::hc_params` finds the level whose blocks are those of a container; the
-container gives the cut. It is not wired into any container yet (FORMAT.md of aqr-bundle).
+container gives the cut. aqr-bundle's Unity bundles try it on each block of LZ4 (FORMAT.md of
+aqr-bundle).

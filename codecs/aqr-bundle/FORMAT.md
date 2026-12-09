@@ -194,9 +194,17 @@ prefixes of the classes), as one extension is several engines':
   executable is not looked for.
 - `unity-bundle`: Unity's AssetBundles (`UnityFS`, formats 6 to 8), their table of blocks stored
   or of LZ4: the nodes (serialized files, `.resS`, `.resource`) that lie in blocks stored as they
-  are. Those in blocks of LZ4 or LZMA are the rest. Where a node of a resource file
-  (`CAB-....resS`) has textures its serialized node streams from it, the bundle is a formula of
-  its own (`unity::encode_with`): their pixels rebuilt as a `.resS` file's are.
+  are. Those in blocks of LZMA, or of LZ4 not rebuilt, are the rest. Where a block of LZ4 is
+  liblz4's HC compressor's at an optimal level (`aqr_lz4::formula::hc_params` on each block
+  alone: Unity's level 12), or a node of a resource file (`CAB-....resS`) has textures its
+  serialized node streams from it, the bundle is a formula of its own (`unity::encode_with`).
+  Blocks of a level one after another, all of the first's size but the last, are one application
+  of aqr-lz4's `lz4hc-recons` (its pieces of that size), whose input is their data; a node all in
+  stored and rebuilt blocks is a content, its bytes slices of it in the applications' inputs and
+  in the stored blocks (a node across both, as the `.resource` of a bundle of a sound, is one
+  content); the textures of a resource node all in stored blocks have their pixels rebuilt as a
+  `.resS` file's are. The blocks' data decompressed is at most 64 MiB and 4 times the bundle (1
+  GiB); those past it are the rest.
 - `unreal-pak`: Unreal Engine 4 and 5's `.pak`, versions 1 to 11 (the entries encoded in bits
   of 4.26 on, named by the full directory index). Stored entries and those of gzip (as their
   compressed blocks, which aqr-compress's scan finds) are files; those of other methods (Oodle)
@@ -286,9 +294,15 @@ alone, starts as a cache does).
   of LZX (4,338, 148 MB: Stardew Valley, A Virus Named TOM), Unreal paks of zlib (Filament,
   Astroneer); no BA2, PSARC or XP3.
   - Unity's LZ4HC blocks are liblz4's `LZ4_compress_HC` at level 12 (17 of 18 blocks sampled;
-    the other at any level from 3), which aqr-lz4 does not reproduce. zstd -3 of the blocks'
-    data is no smaller than of the bundles (A Short Hike and Islanders 275.5 against 275.9 MB):
-    what undoing them would gain is what the contents' formats gain.
+    the other at any level from 3). zstd -3 of the blocks' data is no smaller than of the bundles
+    (A Short Hike and Islanders 275.5 against 275.9 MB): what undoing them gains is what the
+    contents' formats gain. Wired (aqr-lz4's `lz4hc-recons`): of the 41 bundles over 100 KB of
+    the two games (280.85 MB), 613 of 625 blocks of LZ4 rebuilt (the others, of the TextMesh Pro
+    font bundles, of no optimal level); archived as they are 272.85 MB, with those blocks stored
+    (what the formula takes apart, the parameters 4 bytes a run) 257.26 MB (-5.7%), at the
+    default level. Making the formula: 7.7 thread seconds for the blocks (1.2 s on 16 threads;
+    a font bundle's blocks that fail at three levels 2.7 s), heap 169 MB at most (the 104 MB
+    bundle of Islanders, its 133 MB of data copied).
   - Unity's LZMA (one block of `5d 00 00 08 00` a bundle): xz -6 of the data is 206.5 MB against
     the blocks' 217.4 MB, below what aqr-lzma's records cost (10-18% of a stream). Not wired.
   - XNB's LZX (the blocks' bytes joined are a CAB stream of a window of 2^16, which aqr-lzx's
