@@ -3,7 +3,7 @@
 //! samples of a codec are compressed together. Vorbis samples whose setup the database has are
 //! rebuilt by aqr-vorbis's module from the record of their packets' values (§3), IMA ADPCM
 //! samples by aqr-ima's from the record of their blocks (§4), 16-bit PCM samples by aqr-raw's
-//! `pcm-recons` (§5).
+//! `pcm-recons` (§5), MPEG samples by aqr-mp3's `mp3-recons` (§6).
 
 use aqr_formula::{Formula, Node};
 use aqr_vorbis::setup::Ident;
@@ -74,6 +74,7 @@ pub fn encode(input: &[u8], threads: usize) -> Option<Formula> {
             Codec::ImaAdpcm => aqr_ima::codec::Layout::new(l.headers[i].channels, XBOX_ADPCM)
                 .and_then(|layout| aqr_ima::formula::blocks(&mut f, layout, data)),
             Codec::Pcm16 => pcm16(&mut f, &l.headers[i], data, threads),
+            Codec::Mpeg => aqr_mp3::formula::encode(data, threads).map(|m| (f.embed(m), data.len())),
             _ => None,
         };
         f.root = match made {

@@ -4,9 +4,10 @@ FMOD's FSB5 sound banks. FSB5 keeps a Vorbis stream without its setup header, on
 the header it was encoded with, which aqr-vorbis's setup database finds. The bank is split into a
 stream per sample: Vorbis samples are rebuilt by aqr-vorbis's module from the records of their
 packets' values with their setups from the database, IMA ADPCM samples by aqr-ima's from the
-records of their blocks, 16-bit PCM samples by aqr-raw's `pcm-recons`. [FORMAT.md](FORMAT.md)
-specifies the split (§2), the Vorbis samples (§3), the IMA ADPCM samples (§4) and the PCM ones
-(§5); the database is aqr-vorbis's FORMAT.md §8.
+records of their blocks, 16-bit PCM samples by aqr-raw's `pcm-recons`, MPEG samples by
+aqr-mp3's `mp3-recons`. [FORMAT.md](FORMAT.md) specifies the split (§2), the Vorbis samples
+(§3), the IMA ADPCM samples (§4), the PCM ones (§5) and the MPEG ones (§6); the database is
+aqr-vorbis's FORMAT.md §8.
 
 ```sh
 aqr-fsb vorbis FILE... | -    # Vorbis samples parsed, written back, recoded; bits by field
@@ -38,14 +39,19 @@ aqr-compress's model of records) -> 131.67 MB (32.9%), 2.9 -> 3.2 s (one bank of
 sample, 2.2 s of it), heap peak 0.56 -> 0.89 GB; `aqr -K` 0.24-0.42 -> 0.73-0.75 s (540 MB/s),
 heap peak 0.17 -> 0.35 GB.
 
+MPEG samples (codec 11), through aqr-mp3: the only game installed here with them (ibb & obb,
+FMOD's `.bank` files, 29 banks of 503 MB), 13 of its banks, 168.78 MB, `aqr -c` 160.96 MB
+(95.4%) -> 156.66 MB (92.8%), 1.25 -> 1.5-1.65 s, heap peak 174 -> 202 MB; `aqr -K` 0.03-0.11
+-> 0.53-0.57 s (300 MB/s). The frames, of 256 kbit/s, leave aqr-mp3 less than music files
+do (its streams 91.5% of the samples).
+
 ## Tests
 
 - `tests/fsb5.rs`: banks made here: layout, recognition by the start, non-banks, the formula of
   their head and samples giving them back (Vorbis through the module, IMA ADPCM, 16-bit PCM,
-  version 0, samples' headers padded).
+  MPEG of aqr-mp3's test data, version 0, samples' headers padded).
 
 ## Left
 
-- **MPEG samples** (codec 11) are kept as they are.
 - **FADPCM (codec 16), PCM of 8, 24 or 32 bits or of floats**: none in the banks of the games
   installed here (of 26,000 banks: Vorbis, 16-bit PCM, IMA ADPCM and MPEG only).

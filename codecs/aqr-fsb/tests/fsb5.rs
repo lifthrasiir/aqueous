@@ -237,6 +237,9 @@ fn back(d: &[u8]) -> Option<Vec<u8>> {
     f.eval(&|a: &Apply, inputs: &[&[u8]]| {
         let r = if a.module == aqr_ima::formula::MODULE {
             aqr_ima::formula::decode(&a.params, inputs, a.len).map_err(|e| e.0.to_string())
+        } else if a.module == aqr_mp3::formula::MODULE {
+            let res: Vec<&[u8]> = a.resources.iter().map(|r| &r[..]).collect();
+            aqr_mp3::formula::decode(&a.params, &res, inputs, a.len, 1).map_err(|e| e.0)
         } else if a.module == aqr_raw::formula::pcm::MODULE {
             let res: Vec<&[u8]> = a.resources.iter().map(|r| &r[..]).collect();
             aqr_raw::formula::pcm::decode(&a.params, &res, inputs, a.len, 1).map_err(|e| e.0)
@@ -311,6 +314,25 @@ fn pcm16_samples_through_the_module() {
     assert_eq!(back(&d).as_deref(), Some(&d[..]));
     d[0x3C + 12] = 9;
     assert_eq!(formula::encode(&d, 1).unwrap().applies().len(), 3);
+    assert_eq!(back(&d).as_deref(), Some(&d[..]));
+}
+
+/// MPEG samples (MP3 frames, of aqr-mp3's test data, then zeros to 32 bytes): through aqr-mp3's
+/// `mp3-recons`, the zeros among what it keeps as it is.
+#[test]
+fn mpeg_samples_through_the_module() {
+    let mp3 = |name: &str| std::fs::read(format!("../aqr-mp3/tests/data/{name}")).unwrap();
+    let (a, b) = (mp3("cbr128.mp3"), mp3("mono.mp3"));
+    let sizes = [a.len().next_multiple_of(32), b.len().next_multiple_of(32)];
+    let mut d = bank(11, &sizes, 0);
+    let l = Layout::of(&d).unwrap();
+    for (r, m) in l.samples.iter().zip([&a, &b]) {
+        d[r.clone()].fill(0);
+        d[r.start..r.start + m.len()].copy_from_slice(m);
+    }
+    let f = formula::encode(&d, 1).unwrap();
+    assert_eq!(f.applies().len(), 2);
+    assert!(f.applies().iter().all(|a| a.module == aqr_mp3::formula::MODULE));
     assert_eq!(back(&d).as_deref(), Some(&d[..]));
 }
 
