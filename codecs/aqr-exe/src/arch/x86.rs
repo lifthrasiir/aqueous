@@ -446,6 +446,8 @@ const ST_ADDR32: usize = ST_ADDR;
 const ST_ADDR64: usize = ST_ADDR;
 const ST_CALL32: usize = ST_CALL;
 const ST_CALL64: usize = ST_CALL;
+// (the indices of the address cache with the call cache's: a stream of their own would make 15)
+const ST_ADDR_IDX: usize = ST_CALL_IDX;
 
 /// The stream of an absolute address of `1 << lgn` bytes (`lgn` from 1 to 3).
 const fn addr_stream(lgn: usize) -> usize {
@@ -1088,6 +1090,8 @@ fn encode_core(
     let mut st = EncodedStreams::new(origin);
 
     let mut call_cache = CallCache::new();
+    // (the targets of RIP-relative operands in x86-64, §5.4 of FORMAT.md)
+    let mut addr_cache = CallCache::new();
     let mut call_idx = |target: u64| {
         let idx = call_cache.find_index(target);
         call_cache.record(idx, target);
@@ -1421,7 +1425,13 @@ fn encode_core(
                             // [eip+disp32] or [rip+disp32]
                             // Note that we haven't fully decoded operands yet, hence a delta.
                             let delta = modrm_imm_size(flags, prefixes);
-                            st.put64(ST_ADDR64, hook(Ref::Address, at, rel_to_abs(addr, delta)));
+                            let v = hook(Ref::Address, at, rel_to_abs(addr, delta));
+                            let idx = addr_cache.find_index(v);
+                            addr_cache.record(idx, v);
+                            st.put8(ST_ADDR_IDX, idx);
+                            if idx == 0xff {
+                                st.put64(ST_ADDR64, v);
+                            }
                         } else {
                             field(&mut st, at, addr as u64, 4);
                             st.put32(ST_ADDR32, hook(Ref::Address, at, addr as u64) as u32);
@@ -1902,6 +1912,7 @@ pub fn decode_core<S: Src, K: Sink>(
     mut hook: impl FnMut(Ref, u64, usize) -> Option<()>,
 ) -> Option<()> {
     let mut call_cache = CallCache::new();
+    let mut addr_cache = CallCache::new();
     let mut steps = Steps::new();
 
     macro_rules! fatal {
@@ -2096,7 +2107,12 @@ pub fn decode_core<S: Src, K: Sink>(
                         // [eip+disp32] or [rip+disp32]
                         // Note that we haven't fully decoded operands yet, hence a delta.
                         let delta = modrm_imm_size(flags, prefixes);
-                        let v = src.read64(ST_ADDR64)?;
+                        let idx = src.read8(ST_ADDR_IDX)?;
+                        let v = match addr_cache.find_target(idx) {
+                            Some(v) => v,
+                            None => src.read64(ST_ADDR64)?,
+                        };
+                        addr_cache.record(idx, v);
                         hook(Ref::Address, v, code.len())?;
                         abs_to_rel(v, code.len(), delta + 4) as u32
                     } else {
@@ -2180,6 +2196,22 @@ pub mod remap;
 #[cfg(all(test, feature = "encode", feature = "decode", not(target_family = "wasm")))]
 mod tests {
     use super::*;
+
+    /// The targets of RIP-relative operands go through a cache of their own, its indices in
+    /// `CALL_IDX`: a target again is an index, not 8 bytes of `ADDR`.
+    #[test]
+    fn rip_targets_cached() {
+        // mov rax, [rip+0]; mov rcx, [rip-7] (the same target); mov rdx, [rip+16]; ret
+        let code = [
+            0x48, 0x8b, 0x05, 0, 0, 0, 0, 0x48, 0x8b, 0x0d, 0xf9, 0xff, 0xff, 0xff, 0x48, 0x8b, 0x15, 16, 0, 0, 0, 0xc3,
+        ];
+        let st = encode(&code, 0x1000, true).unwrap();
+        assert_eq!(st.streams()[ST_CALL_IDX], [0xff, 0, 0xff]);
+        let addr: Vec<u64> =
+            st.streams()[ST_ADDR].chunks(8).map(|c| u64::from_le_bytes(c.try_into().unwrap())).collect();
+        assert_eq!(addr, [0x1007, 0x1025]);
+        assert_eq!(decode(&(&st).into(), true).as_deref(), Some(&code[..]));
+    }
 
     #[test]
     fn test_call_cache() {

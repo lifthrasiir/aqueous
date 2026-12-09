@@ -51,7 +51,7 @@ Contents:
 
 ## 2. The module
 
-- **Module**: name `exe-recons/x86`, version 6.
+- **Module**: name `exe-recons/x86`, version 7.
 - **Params**: exactly 10 bytes, or 26 for a side output of absolute fields (§5.7).
 
   ```text
@@ -76,7 +76,8 @@ are read in order in pieces, and the output is put out as it is built but for it
 the field of the first jump still waiting for its target (§5.6), so that nothing depends on the
 lengths.
 
-Version 6 adds the side output, for `exe-recons/pe-reloc` to predict base relocations of; its
+Version 7 reads the targets of RIP-relative operands in x86-64 through a cache of their own
+(§5.4), its indices in `CALL_IDX`; its output is version 6's. Version 6 adds the side output, for `exe-recons/pe-reloc` to predict base relocations of; its
 code is version 5's. Version 5 writes jumps of relative offsets other than calls as counts of
 steps (§5.6), in
 `JUMP8` and the stream `JUMPN` it adds. Version 4 was the same part module of 13 streams, its
@@ -90,7 +91,7 @@ its output).
 |---|---|---|
 | 0 | `OP` | the instruction stream: prefixes, map bytes, opcodes, ModR/M bytes, markers (§5.2), escaped bytes and jump table counts; the bytes of VEX and EVEX prefixes and REX bits (§5.2); 8-, 16- and 64-bit immediates; 16-bit displacements, addresses and jumps; padding records (§5.5) |
 | 1 | `SIB` | SIB bytes |
-| 2 | `CALL_IDX` | call cache indices (§5.4) |
+| 2 | `CALL_IDX` | call cache indices and, in x86-64, address cache indices (§5.4), in the order read |
 | 3 | `DISP8_SP` | 8-bit displacements from `rsp` (`esp`), with an index or not |
 | 4 | `DISP8_BP` | 8-bit displacements from `rbp` (`ebp`) |
 | 5 | `DISP8` | other 8-bit displacements without an index |
@@ -99,7 +100,7 @@ its output).
 | 8 | `JUMP8` | 8-bit relative jumps: a count (§5.6), or `80` and the offset as it is |
 | 9 | `JUMP` | 32-bit jump targets not written as counts, absolute: `le32` in x86-32, `le64` in x86-64; absolute far jump offsets (`le32`); entries of x86-64 jump tables, as they are (`le64`) |
 | 10 | `IMM32` | 32-bit immediates |
-| 11 | `ADDR` | 32- and 64-bit absolute addresses; in x86-64, the targets of RIP-relative operands (`le64`) |
+| 11 | `ADDR` | 32- and 64-bit absolute addresses; in x86-64, the targets of RIP-relative operands missing from the address cache (`le64`) |
 | 12 | `CALL` | call targets missing from the cache: `le32` in x86-32, `le64` in x86-64 |
 | 13 | `JUMPN` | 32-bit relative jumps other than calls: a count (§5.6), or `80` for a target in `JUMP` |
 
@@ -301,7 +302,7 @@ Then the opcode: if `b` is `40`–`4F`, the map is `m = b − 40` and the opcode
      |---|---|
      | `mod = 0`, addr16, `rm = 6` | 2 bytes copied from `OP` |
      | `mod = 0`, addr16, other `rm` | nothing |
-     | `mod = 0`, `rm = 5`, x86-64 | `le32` of `A − (address + 4 + d)`, truncated, for `A` read as `le64` from `ADDR` |
+     | `mod = 0`, `rm = 5`, x86-64 | `le32` of `A − (address + 4 + d)`, truncated, for `A` an address target (§5.4) |
      | `mod = 0`, `rm = 5`, x86-32 | 4 bytes copied from `ADDR` |
      | `mod = 0`, `S & 7 = 5` | 4 bytes copied from `DISP32` |
      | `mod = 1` | 1 byte copied from the stream of the table below |
@@ -356,6 +357,10 @@ target moves to the front: entries `0 … i−1` move to `1 … i` (for `FF`, en
 to `1 … FF` and the last one is dropped), and entry 0 becomes the target.
 
 Calls and the entries of x86-32 jump tables share the cache.
+
+The **address cache** is another of the same kind, for x86-64 alone: an **address target** is
+read as a call target is, its index from `CALL_IDX` too, but from this cache, and with `FF` a
+`le64` from `ADDR`; it then moves to the front of this cache alike.
 
 ### 5.5 Padding records
 
@@ -495,7 +500,8 @@ of each value so written to the reference's own rebuilds them. The map is over t
 the flagged references hold, so the other image is not an input. The conventions of §1 hold.
 
 ## N1. The module
-- **Module**: name `exe-recons/x86-remap`, version 2.
+- **Module**: name `exe-recons/x86-remap`, version 3 (version 2 decoded as version 6 of
+  `exe-recons/x86`).
 - **Params** and **Resources**: as for `exe-recons/x86` (§2).
 - **Inputs**: exactly 18, the streams of §3 (0–13, each of class `x86/NAME`), then those of §N2.
 - **Output**: the code, `len` bytes long.
@@ -1325,6 +1331,17 @@ of the same value and 6% back references.
 
 ## x86 versions
 
+- Version 7 (2026-12-09): the targets of RIP-relative operands through a cache of 256 as the call
+  targets are, its indices with theirs in `CALL_IDX`. 174 x64 files of the sample and `large` but
+  chrome, xul, tensorflow and Qt5WebEngineCore (454 MB of code), each stream of each file at zstd
+  -9: all streams 128,936,853 -> 128,551,113 B (-0.30%; `ADDR` 5.17 -> 3.12 MB, `CALL_IDX` 3.12
+  -> 4.79 MB). Speed the same (interleaved runs on 60 files, best of 2: encoding 164 -> 167,
+  decoding 266 -> 274 MB/s, under noise of ±10%). Not kept: the indices in a stream of their own,
+  -0.41% (`ADDR_IDX` 1.52 MB), but a 15th stream changes aqr-native's, aqr-sfx's and
+  aqr-win-install's frames; x86-32's `[disp32]` through the cache, -0.12% with a stream of their
+  own, +0.04% in `CALL_IDX`; the targets as `le32` from the origin (`ADDR` +1.6%) or as zigzag
+  varints (+9.8%), calls' misses so (+0.6%, -0.2%) and jumps' (+23%, +22%): zstd takes the
+  constant high bytes; caches of 16 and 64 entries save 44% and 17% less than 256.
 - Version 2 took 13 streams' worth of fields (`REX` and others that the opcodes tell, or rare ones,
   within `OP`; 8-bit displacements by their base register; padding records): sample 0.3215 -> 0.3160
   (-1.7%; 150 x86 files -2.1%), `large` 0.2901 -> 0.2832 (-2.4%), 3 files larger by 0.3-1.3% (x86-32)
