@@ -39,7 +39,7 @@ corpus `F:\Data\aqr-corpus\aqr-div3`, for measurements only), 2026-11-11, `aqr -
 
 | | before | after | |
 |---|---|---|---|
-| video, 20,000 frames | 99.80 MB | 88.53 MB | 88.7% |
+| video, 20,000 frames | 99.80 MB | 88.20 MB | 88.4% |
 | audio (AC-3) | 206.3 MB | 180.6 MB | 87.6% |
 | the file | 675.28 MB | 593.08 MB | 87.8% |
 

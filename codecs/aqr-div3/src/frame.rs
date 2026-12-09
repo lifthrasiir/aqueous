@@ -94,11 +94,11 @@ fn read_dc<I: Io>(io: &mut I, tab: &Vlc, ctx: u32) -> R<()> {
 
 /// The AC symbols of one block. `kind`: 0 inter luma, 1 inter chroma, 2 intra luma, 3 intra chroma. `maxi`: the
 /// highest scan index plus one (63 for intra blocks, which start after the DC; 64 for inter blocks).
-fn ac_block<I: Io>(io: &mut I, t: &AcTab, kind: u32, maxi: u32) -> R<()> {
+fn ac_block<I: Io>(io: &mut I, t: &AcTab, tab: u32, kind: u32, maxi: u32) -> R<()> {
     let mut i = 0u32;
     let mut prev = 0u32;
     loop {
-        let ctx = E_AC | kind | i.min(15) << 2 | prev.min(2) << 6;
+        let ctx = E_AC | tab << 10 | kind | i.min(15) << 2 | prev.min(2) << 6;
         let s = io.vlc(&t.vlc, ctx)?;
         let (run, level, last);
         if s == ESC {
@@ -274,9 +274,9 @@ impl Syntax {
                     read_dc(io, dct, (i < 4) as u32)?;
                     if cb[i] != 0 {
                         if i < 4 {
-                            ac_block(io, &self.intra[rl], 2, 63)?
+                            ac_block(io, &self.intra[rl], rl as u32, 2, 63)?
                         } else {
-                            ac_block(io, &self.inter[rlc], 3, 63)?
+                            ac_block(io, &self.inter[rlc], rlc as u32, 3, 63)?
                         }
                     }
                 }
@@ -320,9 +320,9 @@ impl Syntax {
                         read_dc(io, dct, (i < 4) as u32)?;
                         if cb(i) {
                             if i < 4 {
-                                ac_block(io, &self.intra[rl], 2, 63)?
+                                ac_block(io, &self.intra[rl], rl as u32, 2, 63)?
                             } else {
-                                ac_block(io, &self.inter[rl], 3, 63)?
+                                ac_block(io, &self.inter[rl], rl as u32, 3, 63)?
                             }
                         }
                     }
@@ -330,7 +330,7 @@ impl Syntax {
                     kind[at] = 1;
                     let lz = if mx > 0 { mvz[at - 1] } else { 0 } as u32;
                     let uz = if my > 0 { mvz[at - g.mbw] } else { 0 } as u32;
-                    let s = io.vlc(mvtab, E_MV | lz | uz << 2)?;
+                    let s = io.vlc(mvtab, E_MV | lz | uz << 2 | (mvt as u32) << 4)?;
                     if s == ESC {
                         io.raw(12)?;
                         mvz[at] = 2;
@@ -340,7 +340,7 @@ impl Syntax {
                     }
                     for i in 0..6 {
                         if cb(i) {
-                            ac_block(io, &self.inter[rl], (i >= 4) as u32, 64)?;
+                            ac_block(io, &self.inter[rl], rl as u32, (i >= 4) as u32, 64)?;
                         }
                     }
                 }

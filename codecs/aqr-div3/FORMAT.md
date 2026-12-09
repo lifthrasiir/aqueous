@@ -277,3 +277,7 @@ The probing, the tables and the measurements are in `docs/div3-design.md`.
   probed with crafted bit strings (`scripts/div3-probe/`); no decoder's code or tables were read or
   copied. `src/tables.rs` is generated from them by `scripts/div3-gen.py`.
 - One thread decodes the frames at 15.9 MB/s and codes at 11.2 MB/s (the dry parse included).
+- The context of an AC symbol carries the number of its VLC table (the frame's `rl`, or `rlc` for an
+  I frame's chroma), and that of a motion vector the table `mvt`: the tables number their symbols
+  differently, so one set of probabilities served different trees. On `mari.avi` (20,000 frames)
+  the video went 88.54 -> 88.20 MB (-0.38%); speed (encode, decode) and the model's size did not change.
