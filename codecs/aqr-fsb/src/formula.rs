@@ -2,7 +2,8 @@
 //! stream of its own (FORMAT.md §2), so that the samples banks share are stored once and the
 //! samples of a codec are compressed together. Vorbis samples whose setup the database has are
 //! rebuilt by aqr-vorbis's module from the record of their packets' values (§3), IMA ADPCM
-//! samples by aqr-ima's from the record of their blocks (§4).
+//! samples by aqr-ima's from the record of their blocks (§4), 16-bit PCM samples by aqr-raw's
+//! `pcm-recons` (§5).
 
 use aqr_formula::{Formula, Node};
 use aqr_vorbis::setup::Ident;
@@ -39,6 +40,27 @@ fn vorbis(f: &mut Formula, d: &[u8], h: &Header, data: &[u8]) -> Option<(Node, u
     })
 }
 
+/// A 16-bit PCM sample's whole sample frames (little-endian, its header's channels
+/// interleaved) as aqr-raw's `pcm-recons`, and the bytes they take.
+fn pcm16(f: &mut Formula, h: &Header, data: &[u8], threads: usize) -> Option<(Node, usize)> {
+    let fmt = aqr_raw::audio::pcm::Format { channels: h.channels, bytes: 2, big_endian: false, unsigned: false };
+    if !fmt.valid() {
+        return None;
+    }
+    let used = data.len() / (2 * h.channels) * (2 * h.channels);
+    Some((aqr_raw::formula::pcm::apply(f, &data[..used], fmt, threads)?, used))
+}
+
+/// The class of the stream of what follows the part of a sample of `codec` that its module
+/// takes.
+fn end_class(codec: Codec) -> &'static str {
+    match codec {
+        Codec::Vorbis => "fsb5/vorbis-end",
+        Codec::Pcm16 => "fsb5/pcm16-end",
+        _ => "fsb5/ima-end",
+    }
+}
+
 /// The formula of the FSB5 bank `input`, or None where it does not start with one. What
 /// follows the bank is kept as it is. The same whatever `threads` is.
 pub fn encode(input: &[u8], threads: usize) -> Option<Formula> {
@@ -51,11 +73,13 @@ pub fn encode(input: &[u8], threads: usize) -> Option<Formula> {
             Codec::Vorbis => vorbis(&mut f, input, &l.headers[i], data),
             Codec::ImaAdpcm => aqr_ima::codec::Layout::new(l.headers[i].channels, XBOX_ADPCM)
                 .and_then(|layout| aqr_ima::formula::blocks(&mut f, layout, data)),
+            Codec::Pcm16 => pcm16(&mut f, &l.headers[i], data, threads),
             _ => None,
         };
-        let end = if l.codec == Codec::Vorbis { "fsb5/vorbis-end" } else { "fsb5/ima-end" };
         f.root = match made {
-            Some((node, used)) if used < data.len() => Node::concat([node, f.push(end, data[used..].to_vec())]),
+            Some((node, used)) if used < data.len() => {
+                Node::concat([node, f.push(end_class(l.codec), data[used..].to_vec())])
+            }
             Some((node, _)) => node,
             None => f.push(class(l.codec), data.to_vec()),
         };

@@ -4,10 +4,10 @@ FMOD's FSB5 sound banks store Vorbis streams without their setup headers: a samp
 CRC-32 of the setup it was encoded with, and FMOD's runtime supplies the header. Recompressing
 such a stream needs the header: aqr-vorbis's setup database has every setup FMOD is known to use,
 looked up by its CRC-32 (codecs/aqr-vorbis/FORMAT.md §8). This document describes how a bank is
-split into its samples (§2) and how those are recoded (§3, §4).
+split into its samples (§2) and how those are recoded (§3, §4, §5).
 
-No module is involved: the samples go to aqr-vorbis's and aqr-ima's modules, so nothing here
-binds a decoder.
+No module is involved: the samples go to aqr-vorbis's, aqr-ima's and aqr-raw's modules, so
+nothing here binds a decoder.
 
 Contents:
 
@@ -15,6 +15,7 @@ Contents:
 2. [FSB5 banks](#2-fsb5-banks-encoder) *(encoder)*
 3. [Vorbis samples](#3-vorbis-samples-encoder) *(encoder)*
 4. [IMA ADPCM samples](#4-ima-adpcm-samples-encoder) *(encoder)*
+5. [16-bit PCM samples](#5-16-bit-pcm-samples-encoder) *(encoder)*
 
 ## 1. Conventions
 
@@ -70,6 +71,14 @@ A sample of codec 7 is Xbox ADPCM: blocks of 36 bytes per channel (its header's 
 its padding. `encode` gives its whole blocks to aqr-ima's module `ima-recons`
 (codecs/aqr-ima/FORMAT.md): the sample is then that module's output and a stream of what follows
 (class `fsb5/ima-end`). A sample of no whole block is kept as it is.
+
+## 5. 16-bit PCM samples (encoder)
+
+A sample of codec 2 is 16-bit little-endian PCM, its header's channels interleaved, then its
+padding. `encode` gives its whole sample frames to aqr-raw's module `pcm-recons`
+(codecs/aqr-raw, the residual model of aqr-flac): the sample is then that module's output and a
+stream of what follows (class `fsb5/pcm16-end`). A sample of no bytes, or of more than 8
+channels, is kept as it is.
 
 ## Design notes
 

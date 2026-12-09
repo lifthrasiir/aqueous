@@ -107,7 +107,7 @@ fn not_banks() {
 
 #[test]
 fn formula_gives_banks_back() {
-    for d in [bank(15, &[64, 96, 32], 20), bank(7, &[32], 0), bank(2, &[32, 0, 64], 3)] {
+    for d in [bank(15, &[64, 96, 32], 20), bank(7, &[32], 0), bank(17, &[32, 0, 64], 3)] {
         let f = formula::encode(&d, 1).unwrap();
         assert_eq!(eval(&f), d);
         let mut longer = d.clone();
@@ -236,9 +236,12 @@ fn back(d: &[u8]) -> Option<Vec<u8>> {
     let f = formula::encode(d, 1)?;
     f.eval(&|a: &Apply, inputs: &[&[u8]]| {
         let r = if a.module == aqr_ima::formula::MODULE {
-            aqr_ima::formula::decode(&a.params, inputs, a.len).map_err(|e| e.0)
+            aqr_ima::formula::decode(&a.params, inputs, a.len).map_err(|e| e.0.to_string())
+        } else if a.module == aqr_raw::formula::pcm::MODULE {
+            let res: Vec<&[u8]> = a.resources.iter().map(|r| &r[..]).collect();
+            aqr_raw::formula::pcm::decode(&a.params, &res, inputs, a.len, 1).map_err(|e| e.0)
         } else {
-            aqr_vorbis::formula::decode(&a.params, inputs, a.len).map_err(|e| e.0)
+            aqr_vorbis::formula::decode(&a.params, inputs, a.len).map_err(|e| e.0.to_string())
         };
         r.map_err(aqr_formula::Error::new)
     })
@@ -275,6 +278,40 @@ fn version_0_banks() {
     let mut e1 = e.clone();
     e1[4] = 1;
     assert!(Layout::of(&e1).is_none() || extent(&e1).is_some());
+}
+
+/// 16-bit PCM samples of 1, 2 and 6 channels (by the header's code), one of no bytes and one of
+/// 9 channels (by a chunk; kept as it is): their whole frames through aqr-raw's `pcm-recons`,
+/// the bytes after them as they are.
+#[test]
+fn pcm16_samples_through_the_module() {
+    let mut d = bank(2, &[3200, 0, 320, 640, 96], 0);
+    // a sine of 440 Hz at 44.1 kHz on every channel, but in the last sample
+    let tone = |k: usize| ((k as f64 * 440.0 * std::f64::consts::TAU / 44100.0).sin() * 9000.0) as i16;
+    let l = Layout::of(&d).unwrap();
+    for r in &l.samples[..4] {
+        for (k, at) in r.clone().step_by(2).enumerate() {
+            d[at..at + 2].copy_from_slice(&tone(k).to_le_bytes());
+        }
+    }
+    // stereo, 6 channels (320 bytes: 26 frames and 8 bytes), and 9 by a chunk in place of the
+    // first sample's (frequency) chunk
+    for (i, code) in [(2, 1u64), (3, 2), (4, 0)] {
+        let p = 0x3C + 8 * i + 8;
+        let h = u64::from_le_bytes(d[p..p + 8].try_into().unwrap()) | code << 5;
+        d[p..p + 8].copy_from_slice(&h.to_le_bytes());
+    }
+    d[0x3C + 8..0x3C + 12].copy_from_slice(&(1u32 << 25 | 4 << 1).to_le_bytes());
+    d[0x3C + 12] = 2;
+    let l = Layout::of(&d).unwrap();
+    assert_eq!(l.headers.iter().map(|h| h.channels).collect::<Vec<_>>(), [2, 1, 2, 6, 1]);
+    let f = formula::encode(&d, 2).unwrap();
+    assert_eq!(f.applies().len(), 4);
+    assert!(f.applies().iter().all(|a| a.module == aqr_raw::formula::pcm::MODULE));
+    assert_eq!(back(&d).as_deref(), Some(&d[..]));
+    d[0x3C + 12] = 9;
+    assert_eq!(formula::encode(&d, 1).unwrap().applies().len(), 3);
+    assert_eq!(back(&d).as_deref(), Some(&d[..]));
 }
 
 /// `d` (a bank of version 1) with `n` bytes of `fill` after its samples' headers, counted in

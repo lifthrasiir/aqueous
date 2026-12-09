@@ -1058,6 +1058,7 @@ dependencies = [
  "aqr-common",
  "aqr-formula",
  "aqr-ima",
+ "aqr-raw",
  "aqr-testkit",
  "aqr-vorbis",
 ]

@@ -2,7 +2,7 @@
 name = "aqr-fsb"
 version = "0.1.0"
 edition = "2024"
-description = "FMOD's FSB5 sound banks: split into their samples; the Vorbis setup headers they leave out, rebuilt from a database"
+description = "FMOD's FSB5 sound banks: split into their samples; the Vorbis setup headers they leave out, rebuilt from a database; IMA ADPCM and 16-bit PCM samples coded by aqr-ima and aqr-raw"
 publish = false
 
 [features]
@@ -14,6 +14,7 @@ encode = ["dep:aqr-formula"]
 aqr-common.workspace = true
 aqr-formula = { workspace = true, optional = true }
 aqr-ima = { workspace = true, default-features = true }
+aqr-raw = { workspace = true, default-features = true }
 aqr-vorbis = { workspace = true, default-features = true }
 
 [dev-dependencies]

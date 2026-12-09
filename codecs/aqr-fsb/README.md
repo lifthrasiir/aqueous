@@ -4,8 +4,9 @@ FMOD's FSB5 sound banks. FSB5 keeps a Vorbis stream without its setup header, on
 the header it was encoded with, which aqr-vorbis's setup database finds. The bank is split into a
 stream per sample: Vorbis samples are rebuilt by aqr-vorbis's module from the records of their
 packets' values with their setups from the database, IMA ADPCM samples by aqr-ima's from the
-records of their blocks. [FORMAT.md](FORMAT.md) specifies the split (§2), the Vorbis samples
-(§3) and the IMA ADPCM samples (§4); the database is aqr-vorbis's FORMAT.md §8.
+records of their blocks, 16-bit PCM samples by aqr-raw's `pcm-recons`. [FORMAT.md](FORMAT.md)
+specifies the split (§2), the Vorbis samples (§3), the IMA ADPCM samples (§4) and the PCM ones
+(§5); the database is aqr-vorbis's FORMAT.md §8.
 
 ```sh
 aqr-fsb vorbis FILE... | -    # Vorbis samples parsed, written back, recoded; bits by field
@@ -31,11 +32,20 @@ Vorbis banks of 7.0 GB unpadded (FMOD's own `.bank` files among them). Taking th
 The heap peak of the Vorbis set went 0.92 -> 1.89 GB (of the budget of 2 GB), as many more
 samples are recoded at once.
 
+16-bit PCM samples (Unity's audio clips of "PCM" compression), through aqr-raw's
+`pcm-recons`: 772 banks of 25 games, 400.22 MB, `aqr -c` 289.47 MB (72.3%: not taken before,
+aqr-compress's model of records) -> 131.67 MB (32.9%), 2.9 -> 3.2 s (one bank of 90 MB, one
+sample, 2.2 s of it), heap peak 0.56 -> 0.89 GB; `aqr -K` 0.24-0.42 -> 0.73-0.75 s (540 MB/s),
+heap peak 0.17 -> 0.35 GB.
+
 ## Tests
 
 - `tests/fsb5.rs`: banks made here: layout, recognition by the start, non-banks, the formula of
-  their head and samples giving them back (Vorbis through the module, IMA ADPCM, version 0).
+  their head and samples giving them back (Vorbis through the module, IMA ADPCM, 16-bit PCM,
+  version 0, samples' headers padded).
 
 ## Left
 
-- Nothing known.
+- **MPEG samples** (codec 11) are kept as they are.
+- **FADPCM (codec 16), PCM of 8, 24 or 32 bits or of floats**: none in the banks of the games
+  installed here (of 26,000 banks: Vorbis, 16-bit PCM, IMA ADPCM and MPEG only).

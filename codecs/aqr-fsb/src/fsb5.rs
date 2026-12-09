@@ -105,7 +105,10 @@ impl Layout {
             }
             infos.push(info);
         }
-        if !padding(d, p, header + headers) || offsets[0] != 0 || offsets.windows(2).any(|w| w[0] > w[1]) || offsets[n - 1] > data
+        if !padding(d, p, header + headers)
+            || offsets[0] != 0
+            || offsets.windows(2).any(|w| w[0] > w[1])
+            || offsets[n - 1] > data
         {
             return None;
         }
