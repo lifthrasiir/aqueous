@@ -69,3 +69,19 @@ A sample of codec 7 is Xbox ADPCM: blocks of 36 bytes per channel (its header's 
 its padding. `encode` gives its whole blocks to aqr-ima's module `ima-recons`
 (codecs/aqr-ima/FORMAT.md): the sample is then that module's output and a stream of what follows
 (class `fsb5/ima-end`). A sample of no whole block is kept as it is.
+
+## Design notes
+
+Not normative.
+
+- Small Vorbis samples recoded together, tried and not taken: the samples of a bank under 16 KiB
+  (or 1 MiB) of a setup and channels, up to 2 MiB of packets, in one application of
+  `vorbis-recons` (it takes several samples' packets as one stream unchanged), split into the
+  samples (`Formula::split`). Each application costs about 165 bytes of record (its own tables)
+  and 0.4 ms of encoding: of the corpus of The Crew's banks (208 banks, 13.26 MB), the records
+  of the 728 samples under 16 KiB went 3,024,029 -> 2,932,326 bytes (-3.0%), of all 950
+  samples -1.4%, encoding 1.5-2 times as fast. But a bank and its patches share samples, which
+  the archive stores once only while each is a record of its own: the archive went 11,933,554
+  -> 11,954,830 bytes (+0.18%; +0.08% with samples under 1 MiB), though -0.59% on the 58
+  `global_sounds` banks alone, which share few; compressing 1.9-2.6 -> 1.6-2.4 thread seconds,
+  heap peak +10%. IMA ADPCM samples together (by channels): -0.5% of their records.
