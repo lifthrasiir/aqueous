@@ -46,6 +46,22 @@ archived along (other versions of a product).
 - `tests/edge.rs`: files built by the test (version 4's sectors of 4096 bytes, a DIFAT of its own,
   directories that loop, many siblings, deep storages, damaged files).
 
+## Tried and not kept (2026-12-09)
+
+- **Streams of the mini stream as files** (physical ranges through the root's chain and the mini
+  FAT). On 13 packages of `C:\Windows\Installer` (65 KB - 31 MB), a Word, an Excel and an HWP file,
+  `aqr -9`: the sum of the archives 47 371 384 -> 47 381 808 (+0.02%), per file -3.3% to +0.24%
+  (-0.22% over the packages under 1 MB), the time up where more streams are taken apart. The
+  tables of a package are small and compress as well in the rest, together.
+- **HWP 5 streams as raw DEFLATE** (`aqr-format=deflate` for `DocInfo`, `BodyText/Section*`,
+  `Scripts/*`, `BinData/*` of a file whose `FileHeader` has the compressed flag). The only HWP file
+  at hand (10 KB, all of it in the mini stream) has a `Section0` of 3774 bytes that is not zlib's
+  output (zlib -9 makes 3248), so aqr-flate cannot reproduce it, as a gzip made of it shows
+  (3792 -> 3823 bytes); the archive of the file 5905 -> 5963 bytes. Gain needs an HWP writer's
+  deflater in aqr-flate and samples to measure on.
+- **Escher BLIPs of `.doc`**: the JPEGs of a Word file are found by their magic bytes already
+  (jpeg-recons on a 4 MB `.doc` of 4 pictures).
+
 ## Left
 
 - **HWP 5.** Its streams are raw DEFLATE (no zlib header) and are not found as such;
