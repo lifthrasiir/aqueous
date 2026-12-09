@@ -454,6 +454,24 @@ tried: 570.51 MB (-1.43% against -0.77%), but the nibbles put back one at a time
 classes take 0.82 ns a quant (two cursors' chains, scalar), and decoding fell from about 600
 to 180-260 MB/s a thread (encoding 300 -> 217).
 
+**Other contexts tried (2026-12), not kept.**
+- Q4_K's quants by the zero point of their sub-block (`dmin × m / (d × sc)`, rounded, 0 to 15):
+  3.86 -> 3.80 bits a quant at 8 classes (3.79 at 16, 3.80 at 4; Qwen3-0.6B's and Qwen3.5-2B's
+  Q4_K_M). A sub-block is a group of 32, so its class picks the table of a whole group (the
+  groups of a chunk by class, no symbol moved alone): Llama-3.2-3B's Q4_K tensors (1362 MB)
+  1170.59 -> 1152.38 MB of symbols (-1.56%), the file 0.9613 -> 0.9480; encoding was as fast
+  (the tables of a sample of 64 chunks), but decoding took 11-15% more cycles of a thread (the
+  zero points of each block, 8 divisions of F32, and the groups of each class apart).
+- Q8_0's quants zigzagged (`2x`, `-2x - 1`) before their high nibble is taken: 7.753 -> 7.739
+  bits a weight (Qwen3-0.6B Q8_0; the byte's own entropy 7.668), 0.16% of the blocks: not worth
+  a type of its own.
+- The sign apart from the top bits of a float's mantissa: of FP8 E4M3 (Qwen3-0.6B's and
+  Llama-3.2-1B's FP8), the exponent and the sign with the 3 mantissa bits by 4 classes are
+  already within 0.001 bits of the byte's entropy order 0 (6.627 and 6.534); of BF16
+  (Qwen3-0.6B) the sign raw and 4 mantissa bits by exponent saves 0.0008 bits a float over the
+  sign with 3. FP8's top bits are left out at the 1.5% gain of `tensors:man-gain`; at 0.5%
+  Llama-3.2-1B's FP8 file would be 0.37% smaller.
+
 **The coder** (§3). A static rANS of 32 interleaved 32-bit states, 16-bit words, probabilities
 of 15 bits, over 16 symbols, in groups of 32 symbols of one table. As all the states of a group
 have the same table, a symbol is found by comparing the slot with the 15 cumulative
