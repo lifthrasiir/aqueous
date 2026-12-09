@@ -8,9 +8,10 @@ from it alone, without knowing more of WebAssembly than its LEB128s. Sections ma
 *(encoder)* describe the choices this implementation makes when it builds formulas; the module
 does not depend on them.
 
-The same streams, one after another after their lengths, are the split form of a module block (the
-spec's "Split modules"); the code that splits and joins them is `aqr_common::wasm`, shared with
-aqr-formula, which reads and writes the module blocks.
+The same streams, one after another after their lengths, but without the opcodes folded (§4.4),
+are the split form of a module block (the spec's "Split modules"); the code that splits and joins
+them is `aqr_common::wasm` (`Form::Folded` here, `Form::Block` there), shared with aqr-formula,
+which reads and writes the module blocks.
 
 Nothing is derived from what the module means: every byte comes back from the streams as it
 was, LEB128s of any length included, but for the sizes of the sections and functions split
@@ -32,7 +33,7 @@ it is derived) keeps that part as it is.
 
 ## 2. The module
 
-- **Module**: name `wasm-recons`, version 1.
+- **Module**: name `wasm-recons`, version 2 (version 1 had no folded opcodes, §4.4).
 - **Params**: none (empty).
 - **Resources**: none.
 - **Inputs**: exactly 14 streams, in order (classes `wasm/<name>`):
@@ -90,7 +91,7 @@ error.
 | `1C` (select t) | a LEB128 `n` of `misc`, then `n` bytes of `misc` |
 | `20` `21` `22` (local.get, local.set, local.tee) | a local index (§4.3) |
 | `23`–`26`, `3F`, `40`, `D0`, `D2` | a LEB128 of `misc` |
-| `28`–`3E` (loads and stores) | a memory argument (§4.2) |
+| `28`–`3E` (loads and stores) | a memory argument of the natural alignment (§4.4) |
 | `41` (i32.const) | a LEB128 of `op` |
 | `42` (i64.const) | a LEB128 of `i64`, of at most `L64` bytes |
 | `43` (f32.const) | 4 bytes of `bytes` |
@@ -98,6 +99,7 @@ error.
 | `00` `01` `05` `0F` `1A` `1B` `45`–`C4` `D1` | none |
 | `FC` | a LEB128 `x` of `op`, then by `x`: 0–7 none; 8, 10, 12, 14 two LEB128s of `misc`; 9, 11, 13, 15–17 a LEB128 of `misc`; else an error |
 | `FD` | a LEB128 `x` of `op`, then by `x`: 0–11, 92, 93 a memory argument; 12, 13 16 bytes of `bytes`; 21–34 a byte of `bytes`; 84–91 a memory argument then a byte of `bytes`; 14–20, 35–83, 94–255 none; else an error |
+| `E0`–`E7`, `FF` | folded (§4.4) |
 
 ### 4.2 Memory arguments
 
@@ -116,6 +118,22 @@ greatest index used so far plus 1 (0 at first), both of the expression. A LEB128
 
 Write `i` to the output (in the shortest form). Then `i` is taken out of the list where it is
 there, put at its front, and the list cut to 256; `next` becomes `max(next, i + 1)`.
+
+### 4.4 Folded opcodes
+
+Some opcodes of `op` stand for an instruction and its commonest immediate, or (`FF`) for a load or
+store whose memory argument is not the commonest. Such an opcode is not copied: it is replaced in
+the output by what the table tells.
+
+| opcode | written |
+|---|---|
+| `28`–`3E` | the opcode (copied, §4.1), then its natural alignment `a` (below) as a byte, then the offset as in §4.2 |
+| `E0` `E1`, `E2` `E3`, `E4` `E5` | `local.get` (`20`), `local.set` (`21`), `local.tee` (`22`) of the local index of code `c` (§4.3; not read from `local`): `c = 0` for the first of each pair, 1 for the second |
+| `E6` `E7` | `br 0` (`0C 00`), `br_if 0` (`0D 00`) |
+| `FF` | the next byte of `op`, copied, which must be in `28`–`3E` (else an error), then a memory argument (§4.2) |
+
+The natural alignment `a` of `28`–`3E`, in order: 2 3 2 3 0 0 1 1 0 0 1 1 2 2 2 3 2 3 0 1 0 1 2 (the
+log2 of the bytes the instruction moves).
 
 ## 5. Code and data sections split
 
@@ -173,6 +191,18 @@ they are):
 - An index used for the first time coded from the one after the greatest so far rather than as
   itself: 0.8414 against 0.8426. A list of 256 loses nothing to one unbounded; 64 gives 0.8422,
   16 0.8468, 8 0.8595.
+- Folding (§4.4; wasm-recons 2): 1,353,437 -> 1,337,205 B (-1.20%) each alone at zstd -22;
+  -1.29% each stream of each module alone; at zstd -19 the streams of all the modules
+  concatenated, by stream (as an archive's classes are), 788,265 -> 766,808 (-2.72%); on 32
+  modules of other programs (VS Code, Orca: tree-sitter, oniguruma, quickjs..., 25 MB) -0.97%
+  each alone. Each stream alone at -22: `op` 713 -> 798 KB (3.09 -> 2.90 MB raw, the alignments
+  gone and the folded locals come in), `local` 339 -> 250 KB, `label` 40 -> 27 KB. Splitting and
+  joining as fast as before (best of 30 interleaved runs).
+- Folding tried and not kept (zstd -22, each module alone, against 1,353,437 B): the local
+  indices alone of codes 0–3 +0.51%, 0–2 -0.01%, 0 -0.11%, against -0.48% for 0–1; the memory
+  arguments alone -0.39%; with both, labels 0–1 of `br` and `br_if` -1.17% against -1.20% for 0
+  alone; `void` block types (`40`) as opcodes of their own besides: +0.11% (zstd -19; -0.07%
+  with each stream alone), their stream being 1.9 KB.
 - An adaptive order-1 to order-4 context model of the opcodes alone (bitwise, mixed) codes them
   in 604 KB at best against zstd's 280 KB: the code repeats at long distances (inlined and
   monomorphized copies), which LZ77 takes, and a coder of its own would need a match model.

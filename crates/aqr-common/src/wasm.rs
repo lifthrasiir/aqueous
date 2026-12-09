@@ -3,6 +3,10 @@
 //! LEB128s and bytes are copied as they are, but for the local indices, coded by their ranks
 //! among those used last ([`Mtf`]), so that the module comes back as it was whatever its
 //! encoding. Both directions walk the code by the same functions, through `Io`.
+//!
+//! Two forms ([`Form`]): the split form of module blocks (the spec's "Split modules"), and the
+//! one of aqr-wasm's module `wasm-recons` 2, which folds the commonest immediates into the
+//! opcodes.
 
 use crate::varint;
 
@@ -68,6 +72,32 @@ const DATA_SECTION: u8 = 11;
 pub const L32: usize = 5;
 const L64: usize = 10;
 
+/// How the code is split: as module blocks' split form (the spec, "Split modules"), or with the
+/// commonest immediates folded into the opcodes, as aqr-wasm's module `wasm-recons` 2 does
+/// (its FORMAT.md, §4.4): the memory arguments of the natural alignment alone left out, the
+/// local indices of codes 0 and 1 and the labels 0 of `br` and `br_if` in opcodes of their own.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Form {
+    /// Module blocks' split form: nothing folded.
+    Block,
+    /// wasm-recons 2: the commonest immediates folded.
+    Folded,
+}
+
+/// The first of the opcodes of `local.get`, `local.set` and `local.tee` (in that order) of
+/// codes 0 and 1 (in that order), folded.
+const LOCAL_FOLDED: u8 = 0xe0;
+/// The opcodes of `br 0` and `br_if 0`, folded.
+const BR0_FOLDED: u8 = 0xe6;
+/// Before a load or store whose memory argument is not its natural alignment alone, folded.
+const MEMARG_ESCAPE: u8 = 0xff;
+
+/// The natural alignment of load or store `op` (`28`–`3E`): the log2 of the bytes it moves.
+fn natural(op: u8) -> u8 {
+    const N: [u8; 23] = [2, 3, 2, 3, 0, 0, 1, 1, 0, 0, 1, 1, 2, 2, 2, 3, 2, 3, 0, 1, 0, 1, 2];
+    N[(op - 0x28) as usize]
+}
+
 /// What a walk of the code copies, a field at a time: the module into streams ([`Split`]) or
 /// streams into the module ([`Join`]).
 trait Io {
@@ -80,6 +110,21 @@ trait Io {
     /// Copies a local index, in the shortest form in the module, as its code of `mtf` in
     /// stream [`LOCAL`].
     fn local(&mut self, mtf: &mut Mtf) -> Option<()>;
+
+    /// The form split or joined.
+    fn form(&self) -> Form;
+    /// Splitting, where the next byte is `imm`: takes it and makes the opcode just copied `to`.
+    /// Whether it did (joining, false).
+    fn fold(&mut self, imm: u8, to: u8) -> Option<bool>;
+    /// Joining, the opcode just copied (a folded one) made `bytes`; splitting, an error (the
+    /// module has no such opcode).
+    fn unfold(&mut self, bytes: &[u8]) -> Option<()>;
+    /// Joining, local index of code `c` of `mtf` (after a folded opcode); never splitting.
+    fn folded_local(&mut self, mtf: &mut Mtf, c: u64) -> Option<()>;
+    /// Splitting, where the memory argument next is the natural alignment `a` alone: takes it,
+    /// else makes the load or store just copied [`MEMARG_ESCAPE`] then itself. Whether it was;
+    /// joining, writes `a` and true.
+    fn natural(&mut self, a: u8) -> Option<bool>;
 
     /// [`Io::leb`] with its first byte in stream `head` and the others in stream `tail`.
     fn leb2(&mut self, head: usize, tail: usize, max: usize) -> Option<u64> {
@@ -147,9 +192,36 @@ fn memarg(io: &mut impl Io) -> Option<()> {
 
 /// The instructions of an expression up to its `end`, of the locals of `mtf`.
 fn expr(io: &mut impl Io, mtf: &mut Mtf) -> Option<()> {
+    let folded = io.form() == Form::Folded;
     let mut depth = 0u64;
     loop {
-        match io.byte(OP)? {
+        let op = io.byte(OP)?;
+        match op {
+            0x0c | 0x0d if folded => {
+                if !io.fold(0, BR0_FOLDED + op - 0x0c)? {
+                    io.leb(LABEL, L32)?;
+                }
+            }
+            0x28..=0x3e if folded => {
+                if io.natural(natural(op))? {
+                    io.leb2(OP, OFFSET, L64)?;
+                } else {
+                    memarg(io)?;
+                }
+            }
+            LOCAL_FOLDED..=0xe5 if folded => {
+                let k = op - LOCAL_FOLDED;
+                io.unfold(&[0x20 + k / 2])?;
+                io.folded_local(mtf, (k % 2) as u64)?;
+            }
+            BR0_FOLDED | 0xe7 if folded => io.unfold(&[0x0c + op - BR0_FOLDED, 0])?,
+            MEMARG_ESCAPE if folded => {
+                io.unfold(&[])?;
+                if !(0x28..=0x3e).contains(&io.byte(OP)?) {
+                    return None;
+                }
+                memarg(io)?;
+            }
             0x02..=0x04 => {
                 io.leb(BLOCKTYPE, L32)?;
                 depth += 1;
@@ -230,6 +302,7 @@ fn segment(io: &mut impl Io) -> Option<()> {
 
 /// The module read into streams.
 struct Split<'a> {
+    form: Form,
     d: &'a [u8],
     at: usize,
     out: [Vec<u8>; STREAMS],
@@ -260,8 +333,46 @@ impl Io for Split<'_> {
         let (v, n) = leb(&self.d[self.at..], L32)?;
         let v = u32::try_from(v).ok().filter(|&v| varint::len(v as u64) == n)?;
         self.at += n;
-        varint::put(&mut self.out[LOCAL], mtf.code(v));
+        let c = mtf.code(v);
+        if self.form == Form::Folded && c < 2 {
+            let op = self.out[OP].last_mut()?;
+            *op = LOCAL_FOLDED + (*op - 0x20) * 2 + c as u8;
+        } else {
+            varint::put(&mut self.out[LOCAL], c);
+        }
         Some(())
+    }
+
+    fn form(&self) -> Form {
+        self.form
+    }
+
+    fn fold(&mut self, imm: u8, to: u8) -> Option<bool> {
+        if *self.d.get(self.at)? != imm {
+            return Some(false);
+        }
+        self.at += 1;
+        *self.out[OP].last_mut()? = to;
+        Some(true)
+    }
+
+    fn unfold(&mut self, _: &[u8]) -> Option<()> {
+        None
+    }
+
+    fn folded_local(&mut self, _: &mut Mtf, _: u64) -> Option<()> {
+        None
+    }
+
+    fn natural(&mut self, a: u8) -> Option<bool> {
+        if *self.d.get(self.at)? == a {
+            self.at += 1;
+            return Some(true);
+        }
+        let op = self.out[OP].last_mut()?;
+        let was = std::mem::replace(op, MEMARG_ESCAPE);
+        self.out[OP].push(was);
+        Some(false)
     }
 }
 
@@ -327,11 +438,11 @@ fn leb(d: &[u8], max: usize) -> Option<(u64, usize)> {
 /// are written in the shortest form, and of the code section, each function so written that
 /// the walk of its instructions ends with it and of its local indices so written; the other
 /// functions and sections go as they are.
-pub fn split(wasm: &[u8]) -> Option<[Vec<u8>; STREAMS]> {
+pub fn split(wasm: &[u8], form: Form) -> Option<[Vec<u8>; STREAMS]> {
     if !wasm.starts_with(&HEADER) {
         return None;
     }
-    let mut s = Split { d: wasm, at: 0, out: Default::default() };
+    let mut s = Split { form, d: wasm, at: 0, out: Default::default() };
     s.raw(SKELETON, HEADER.len());
     while s.at < wasm.len() {
         let id = wasm[s.at];
@@ -360,6 +471,7 @@ pub fn split(wasm: &[u8]) -> Option<[Vec<u8>; STREAMS]> {
 
 /// The streams read into the module.
 struct Join<'a> {
+    form: Form,
     ins: [&'a [u8]; STREAMS],
     out: Vec<u8>,
 }
@@ -387,8 +499,31 @@ impl Io for Join<'_> {
     fn local(&mut self, mtf: &mut Mtf) -> Option<()> {
         let (c, n) = leb(self.ins[LOCAL], L64)?;
         self.ins[LOCAL] = &self.ins[LOCAL][n..];
+        self.folded_local(mtf, c)
+    }
+
+    fn form(&self) -> Form {
+        self.form
+    }
+
+    fn fold(&mut self, _: u8, _: u8) -> Option<bool> {
+        Some(false)
+    }
+
+    fn unfold(&mut self, bytes: &[u8]) -> Option<()> {
+        self.out.pop();
+        self.out.extend_from_slice(bytes);
+        Some(())
+    }
+
+    fn folded_local(&mut self, mtf: &mut Mtf, c: u64) -> Option<()> {
         varint::put(&mut self.out, mtf.index(c)? as u64);
         Some(())
+    }
+
+    fn natural(&mut self, a: u8) -> Option<bool> {
+        self.out.push(a);
+        Some(true)
     }
 }
 
@@ -450,17 +585,17 @@ impl Join<'_> {
     }
 }
 
-/// The module of streams `ins` ([`split`]), of `len` bytes.
-pub fn join(ins: [&[u8]; STREAMS], len: u64) -> Option<Vec<u8>> {
+/// The module of streams `ins` of form `form` ([`split`]), of `len` bytes.
+pub fn join(ins: [&[u8]; STREAMS], len: u64, form: Form) -> Option<Vec<u8>> {
     let cap = usize::try_from(len).ok()?;
-    join_to(ins, cap, cap).filter(|m| m.len() == cap)
+    join_to(ins, cap, cap, form).filter(|m| m.len() == cap)
 }
 
 /// The module of streams `ins` ([`split`]) of at most `max` bytes, whatever its length (with
 /// room for `hint` bytes at first), as the split form of a module block has no length.
-fn join_to(ins: [&[u8]; STREAMS], max: usize, hint: usize) -> Option<Vec<u8>> {
+fn join_to(ins: [&[u8]; STREAMS], max: usize, hint: usize, form: Form) -> Option<Vec<u8>> {
     // (and the room of the sizes of a section and a function made)
-    let mut j = Join { ins, out: Vec::with_capacity(hint.min(1 << 30) + 2 * L32) };
+    let mut j = Join { form, ins, out: Vec::with_capacity(hint.min(1 << 30) + 2 * L32) };
     j.bytes(SKELETON, HEADER.len() as u64).filter(|_| j.out == HEADER)?;
     while !j.ins[SKELETON].is_empty() {
         j.section()?;
@@ -482,7 +617,7 @@ pub const SPLIT_FORM: u8 = STREAMS as u8 - 1;
 /// the lengths of all the streams but the last, then the streams. `None` where `wasm` cannot be
 /// split, or does not join back as it was.
 pub fn to_split_form(wasm: &[u8]) -> Option<Vec<u8>> {
-    let streams = split(wasm)?;
+    let streams = split(wasm, Form::Block)?;
     let mut out = vec![SPLIT_FORM];
     for s in &streams[..STREAMS - 1] {
         varint::put(&mut out, s.len() as u64);
@@ -517,7 +652,7 @@ pub fn from_split_form(d: &[u8]) -> Option<Vec<u8>> {
     ins[STREAMS - 1] = rest;
     // (every byte is copied once, but for a byte of `local` or `skeleton`, which give five at most)
     let max = d.len().checked_mul(5)?;
-    join_to(ins, max, d.len())
+    join_to(ins, max, d.len(), Form::Block)
 }
 
 #[cfg(test)]
@@ -532,12 +667,12 @@ mod tests {
             let mut m = HEADER.to_vec();
             m.extend_from_slice(&[CODE_SECTION, size]);
             m.extend(count.iter().chain(&[0, 0]).take(size as usize));
-            let st = split(&m).expect("split");
+            let st = split(&m, Form::Block).expect("split");
             let body = &m[HEADER.len() + 2..HEADER.len() + 2 + size as usize];
             assert_eq!(st[SECTIONS], body, "{count:x?}: the section kept whole");
             assert_eq!(st[SKELETON][HEADER.len()..HEADER.len() + 3], [CODE_SECTION, 1, size], "{count:x?}");
             let ins = st.each_ref().map(|v| &v[..]);
-            assert_eq!(join(ins, m.len() as u64).as_deref(), Some(&m[..]), "{count:x?}");
+            assert_eq!(join(ins, m.len() as u64, Form::Block).as_deref(), Some(&m[..]), "{count:x?}");
         }
     }
 }

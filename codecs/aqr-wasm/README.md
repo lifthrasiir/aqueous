@@ -1,7 +1,7 @@
 # aqr-wasm
 
 WebAssembly modules rebuilt bit for bit from streams, for the archive to compress: the code split
-by field, local indices by rank, sizes derived, and the data segments and custom sections apart
+by field, local indices by rank, the commonest immediates folded into the opcodes, sizes derived, and the data segments and custom sections apart
 as content for aqr-compress to find files in. Functions it cannot walk are kept as they are.
 `FORMAT.md` specifies the module `wasm-recons`, and how it works.
 
@@ -24,7 +24,8 @@ M4:
 | the directory, `aqr -c` at high | 678,513 B | 531,247 B | −21.7% |
 | each file alone, `aqr -c` at mid | 1,120,743 B | 1,072,373 B | −4.3% |
 
-The archives hold the module `wasm-recons` (7,871 B as its block), which costs each archive of one
+Before the opcodes were folded (wasm-recons 1; FORMAT.md, §4.4, which takes another 1.2%
+each alone, 2.7% of the modules' streams together). The archives hold the module `wasm-recons` (7,871 B as its block), which costs each archive of one
 file nearly as much as it saves on most of them. Splitting takes 169 MB/s, joining 185 MB/s (one
 thread).
 

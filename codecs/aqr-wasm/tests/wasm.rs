@@ -153,6 +153,46 @@ fn fallbacks() {
     assert!(stream(&st, "op").len() < 8);
 }
 
+/// The immediates folded into the opcodes (FORMAT.md, §4.4): the memory arguments of the natural
+/// alignment alone, the local indices of codes 0 and 1, the labels 0 of `br` and `br_if`; the
+/// others as they are, after an escape for a memory argument. The split form of module blocks
+/// folds none.
+#[test]
+fn folded() {
+    use aqr_common::wasm::Form;
+    let code = [
+        0x20, 0x00, 0x20, 0x01, 0x21, 0x00, 0x22, 0x01, 0x20, 0x02, 0x20, 0x00, // locals: codes 0 1 1 1 2 2
+        0x0c, 0x00, 0x0d, 0x00, 0x0d, 0x01, // br 0, br_if 0, br_if 1
+        0x28, 0x02, 0x10, 0x29, 0x03, 0x00, 0x2c, 0x00, 0x00, // natural alignments
+        0x28, 0x00, 0x04, 0x36, 0x42, 0x01, 0x90, 0x01, // not: aligned 0, of memory 1
+        0x0b,
+    ];
+    let m = module(&[func(&[(3, 0x7f)], &code)], |c| section(10, c));
+    let st = wasm::split(&m).unwrap();
+    assert_eq!(join(&st, m.len()).unwrap(), m);
+    let op: Vec<u8> = [
+        &[0xe0, 0xe1, 0xe3, 0xe5][..],
+        &[0x20, 0x20, 0xe6, 0xe7, 0x0d, 0x28, 0x10, 0x29, 0x00, 0x2c, 0x00],
+        &[0xff, 0x28, 0x00, 0x04, 0xff, 0x36, 0x42, 0x90, 0x0b],
+        &[0x41, 0x80, 0x08, 0x0b], // the data segment's offset
+    ]
+    .concat();
+    assert_eq!(stream(&st, "op"), op);
+    assert_eq!(stream(&st, "local"), [2, 2]);
+    assert_eq!(stream(&st, "label"), [1]);
+    assert_eq!(stream(&st, "misc")[..2], [1, 0]); // (the memory, then the data segment's kind)
+
+    let block = aqr_common::wasm::split(&m, Form::Block).unwrap();
+    assert_eq!(stream(&block, "label"), [0, 0, 1]);
+    assert_eq!(stream(&block, "local").len(), 6);
+    assert!(stream(&block, "op").iter().all(|&b| b < 0xe0));
+    let ins = std::array::from_fn(|i| &block[i][..]);
+    assert_eq!(aqr_common::wasm::join(ins, m.len() as u64, Form::Block).unwrap(), m);
+    // (each form's streams are no module of the other)
+    let ins = std::array::from_fn(|i| &st[i][..]);
+    assert_ne!(aqr_common::wasm::join(ins, m.len() as u64, Form::Block).as_deref(), Some(&m[..]));
+}
+
 /// What is not a module of version 1 of sections ending within it is not taken.
 #[test]
 fn not_taken() {
@@ -215,7 +255,6 @@ fn extent_of_text_and_disordered_sections() {
 
 /// A module damaged in every way is not taken, or comes back as it is; never a panic.
 #[test]
-#[ignore = "aqr-common's wasm.rs `items` slices `d[at..end]` with at > end (a code section's count cut short): use `d.get(at..end)?`"]
 fn damaged_modules() {
     let m = module(&[func(&[(3, 0x7f), (1, 0x7e)], CODE), func(&[], &[0x0b])], |c| section(10, c));
     aqr_testkit::damaged(&m, 400, m.len(), std::time::Duration::from_secs(20), |v| {
