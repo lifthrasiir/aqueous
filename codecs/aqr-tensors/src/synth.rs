@@ -72,8 +72,10 @@ fn blocks(r: &mut Rng, q: Quant, blocks: usize) -> Vec<u8> {
         }
         return d;
     }
+    // (Q6_K's of its nibbles and crumbs, each of a bell, as before its quants were taken whole)
+    let parts = if q == Quant::Q6K { Quant::Q6KNib.parts() } else { q.parts() };
     for _ in 0..blocks {
-        for p in q.parts() {
+        for p in parts {
             match *p {
                 crate::layout::Part::Side(n) => {
                     d.extend((0..n).map(|i| if i % 2 == 1 { 0x2c } else { r.below(256) as u8 }))

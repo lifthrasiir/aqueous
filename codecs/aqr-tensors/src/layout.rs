@@ -261,6 +261,15 @@ pub enum Part {
     /// each pair the symbols, and 60 raw bytes: the first of each pair, as they are, then the
     /// second's as [`Part::TopNib`]'s.
     Iq2Xxs,
+    /// 256 quants of 6 bits, Q6_K's: 128 bytes `ql` of their low nibbles, then 64 bytes `qh` of
+    /// their high 2 bits: of half `h` (0 or 1), `i` (0 to 3) and `l` (0 to 31), quant
+    /// `128h + 32i + l` is nibble `i >> 1` (low, high) of `ql[64h + 32 (i & 1) + l]` and bits
+    /// `2i` and `2i + 1` of `qh[32h + l]`. 8 groups of the quants' high 4 bits, in their order;
+    /// their low 2 bits are the symbols of the [`Part::SixLow`] after it.
+    Six256,
+    /// The quants' low 2 bits of the [`Part::Six256`] before it, in their order (each below 4):
+    /// of no bytes of its own.
+    SixLow,
 }
 
 impl Part {
@@ -273,6 +282,8 @@ impl Part {
             Part::Iq1sHigh => 16,
             Part::Iq1mScales => 8,
             Part::Iq2Xxs => 64,
+            Part::Six256 => 192,
+            Part::SixLow => 0,
         }
     }
 
@@ -299,7 +310,7 @@ impl Part {
             Part::Crumb(n) => 4 * n,
             Part::HiNib(n) => n,
             Part::Five32 => 32,
-            Part::Five256 | Part::Three256 => 256,
+            Part::Five256 | Part::Three256 | Part::Six256 | Part::SixLow => 256,
             Part::Iq1sHigh | Part::Iq2Xxs => 8,
             Part::Iq1mScales => 16,
             Part::TopNib(n) => n / 4,
@@ -309,7 +320,7 @@ impl Part {
     /// The symbols of the part are below this.
     pub const fn alphabet(self) -> usize {
         match self {
-            Part::Crumb(_) => 4,
+            Part::Crumb(_) | Part::SixLow => 4,
             Part::Three256 | Part::Iq1sHigh | Part::Iq1mScales => 8,
             _ => 16,
         }
@@ -323,7 +334,9 @@ pub enum Quant {
     Q4_1,
     Q8_0,
     Q4K,
-    Q6K,
+    /// Q6_K as it was written before 2026-12 (tag 0x14), of nibbles and crumbs; read, no more
+    /// written.
+    Q6KNib,
     Iq4Nl,
     Iq4Xs,
     Mxfp4,
@@ -339,9 +352,11 @@ pub enum Quant {
     Iq3S,
     Iq2S,
     Iq1M,
+    Q6K,
 }
 
 impl Quant {
+    /// The types written (Q6_K's tag 0x24, the last).
     pub const ALL: [Quant; 20] = [
         Quant::Q4_0,
         Quant::Q4_1,
@@ -365,6 +380,17 @@ impl Quant {
         Quant::Iq1M,
     ];
 
+    /// The types read: those written, and Q6_K as it was written before.
+    pub const READ: [Quant; 21] = {
+        let mut r = [Quant::Q6KNib; 21];
+        let mut i = 0;
+        while i < 20 {
+            r[i] = Quant::ALL[i];
+            i += 1;
+        }
+        r
+    };
+
     /// Its pieces, in the order of the block's bytes.
     pub const fn parts(self) -> &'static [Part] {
         use Part::*;
@@ -373,7 +399,8 @@ impl Quant {
             Quant::Q4_1 => &[Side(4), Nib(16)],
             Quant::Q8_0 => &[Side(2), HiNib(32)],
             Quant::Q4K => &[Side(16), Nib(128)],
-            Quant::Q6K => &[Nib(128), Crumb(64), Side(18)],
+            Quant::Q6K => &[Six256, SixLow, Side(18)],
+            Quant::Q6KNib => &[Nib(128), Crumb(64), Side(18)],
             Quant::Iq4Xs => &[Side(8), Nib(128)],
             Quant::Mxfp4 => &[Side(1), Nib(16)],
             Quant::Q5_0 => &[Side(2), Five32],
@@ -765,7 +792,7 @@ impl Run {
             }
             return Ok(Run::Float(FloatRun { f, shift, n, map, m, whole, exp, t, class, man, fine, rows }));
         }
-        if let Some(&q) = Quant::ALL.iter().find(|q| q.tag() == tag) {
+        if let Some(&q) = Quant::READ.iter().find(|q| q.tag() == tag) {
             let blocks = num(p, at)?;
             let tables = q.coded().map(|part| table(p, at, part.alphabet())).collect::<Result<Vec<_>>>()?;
             return Ok(Run::Quant { q, blocks, tables });
@@ -984,6 +1011,27 @@ pub fn split_quant(q: Quant, d: &[u8], syms: &mut [u8], raw: &mut [u8], side: &m
                 }
                 s_at += blocks * quants;
             }
+            Part::Six256 => {
+                // (the high bits, then the low bits of the part after it)
+                let (hi, lo) = syms[s_at..s_at + blocks * 512].split_at_mut(blocks * 256);
+                for b in 0..blocks {
+                    let src = &d[b * bs + at..][..n];
+                    let (h, l) = (&mut hi[b * 256..][..256], &mut lo[b * 256..][..256]);
+                    for half in 0..2 {
+                        let (ql, qh) = (&src[64 * half..][..64], &src[128 + 32 * half..][..32]);
+                        for i in 0..4 {
+                            let at = 128 * half + 32 * i;
+                            for k in 0..32 {
+                                let v = ql[32 * (i & 1) + k] >> (4 * (i >> 1)) & 15 | (qh[k] >> (2 * i) & 3) << 4;
+                                h[at + k] = v >> 2;
+                                l[at + k] = v & 3;
+                            }
+                        }
+                    }
+                }
+                s_at += blocks * 256;
+            }
+            Part::SixLow => s_at += blocks * 256,
             Part::Three256 | Part::Iq1sHigh | Part::Iq1mScales | Part::TopNib(_) | Part::Iq2Xxs => {
                 let (k, nr) = (part.syms(), part.raw());
                 for b in 0..blocks {
@@ -1254,6 +1302,28 @@ pub fn join_quant(q: Quant, blocks: usize, syms: &[u8], raw: &[u8], side: &[u8],
                 }
                 s_at += blocks * 256;
             }
+            Part::Six256 => {
+                let (hi, lo) = syms[s_at..s_at + blocks * 512].split_at(blocks * 256);
+                for b in 0..blocks {
+                    let o = &mut out[b * bs + at..][..n];
+                    let (h, l) = (&hi[b * 256..][..256], &lo[b * 256..][..256]);
+                    let (ql, qh) = o.split_at_mut(128);
+                    let (h, l) = (h.as_chunks::<32>().0, l.as_chunks::<32>().0);
+                    let (ql, qh) = (ql.as_chunks_mut::<32>().0, qh.as_chunks_mut::<32>().0);
+                    for half in 0..2 {
+                        let (h, l) = (&h[4 * half..][..4], &l[4 * half..][..4]);
+                        let q: [[u8; 32]; 4] = std::array::from_fn(|i| std::array::from_fn(|k| h[i][k] << 2 | l[i][k]));
+                        for k in 0..32 {
+                            ql[2 * half][k] = q[0][k] & 15 | q[2][k] << 4;
+                            ql[2 * half + 1][k] = q[1][k] & 15 | q[3][k] << 4;
+                            qh[half][k] =
+                                q[0][k] >> 4 | (q[1][k] >> 4) << 2 | (q[2][k] >> 4) << 4 | (q[3][k] >> 4) << 6;
+                        }
+                    }
+                }
+                s_at += blocks * 256;
+            }
+            Part::SixLow => s_at += blocks * 256,
             Part::Three256 | Part::Iq1sHigh | Part::Iq1mScales | Part::TopNib(_) | Part::Iq2Xxs => {
                 let (k, nr) = (part.syms(), part.raw());
                 for b in 0..blocks {
@@ -1293,14 +1363,54 @@ mod tests {
     fn blocks() {
         let sizes: Vec<usize> = Quant::ALL.iter().map(|q| q.block()).collect();
         assert_eq!(sizes, [18, 20, 34, 144, 210, 18, 136, 17, 22, 24, 176, 84, 110, 66, 74, 98, 50, 110, 82, 56]);
-        assert!(Quant::ALL.iter().all(|&q| quant_syms(q, q.chunk()) <= MAX_CHUNK_SYMS));
-        assert!(Quant::ALL.iter().all(|&q| quant_side(q, q.chunk()) <= MAX_CHUNK_SIDE));
-        assert!(Quant::ALL.iter().all(|&q| quant_raw(q, q.chunk()) <= MAX_CHUNK_RAW));
+        assert_eq!(Quant::Q6KNib.block(), 210);
+        assert!(Quant::READ.iter().all(|&q| quant_syms(q, q.chunk()) <= MAX_CHUNK_SYMS));
+        assert!(Quant::READ.iter().all(|&q| quant_side(q, q.chunk()) <= MAX_CHUNK_SIDE));
+        assert!(Quant::READ.iter().all(|&q| quant_raw(q, q.chunk()) <= MAX_CHUNK_RAW));
+        // (each tag its own)
+        let tags: std::collections::HashSet<u8> = Quant::READ.iter().map(|q| q.tag()).collect();
+        assert_eq!(tags.len(), Quant::READ.len());
+        assert_eq!((Quant::Q6KNib.tag(), Quant::Q6K.tag()), (0x14, 0x24));
+    }
+
+    /// Q6_K's quants as Q6_K of nibbles and crumbs has them: the low nibbles' symbols and the
+    /// crumbs', each quant's from its high and low bits.
+    #[test]
+    fn q6k_quants() {
+        let d: Vec<u8> = (0..210 * 3).map(|i| (i * 131 + i / 7) as u8).collect();
+        let (mut six, mut nc) = (vec![0; quant_syms(Quant::Q6K, 3)], vec![0; quant_syms(Quant::Q6KNib, 3)]);
+        let (mut s1, mut s2) = (vec![0; quant_side(Quant::Q6K, 3)], vec![0; quant_side(Quant::Q6K, 3)]);
+        split_quant(Quant::Q6K, &d, &mut six, &mut [], &mut s1);
+        split_quant(Quant::Q6KNib, &d, &mut nc, &mut [], &mut s2);
+        assert_eq!(s1, s2);
+        // (of the nibbles and crumbs, quant `j` of block `b`: its nibble and crumb by FORMAT.md
+        // §4.3's parts)
+        let (nib, crumb) = nc.split_at(3 * 256);
+        for b in 0..3 {
+            for j in 0..256 {
+                let (h, i, l) = (j / 128, j / 32 % 4, j % 32);
+                let byte = 64 * h + 32 * (i & 1) + l;
+                let lo = nib[b * 256 + 32 * (byte / 16) + 16 * (i >> 1) + byte % 16];
+                let q = 32 * h + l;
+                let hi = crumb[b * 256 + 32 * (q / 8) + 8 * i + q % 8];
+                let v = lo | hi << 4;
+                assert_eq!((six[b * 256 + j], six[768 + b * 256 + j]), (v >> 2, v & 3), "{b} {j}");
+            }
+        }
+        // (a run of Q6_K of nibbles and crumbs, tag 0x14, read as it was)
+        let mut crumbs = [0u64; 16];
+        crumbs[..4].fill(1);
+        let tables = vec![Table::of_counts(&[1; 16]), Table::of_counts(&crumbs)];
+        let run = Run::Quant { q: Quant::Q6KNib, blocks: 3, tables };
+        let mut p = Vec::new();
+        run.write(&mut p);
+        assert_eq!(p[0], 0x14);
+        assert_eq!(Run::read(&p, &mut 0, 0).unwrap(), run);
     }
 
     #[test]
     fn quant_roundtrip() {
-        for q in Quant::ALL {
+        for q in Quant::READ {
             let d: Vec<u8> = (0..q.block() * 7).map(|i| (i * 131 + i / 7) as u8).collect();
             let mut all = vec![0; quant_syms(q, 7)];
             let (mut raw, mut side) = (vec![0; quant_raw(q, 7)], vec![0; quant_side(q, 7)]);

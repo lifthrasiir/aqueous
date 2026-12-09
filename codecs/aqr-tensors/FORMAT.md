@@ -267,6 +267,12 @@ A block of a type is parts, in the order of its bytes, each:
   and bit `2k + 1`. 8 groups of the quants' high 4 bits, quant `j` symbol `j mod 32` of group
   `floor(j / 32)`, and 32 bytes in `raw` of their lowest bits (bit `j mod 8` of byte
   `floor(j / 8)`, quant `j`'s).
+- **sixes of 256** (192 bytes): 256 quants of 6 bits, Q6_K's: 128 bytes `ql`, then 64 bytes
+  `qh`; of half `h` (0 or 1), `i` (0 to 3) and `l` (0 to 31), quant `128h + 32i + l` is
+  nibble `i >> 1` (the low, the high) of `ql[64h + 32 (i & 1) + l]` and bits `2i` and `2i + 1`
+  of `qh[32h + l]` (its high bits). Two parts of symbols: 8 groups of the quants' high 4 bits
+  (`quant >> 2`, quant `j` symbol `j mod 32` of group `floor(j / 32)`), then 8 groups of their
+  low 2 bits (`quant mod 4`, alike; each below 4);
 - **threes of 256** (96 bytes): 256 quants of 3 bits, Q3_K's: 32 bytes `hmask`, then 64 bytes
   `qs`; of half `h` (0 or 1), `m` (0 to 3) and `l` (0 to 31), quant `128h + 32m + l` is bits
   `2m` and `2m + 1` of `qs[32h + l]` and bit `4h + m` of `hmask[l]` (its high bit). The symbols
@@ -296,7 +302,7 @@ table's frequencies from 4 or 8 on must be 0.
 | 1 | Q4_1 | 20 | side 4, nibbles 16 | 32 |
 | 2 | Q8_0 | 34 | side 2, high nibbles 32 | 32 |
 | 3 | Q4_K | 144 | side 16, nibbles 128 | 256 |
-| 4 | Q6_K | 210 | nibbles 128, crumbs 64, side 18 | 256 |
+| 4 | Q6_K (written until 2026-12) | 210 | nibbles 128, crumbs 64, side 18 | 256 |
 | 5 | IQ4_NL | 18 | side 2, nibbles 16 | 32 |
 | 6 | IQ4_XS | 136 | side 8, nibbles 128 | 256 |
 | 7 | MXFP4 | 17 | side 1, nibbles 16 | 32 |
@@ -312,19 +318,20 @@ table's frequencies from 4 or 8 on must be 0.
 | 17 | IQ3_S | 110 | side 2, raw 104, nibbles 4 | 256 |
 | 18 | IQ2_S | 82 | side 2, raw 72, nibbles 8 | 256 |
 | 19 | IQ1_M | 56 | raw 48, IQ1_M scales | 256 |
+| 20 | Q6_K | 210 | sixes of 256, side 18 | 256 |
 
 *(encoder)* Of the types of codebooks (IQ1 to IQ3), the grids' indices and the signs are raw:
 they are near their entropy order 0 (an index of 8 to 11 bits within 0.15–0.37 bits of it, the
 signs at it), and their alphabets are past the coder's 16 symbols. Their scales are the
 symbols, and so are Q2_K's and Q3_K's quants.
 
-The parts with symbols are the *parts of symbols*, each with its table, in order. The blocks
-are in *chunks* of 8192 weights (32 blocks of 256 weights, 256 of 32; the last chunk perhaps
-fewer). Of a chunk, for each part of symbols in turn, the symbols of that part of every block of
-the chunk, the blocks in order, in groups of 32 (the last perhaps fewer; a block of the types
-0–10 has a multiple of 32 of each part, so its groups are its own); for each part with raw bytes
-in turn, its raw bytes of every block, the blocks in order; and for each side part in turn, its
-bytes of every block, the blocks in order.
+The parts with symbols are the *parts of symbols* (sixes of 256 two of them), each with its
+table, in order. The blocks are in *chunks* of 8192 weights (32 blocks of 256 weights, 256 of
+32; the last chunk perhaps fewer). Of a chunk, for each part of symbols in turn, the symbols of
+that part of every block of the chunk, the blocks in order, in groups of 32 (the last perhaps
+fewer; a block of the types 0–10 and 20 has a multiple of 32 of each part, so its groups are its
+own); for each part with raw bytes in turn, its raw bytes of every block, the blocks in order;
+and for each side part in turn, its bytes of every block, the blocks in order.
 
 ### 4.4 Lanes
 
@@ -433,6 +440,19 @@ So the model is order-0 by table, and the work is in the speed. Weights of a low
 converted are not noise but a grid's values: of NVFP4's to BF16 the mantissa has 13 or 14 values
 (3.7 bits of 7) and a block of 16 has 7 distinct magnitudes; as a grid, 4.2 bits a weight.
 (Until 2026-11-12 the crate was aqr-gguf and the module `gguf-recons`.)
+
+**Q6_K's quants.** Until 2026-12 they were their low nibbles and their high 2 bits apart (type
+4): 5.86 bits of 6 on the Q6_K tensors of three models (Qwen3-0.6B's, Llama-3.2-3B's and
+Qwen3.5-2B's Q4_K_M), where the six bits together come to 5.77 (the two halves depend on each
+other: 1.2-1.3% of the blocks' bytes). Cut at bit 2 instead (type 20, the high 4 bits and the
+low 2) they come to 5.81, at the same speed (the split and the join 0.03 ns a quant). On
+Llama-3.2-3B's Q6_K tensors alone (648.3 MB), `aqr-tensors-bench`: symbols 578.79 -> 574.33
+MB, the file with the side bytes at zstd -3 0.9718 -> 0.9649; whole Q4_K_M files Qwen3.5-2B
+0.9584 -> 0.9554, Qwen2.5-7B 0.9621 -> 0.9598. The six bits together, as the low nibbles by
+the classes of the crumbs (as a float's top bits by its exponent, §4.2, four classes), were
+tried: 570.51 MB (-1.43% against -0.77%), but the nibbles put back one at a time from their
+classes take 0.82 ns a quant (two cursors' chains, scalar), and decoding fell from about 600
+to 180-260 MB/s a thread (encoding 300 -> 217).
 
 **The coder** (§3). A static rANS of 32 interleaved 32-bit states, 16-bit words, probabilities
 of 15 bits, over 16 symbols, in groups of 32 symbols of one table. As all the states of a group

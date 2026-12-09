@@ -144,6 +144,9 @@ Samples (models of LM Studio's and Hugging Face's, Segment Anything's `.pth`,
 
 ## Left
 
+- **Q6_K's six bits together.** By classes (FORMAT.md, design notes) they would take 0.7% more
+  of Q6_K's bytes than cut at bit 2, if the nibbles of the classes could be put back in their
+  places at the speed of the coder (a shuffle by a table of masks, 8 at a time).
 - **IQ1-IQ3 indices.** The grids' indices (8 to 11 bits) are as they are: near their entropy
   (IQ1_S's 11 bits 10.77, IQ2_XXS's 8 bits 7.84-7.86, IQ2_S's 10 bits 9.63, IQ3_XXS's 8 bits
   7.76-7.80; the index before as context 10.77 -> 10.72), worth about 1-2% of those files, for
