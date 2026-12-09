@@ -294,7 +294,7 @@ chunk's start and kept from frame to frame.
 Component class `cc` is 0 for Y and 1 for Cb and Cr. The plane of the frame before is `Q` where
 there is one (§4.3), and then `hp = 1`; else `hp = 0`. For block `i` at column `x`, row `y`, `L` is
 the block to its left, `A` above, `AL` above left and `AR` above right, where in the plane.
-Per plane, each block's nonzero count `nz` and DC residual size `rs` are kept (§7.1, §7.2).
+Per plane, each block's nonzero count `nz`, DC residual size `rs` and DC residual sign `sg` (0 for a zero residual, 1 negative, 2 positive) are kept (§7.1, §7.2).
 
 Tables (index from 0):
 
@@ -322,7 +322,7 @@ The adaptive bits, as arrays (`NB = 16`, `PV = 4`, `NS = 15`):
 | `zero` | 2·27·11·16·2·4 | `size` | 2·27·16·2·4·15 |
 | `mant` | 2·17·2·8·3·3 | `sign` | 2·27·9 |
 | `nz` | 2·16·9·64 | `dc` | 2·2·16·18 |
-| `dc_sign` | 2·2·3 | | |
+| `dc_sign` | 2·2·9 | | |
 
 `unary(t, base, max)` decodes `v`: from `v = 0`, while `v + 1 < max` and the adaptive bit
 `t[base + v]` is 1, `v += 1`.
@@ -333,8 +333,8 @@ The prediction `P` is `Q`'s DC of the block where there is `Q`; else, with `l`, 
 of `L`, `A`, `AL`: `max(min(max(l, a), l + a − al), min(l, a))` where all three exist, `l` or `a`
 where only that one exists, 0 at the first block. `rb` is `⌈(rs(L) + rs(A)) / 2⌉` where both
 exist, the one that exists, or 0; then `rs = unary(dc, ((2cc + hp)·16 + min(rb, 15))·18, 17)`.
-The residual is 0 for `rs = 0`; else its sign is the adaptive bit `dc_sign[(2cc + hp)·3]` (1
-negative) and its magnitude `2^(rs−1) | raw(rs − 1)`. The DC is `P` plus the residual.
+The residual is 0 for `rs = 0`; else its sign is the adaptive bit `dc_sign[(2cc + hp)·9 + 3 sg(L) + sg(A)]` (1
+negative; `sg` of a block that does not exist is 0) and its magnitude `2^(rs−1) | raw(rs − 1)`. The DC is `P` plus the residual.
 
 ### 7.2 The nonzero count
 
@@ -428,6 +428,14 @@ Why the module and the model are as they are; none of it is needed to decode.
   0.830; the previous frame for AC sizes 0.793, for DC 0.775, for signs and mantissa 0.738. Coding
   the difference from the previous frame instead helps static footage and hurts noisy footage,
   about even in all. The other block placement and a raster scan cost more.
+- **DC sign context.** `dc_sign` had three slots for each class and `hp`, of which only the first
+  was used; the signs of the left and upper blocks' residuals select among nine now: 8 files (335.1
+  MB of frames, 40 frames each) 223,008,616 -> 222,940,898 bytes (-0.03%, up to -0.15% on a small
+  4444 file), speed unchanged. The side stream was not touched: it is coded adaptively (one bit for
+  an unchanged `q`), with only `q` changes and 4444 alpha as raw bytes, and the archive's zstd
+  already takes it (`Kind::Compressed` is stored only where zstd -1 saves under 1/32): ks-p4-alpha
+  344,088 -> 841 bytes, ks-p3 43,556 -> 18,064 (0.05% of its coded size), so modelling `q` could
+  gain 0.05% at most.
 - **What the decoding time is.** The latency chain of each decision (the adaptive bit's load, the
   multiplication of the range, the comparison, whose result is a branch) and its mispredictions,
   not cache (a model cut to 16k contexts ran as fast) or instructions (unchecked indexing took 8% of
