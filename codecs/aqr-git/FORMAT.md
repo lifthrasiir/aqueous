@@ -199,3 +199,11 @@ indexes among the files archived along with it by the pack's trailer, which thei
 - **Loose objects.** A loose object's data is its header and the blob: aqr-compress keeps the
   header with the container's bytes, so that the blob is a slice of its own, found where it is a
   file checked out (in the same batch, `together`) and taken as a file of its format.
+- **Delta kinds (rejected).** An entry's data is classed by its type, a delta's (types 6 and 7)
+  as unknown, since its base's type is not told. Following each ofs-delta's distance to its
+  base's entry (O(N), nothing inflated; ref-deltas stay unknown) and classing a delta by its
+  base's type (commit: text, tree: table) is exact but loses: a delta's data is copy and insert
+  instructions, not the text or records of its base. On this repository's four packs (83.1 MB;
+  `-p 10 -z`): zstd -3 of the streams 70.18 -> 70.06 MB (-0.18%), but the archive 66.96 ->
+  67.03 MB at level 3 and 64.11 -> 64.24 MB at level 7 (+0.1%, the deltas of trees taking the
+  table coder's place and the extra stream's cost); speed and peak memory unchanged.
