@@ -59,7 +59,7 @@ no state.
 
 ## 3. The module
 
-- **Module**: name `msadpcm-recons`, version 1.
+- **Module**: name `msadpcm-recons`, version 2.
 - **Params**: `varint C`, `varint B` (as §2 requires). Nothing after.
 - **Resources**: none.
 - **Inputs**: exactly 1: `record` (class `msadpcm/record`), §4.
@@ -79,8 +79,12 @@ the run's length `L > 0`, `z`'s bits below the leading one, bit `L − 2` first 
 with `X.bits[L][k]`; `d = unzz(z)`.
 
 For each block in order, for each channel `c` in order (its **end** its state at the end of the
-block before, none in the first block), its header:
+block before, none in the first block):
 
+0. where `c > 0`: whether it is channel `c − 1` (its header's four fields and each of its
+   nibbles that channel's), with the adaptive bit `same[c][x]`, `x` the same decision of channel
+   `c` in the block before (0 or 1; 2 in the first block). Where it is, its header is copied and
+   it sets the channel's state as channel `c − 1`'s; on to the next channel. Else its header:
 1. the predictor: whether it is the channel's predictor in the block before, with
    `same_predictor[h]`, `h` 1 where there was one, else 0 (with none, the decision is coded and
    always 0); where not, its 8 bits by the tree `predictor` (256 adaptive bits);
@@ -95,8 +99,10 @@ Then the block's nibbles `j` from 0 to `N − 1`, of channel `c = j mod C`, each
 adaptive bits `nibble[((b × 17 + q) × 17 + r) × 16 ..]`, `b` the bucket of the channel's state
 before it, `q` the channel's nibble before in the block (16 for its first, `j < C`), `r` nibble
 `j − 1` where `c > 0` (16 for channel 0); each then steps the channel's state, which after the
-block is its end. The sets `delta`, `s2` and `s1` have `len` of 17 × 19 and `bits` of 19 × 18
-adaptive bits; `nibble` has 17 × 17 × 17 × 16.
+block is its end; those of a channel that is channel `c − 1` (step 0) are not coded: each is
+nibble `j − 1`, and steps the state as a coded one does. The sets `delta`, `s2` and `s1` have
+`len` of 17 × 19 and `bits` of 19 × 18 adaptive bits; `nibble` has 17 × 17 × 17 × 16; `same`
+8 × 3.
 
 The decoder writes each block as §2 lays it out. It fails where `len` is not a multiple of `B`,
 or it reads past the record (above).
@@ -111,3 +117,10 @@ Measured on the ADPCM waves of five XACT wave banks of three games (`aqr-msadpcm
 thread on Windows): A Virus Named TOM's music, 73.10 MB of blocks: the record 0.786 of them;
 its sound effects, 5.30 MB: 0.527 (zstd -19: 0.822 of both); encoded at 24 MB/s and decoded at
 19 MB/s. A context of the samples' slope (their difference in deltas) took nothing off.
+
+Version 2 added the decision of a channel equal to the one before (§4, step 0; aqr-ima has had
+it): such a channel's nibbles cost little before, by their context `r`, but its header did. On
+754 WAV files of ffmpeg 4.2's `adpcm_ms` (1024-byte blocks) made of The Crew's IMA samples (539
+mono, 215 stereo, many of equal channels), 74.81 MB: the record 0.6505 -> 0.6469 of them (those
+under 64 KB 0.7365 -> 0.7358), encoding and decoding as fast (the best of 8 runs: 2.66 -> 2.69
+s, 3.54 -> 3.38 s).

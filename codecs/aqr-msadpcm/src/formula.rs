@@ -8,7 +8,7 @@ use crate::module;
 
 pub use crate::module::decode;
 
-pub const MODULE: Module = Module::new("msadpcm-recons", 1).with_plan(memory);
+pub const MODULE: Module = Module::new("msadpcm-recons", 2).with_plan(memory);
 
 /// The class of the record's stream.
 pub const RECORD: &str = "msadpcm/record";

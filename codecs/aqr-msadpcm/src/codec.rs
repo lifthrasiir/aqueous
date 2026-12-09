@@ -99,6 +99,9 @@ struct Model {
     /// The predictor: as the channel's in the block before (by whether there was one), else a
     /// tree of 8 bits.
     same_predictor: [Bit; 2],
+    /// Per channel past the first, whether it is as the one before, by that of the block before
+    /// (0, 1, or 2 for the first block).
+    same: [[Bit; 3]; 8],
     predictor: [Bit; 256],
     /// The delta against the channel's at the end of the block before; sample 2 against the
     /// samples before it, extrapolated; sample 1 against sample 2 and the one before it.
@@ -114,6 +117,7 @@ impl Model {
     fn new() -> Model {
         Model {
             same_predictor: [Bit::default(); 2],
+            same: [[Bit::default(); 3]; 8],
             predictor: [Bit::default(); 256],
             delta: Num::new(),
             s2: Num::new(),
@@ -180,6 +184,15 @@ pub fn decode_plan(l: Layout, len: u64) -> u64 {
     block(len) + model + block(STATE_BYTES * ch) + block(PREDICTOR_BYTES * ch) + block(ch) + block(l.block as u64)
 }
 
+/// Whether channel `c` of block `s` is channel `c - 1`: its header fields and each nibble.
+fn same_as_before(l: Layout, s: &[u8], c: usize) -> bool {
+    let ch = l.channels;
+    let nib = |j: usize| if j % 2 == 0 { s[7 * ch + j / 2] >> 4 } else { s[7 * ch + j / 2] & 15 };
+    s[c] == s[c - 1]
+        && [ch, 3 * ch, 5 * ch].iter().all(|&f| s[f + 2 * c..f + 2 * c + 2] == s[f + 2 * (c - 1)..f + 2 * c])
+        && (c..l.nibbles()).step_by(ch).all(|j| nib(j) == nib(j - 1))
+}
+
 fn i16_at(b: &[u8], at: usize) -> i16 {
     i16::from_le_bytes([b[at], b[at + 1]])
 }
@@ -194,6 +207,8 @@ fn code<C: Coder>(cod: &mut C, l: Layout, d: Option<&[u8]>, blocks: usize, out: 
     let mut predictor: Vec<Option<u8>> = vec![None; ch];
     let mut prev = vec![0u8; ch];
     let mut block = vec![0u8; bs];
+    // each channel's same decision of the block before (2 before the first)
+    let mut same_before = [2usize; 8];
     for k in 0..blocks {
         // (a record's end ends it: a length it does not hold is not run through)
         if cod.failed() {
@@ -201,7 +216,24 @@ fn code<C: Coder>(cod: &mut C, l: Layout, d: Option<&[u8]>, blocks: usize, out: 
         }
         let src = d.map(|d| &d[k * bs..(k + 1) * bs]);
         let mut state = [State::of(0, 0, 0, 0); 8];
+        let mut dup = [false; 8];
         for c in 0..ch {
+            if c > 0 {
+                // whether the channel is the one before: its header, and its nibbles copied
+                // from that one's in the nibble loop
+                let want = src.is_some_and(|s| same_as_before(l, s, c));
+                dup[c] = cod.bit(&mut m.same[c][same_before[c]], want);
+                same_before[c] = dup[c] as usize;
+                if dup[c] {
+                    block[c] = block[c - 1];
+                    for f in [ch, 3 * ch, 5 * ch] {
+                        block.copy_within(f + 2 * (c - 1)..f + 2 * c, f + 2 * c);
+                    }
+                    predictor[c] = predictor[c - 1];
+                    state[c] = state[c - 1];
+                    continue;
+                }
+            }
             // the predictor
             let want = src.map_or(0, |s| s[c]);
             let had = predictor[c];
@@ -241,7 +273,9 @@ fn code<C: Coder>(cod: &mut C, l: Layout, d: Option<&[u8]>, blocks: usize, out: 
             let mine = if j < ch { PREV - 1 } else { prev[c] as usize };
             let other = if c > 0 { before as usize } else { PREV - 1 };
             let base = ((bucket(Some(state[c])) * PREV + mine) * PREV + other) * 16;
-            let v = Model::tree(cod, &mut m.nibble[base..base + 16], 4, want as u32) as u8;
+            // (a channel as the one before takes its nibble of the same sample, uncoded)
+            let v =
+                if dup[c] { before } else { Model::tree(cod, &mut m.nibble[base..base + 16], 4, want as u32) as u8 };
             block[at] = if j % 2 == 0 { (block[at] & 0x0F) | v << 4 } else { (block[at] & 0xF0) | v };
             state[c].step(v);
             (prev[c], before) = (v, v);

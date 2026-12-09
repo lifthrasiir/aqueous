@@ -99,3 +99,25 @@ fn records_cut_short() {
         }
     }
 }
+
+#[test]
+fn equal_channels_cost_about_one() {
+    // stereo of equal channels, but for a stretch of blocks where the right one is another tone
+    let mono = Layout::new(1, 70).unwrap();
+    let left = tone(20_000, 1, 7);
+    let other = tone(20_000, 1, 8);
+    let stereo: Vec<i16> = (0..left.len())
+        .flat_map(|i| [left[i], if (5000..8000).contains(&i) { other[i] } else { left[i] }])
+        .collect();
+    let l = Layout::new(2, 140).unwrap();
+    let d = adpcm(l, &stereo, 1);
+    let (used, rec) = encode(l, &d);
+    assert!(decode(l, &rec, used).unwrap() == d[..used]);
+    let m = adpcm(mono, &left, 1);
+    let (_, mrec) = encode(mono, &m);
+    // the right channel's own blocks (3000 samples) and a byte a block at most (12% more without
+    // the decision of equal channels)
+    let own = encode(mono, &adpcm(mono, &other[5000..8000], 1)).1.len();
+    let blocks = d.len() / l.block;
+    assert!(rec.len() < mrec.len() + own + blocks, "{} against {} + {own}", rec.len(), mrec.len());
+}
