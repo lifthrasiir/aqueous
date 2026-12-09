@@ -514,7 +514,7 @@ fn bit_alloc(
 /// `out[bin]` is set for the fbw and lfe channels (`at` = 0: list entry 0 is the exponent of bin 0); for the coupling
 /// channel list entry n + 1 is the exponent of bin `at + n`.
 #[allow(clippy::too_many_arguments)]
-fn read_exps<I: Io>(
+fn read_exps<I: Io + Sym>(
     io: &mut I,
     last: &mut Ctx,
     kind: u32,
@@ -529,16 +529,30 @@ fn read_exps<I: Io>(
         out[0] = absexp as u8;
     }
     let mut idx = 1usize;
-    let mut pg = 0u32;
-    for g in 0..ngrps {
-        let above = last.grp[kind as usize][g.min(63)] as u32 / 25;
-        let ctx = 0x4000 + kind * 64 + (pg / 25).min(4) + above.min(4) * 5;
-        let v = io.field(7, ctx)?;
-        if v >= 125 {
+    // each group as its three steps, each under the step before and how far the exponent before it is from that of
+    // its bin when last coded
+    let mut pd = 5u32;
+    for _ in 0..ngrps {
+        let v = io.take(7)?;
+        if v.is_some_and(|v| v >= 125) {
             return Err(FrameError::Parse);
         }
-        last.grp[kind as usize][g.min(63)] = v as u8;
-        pg = v;
+        let (mut code, mut run) = (0, prev);
+        for (i, div) in [25u32, 5, 1].into_iter().enumerate() {
+            let bin = if at == 0 { idx } else { at + idx - 1 } + i * grpsize;
+            let old = last.exp[kind as usize][bin.min(255)] as i32;
+            let ctx = 0x9000 + ((kind * 6 + pd) * 7 + ((run - old).clamp(-3, 3) + 3) as u32) * 4;
+            let want = v.map_or(0, |v| v / div % 5);
+            let d = if io.dry() { want } else { io.sym(3, ctx, want) };
+            if d > 4 {
+                return Err(FrameError::Parse);
+            }
+            pd = d;
+            run += d as i32 - 2;
+            code = code * 5 + d;
+        }
+        io.put(code, 7);
+        let v = code;
         for d in [v as i32 / 25 - 2, v as i32 % 25 / 5 - 2, v as i32 % 5 - 2] {
             prev += d;
             if !(0..=24).contains(&prev) {
@@ -548,6 +562,7 @@ fn read_exps<I: Io>(
                 let bin = if at == 0 { idx } else { at + idx - 1 };
                 if bin < 256 {
                     out[bin] = prev as u8;
+                    last.exp[kind as usize][bin] = prev as u8;
                 }
                 idx += 1;
             }
@@ -556,17 +571,17 @@ fn read_exps<I: Io>(
     Ok(())
 }
 
-/// What the contexts of the coding remember: the previous value of each field and the last exponent groups of each
-/// channel.
+/// What the contexts of the coding remember: the previous value of each field and the last exponent of each bin of
+/// each channel.
 #[derive(Clone)]
 pub struct Ctx {
     field: [u32; 192],
-    grp: [[u8; 64]; 7],
+    exp: [[u8; 256]; 7],
 }
 
 impl Default for Ctx {
     fn default() -> Self {
-        Ctx { field: [0; 192], grp: [[0; 64]; 7] }
+        Ctx { field: [0; 192], exp: [[0; 256]; 7] }
     }
 }
 
@@ -1068,5 +1083,29 @@ mod tests {
             }
             assert_eq!(d.w.finish(), bits, "bap {bap}");
         }
+    }
+
+    /// Every exponent group comes back as it was, and a group of 125 or more is no frame.
+    #[test]
+    fn exponent_groups_of_every_value() {
+        let mut w = BitWriter::with_vec(Vec::new());
+        for v in 0..125 {
+            w.put(v, 7);
+        }
+        let bits = w.finish();
+        let (mut rc, mut m, mut last, mut out) = (Encoder::new(), Model::new(12), Ctx::default(), [0u8; 256]);
+        let mut e = Enc { r: BitReader::new(&bits), rc: &mut rc, m: &mut m };
+        for _ in 0..125 {
+            read_exps(&mut e, &mut last, 0, 12, 1, 2, &mut out, 0).unwrap();
+        }
+        let coded = rc.finish();
+        let (mut rc, mut m, mut last) = (Decoder::new(SliceSource::new(&coded)), Model::new(12), Ctx::default());
+        let mut d = Dec { w: BitWriter::with_vec(Vec::new()), total: 0, rc: &mut rc, m: &mut m };
+        for _ in 0..125 {
+            read_exps(&mut d, &mut last, 0, 12, 1, 2, &mut out, 0).unwrap();
+        }
+        assert_eq!(d.w.finish(), bits);
+        let mut c = Check { r: BitReader::new(&[125 << 1]) };
+        assert!(read_exps(&mut c, &mut Ctx::default(), 0, 12, 1, 2, &mut out, 0).is_err());
     }
 }

@@ -38,14 +38,17 @@ The audio of `mari.avi` (5.1, 384 kbps, 206,306,429 bytes of 103,584 chunks), 20
 
 Mantissas coded as levels under their exponents (`ac3-recons` 2), 2026-12-09, whole streams in
 chunks of 16 MiB: `mari.avi`'s 87.56% -> 87.12%, a 5.1 448 kbps film track 88.07% -> 87.67%, a
-stereo 448 kbps one 93.91% -> 92.65%; encoding and decoding within 3% of the speed before.
+stereo 448 kbps one 93.91% -> 92.65%; encoding and decoding within 3% of the speed before. Then
+exponents digit by digit under the bin's last exponent: 86.21%, 86.67% and 92.06%, again within
+3%.
 
 ## Tests
 
 - `tests/edge.rs`: syncframes written by the test (silent blocks, valid checksums) of every
   channel layout and frame size and their round trips, the stream's records around damaged and
   false frames, dense false syncwords, damaged or lying coded streams.
-- `src/ac3.rs`: every code of every `bap`, unused ones too, through the mantissas' coding.
+- `src/ac3.rs`: every code of every `bap`, unused ones too, through the mantissas' coding; every
+  exponent group through the exponents'.
 - `tests/overread.rs`: a coded stream cut short must end in an error, a table of many small
   chunks costs what they hold, the checksum is the table's and fast.
 
@@ -54,8 +57,8 @@ stereo 448 kbps one 93.91% -> 92.65%; encoding and decoding within 3% of the spe
 - **Other syntaxes.** No E-AC-3, no alternate bit stream syntax (`bsid` 6); other containers
   than AVI and bare `.ac3` (MKV, MP4, VOB) are not yet taken.
 - **Frames with `auxdatae`** set, or padding over 32 bits, are kept as they are.
-- **Contexts.** Side information and exponents are coded under contexts of the previous value
-  of the same field; the same channel's neighbours (the previous block's exponents) would gain
-  more. Mantissas are coded as levels (distance from the middle, then a flat sign) under their
+- **Contexts.** Side information is coded under the previous value of the same field.
+  Exponents are coded digit by digit under the digit before and the distance to the exponent
+  last at that bin. Mantissas are coded as levels (distance from the middle, then a flat sign) under their
   exponent and its step from the bin before; the magnitudes of the bins before, and grouped
   members under their own bins' exponents, were measured at 0.1% or less.

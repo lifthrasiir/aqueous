@@ -152,7 +152,7 @@ A/52 puts in the block:
   groups, its absolute exponent being `cplabsexp << 1`; for each channel with `chexpstr ≠ 0`,
   with `endmant = cplstrtmant` if in coupling, else `37 + 3 × (chbwcod + 12)`: `ngrps = (endmant
   − 1) / 3`, `(endmant − 1 + 3) / 6` or `(endmant − 1 + 9) / 12` for D15, D25, D45; for lfe, 2
-  groups of size 1. Each group is `field(7)` with the context of §4.2 and a value `v` below 125
+  groups of size 1. Each group is 7 bits coded as §4.2 says, a value `v` below 125
   whose three exponent differences are `⌊v/25⌋ − 2`, `⌊v mod 25 / 5⌋ − 2`, `v mod 5 − 2`, each
   applied to the previous exponent (every exponent between 0 and 24) and repeated `grpsize`
   times. `cplstrtmant = 37 + 12 × cplbegf`, `cplendmant = 37 + 12 × (cplendf + 3)`.
@@ -185,10 +185,14 @@ coded (initially 0), kept across blocks and frames of the chunk. Then `field(n, 
 
 ### 4.2 Exponent groups
 
-`ctx = 0x4000 + kind × 64 + min(⌊pg / 25⌋, 4) + 5 × min(⌊above / 25⌋, 4)`, where `kind` is the
-channel (0..4), 5 for the coupling channel and 6 for lfe; `pg` is the value of the previous group
-of this channel in this exponent set (0 for the first); `above` the value that group number
-`min(g, 63)` of `kind` had when last coded. Then `field(7, ctx)`.
+A group is coded as its three digits `⌊v/25⌋`, `⌊v mod 25 / 5⌋`, `v mod 5` in turn, each as
+`sym(3, ctx, digit)` (§4.3), a digit over 4 being a corrupt stream, with `ctx = 0x9000 + 4 × ((kind
+× 6 + pd) × 7 + clamp(e − old, −3, 3) + 3)`: `kind` is the channel (0..4), 5 for the coupling
+channel and 6 for lfe; `pd` the digit before in this exponent set (5 for the first); `e` the
+exponent before the digit's (the absolute exponent, then each exponent as the digits before make
+it); `old` the exponent last decoded at the digit's bin of `kind` (0 at first; the bin of the
+first exponent the digit makes, the coupling channel's from `cplstrtmant`, bins past 255 taking
+255).
 
 ### 4.3 Mantissas
 
