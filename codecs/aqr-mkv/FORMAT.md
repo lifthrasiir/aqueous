@@ -63,6 +63,14 @@ it, its first 2 MiB tried first where it is longer than 4 MiB; aqr-mp3 by its ow
   MP3's headers), so the block's header and lacing stay in stream 0 and nothing is derived. The
   cost is an output for each block and a slice of stream 0 between in the description, and the
   whole stream made before it is split.
+- Rejected: a track cut into pieces of 16 MiB of payloads (4 MiB alike), each an application and
+  a split of its own, to bound the decoder's memory. `aqr -K`'s heap peak did not follow the
+  pieces: `mari.mka` (207 MB, its AC-3 to 0.876) 710 -> 704 MB, `mari.mkv` 1.20 -> 1.19 GB, both
+  in one archive 2.78 -> 2.51 GB (over the 2 GB budget either way; the decoder counted 0 B of the
+  budget taken, 505 MB of the peak by work, whatever the pieces). The archive grew 1 KB (0.5 MB
+  in pieces of 4 MiB) and took longer, `mari.mka` 28.5 / 32.4 -> 51.3 / 36.8 s, the pieces'
+  applications run one after another where aqr-ac3 runs its chunks of one at once. What the peak
+  is made of (the stream made whole for its split, the outputs and the file) is the decoder's.
 - Vorbis is not taken this way: aqr-vorbis rebuilds packets each after a 16-bit length, which a
   Matroska file does not hold (the block's size does); the lengths would be outputs to drop.
 - Tracks saving less than a hundredth of the file are not taken: the FLAC of 5 BD rips (1.24 GB,
