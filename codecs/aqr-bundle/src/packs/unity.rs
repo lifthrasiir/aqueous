@@ -212,45 +212,72 @@ fn hc_runs(d: &[u8], blocks: &[Block], threads: usize) -> Vec<Run> {
     runs
 }
 
-/// A node whose data lies in part or whole in runs ([`Run`]), all of it in runs or blocks stored:
-/// its data a content (stream `stream`), whose bytes are the runs' inputs and the stored blocks'
-/// bytes.
-struct Spread {
-    offset: u64,
-    size: u64,
-    stream: usize,
+/// The input of the application rebuilding `run` (whose data starts at `start`): the parts of
+/// the nodes within it (`parts`: each where it starts in the data, its length and its node), the
+/// bytes between them the rest's.
+fn run_input(p: &mut super::Pieces, run: &Run, start: u64, parts: &mut [(u64, u64, aqr_formula::Node)]) -> aqr_formula::Node {
+    use aqr_formula::Node;
+    parts.sort_by_key(|q| q.0);
+    let (mut nodes, mut at) = (Vec::new(), start);
+    for (a, len, n) in parts.iter_mut() {
+        if *a > at {
+            nodes.push(p.rest_bytes(&run.data[(at - start) as usize..(*a - start) as usize]));
+        }
+        nodes.push(std::mem::replace(n, Node::Concat(Vec::new())));
+        at = *a + *len;
+    }
+    if at < start + run.data.len() as u64 {
+        nodes.push(p.rest_bytes(&run.data[(at - start) as usize..]));
+    }
+    Node::concat(nodes)
 }
 
-/// The input of the application rebuilding `run` (whose data starts at `start`): the bytes of
-/// the nodes `spread` within it slices of their contents, those between them the rest's.
-fn run_input(p: &mut super::Pieces, run: &Run, start: u64, spread: &[Spread]) -> aqr_formula::Node {
-    use aqr_formula::Node;
-    let end = start + run.data.len() as u64;
-    let (mut parts, mut at) = (Vec::new(), start);
-    let first = spread.partition_point(|s| s.offset + s.size <= start);
-    for s in spread[first..].iter().take_while(|s| s.offset < end) {
-        let (a, b) = (s.offset.max(start), (s.offset + s.size).min(end));
-        if a > at {
-            parts.push(p.rest_bytes(&run.data[(at - start) as usize..(a - start) as usize]));
+/// The node of the bytes `data` of a resource node, of the textures `textures` (their places in
+/// it): their pixels rebuilt (`unity_assets::apply_pixels`), the bytes between them the rest's,
+/// as `unity_assets::resource_pieces` makes them of bytes of the bundle.
+fn resource_node(
+    p: &mut super::Pieces,
+    data: &[u8],
+    textures: &[(std::ops::Range<u64>, super::unity_assets::Pixels)],
+    threads: usize,
+) -> aqr_formula::Node {
+    let mut t: Vec<_> = textures.iter().filter(|(r, _)| r.end <= data.len() as u64).collect();
+    t.sort_by_key(|(r, _)| r.start);
+    let (mut parts, mut at) = (Vec::new(), 0usize);
+    for (r, pixels) in t {
+        let r = r.start as usize..r.end as usize;
+        if r.start < at {
+            continue;
         }
-        parts.push(Node::slice(s.stream, a - s.offset, b - a));
-        at = b;
+        let Some(node) = super::unity_assets::apply_pixels(&mut p.f, &data[r.clone()], pixels, threads) else { continue };
+        if r.start > at {
+            parts.push(p.rest_bytes(&data[at..r.start]));
+        }
+        parts.push(node);
+        at = r.end;
     }
-    if at < end {
-        parts.push(p.rest_bytes(&run.data[(at - start) as usize..]));
+    if at < data.len() {
+        parts.push(p.rest_bytes(&data[at..]));
     }
-    Node::concat(parts)
+    aqr_formula::Node::concat(parts)
+}
+
+/// Where a part of a node's bytes is: in a run (its index), or in a stored block (its bytes in the
+/// bundle).
+enum Seg {
+    Run(usize),
+    Stored(std::ops::Range<usize>),
 }
 
 /// The formula of bundle `d` where any of its blocks of LZ4 is rebuilt ([`hc_runs`]: each run an
 /// application of `lz4hc-recons` on its data, [`run_input`]), or any node of a resource file
 /// (`NAME.resS`) has textures that its serialized file (the node `NAME`) streams from it: their
-/// pixels rebuilt (`unity_assets::resource_pieces`), the other nodes contents of their kinds by
+/// pixels rebuilt (`unity_assets::apply_pixels`), the other nodes contents of their kinds by
 /// `kind` (the serialized files taken apart in turn, as aqr-compress takes contents), the rest the
 /// stream `unity-bundle/rest`. A node is taken where all of it lies in blocks stored or rebuilt;
-/// one in part in rebuilt blocks is a content whose bytes are both the runs' inputs and the
-/// stored blocks'. None where no block is rebuilt and no texture is (the bundle is then aqr-disk's
-/// formula).
+/// one in part in rebuilt blocks is made whole (a content, or its textures rebuilt) and cut into
+/// the runs' inputs and the stored blocks' bytes. None where no block is rebuilt and no texture
+/// is (the bundle is then aqr-disk's formula).
 pub fn encode_with(d: &[u8], kind: &aqr_formula::Kinds, threads: usize) -> Option<aqr_formula::Formula> {
     use super::unity_assets;
     use aqr_formula::Node;
@@ -261,9 +288,10 @@ pub fn encode_with(d: &[u8], kind: &aqr_formula::Kinds, threads: usize) -> Optio
         run_of[r.blocks.clone()].fill(Some(k));
     }
     // the nodes taken, one after another in the data (those overlapping one before are the
-    // rest's): those all in stored blocks files (at their bytes in `d`), the others spread
+    // rest's), with the blocks they lie in, and where in `d` if those are all stored
     entries.sort_by_key(|e| e.offset);
-    let (mut nodes, mut spread_of, mut end) = (Vec::new(), Vec::new(), 0);
+    let mut taken: Vec<(&Entry, std::ops::Range<usize>, Option<std::ops::Range<usize>>)> = Vec::new();
+    let mut end = 0;
     for e in &entries {
         let first = blocks.partition_point(|b| b.data + b.size <= e.offset);
         let last = blocks.partition_point(|b| b.data < e.offset + e.size);
@@ -271,19 +299,55 @@ pub fn encode_with(d: &[u8], kind: &aqr_formula::Kinds, threads: usize) -> Optio
             continue;
         }
         end = e.offset + e.size;
-        if blocks[first..last].iter().all(|b| b.stored) {
+        let at = blocks[first..last].iter().all(|b| b.stored).then(|| {
             let s = (blocks[first].at + e.offset - blocks[first].data) as usize;
-            nodes.push(file(e.path.clone(), s..s + e.size as usize));
-        } else {
-            spread_of.push((e, first..last));
-        }
+            s..s + e.size as usize
+        });
+        taken.push((e, first..last, at));
     }
-    let textures: Vec<_> = nodes
+    // the parts of node `e` in blocks `range`: each where it starts in the data, its length and
+    // where it is (those of a run one part)
+    let segments = |e: &Entry, range: std::ops::Range<usize>| {
+        let mut segs: Vec<(u64, u64, Seg)> = Vec::new();
+        for i in range {
+            let b = &blocks[i];
+            let (a, z) = (e.offset.max(b.data), (e.offset + e.size).min(b.data + b.size));
+            if a == z {
+                continue;
+            }
+            match (run_of[i], segs.last_mut()) {
+                (Some(k), Some((_, len, Seg::Run(j)))) if *j == k => *len += z - a,
+                (Some(k), _) => segs.push((a, z - a, Seg::Run(k))),
+                (None, _) => {
+                    let at = (b.at + a - b.data) as usize;
+                    segs.push((a, z - a, Seg::Stored(at..at + (z - a) as usize)));
+                }
+            }
+        }
+        segs
+    };
+    let bytes = |e: &Entry, range: std::ops::Range<usize>, at: &Option<std::ops::Range<usize>>| -> Cow<'_, [u8]> {
+        if let Some(r) = at {
+            return Cow::Borrowed(&d[r.clone()]);
+        }
+        let mut data = Vec::with_capacity(e.size as usize);
+        for (a, len, s) in segments(e, range) {
+            match s {
+                Seg::Run(k) => {
+                    let start = blocks[runs[k].blocks.start].data;
+                    data.extend_from_slice(&runs[k].data[(a - start) as usize..][..len as usize]);
+                }
+                Seg::Stored(r) => data.extend_from_slice(&d[r]),
+            }
+        }
+        Cow::Owned(data)
+    };
+    let textures: Vec<_> = taken
         .iter()
-        .map(|f| {
-            let base = f.name.strip_suffix(b".resS")?;
-            let cab = nodes.iter().find(|g| g.name == base)?;
-            let t = unity_assets::streamed(&d[cab.extents[0].clone()], &f.name);
+        .map(|(e, _, _)| {
+            let base = e.path.strip_suffix(b".resS")?;
+            let (c, range, at) = taken.iter().find(|(c, _, _)| c.path == base)?;
+            let t = unity_assets::streamed(&bytes(c, range.clone(), at), &e.path);
             (!t.is_empty()).then_some(t)
         })
         .collect();
@@ -291,43 +355,38 @@ pub fn encode_with(d: &[u8], kind: &aqr_formula::Kinds, threads: usize) -> Optio
         return None;
     }
     let mut p = super::Pieces::new(d, "unity-bundle", kind);
-    // (the bytes of the stored nodes, the runs and the stored parts of the spread nodes, in
-    // the order of their bytes in `d`, which never overlap)
+    // (the bytes of the nodes all stored, the runs and the stored parts of the others, in the
+    // order of their bytes in `d`, which never overlap)
     enum Item {
         Node(usize),
         Run(usize),
         Part(Node),
     }
-    let mut order: Vec<(std::ops::Range<usize>, Item)> =
-        (0..nodes.len()).map(|i| (nodes[i].extents[0].clone(), Item::Node(i))).collect();
-    let mut spread = Vec::with_capacity(spread_of.len());
-    for (e, range) in spread_of {
-        let mut data = Vec::with_capacity(e.size as usize);
-        let mut parts = Vec::new();
-        for i in range {
-            let b = &blocks[i];
-            let (a, z) = (e.offset.max(b.data), (e.offset + e.size).min(b.data + b.size));
-            if a == z {
-                continue;
-            }
-            match run_of[i] {
-                Some(k) => {
-                    let start = blocks[runs[k].blocks.start].data;
-                    data.extend_from_slice(&runs[k].data[(a - start) as usize..(z - start) as usize]);
-                }
-                None => {
-                    let at = (b.at + a - b.data) as usize;
-                    parts.push((at..at + (z - a) as usize, a - e.offset));
-                    data.extend_from_slice(&d[at..at + (z - a) as usize]);
-                }
+    let mut order: Vec<(std::ops::Range<usize>, Item)> = Vec::new();
+    let mut run_parts: Vec<Vec<(u64, u64, Node)>> = runs.iter().map(|_| Vec::new()).collect();
+    for (i, (e, range, at)) in taken.iter().enumerate() {
+        if let Some(r) = at {
+            order.push((r.clone(), Item::Node(i)));
+            continue;
+        }
+        let data = bytes(e, range.clone(), at).into_owned();
+        let segs = segments(e, range.clone());
+        let node = match &textures[i] {
+            Some(t) => resource_node(&mut p, &data, t, threads),
+            None => p.push_content(&e.path, data),
+        };
+        // (a content whole, one slice of its stream: aqr-compress takes each slice of a content
+        // as a content of its own, and a bank cut at a block's end is no bank)
+        let nodes = match segs.len() {
+            1 => vec![node],
+            _ => p.f.split_node(node, segs.iter().map(|s| s.1).collect()),
+        };
+        for ((a, len, s), n) in segs.into_iter().zip(nodes) {
+            match s {
+                Seg::Run(k) => run_parts[k].push((a, len, n)),
+                Seg::Stored(r) => order.push((r, Item::Part(n))),
             }
         }
-        let Node::Slice { stream, .. } = p.push_content(&e.path, data) else { unreachable!("a stream") };
-        for (r, at) in parts {
-            let len = r.len() as u64;
-            order.push((r, Item::Part(Node::slice(stream, at, len))));
-        }
-        spread.push(Spread { offset: e.offset, size: e.size, stream });
     }
     for (k, run) in runs.iter().enumerate() {
         let (first, last) = (&blocks[run.blocks.start], &blocks[run.blocks.end - 1]);
@@ -343,14 +402,15 @@ pub fn encode_with(d: &[u8], kind: &aqr_formula::Kinds, threads: usize) -> Optio
                 }
                 match &textures[i] {
                     Some(t) => _ = unity_assets::resource_pieces(&mut p, r, t, threads),
-                    None => p.content(&std::mem::take(&mut nodes[i].name), r),
+                    None => p.content(&taken[i].0.path, r),
                 }
             }
             Item::Part(n) => p.node(n, r),
             Item::Run(k) => {
                 // (the bytes before it first, then those of its input, in the rest)
                 p.rest_to(r.start);
-                let input = run_input(&mut p, &runs[k], blocks[runs[k].blocks.start].data, &spread);
+                let start = blocks[runs[k].blocks.start].data;
+                let input = run_input(&mut p, &runs[k], start, &mut run_parts[k]);
                 let a = Node::apply(aqr_lz4::formula::HC_MODULE, runs[k].params.clone(), vec![input], r.len() as u64);
                 p.node(a, r);
             }

@@ -200,10 +200,10 @@ prefixes of the classes), as one extension is several engines':
   serialized node streams from it, the bundle is a formula of its own (`unity::encode_with`).
   Blocks of a level one after another, all of the first's size but the last, are one application
   of aqr-lz4's `lz4hc-recons` (its pieces of that size), whose input is their data; a node all in
-  stored and rebuilt blocks is a content, its bytes slices of it in the applications' inputs and
-  in the stored blocks (a node across both, as the `.resource` of a bundle of a sound, is one
-  content); the textures of a resource node all in stored blocks have their pixels rebuilt as a
-  `.resS` file's are. The blocks' data decompressed is at most 64 MiB and 4 times the bundle (1
+  stored and rebuilt blocks is a content; one across both (as the `.resource` of a bundle of a
+  sound) is one slice of its content (aqr-compress takes each slice of a content as one), split
+  into the applications' inputs and the stored blocks (`Formula::split_node`). The textures of a
+  resource node have their pixels rebuilt as a `.resS` file's are, wherever it lies. The blocks' data decompressed is at most 64 MiB and 4 times the bundle (1
   GiB); those past it are the rest.
 - `unreal-pak`: Unreal Engine 4 and 5's `.pak`, versions 1 to 11 (the entries encoded in bits
   of 4.26 on, named by the full directory index). Stored entries and those of gzip (as their
@@ -300,7 +300,10 @@ alone, starts as a cache does).
     the two games (280.85 MB), 613 of 625 blocks of LZ4 rebuilt (the others, of the TextMesh Pro
     font bundles, of no optimal level); archived as they are 272.85 MB, with those blocks stored
     (what the formula takes apart, the parameters 4 bytes a run) 257.26 MB (-5.7%), at the
-    default level. Making the formula: 7.7 thread seconds for the blocks (1.2 s on 16 threads;
+    default level. Archived with the formula (all their bundles): Islanders 107.50 -> 101.41 MB
+    (0.54 -> 5.34 s, heap 194 MB -> 1.49 GB of unity-resource; `-K` 0.04 -> 2.81 s), A Short Hike
+    165.22 -> 155.99 MB (0.59 -> 8.67 s, heap 181 MB -> 2.26 GB of fsb5; `-K` 0.02 -> 2.37 s): the
+    contents' own costs, as with the blocks stored. Making the formula: 7.7 thread seconds for the blocks (1.2 s on 16 threads;
     a font bundle's blocks that fail at three levels 2.7 s), heap 169 MB at most (the 104 MB
     bundle of Islanders, its 133 MB of data copied).
   - Unity's LZMA (one block of `5d 00 00 08 00` a bundle): xz -6 of the data is 206.5 MB against

@@ -96,6 +96,9 @@ fn lz4hc_blocks_rebuilt() {
         assert!(contents.contains(&n), "a content of {} bytes", n.len());
     }
     assert!(!contents.contains(&&fast[..]));
+    // (the nodes across a run and a stored block each one slice of its content, split into the
+    // two: aqr-compress takes each slice of a content as one)
+    assert_eq!(f.shared.len(), 2);
     // (the two nodes and the 1,000 bytes after them, of the rest)
     let Node::Concat(inputs) = &applies[0].inputs[0] else { panic!("the run's data") };
     assert_eq!(inputs.len(), 3);

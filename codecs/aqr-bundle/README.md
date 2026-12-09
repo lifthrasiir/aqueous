@@ -79,9 +79,7 @@ before aqr-bundle:
 - **Compressed packs.** Unity's LZ4 blocks not reproduced (12 of 625 blocks, of A Short Hike's
   TextMesh Pro font bundles: neither level 10, 11 nor 12) and LZMA, XNB's LZX and LZ4, and Oodle are
   not recompressed. What was measured (2026-12-09, FORMAT.md's design notes): XNB's LZX was wired
-  and lost. Unity's textures in a run of LZ4 blocks are contents, their pixels not rebuilt (only
-  those of stored blocks are). Unreal's zlib entries beyond 1 GiB of data in a pak stay files of
-  their blocks.
+  and lost. Unreal's zlib entries beyond 1 GiB of data in a pak stay files of their blocks.
 - **IoStore** (`.utoc`/`.ucas`), encrypted directories and files, and packs embedded in an
   executable are not read.
 - **Unverified formats.** `cri-cpk`, `cri-afs`, `wwise-pck` and the formats listed above have no
