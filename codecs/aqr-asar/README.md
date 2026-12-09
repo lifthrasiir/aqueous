@@ -48,3 +48,11 @@ they are and as the module's inputs, speeds).
   aqr-bundle's): alone, the text of the files is a stream apart coded by aqr-wrt in pieces without the
   batch's dictionary, where the archive scanned is one stream compressed solid. Of no kind at all, etcher
   comes to 36.47 MB, but the 27 at once to 724.87 MB: kinds pay in a batch and cost alone. To decide.
+- **Tried, rejected (2026-12-09): own-min for text, sorted kept files.** Entries below `own` already join
+  the neighbour of their kind as one slice, so there is no own piece to forbid; making the files of
+  `Kind::Text` below 1 KiB `Unknown` and/or keeping the files sorted by (extension, name) (the slices
+  put back in archive order, formula only) were measured by `aqr` on 8 archives of the corpus, bytes
+  of the archive: sorted -2.6% Orca, -2.1% Slack 4.50, -1.7% Paradox 2020, but +1.7% VS Code's
+  `node_modules.asar`, +4.0% Teams, the rest +-0.0%; small text unknown: -0.9% VS Code, -1.9% Slack,
+  +3.9% Teams, the rest +-0.0%; both: no better. In total none gains (the whole set +0.2% sorted, +-0.0%
+  text), since the archive's order (a package's files together) is worth as much as the extensions'.
