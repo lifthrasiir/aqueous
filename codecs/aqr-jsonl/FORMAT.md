@@ -30,7 +30,7 @@ Contents:
 
 ## 2. The module
 
-- **Module**: name `jsonl-recons`, version 2.
+- **Module**: name `jsonl-recons`, version 3.
 - **Params**: one byte, the **style**: bit 0 whether a comma is followed by SP, bit 1 whether a
   colon is (other values are errors); then a varint, the number of key lists defined (§5), all
   paths' together. Nothing may follow.
@@ -53,7 +53,8 @@ The file is a sequence of *lines*. A line is kept as it is, or is a JSON *value*
 - **paths**: the table of paths (§4): of each path, in order,
 
   ```text
-  u8      flags    bit 0: a map, bit 1: its numbers as differences, bit 2: its strings shared
+  u8      flags    bit 0: a map, bit 1: its numbers as differences, bit 2: its strings shared,
+                   bit 3: the differences rescaled (with bit 1)
   varint  width    1 to 64
   varint  types    its bytes of `types`
   varint  shapes   its bytes of `shapes`
@@ -63,7 +64,7 @@ The file is a sequence of *lines*. A line is kept as it is, or is a JSON *value*
   varint  desc     its bytes of `desc`
   ```
 
-  Other flags are errors; there are at most 2^20 paths. Each of `types`, `shapes`, `names`,
+  Other flags, and bit 3 without bit 1, are errors; there are at most 2^20 paths. Each of `types`, `shapes`, `names`,
   `nums` and `desc` is the parts of the paths one after the other, in the order of the table, of
   the lengths given; they add up to the stream's length. So is `text`, but for what follows the
   paths' parts: the *shared* part.
@@ -88,7 +89,9 @@ The file is a sequence of *lines*. A line is kept as it is, or is a JSON *value*
   then on; a number of the path's descriptor before the first is an error.
 - **nums**: of each number of a path of a descriptor, an svarint: its integer v, or where the
   path's flags have bit 1, v − p (wrapping, in 64 bits), p being the integer of the path's
-  previous such number (0 for the first).
+  previous such number (0 for the first). Where they have bit 3 too, p is that integer rescaled
+  from its scale t to the number's scale s: times 10^min(s − t, 18) (wrapping) where s ≥ t, else
+  divided by 10^min(t − s, 18), truncating toward zero.
 
 ## 4. Paths
 
@@ -196,12 +199,20 @@ more or fewer key lists than the params tell.
   numbers as they are written.
 - **Key lists.** Of an object of a path not a map, the list of its keys and separators most
   recently defined or recalled at the path if it is one of the 1,024 the path keeps, else defined.
-- **Predictors.** Of a path, the one whose `nums` part zstd -1 compresses smaller.
+- **Predictors.** Of a path, the one whose `nums` part zstd -1 compresses smaller: none,
+  differences, or (where its numbers' scales change) differences rescaled.
 - The streams are left to the archive to compress; `raw`, `keys`, `names` and `text` are of
   `Kind::Text` and contents (aqr-compress recompresses them in turn, as text: with one aqr-wrt
   dictionary of all the segments' text, where there are several).
 
 ## Design notes
+
+- **Differences rescaled.** GeoJSON's coordinates are shortest doubles, of 13 to 16 digits after
+  the point as it falls: a difference from a number of another scale was as large as the number.
+  Rescaling the previous number to the scale of the next (`aqr_num::fixed::rescale`, as aqr-log
+  and aqr-obj have it) made the building footprints' `nums` 55.89 -> 47.21 MB through zstd -3,
+  the file's streams 58.88 -> 50.20 MB (-14.7%); OpenAlex works -0.4%, the others unchanged; no
+  speed lost (`aqr-jsonl-bench`).
 
 - **Strings by path or in the order of the file.** GitHub's events repeat their ids and URLs
   across fields, which strings by path take apart (GH Archive 1.051 of zstd -3, against 0.876

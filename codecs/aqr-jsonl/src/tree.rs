@@ -42,6 +42,9 @@ pub const F_MAP: u8 = 1;
 pub const F_DELTA: u8 = 2;
 /// Its strings in the part of `text` shared by such paths, in the order of the file.
 pub const F_SHARED: u8 = 4;
+/// With [`F_DELTA`]: the previous number rescaled to the scale of the number (truncating) before
+/// the difference is taken.
+pub const F_RESCALE: u8 = 8;
 
 /// How a file's values are written: a space after a comma, after a colon, or none.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -217,7 +220,10 @@ fn each_path(mut paths: &[u8], f: &mut dyn FnMut(u8, u8, [u64; 6]) -> Result<()>
         k += 1;
         let flags = byte(&mut paths);
         let width = get(&mut paths);
-        if flags > (F_MAP | F_DELTA | F_SHARED) || !(1..=MAX_WIDTH).contains(&width) {
+        if flags > (F_MAP | F_DELTA | F_SHARED | F_RESCALE)
+            || flags & (F_DELTA | F_RESCALE) == F_RESCALE
+            || !(1..=MAX_WIDTH).contains(&width)
+        {
             return Err(corrupt());
         }
         let mut n = [0; 6];
@@ -321,6 +327,7 @@ impl<'a> Decoder<'a> {
                 out.extend_from_slice(zstring(text)?)
             }
             k @ (T_NUM | T_NEW) => {
+                let was = path.last.map_or(0, |l| l.2);
                 if k == T_NEW {
                     let (mode, f) = (byte(&mut path.desc), byte(&mut path.desc));
                     let s = varint::unzz(get(&mut path.desc));
@@ -332,7 +339,11 @@ impl<'a> Decoder<'a> {
                 }
                 let (mode, f, s) = path.last.ok_or_else(corrupt)?;
                 let r = varint::unzz(get(&mut path.nums));
-                let v = if path.flags & F_DELTA != 0 { path.prev.wrapping_add(r) } else { r };
+                let v = match path.flags & (F_DELTA | F_RESCALE) {
+                    0 => r,
+                    F_DELTA => path.prev.wrapping_add(r),
+                    _ => aqr_num::fixed::rescale(path.prev, was, s).wrapping_add(r),
+                };
                 path.prev = v;
                 aqr_num::put(out, v, s, mode, f);
             }

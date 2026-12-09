@@ -16,13 +16,13 @@ use aqr_num::style::{Style as NumStyle, choose};
 
 use crate::parse::{self, S_CLOSE, S_COLON, S_COMMA, S_OPEN, Tok, Toks, skip};
 use crate::tree::{
-    E_COMMA, F_DELTA, F_MAP, F_SHARED, MAX_LISTS, MAX_PATHS, MAX_WIDTH, Style, T_ARR, T_FALSE, T_NEW, T_NULL, T_NUM,
-    T_NUMTEXT, T_OBJ, T_STR, T_TRUE,
+    E_COMMA, F_DELTA, F_MAP, F_RESCALE, F_SHARED, MAX_LISTS, MAX_PATHS, MAX_WIDTH, Style, T_ARR, T_FALSE, T_NEW,
+    T_NULL, T_NUM, T_NUMTEXT, T_OBJ, T_STR, T_TRUE,
 };
 
 pub use crate::module::decode;
 
-pub const MODULE: Module = Module::new("jsonl-recons", 2).with_plan(memory);
+pub const MODULE: Module = Module::new("jsonl-recons", 3).with_plan(memory);
 
 /// The memory of the module: its initial memory, and its plan ([`crate::module::plan`]), of
 /// the streams `paths` and `keys`.
@@ -414,6 +414,8 @@ struct Path<'a> {
     text: Vec<u8>,
     desc: Vec<u8>,
     vals: Vec<i64>,
+    /// The scale of each of `vals`.
+    scales: Vec<i8>,
     last: Option<(u8, u8, i32)>,
     lists: Lists<'a>,
     /// Its key lists, the most recent first (as the module keeps them).
@@ -497,6 +499,7 @@ impl<'a, 'b> Second<'a, 'b> {
                 match num {
                     Some((v, sc, mode, fl)) => {
                         path.vals.push(v);
+                        path.scales.push(sc as i8);
                         if path.last == Some((mode, fl, sc)) {
                             path.types.push(T_NUM);
                         } else {
@@ -680,15 +683,43 @@ fn shared_paths(d: &[u8], strings: &[(u32, usize, usize)], paths: usize) -> Vec<
     shared
 }
 
-/// The values of a path, as the stream `nums` holds them as they are or as differences.
-fn values(vals: &[i64], delta: bool) -> Vec<u8> {
+/// The values of a path (at scales `scales`), as the stream `nums` holds them by predictor
+/// `pred`: as they are, as differences, or as differences from the previous one rescaled.
+fn values(vals: &[i64], scales: &[i8], pred: u8) -> Vec<u8> {
     let mut out = Vec::with_capacity(vals.len() * 2);
-    let mut prev = 0i64;
-    for &v in vals {
-        varint::put_signed(&mut out, if delta { v.wrapping_sub(prev) } else { v });
-        prev = v;
+    let (mut prev, mut was) = (0i64, 0i32);
+    for (&v, &s) in vals.iter().zip(scales) {
+        let p = match pred {
+            0 => 0,
+            F_DELTA => prev,
+            _ => aqr_num::fixed::rescale(prev, was, s as i32),
+        };
+        varint::put_signed(&mut out, v.wrapping_sub(p));
+        (prev, was) = (v, s as i32);
     }
     out
+}
+
+/// The predictor of a path's values (flags) and its part of `nums`: of those that tell apart (a
+/// rescaling one only where the scales change), the one [`packed`] smallest.
+fn predict(vals: &[i64], scales: &[i8]) -> (u8, Vec<u8>) {
+    let plain = values(vals, scales, 0);
+    if vals.is_empty() {
+        return (0, plain);
+    }
+    let mut best = (packed(&plain), 0, plain);
+    let rescaled = scales.windows(2).any(|w| w[0] != w[1]);
+    for pred in [F_DELTA, F_DELTA | F_RESCALE] {
+        if pred & F_RESCALE != 0 && !rescaled {
+            continue;
+        }
+        let n = values(vals, scales, pred);
+        let c = packed(&n);
+        if c < best.0 {
+            best = (c, pred, n);
+        }
+    }
+    (best.1, best.2)
 }
 
 /// The size of `b` compressed fast, which tells predictors apart.
@@ -782,9 +813,7 @@ impl Second<'_, '_> {
         let [mut types, mut shapes, mut names, mut text, mut nums, mut desc] = [0; 6].map(|_| Vec::new());
         // (each path's parts let go as they are put in place)
         for p in self.paths {
-            let (plain, delta) = (values(&p.vals, false), values(&p.vals, true));
-            let (pred, n) =
-                if !p.vals.is_empty() && packed(&delta) < packed(&plain) { (F_DELTA, delta) } else { (0, plain) };
+            let (pred, n) = predict(&p.vals, &p.scales);
             table.push(pred | if p.kind.map { F_MAP } else { 0 } | if p.kind.shared { F_SHARED } else { 0 });
             varint::put(&mut table, p.kind.width as u64);
             for (part, all) in [
@@ -1117,6 +1146,29 @@ mod tests {
 ";
         let f = roundtrip(s.as_bytes(), Style::default());
         assert!(path_flags(&f).iter().any(|&(fl, _)| fl & F_DELTA != 0), "{:?}", path_flags(&f));
+    }
+
+    #[test]
+    fn rescaled_differences() {
+        // coordinates as shortest doubles, whose scales change from number to number: the
+        // differences rescaled win
+        let mut s = String::new();
+        let (mut x, mut y, mut r) = (6.327115249284159f64, 51.51597647981725f64, 1u64);
+        for _ in 0..3000 {
+            r = r.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            x += ((r >> 40) as f64 / (1u64 << 24) as f64 - 0.5) * 1e-4;
+            y += ((r >> 16 & 0xffffff) as f64 / (1u64 << 24) as f64 - 0.5) * 1e-4;
+            s += &format!("{{\"c\":[{x},{y}]}}\n");
+        }
+        let f = roundtrip(s.as_bytes(), Style::default());
+        assert!(path_flags(&f).iter().any(|&(fl, _)| fl & F_RESCALE != 0), "{:?}", path_flags(&f));
+        // scales far apart (rescaling by more than 10^18), zeros, extremes
+        let vals = ["1e-40", "0.000001", "123456789012345678", "0", "-0.5", "1.25e30", "7", "-9223372036854775808"];
+        let mut s = String::new();
+        for i in 0..2000 {
+            s += &format!("{{\"n\":{},\"m\":{}.{}}}\n", vals[i % vals.len()], i, i % 7);
+        }
+        roundtrip(s.as_bytes(), Style::default());
     }
 
     #[test]

@@ -51,7 +51,7 @@ against the file through zstd -3):
 | `All_Beauty` | 5 | 0.797 | 425 MB/s | 1,709 MB/s |
 | `meta_All_Beauty` | 4 | 0.830 | 323 MB/s | 1,336 MB/s |
 | OpenAlex works | 4 | 0.675 | 259 MB/s | 1,166 MB/s |
-| building footprints | 4 | 0.799 | 179 MB/s | 741 MB/s |
+| building footprints | 4 | 0.681 | 179 MB/s | 741 MB/s |
 | Windows events | 1 | 0.474 | 318 MB/s | 1,686 MB/s |
 | C4 | 2 | 0.985 | 1,012 MB/s | 3,080 MB/s |
 
@@ -91,7 +91,8 @@ aqr-jsonl-bench FILE...   # streams through zstd -3, speeds, round trip
   aqr-formula's evaluation of a concatenation would have to run them in parallel.
 - **Numbers within strings.** Dates, times and ids written as strings stay text, as aqr-xsv's
   Left has it.
-- **Coordinates.** The binary floats of GeoJSON's shortest doubles change descriptor often:
-  `desc` and `types` are a fifth of the streams there.
+- **Coordinates.** The binary floats of GeoJSON's shortest doubles change scale often: their
+  differences are rescaled (FORMAT.md, "Design notes"), but each change is still a descriptor of
+  its own in `desc` and `types` (2.77 MB of 50.20 through zstd -3 on the building footprints).
 - **Other layouts.** Pretty-printed JSON (a value over several lines), and a JSON array on one
   line (`[{...},{...}]`).
