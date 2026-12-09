@@ -744,8 +744,8 @@ formats! {
         heap: 0.0,
         exts: &["dmg"],
     }
-    /// WIM file of LZX or of no compression (aqr-wim, and aqr-lzx on its chunks), known by its
-    /// header: at the start of data only.
+    /// WIM file of LZX, XPRESS or of no compression (aqr-wim, and aqr-lzx or aqr-xpress on its
+    /// chunks), known by its header: at the start of data only.
     Wim = "wim" {
         recompressor: Pure(crate::wim),
         // the data of each application made as it is needed
