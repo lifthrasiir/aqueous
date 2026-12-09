@@ -83,11 +83,19 @@ pub(super) fn slack(d: &[u8], _: &Options) -> Result<Option<Vec<u8>>, String> {
     if free.is_empty() {
         return Ok(None);
     }
-    let files = aqr_disk::files(d, crate::bundle::FILE_SYSTEMS);
+    let files = live_files(d);
     if meets(&files, &free) {
         return Err("free bytes holding a file's, as its file system tells".into());
     }
     Ok(super::zeroed(d, free.iter().cloned()))
+}
+
+/// The files of `d`'s file systems, as aqr-disk reads them, but the deleted ones it guesses from
+/// free space ([`aqr_disk::RECOVERED`]): those are what is zeroed.
+pub(super) fn live_files(d: &[u8]) -> Vec<aqr_disk::File> {
+    let mut files = aqr_disk::files(d, crate::bundle::FILE_SYSTEMS);
+    files.retain(|f| f.rank < aqr_disk::RECOVERED);
+    files
 }
 
 /// The file systems of aqr-compress, for the check.

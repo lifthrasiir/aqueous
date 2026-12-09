@@ -139,8 +139,7 @@ fn roundtrip(dir: &Dir, x: &[u8], expect_free: bool) -> Vec<u8> {
     assert!(matches!(w, Rewrite::Made { .. }), "{w:?}");
     let r = r.unwrap();
     check::disk(x, &r).unwrap();
-    let fss = disk::file_systems();
-    let (a, b) = (aqr_disk::files(x, fss), aqr_disk::files(&r, fss));
+    let (a, b) = (disk::live_files(x), disk::live_files(&r));
     assert!(!a.is_empty());
     assert_eq!(a.len(), b.len());
     for (f, g) in a.iter().zip(&b) {

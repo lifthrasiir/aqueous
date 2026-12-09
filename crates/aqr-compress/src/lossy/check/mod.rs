@@ -115,14 +115,13 @@ fn kept_or_zero(x: &[u8], r: &[u8], mut kept: Vec<std::ops::Range<usize>>) -> Re
 }
 
 /// Disk images (`disk::slack`): of the same length; the same files as aqr-disk reads them (names,
-/// extents) with the same bytes; every byte that is not the same zero in R, and within the free
+/// extents; not the deleted ones read from free space) with the same bytes; every byte that is not the same zero in R, and within the free
 /// ranges of X's file systems ([`super::disk::free`]), none of which holds a file's.
 pub(super) fn disk(x: &[u8], r: &[u8]) -> Result<(), String> {
     if x.len() != r.len() {
         return Err("of another length".into());
     }
-    let fss = super::disk::file_systems();
-    let (a, b) = (aqr_disk::files(x, fss), aqr_disk::files(r, fss));
+    let (a, b) = (super::disk::live_files(x), super::disk::live_files(r));
     if a.len() != b.len() {
         return Err(format!("{} files rather than {}", b.len(), a.len()));
     }

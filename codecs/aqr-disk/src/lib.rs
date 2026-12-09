@@ -49,6 +49,12 @@ pub fn utf16_to_utf8(units: impl IntoIterator<Item = u16>) -> Vec<u8> {
     char::decode_utf16(units).map(|c| c.unwrap_or(char::REPLACEMENT_CHARACTER)).collect::<String>().into_bytes()
 }
 
+/// The rank of the deleted files read ([`File::rank`] at least this): their contents guessed from free clusters,
+/// after every file the file system tells of (aqr-iso's trees take 0 to 2). What they hold is only
+/// a guess, as lossless as any slicing of the image; a reader of free space (aqr-compress's
+/// `--lossy slack`) is to leave them out.
+pub const RECOVERED: u8 = 0x80;
+
 /// A file of a file system: its path (of `/` separators, as UTF-8) and its contents, byte ranges
 /// in order (of the volume, as a [`FileSystem`] gives them; of the image, as [`files`] does).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -56,7 +62,7 @@ pub struct File {
     pub name: Vec<u8>,
     pub extents: Vec<Range<usize>>,
     /// Of the files giving the same extent, the one of the lowest rank names it (a file system's
-    /// own order of its trees: aqr-iso's UDF, Joliet, then ISO 9660).
+    /// own order of its trees: aqr-iso's UDF, Joliet, then ISO 9660; [`RECOVERED`] files last).
     pub rank: u8,
     /// How its contents are stored, where compressed: its extents are then of the compressed
     /// bytes, and its contents are what they decompress to.

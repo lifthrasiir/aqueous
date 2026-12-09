@@ -101,8 +101,7 @@ fn stale_data_in_free_clusters_is_zeroed() {
     assert_eq!(r[..512], x[..512]);
     let tail = l.clusters * l.cluster;
     assert_eq!(r[tail..], x[tail..]);
-    let fss = super::disk::file_systems();
-    let (a, b) = (aqr_disk::files(&x, fss), aqr_disk::files(&r, fss));
+    let (a, b) = (super::disk::live_files(&x), super::disk::live_files(&r));
     assert!(!a.is_empty());
     assert_eq!(a.len(), b.len());
     for (f, g) in a.iter().zip(&b) {
