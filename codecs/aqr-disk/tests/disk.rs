@@ -189,13 +189,50 @@ fn files_in_pieces() {
     let files = toy_files(&Plain(&d));
     // raw (file 0), the rest, file 1 (text), file 2 (raw), as their first pieces come
     let classes: Vec<_> = f.streams.iter().map(|s| (&s.class[..], s.content)).collect();
-    assert_eq!(classes, [("raw", true), (REST, false), ("raw", true), ("disk/text", true)]);
+    // (and the zeros of the rest's runs, of its class)
+    assert_eq!(classes, [("raw", true), (REST, false), ("raw", true), ("disk/text", true), (REST, false)]);
     assert!(f.streams[0].data[..] == content(&files[0])[..]);
     assert!(f.streams[2].data[..] == content(&files[2])[..]);
     assert!(f.streams[3].data[..] == content(&files[1])[..]);
     assert_eq!(f.shared.len(), 2);
     assert_eq!(f.shared[0].sizes, [500, 200, 100]);
     assert_eq!(f.shared[0].inputs(), [Node::slice(0, 0, 800)]);
+}
+
+/// The runs of zeros of the rest of 256 bytes or more are slices of a stream of zeros (of 1 MiB
+/// at most, several where longer), wherever they start; the shorter ones stay in the rest.
+#[test]
+fn zeros_of_the_rest() {
+    let len = (5 << 19) + 3000;
+    let mut d = toy(len, &[&[1000..1100]]);
+    // a run of 256 and one of 255 bytes, neither aligned; then zeros to the end (2.5 MiB)
+    for at in [2000, 2257, 3001, 3257] {
+        d[at] = 1;
+    }
+    let f = formula::encode_with(&d, &options()).unwrap();
+    rebuilds(&f, &d);
+    let zeros = f.streams.last().unwrap();
+    assert!(zeros.class == REST && zeros.data.len() == 1 << 20 && zeros.data.iter().all(|&b| b == 0));
+    // the rest: of its pieces (but the file's), the bytes out of runs of 256 zeros or more
+    let mut rest = Vec::new();
+    for piece in [&d[..1000], &d[1100..]] {
+        let mut i = 0;
+        while i < piece.len() {
+            let n = piece[i..].iter().take_while(|&&b| b == 0).count();
+            match n {
+                256.. => i += n,
+                0 => (rest.push(piece[i]), i += 1).1,
+                _ => (rest.extend(&piece[i..i + n]), i += n).1,
+            }
+        }
+    }
+    assert!(rest.len() < 1000 && f.streams[1].data[..] == rest[..]);
+    assert!(rest.windows(255).filter(|w| w.iter().all(|&b| b == 0)).count() == 1, "the run of 255 kept");
+    let mut slices = 0;
+    f.root.visit(&mut |n| slices += matches!(n, Node::Slice { stream, .. } if *stream == f.streams.len() - 1) as usize);
+    // the table's zeros to the file, those after it, the run of 256, the one after it, and 3 of
+    // the last
+    assert_eq!(slices, 7);
 }
 
 /// File systems on partitions: of a GPT, an MBR and an APM, each partition of its own (a toy

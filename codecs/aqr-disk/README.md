@@ -51,6 +51,13 @@ or container compressed as it is:
 | NTFS volume of WOF XPRESS4K files (854.6 MB of XPRESS) | 696.2 MB, 9.2 s | 379.8 MB, 43.2 s |
 | 2 GB fixed VHD with 1,500 MiB of System32 under WOF LZX (631 MB of LZX) | 531.2 MB, 7.2 s | 393.3 MB, 102.9 s |
 
+The runs of zeros of the rest as slices of one stream of zeros (2026-12-09, Windows, 16 threads):
+ext4 images of `mkfs.ext4 -d` of `/usr/share` (1.15 GB) 183,490,809 -> 183,182,267 B (-0.17%),
+and of `/usr/share/doc` and `man` twice (419 MB) 48,665,173 -> 48,471,343 B (-0.40%); the
+image's thread time no worse (20.1-32.9 -> 17.9-21.5 s and 4.5-6.2 -> 3.6-5.3 s, four
+interleaved runs each, on a loaded machine), resident peak 2.17 -> 1.89 GB and 933 -> 780 MB,
+heap peak the same.
+
 The time of files stored compressed is mostly the verify of the module (`lzx-recons` on one
 thread; `docs/disk-image-design.md`, stages 3 and 5). The ISO 9660 and UDF formula is
 byte for byte what aqr-iso made before: an image of `/usr/share` (627 MB) archives to 124.6 MB.
@@ -77,8 +84,9 @@ recompressed as one.
 ## Left
 
 - **EWF2.** `.Ex01` files are not read.
-- **Holes.** Holes of sparse files and of zeros are not nodes of their own: they stay in the rest,
-  to zstd.
+- **Holes.** Holes of sparse files and of zeros are not nodes of their own: the runs of 256 zeros
+  or more of the rest are slices of one stream of zeros (`FORMAT.md`), but there is no node of
+  zeros by length (the evaluator would need one).
 - **File systems' metadata.** Directories, inode tables and the like stay in the rest, coded by
   zstd (`docs/disk-image-design.md`).
 - **Speed of compressed files.** WOF and LZNT1 files spend most of their time in the verify on one

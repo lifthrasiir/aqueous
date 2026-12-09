@@ -19,14 +19,16 @@ fn fixture(name: &str) -> Vec<u8> {
     zstd::stream::decode_all(&z[..]).unwrap()
 }
 
-/// The output of `f`, of slices only.
+/// The output of `f`, of slices and concatenations only.
 fn eval(f: &Formula) -> Vec<u8> {
-    let Node::Concat(parts) = &f.root else { panic!("not a concatenation") };
     let mut out = Vec::new();
-    for n in parts {
-        let &Node::Slice { stream, start, len } = n else { panic!("{n:?}") };
-        out.extend_from_slice(&f.streams[stream].data[start as usize..][..len as usize]);
-    }
+    f.root.visit(&mut |n| match *n {
+        Node::Slice { stream, start, len } => {
+            out.extend_from_slice(&f.streams[stream].data[start as usize..][..len as usize])
+        }
+        Node::Concat(_) => {}
+        _ => panic!("{n:?}"),
+    });
     out
 }
 
@@ -95,24 +97,45 @@ fn contents_by_kind() {
     let f = encode_with(&d, kind).unwrap();
     assert!(eval(&f) == d);
     // (a stream of each file, those of a class merged in the order of their first)
+    // (the last the zeros of the rest's runs, of its class: `zeros` bytes taken of it)
+    let (last, zeros) = (f.streams.len() - 1, zero_bytes(&f));
+    assert!(f.streams[last].class == REST && f.streams[last].data.iter().all(|&b| b == 0));
     let mut classes: Vec<(&str, bool, usize)> = Vec::new();
-    for s in &f.streams {
+    for s in &f.streams[..last] {
         match classes.iter_mut().find(|c| c.0 == s.class) {
             Some(c) => c.2 += s.data.len(),
             None => classes.push((&s.class, s.content, s.data.len())),
         }
     }
     let text = 840 + "물 aqueous".len();
-    assert_eq!(classes, [("raw", true, 20026), (REST, false, d.len() - 20026 - text), ("disk/text", true, text)]);
+    assert_eq!(
+        classes,
+        [("raw", true, 20026), (REST, false, d.len() - 20026 - text - zeros), ("disk/text", true, text)]
+    );
     // a file a slice of its own, the whole of its stream
     let Node::Concat(parts) = &f.root else { unreachable!() };
-    let files: Vec<_> = parts.iter().filter(|n| !matches!(n, Node::Slice { stream: 1, .. })).collect();
+    let rest = |n: &Node| {
+        let mut all = true;
+        n.visit(&mut |n| all &= !matches!(*n, Node::Slice { stream, .. } if stream != 1 && stream != last));
+        all
+    };
+    let files: Vec<_> = parts.iter().filter(|n| !rest(n)).collect();
     assert_eq!(files.len(), 5);
     for n in files {
         let &Node::Slice { stream, start, len } = n else { panic!("a slice") };
         assert!(stream != 1 && start == 0 && len == f.streams[stream].data.len() as u64);
     }
-    assert_eq!(f.streams.len(), 1 + 5);
+    assert_eq!(f.streams.len(), 1 + 5 + 1);
+}
+
+/// The bytes of the runs of zeros of the rest, the slices of `f`'s last stream.
+fn zero_bytes(f: &Formula) -> usize {
+    let mut n = 0;
+    f.root.visit(&mut |s| match *s {
+        Node::Slice { stream, len, .. } if stream == f.streams.len() - 1 => n += len as usize,
+        _ => {}
+    });
+    n
 }
 
 /// An image without files of kind `Unknown`: stream 0, of `raw`, is empty, the rest stream 1.
@@ -123,7 +146,8 @@ fn no_raw_contents() {
     assert!(eval(&f) == d);
     assert!(f.streams[0].class == "raw" && f.streams[0].data.is_empty());
     assert_eq!(f.streams[1].class, REST);
-    assert!(f.streams[2..].iter().all(|s| s.class == "disk/text"));
+    let last = f.streams.len() - 1;
+    assert!(f.streams[2..last].iter().all(|s| s.class == "disk/text") && f.streams[last].class == REST);
 }
 
 /// UDF 2.50 keeps its files in a metadata partition, which is not read: no file is found.

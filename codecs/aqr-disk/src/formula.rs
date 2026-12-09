@@ -1,8 +1,10 @@
 //! aqr-disk as an entry formula (see aqr-formula): the image as the concatenation of its pieces
 //! ([`crate::pieces`]), each file's contents a stream of its own (of its kind's class), the
-//! rest a slice of the stream `disk/rest`. `FORMAT.md` tells of the streams.
+//! rest slices of the stream `disk/rest` (its runs of zeros of a stream of zeros, of the same
+//! class). `FORMAT.md` tells of the streams.
 
 use std::borrow::Cow;
+use std::ops::Range;
 
 use aqr_formula::store::Writer;
 use aqr_formula::{Bytes, Formula, Kind, Kinds, Node};
@@ -68,11 +70,16 @@ pub fn build(input: &[u8], files: &[File], pieces: &[Piece], opt: &Options) -> F
     const REST_AT: usize = 1;
     // each file's pieces, in its order
     let mut of: Vec<Vec<usize>> = vec![Vec::new(); files.len()];
-    let mut rest_len = 0;
+    // (the runs of zeros of the rest, of the image, in order)
+    let (mut rest_len, mut zeros) = (0, Vec::new());
     for (j, p) in pieces.iter().enumerate() {
         match p.file {
             Some((i, _)) => of[i].push(j),
-            None => rest_len += p.span.len(),
+            None => {
+                let at = zeros.len();
+                zero_runs(input, p.span.clone(), &mut zeros);
+                rest_len += p.span.len() - zeros[at..].iter().map(Range::len).sum::<usize>();
+            }
         }
     }
     of.iter_mut().for_each(|js| js.sort_by_key(|&j| pieces[j].file.map(|f| f.1)));
@@ -222,15 +229,41 @@ pub fn build(input: &[u8], files: &[File], pieces: &[Piece], opt: &Options) -> F
             _ => split[i] = f.split_node(all, sizes).into_iter().map(Some).collect(),
         }
     }
+    // the runs of zeros of the rest slices of a stream of zeros, of the class of the rest (put
+    // after it as the archive is encoded), as long as the longest run but [`ZEROS_MOST`]
+    let zeros_at = f.streams.len();
+    if let Some(most) = zeros.iter().map(Range::len).max() {
+        f.push(self::rest(opt.prefix), vec![0; most.min(ZEROS_MOST)]);
+    }
+    let mut zeros = zeros.into_iter().peekable();
     let mut at = 0;
     let mut parts = Vec::with_capacity(pieces.len());
     for p in pieces {
         parts.push(match p.file {
             None => {
-                let n = p.span.len();
-                rest.write(&input[p.span.clone()]);
-                at += n;
-                Node::slice(REST_AT, (at - n) as u64, n as u64)
+                let (mut ns, mut from) = (Vec::new(), p.span.start);
+                let mut bytes = |r: Range<usize>, ns: &mut Vec<Node>| {
+                    if !r.is_empty() {
+                        rest.write(&input[r.clone()]);
+                        ns.push(Node::slice(REST_AT, at as u64, r.len() as u64));
+                        at += r.len();
+                    }
+                };
+                while let Some(z) = zeros.next_if(|z| z.end <= p.span.end) {
+                    bytes(from..z.start, &mut ns);
+                    let mut n = z.len();
+                    while n > 0 {
+                        let k = n.min(ZEROS_MOST);
+                        ns.push(Node::slice(zeros_at, 0, k as u64));
+                        n -= k;
+                    }
+                    from = z.end;
+                }
+                bytes(from..p.span.end, &mut ns);
+                match ns.len() {
+                    1 => ns.pop().expect("one"),
+                    _ => Node::concat(ns),
+                }
             }
             Some((i, _)) if of[i].len() == 1 => whole[i].take().expect("its node"),
             Some((i, k)) => split[i][k].take().expect("each piece once"),
@@ -240,4 +273,41 @@ pub fn build(input: &[u8], files: &[File], pieces: &[Piece], opt: &Options) -> F
     f.streams[REST_AT].data = rest.into_bytes();
     debug_assert_eq!(f.root.len(), input.len() as u64);
     f
+}
+
+/// The least run of zeros of the rest that is a slice of the stream of zeros: shorter ones cost
+/// more as nodes than as bytes of the rest.
+pub const ZEROS_LEAST: usize = 256;
+
+/// The longest slice of the stream of zeros (and its length at most).
+const ZEROS_MOST: usize = 1 << 20;
+
+/// Appends to `out` the runs of zeros of at least [`ZEROS_LEAST`] bytes of `d[span]`, in order.
+fn zero_runs(d: &[u8], span: Range<usize>, out: &mut Vec<Range<usize>>) {
+    // (each run of at least twice `W` holds a chunk of `W` zeros aligned in `d`: found by
+    // chunks, then stretched to its bytes)
+    const W: usize = ZEROS_LEAST / 2;
+    let zero = |r: Range<usize>| d[r].iter().fold(0, |a, &b| a | b) == 0;
+    let mut c = span.start.next_multiple_of(W);
+    while c + W <= span.end {
+        if !zero(c..c + W) {
+            c += W;
+            continue;
+        }
+        let mut start = c;
+        while start > span.start && d[start - 1] == 0 {
+            start -= 1;
+        }
+        let mut end = c + W;
+        while end + W <= span.end && zero(end..end + W) {
+            end += W;
+        }
+        while end < span.end && d[end] == 0 {
+            end += 1;
+        }
+        if end - start >= ZEROS_LEAST {
+            out.push(start..end);
+        }
+        c = end.next_multiple_of(W);
+    }
 }
