@@ -50,7 +50,8 @@ bytes:
 Speed, one thread, MB/s of data: splitting 12 (text, standard), 22 (maximum), 34 to 66 (4 to 16 KiB
 chunks of text, mixed), up to 350 (repeats); rebuilding 44 (text, standard), 61 (maximum), 72 to 125
 (chunks), up to 870. The module `xpress-recons` is 70,631 bytes of Wasm (16,108 bytes as its module
-block).
+block). Since then the nearest match rather than the chain's first candidate in the contexts:
+records 2.1% smaller on other samples (the maximum engine's 2-13%), `FORMAT.md`'s design notes.
 
 ## Tests
 

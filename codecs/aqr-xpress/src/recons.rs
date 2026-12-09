@@ -82,21 +82,23 @@ impl Mf {
 
     /// The longest match at `pos` of at most `cap` bytes (3 or more), reaching back to `lo`,
     /// among the first [`DEPTH`] candidates: its length (0 where none) and offset, and the length
-    /// of the nearest (0 where none).
+    /// and offset of the nearest match (a candidate of 3 bytes or more, past those of the hash
+    /// alone).
     fn longest(&self, d: &[u8], pos: usize, lo: usize, cap: usize) -> (usize, usize, usize, usize) {
         let (mut best, mut off, mut first, mut first_off) = (0, 0, 0, 0);
         if cap < MIN_MATCH {
             return (0, 0, 0, 0);
         }
         let mut c = self.chain(d, pos);
-        for i in 0..DEPTH {
+        for _ in 0..DEPTH {
             if c == NONE || (c as usize) < lo || best >= cap {
                 break;
             }
             let p = c as usize;
-            if i == 0 || ends_alike(d, p, pos, best.min(cap - 1)) {
+            // (`first` is 0 only while `best` is below 3)
+            if ends_alike(d, p, pos, best.min(cap - 1)) {
                 let n = lcp_up(d, p, pos, cap);
-                if i == 0 {
+                if first == 0 && n >= MIN_MATCH {
                     (first, first_off) = (n, pos - p);
                 }
                 if n > best {
@@ -507,6 +509,9 @@ impl Walker {
         let (toks, fixed, all) = (&mut self.toks, self.fixed, self.all);
         let stop = pos + BLOCK;
         let mut prev_match = 0;
+        // (the next position's longest match, where it was looked for: after a literal, the
+        // match finder is as it was then)
+        let mut ahead = None;
         while pos < end && pos < stop {
             let w = want.map(|w| w.get(*t).copied().ok_or_else(corrupt)).transpose()?;
             *t += 1;
@@ -515,11 +520,16 @@ impl Walker {
             }
             let cap = end - pos;
             let lo = start.max(pos.saturating_sub(MAX_OFF));
-            let (longest, _, first, off1) = mf.longest(d, pos, lo, cap);
+            let (longest, _, first, off1) = match ahead.take() {
+                Some((p, m)) if p == pos => m,
+                _ => mf.longest(d, pos, lo, cap),
+            };
             mf.insert(d, pos);
             // (how the next position's longest match compares: none, as long, a byte longer, more)
             let rel = if longest >= MIN_MATCH && cap > MIN_MATCH {
-                let (next, ..) = mf.longest(d, pos + 1, start.max((pos + 1).saturating_sub(MAX_OFF)), cap - 1);
+                let m = mf.longest(d, pos + 1, start.max((pos + 1).saturating_sub(MAX_OFF)), cap - 1);
+                ahead = Some((pos + 1, m));
+                let next = m.0;
                 if next <= longest {
                     0
                 } else if next == longest + 1 {

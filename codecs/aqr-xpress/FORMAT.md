@@ -176,11 +176,12 @@ position is its offset in the stream), which sees one chunk's matches at a time:
 - The **candidates** at `pos` (with `pos + 3 ≤ |D|`) start at `c = head[h3(pos)]`, but at its link
   if `c ≥ pos`, and go on by `prev[c mod 65536]` while `c ≠ NONE` and `c ≥ lo(pos)`.
 - **longest(pos, cap, lo)**: 0 (all four results) if `cap < 3`. Else walk the first 16
-  candidates `c`; the first (`first`, with its offset `off1 = pos − c`) always, the others only if
-  `lcp(c, pos, cap) > best` can hold: with `k = min(best, cap − 1)`, the 4 bytes of `D` ending at
-  `c + k` and at `pos + k` agree (the one byte at `k` alone if `k < 3`); `n = lcp(c, pos, cap)`.
-  The walk stops where `best ≥ cap`. `best` is the greatest `n` (the first of them, nearest, on ties) and its
-  offset. Results: `(best, offset, first, off1)`, all four 0 if `best < 3`.
+  candidates `c`, each only if `lcp(c, pos, cap) > best` can hold: with `k = min(best, cap − 1)`,
+  the 4 bytes of `D` ending at `c + k` and at `pos + k` agree (the one byte at `k` alone if
+  `k < 3`); `n = lcp(c, pos, cap)`. The walk stops where `best ≥ cap`. `best` is the greatest `n`
+  (the first of them, nearest, on ties) and its offset; `first` is the first `n` of 3 or more (the
+  nearest match, past candidates that only share the hash) and `off1` its offset `pos − c`.
+  Results: `(best, offset, first, off1)`, all four 0 if `best < 3`.
 - **setters(pos, cap, lo)**: walking the first 4096 candidates, with `best = 2`: each candidate
   `c` with `lcp(c, pos, cap) = n > best` (tested as above) is a **record setter**, of offset
   `pos − c` and length `n`, and sets `best = n`; the walk stops where `best ≥ cap`. They come
@@ -336,3 +337,15 @@ because of it.
   (standard, buffer). Knowing that Windows' standard engine only looks at the positions where tokens
   started, and coding record setters, took it to 6.9%.
 - Splitting tries both candidate modes on the first 256 KiB.
+- `first` was once the first candidate whatever its length, so that a candidate sharing only
+  the hash (`first < 3`, the match deeper in the chain) gave `is_match` its offset. The nearest
+  match instead (2026-12): on Windows 11's `RtlCompressBuffer` (standard and maximum engines,
+  whole buffers) and per-chunk 4 and 16 KiB streams of 1.4 MB of Rust source, 4 MiB of
+  `shell32.dll` and 2.5 MB of `ntdll.dll`, plus the tests' WOF chunks, 17.35 MB compressed:
+  records 504,170 -> 493,752 bytes (-2.1%; the maximum engine's -1.8% on text to -13% on code,
+  its `is_match` bits 35-40% fewer; the standard -0.3 to -1.0%; WOF chunks -0.1 to -0.6%).
+  Speeds within the noise (the longest match a byte on, looked for in `rel`, is kept for the next
+  position after a literal). Tried and dropped: setting `off1` to 0 where the head shares only
+  the hash (505,088), the nearest match plus a bit of whether the head was it (494,176), and
+  `ob` cut from 17 buckets to 6 (511,238). The code lengths (`tree5` and all) are below 0.02%
+  of the compressed bytes: nothing to win there.
