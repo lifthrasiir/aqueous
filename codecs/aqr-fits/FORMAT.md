@@ -141,7 +141,8 @@ if n ≥ 2:
 (`z` is `n`: 0 or 1 for `n` < 2; else the leading 1, the bit coded and the raw bits.)
 
 **Update**, after every pixel `p`, known or not, of residual `z` and error `err = value(p) −
-pred`:
+med` (not against `pred`: `corr` is the mean itself, not an integrator as in JPEG-LS, so an error
+against the corrected prediction would settle it at half the bias):
 
 ```text
 (sum, n) = bias[ctx];  sum += clamp(err, −2^40, 2^40);  n += 1
@@ -349,6 +350,12 @@ element counted apart.
 
 ## Design notes
 
+- **Bias against `med`.** `err` was `value − pred`, which settled `corr` at half the true bias
+  (`corr` is the mean of the errors, itself corrected by `corr`); now `value − med`. On the 18
+  integer-image files of the corpus (36.6 MB: DSS, NASA samples, SDSS frame) 11 106 455 ->
+  11 102 244 bytes (-0.04%; FGS -1.0%, the DSS cutouts unchanged), speed unchanged. Folding
+  the 729 contexts to 365 by mirroring (negating all three gradients and the correction) was
+  tried and rejected: +0.03% larger (FGS +0.2%), and the 11 KB table is no memory worth saving.
 - **No Rice encoder reproduced.** The Rice coder's choices are not emulated: the tiles' streams
   are rebuilt from the pixels and the codes of their blocks, which are kept (coded in the context
   of the shortest code). No encoder's code was read, only the Standard's description.

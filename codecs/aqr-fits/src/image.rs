@@ -87,6 +87,7 @@ pub fn decode_plan(width: usize) -> u64 {
 /// The prediction of a pixel and its contexts.
 struct Pred {
     pred: i64,
+    med: i64,
     act: usize,
     bias: usize,
 }
@@ -159,7 +160,7 @@ impl Model {
         let g = (a - c).unsigned_abs() + (b - c).unsigned_abs() + (b - d).unsigned_abs();
         let e = (1u64 << now[x]) + (1u64 << prev[x + 1]) + (1u64 << prev[x + 2]) - 3;
         let t = g + 2 * e;
-        Pred { pred, act: half_octave(t).min(ACT - 1), bias }
+        Pred { pred, med, act: half_octave(t).min(ACT - 1), bias }
     }
 
     /// The residual of pixel `p` against `pr`, wrapped to the pixels' bits, zigzagged.
@@ -181,7 +182,7 @@ impl Model {
     /// Updates the model with pixel `p` at `x`, of residual `z` against `pr`.
     #[inline(always)]
     fn update(&mut self, p: u32, x: usize, z: u32, pr: &Pred) {
-        let err = self.s.value(p) - pr.pred;
+        let err = self.s.value(p) - pr.med;
         let b = &mut self.bias[pr.bias];
         // (errors as they wrap are kept as they are: they are rare)
         b.0 += err.clamp(-(1 << 40), 1 << 40);
