@@ -76,3 +76,10 @@ contents.
 - aqr-compress takes 7z archives detected anywhere (a self-executable's) from level 4 only
   (`format_on`), kept as they are below, and batches them with the same files by the files'
   CRC-32s (`together`).
+- Each folder's files are streams by kind of their own (`push_by_kind` a folder at a time).
+  One grouping for all the folders was tried (2026-12): no gain, as aqr-compress merges the
+  streams of a class and kind anyway (`merge_classes_within`, and the classes are the same,
+  `raw` and `7z/{kind}`). On 400 text files (4.8 MB) with a 7z of one LZMA folder each, alone and
+  along with the tree, the archives came out byte for byte the same; along with a 7z of Copy and
+  LZMA folders, 1,111,201 -> 1,405,163 B (+26%), the larger merged stream drawing a
+  `wrt-recons` over the copied files that lost their slices' dedup with the tree.
