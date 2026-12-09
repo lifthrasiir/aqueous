@@ -12,11 +12,13 @@ use aqr_common::varint;
 use aqr_formula::{Formula, Kind, Module, Node};
 use memchr::{memchr, memchr_iter, memmem};
 
-use crate::module::{CLOSE, END, ESC, MAX_CONTAINERS, MAX_DEPTH, OPEN, VALUE, name_byte, space, special};
+use crate::module::{
+    CLOSE, END, ESC, F_LENS, F_LINES, MAX_CONTAINERS, MAX_DEPTH, OPEN, VALUE, name_byte, space, special,
+};
 
 pub use crate::module::decode;
 
-pub const MODULE: Module = Module::new("xml-recons", 1).with_plan(memory);
+pub const MODULE: Module = Module::new("xml-recons", 2).with_plan(memory);
 
 /// The memory of the module: its initial memory, and its plan ([`crate::module::plan`]).
 fn memory(u: &aqr_formula::Usage<'_>) -> Option<u64> {
@@ -180,12 +182,20 @@ pub fn encode_report(input: &[u8], lim: &Limits, mut report: Option<&mut Vec<Vec
 /// A container: the values of a context.
 #[derive(Default)]
 struct Container {
-    /// The values one after another, each with an LF after it until `lens` is set.
+    /// The values one after another, each with an LF after it (none once `lens` is set).
     data: Vec<u8>,
-    /// The values' lengths, once one holds an LF (the data then without LFs added).
-    lens: Option<Vec<u32>>,
-    /// The next of `lens` that the order of values takes.
+    /// The values.
+    n: usize,
+    /// The length of each value and the LFs within it, once one holds an LF.
+    lines: Option<Vec<[u32; 2]>>,
+    /// The LFs within the values.
+    inner: usize,
+    /// The next of `lines` that the order of values takes.
     next: usize,
+    /// Whether the values' lengths are in `lens` (the module's [`F_LENS`]): once they hold more
+    /// LFs than there are values (text of many lines, which the module then takes with no LF to
+    /// look for), else their LFs ([`F_LINES`]).
+    lens: bool,
 }
 
 /// The mean bytes of a value of a container of prose at least.
@@ -196,8 +206,8 @@ const PROSE_SPACE: usize = 16;
 impl Container {
     /// Whether the values are prose: long, and spaced as words are (not numbers, names, or base64).
     fn is_prose(&self) -> bool {
-        let n = self.lens.as_ref().map_or_else(|| memchr_iter(b'\n', &self.data).count(), Vec::len);
-        let bytes = self.data.len() - self.lens.as_ref().map_or(n, |_| 0);
+        let n = self.n;
+        let bytes = self.data.len() - if self.lens { 0 } else { n };
         if n == 0 || bytes / n < PROSE_MEAN.max(1) {
             return false;
         }
@@ -213,26 +223,58 @@ impl Container {
         spaces * PROSE_SPACE >= total
     }
 
+    /// Its flags in the table.
+    fn flags(&self) -> u8 {
+        match (&self.lines, self.lens) {
+            (None, _) => 0,
+            (_, true) => F_LENS,
+            _ => F_LINES,
+        }
+    }
+
     fn put(&mut self, v: &[u8]) {
-        if let Some(l) = &mut self.lens {
-            l.push(v.len() as u32);
-        } else if memchr(b'\n', v).is_some() {
-            // (every value before it has no LF: the LFs of its data end them)
-            let mut lens = Vec::new();
-            let mut start = 0;
-            for p in memchr_iter(b'\n', &self.data) {
-                lens.push((p - start) as u32);
-                start = p + 1;
-            }
-            self.data.retain(|&b| b != b'\n');
-            lens.push(v.len() as u32);
-            self.lens = Some(lens);
-        } else {
+        if self.lens {
+            let Some(l) = &mut self.lines else { unreachable!() };
+            l.push([v.len() as u32, 0]);
             self.data.extend_from_slice(v);
-            self.data.push(b'\n');
             return;
         }
+        let k = if let Some(l) = &mut self.lines {
+            let k = memchr_iter(b'\n', v).count();
+            l.push([v.len() as u32, k as u32]);
+            k
+        } else if memchr(b'\n', v).is_some() {
+            // (every value before it has no LF: the LFs of its data end them)
+            let mut l = Vec::with_capacity(self.n + 1);
+            let mut start = 0;
+            for p in memchr_iter(b'\n', &self.data) {
+                l.push([(p - start) as u32, 0]);
+                start = p + 1;
+            }
+            let k = memchr_iter(b'\n', v).count();
+            l.push([v.len() as u32, k as u32]);
+            self.lines = Some(l);
+            k
+        } else {
+            0
+        };
+        self.n += 1;
+        self.inner += k;
         self.data.extend_from_slice(v);
+        self.data.push(b'\n');
+        if self.inner > self.n
+            && let Some(l) = &self.lines
+        {
+            // (the values' ends cut out in place)
+            let (mut from, mut to) = (0, 0);
+            for &[len, _] in l {
+                let len = len as usize;
+                self.data.copy_within(from..from + len, to);
+                (from, to) = (from + len + 1, to + len);
+            }
+            self.data.truncate(to);
+            self.lens = true;
+        }
     }
 }
 
@@ -629,14 +671,14 @@ impl<'d, 'l> Segment<'d, 'l> {
         }
         let (mut table, mut lens) = (Vec::new(), Vec::new());
         for c in &self.conts {
-            table.push(c.lens.is_some() as u8);
+            table.push(c.flags());
             varint::put(&mut table, c.data.len() as u64);
         }
         let mut conts = self.conts;
         for &c in &self.seq {
             let c = &mut conts[c as usize];
-            if let Some(l) = &c.lens {
-                varint::put(&mut lens, l[c.next] as u64);
+            if let Some(l) = &c.lines {
+                varint::put(&mut lens, l[c.next][c.lens as usize ^ 1] as u64);
                 c.next += 1;
             }
         }

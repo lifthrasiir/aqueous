@@ -122,12 +122,18 @@ struct Frame<'a> {
     cont: u32,
 }
 
-/// A container: what is left of its part of `values`, and whether its lengths are in `lens`.
+/// A container: what is left of its part of `values`, and its flags: whether its lengths are in
+/// `lens` ([`F_LENS`]), or the LFs within its values ([`F_LINES`]).
 #[derive(Clone, Copy)]
 struct Container<'a> {
     part: &'a [u8],
-    lens: bool,
+    flags: u8,
 }
+
+/// A container's flag: its values' lengths are in `lens`.
+pub const F_LENS: u8 = 1;
+/// A container's flag: each value ends at LF, the number of LFs within it in `lens`.
+pub const F_LINES: u8 = 2;
 
 /// An entry of the table of contexts: the kind (0 text, 1 attribute), its two names and its
 /// container (`NONE` where the entry is empty).
@@ -202,11 +208,11 @@ pub fn decode<'a>(params: &'a [u8], inputs: &[&'a [u8]], len: u64, _threads: usi
         let flags = *table.get(at).ok_or_else(corrupt)?;
         at += 1;
         let n = varint::get(table, &mut at).map_err(|_| corrupt())?;
-        if flags > 1 || n > rest.len() as u64 {
+        if flags > F_LINES || n > rest.len() as u64 {
             return Err(corrupt());
         }
         let (part, tail) = rest.split_at(n as usize);
-        d.conts.push(Container { part, lens: flags & 1 != 0 });
+        d.conts.push(Container { part, flags });
         rest = tail;
     }
     if at != table.len() || !rest.is_empty() {
@@ -254,16 +260,29 @@ impl<'a> Decoder<'a> {
     fn value(&mut self, c: u32) -> Result<()> {
         let ct = &mut self.conts[c as usize];
         let part = ct.part;
-        let (v, rest) = if ct.lens {
+        let k = if ct.flags == 0 {
+            0
+        } else {
             let mut at = 0;
             let n = varint::get(self.lens, &mut at).map_err(|_| corrupt())?;
             self.lens = &self.lens[at..];
-            if n > part.len() as u64 {
+            n
+        };
+        let (v, rest) = if ct.flags == F_LENS {
+            if k > part.len() as u64 {
                 return Err(corrupt());
             }
-            part.split_at(n as usize)
+            part.split_at(k as usize)
         } else {
-            let n = part.iter().position(|&b| b == b'\n').ok_or_else(corrupt)?;
+            // (the value ends at its (k + 1)-th LF)
+            let (mut n, mut k) = (0, k);
+            loop {
+                n += part[n..].iter().position(|&b| b == b'\n').ok_or_else(corrupt)?;
+                if k == 0 {
+                    break;
+                }
+                (n, k) = (n + 1, k - 1);
+            }
             (&part[..n], &part[n + 1..])
         };
         ct.part = rest;

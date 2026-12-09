@@ -34,7 +34,7 @@ Contents:
 
 ## 2. The module
 
-- **Module**: name `xml-recons`, version 1.
+- **Module**: name `xml-recons`, version 2.
 - **Params**, in order:
   - varint `containers`: the number of containers (§4);
   - varint `depth`: the most elements open at once while the text is rebuilt (the stack's
@@ -63,18 +63,19 @@ Contents:
 - **table**: of each container, in the order containers are made (§4):
 
   ```text
-  u8      flags    bit 0: its values' lengths are in `lens`; else each value ends at LF
+  u8      flags    0: each value ends at LF; 1: its values' lengths are in `lens`;
+                   2: each value ends at LF, the LFs within it in `lens`
   varint  bytes    its part of `values`
   ```
 
   Other flags are errors. The table has exactly `containers` entries.
-- **lens**: of each value of a container whose flags have bit 0, in the order the values are
-  taken (§5), a varint: its length.
+- **lens**: of each value of a container of flags 1 or 2, in the order the values are taken
+  (§5), a varint: its length (1), or the number k of LFs within it (2).
 - **values**: the parts of the containers one after the other, in the order of the table, of
   the lengths it gives; they add up to the stream's length. A container's part is its values one
-  after the other, in the order they are taken: a value of a container of bit 0 is its length's
-  bytes; any other value is its bytes up to LF, the LF taken from the part but not part of the
-  value.
+  after the other, in the order they are taken: a value of a container of flags 1 is its
+  length's bytes; one of flags 2 is its bytes up to its (k + 1)-th LF; any other value is its
+  bytes up to LF. The LF that ends a value is taken from the part but is not part of the value.
 
 ## 4. Contexts and containers
 
@@ -92,7 +93,7 @@ Each context has a container. (A decoder keeps them in an open-addressing table 
 by `containers`, names as slices of the skeleton and the params.) Containers are numbered from 0 in the order they are *made*: the
 first value taken in a context makes its container, the next of the table, whose flags it has;
 making a container when all of the table's are made is an error. A value is taken from the next
-bytes of its container's part (and, where its flags have bit 0, the next varint of `lens`).
+bytes of its container's part (and, where its flags are 1 or 2, the next varint of `lens`).
 
 At the end, every container of the table must be made, every part read to its end, and `lens`
 too.
@@ -148,8 +149,9 @@ error, and so is a skeleton that ends within a step.
   encoder keeps it on its own stack, its end tag kept as text too and its text, and the module's
   stack and its contexts are those of the elements around it. The values of a text context that
   has no container yet stay in the skeleton.
-- **Flags.** A container's values end at LF where none of them holds one; else their lengths
-  are in `lens`.
+- **Flags.** A container's values end at LF where none of them holds one (0); else, from the
+  first that does, the LFs within each are in `lens` (2), until the values taken hold more LFs
+  than they are many: from then, their lengths (1), for those before too.
 - **Streams.** The skeleton (`xml/skeleton`, `Kind::Text`), `table` and `lens` are the module's
   own. The part of each container is a stream of its own, of `Kind::Text`, a content
   (`xml/values`; of the kind `Kind::Words` where the values are prose, 40 bytes on average
@@ -169,6 +171,17 @@ error, and so is a skeleton that ends within a step.
   aqr-compress (`docs/xml-design.md`, "Choosing").
 
 ## Design notes
+
+- **LFs within values.** A container whose values held one LF had all of them by length, cut out
+  of their lines: aqr-wrt and aqr-log lost the lines and `lens` had a varint of each. The LFs
+  within each value instead (flags 2), where they are fewer than the values (text of many lines
+  stays by length: no LF to look for, in the encoder and the module). On silesia's `xml` (16
+  containers of 15,281 values, 141 KB, where fewer than one value in ten has an LF): `lens`
+  13,574 -> 3,419 B through zstd -3, all streams 569,468 -> 565,039 B (-0.8%, `aqr-xml-bench`);
+  `enwik8` unchanged (its text by length); speeds the same (best of 8 interleaved: encode 484 ->
+  515 MB/s, decode 809 -> 797 on silesia's `xml`, enwik8 2,667 -> 2,698 and 3,894 -> 4,128).
+  Not measured through aqr-wrt (the module is to be rebuilt); the Stack Exchange dumps hold
+  their LFs as `&#xA;` in attributes, which this does not touch.
 
 - **Prototype** (Python, the pieces archived by `aqr` as files of a directory): elements of text
   (DBLP, PubMed, JMdict, SwissProt) gain the most, 16-24%; rows of numbers as attributes gain

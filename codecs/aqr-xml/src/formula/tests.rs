@@ -164,13 +164,21 @@ fn special_bytes() {
 
 #[test]
 fn lines_in_values() {
-    // (lengths apart once a value holds an LF, and for the ones before it)
+    // (an LF in a value now and then: the values still end at LF, the LFs within each apart)
     let d = b"<a><t>one</t><t>two\nlines</t><t>three</t><u>x</u><u>y</u></a>";
     let (f, _) = roundtrip(d);
     let a = segments(&f)[0];
     let table = bytes(&f, &a.inputs[1]);
-    assert_eq!(&table[..], [1, 17, 0, 4]);
-    assert_eq!(bytes(&f, &a.inputs[2]), [3, 9, 5]);
+    assert_eq!(&table[..], [F_LINES, 20, 0, 4]);
+    assert_eq!(bytes(&f, &a.inputs[2]), [0, 1, 0]);
+    assert_eq!(containers(&f)[0], b"one\ntwo\nlines\nthree\n");
+    // (more LFs than values: lengths apart, for the values before too)
+    let d = b"<a><t>a\nb\nc</t><t>d</t><t>x</t><t>e\n</t></a>";
+    let (f, _) = roundtrip(d);
+    let a = segments(&f)[0];
+    assert_eq!(bytes(&f, &a.inputs[1]), [F_LENS, 9]);
+    assert_eq!(bytes(&f, &a.inputs[2]), [5, 1, 1, 2]);
+    assert_eq!(containers(&f)[0], b"a\nb\ncdxe\n");
     let d = b"<a><t>cr\r\nlf</t><t>\n</t><t>x</t><t></t></a>";
     roundtrip(d);
     // (empty values of attributes)
