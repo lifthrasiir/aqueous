@@ -136,8 +136,8 @@ fn applications_in_order() {
     assert_eq!(kinds, ["apply", "resource", "rest"]);
 }
 
-/// Resources of no compression one right after another are one stream of `raw`, and one slice
-/// of the root (one content), as they would be of a stream of all the data.
+/// Resources of no compression one right after another are one stream of `raw`, but each a
+/// slice of the root of its own (a content, a file), not joined.
 #[test]
 fn stored_together() {
     let d = wim_with(false, 2);
@@ -146,7 +146,14 @@ fn stored_together() {
     let raw: Vec<usize> = f.streams.iter().filter(|s| s.class == "raw").map(|s| s.data.len()).collect();
     assert_eq!(raw.len(), 2);
     let aqr_formula::Node::Concat(ns) = &f.root else { panic!("not a concatenation") };
-    assert!(ns.iter().any(|n| matches!(n, &aqr_formula::Node::Slice { start: 0, len: 5800, .. })));
+    let slices: Vec<(u64, u64)> = ns
+        .iter()
+        .filter_map(|n| match n {
+            &aqr_formula::Node::Slice { stream, start, len } if f.streams[stream].class == "raw" => Some((start, len)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(slices, [(0, 2900), (2900, 2900)]);
 }
 
 /// The formula of a WIM file whose bytes are shared: each application's data made again where

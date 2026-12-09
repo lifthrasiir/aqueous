@@ -36,12 +36,28 @@ Through `aqr` (via aqr-iso, which gives install.wim as a file of its own) the DV
 archives to 2,483.1 MB, compressing in 170 s at 22.9 GB of peak commit and extracting in 70 s at
 1.72 GB. aqr-lzx's README has what the records cost.
 
+A resource holds one file's data; each resource of no compression is a content of its own to
+aqr-compress, and the data of each application of `lzx-recons` (up to 32 MiB of resources) one
+(files found in it by their bytes). Resources of no compression one right after another were one
+content until 2026-12-09: a WIM of no compression that 7-Zip made of boot.wim's two images (493.4
+MB, 5,926 resources) was scanned as one 493 MB content, on one thread. Each a content of its own
+(`aqr --stats`, 16 threads): 117.14 -> 116.07 MB, compressing in 59-74 s -> 16-25 s at a heap peak
+of 1.64 -> 0.64 GB; extracting in about 2 s either way, at a heap peak of 400 -> 467 MB (the
+archive's streams of zstd longer). Windows 11's servicing `.mumx.esd` (126.5 MB, of no compression,
+its resources compressed already): 109.99 MB either way.
+
+The same files as a tree (7-Zip's extraction of boot.wim's two images, 20,817 files) archive to
+111.23 MB, 4.8% less than the WIM of no compression: the names (kinds, order) the WIM's metadata
+would give are worth that at most. boot.wim itself (LZX) archives to 132.19 MB, of which the LZX
+records are 13.0 MB (they hardly compress) and `wim/rest` 1.7 MB.
+
 ## Tests
 
 `cargo rt -p aqr-wim`:
 
 - WIM files made of aqr-lzx's fixture chunks (a resource once and twice, one of no compression,
-  the lookup table and XML data), taken apart and given back.
+  the lookup table and XML data), taken apart and given back; resources of no compression one
+  right after another each a slice (a content) of their own.
 - A chunk table off by one (kept), XPRESS (not taken), files cut short or changed.
 
 ## Left
@@ -49,7 +65,8 @@ archives to 2,483.1 MB, compressing in 170 s at 22.9 GB of peak commit and extra
 - **XPRESS and LZMS.** WIMs of other compressions (and ESD files) are not taken.
 - **Derived tables.** The lookup table's SHA-1s and the chunk tables are kept, not derived from the
   data.
-- **Files of the image.** The resources are not cut into the image's files by its metadata, so
-  files within a resource are not told apart.
+- **Names.** The images' metadata is not read: each resource (a file's data) is a content whose
+  kind aqr-compress finds by its bytes, in the file's order. Worth 4.8% at most on boot.wim's
+  images (Results).
 - **Spanned WIMs** (`.swm`).
 - **Compressing memory.** Compressing the DVD peaks at 22.9 GB of commit.

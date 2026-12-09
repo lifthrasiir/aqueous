@@ -61,14 +61,18 @@ The root is the concatenation, in the file's order, of:
   each stream, the header, chunk tables and resources not taken since the stream before; after
   the last, nothing, or the bytes up to a resource of no compression or the end of the file),
   and its index. Its output is that part of the file.
-- **streams** of `raw`, whole: a resource of no compression taken (a WIM file stored in it is a
-  content of its own, taken apart in turn);
+- **slices** of `raw`: a resource of no compression taken, each a slice of its own though the
+  next one's bytes follow it in the stream (a run of them, one right after another in the file,
+  is a stream; each resource a content, a WIM file stored in it taken apart in turn);
 - **slices** of `wim/rest`: bytes kept that no application holds (before a first resource of
   no compression, or after the last).
 
-Each stream's data (and each resource of no compression) is a slice of `raw`, which
-aqr-compress recompresses as a content of its own; the files within it are not told apart (the
-images' metadata is not read). The data compresses better so than the chunks, compressed 32 KiB
+Each application's data (its streams' slices of `raw`, one after another, one slice) and each
+resource of no compression is a content, which aqr-compress recompresses in turn: a resource
+holds one file's data (or an image's metadata), an application's data those of many files,
+whose names are not known (the images' metadata is not read). (An application's data is one
+content as it is one stream made again where it is needed, aqr-compress taking a stream of data
+not made yet whole or not at all.) The data compresses better so than the chunks, compressed 32 KiB
 at a time, so aqr-compress takes a WIM file whatever the formula's size.
 
 ## Memory

@@ -2,8 +2,8 @@
 //! lzx-recons one after another, each giving a part of the file as it is: streams of chunks
 //! rebuilt from their data (in the content streams `raw`, a slice each, a content) and records,
 //! and the bytes between them (header, chunk tables, lookup table, XML data, resources not
-//! taken) from `wim/rest`. A resource of no compression is a stream of `raw` between them, whole
-//! (a WIM file in it is one). `FORMAT.md` tells of the streams.
+//! taken) from `wim/rest`. A resource of no compression is a slice of `raw` between them, a
+//! content of its own (a WIM file in it is one). `FORMAT.md` tells of the streams.
 
 use std::ops::Range;
 
@@ -203,15 +203,22 @@ fn encode_as(input: &[u8], shared: Option<&Bytes>, threads: usize) -> Option<For
         at = p.span.end;
     }
     close(&mut pieces, &mut rest, &mut f, at, input.len());
-    let nodes: Vec<Node> = pieces
-        .into_iter()
-        .map(|p| match p {
-            Piece::Slice(n) => n,
+    // (a concatenation of its own rather than [`Node::concat`]'s: the slices of resources of no
+    // compression one right after another are not joined, each a content of its own, a file)
+    let mut nodes: Vec<Node> = Vec::with_capacity(pieces.len());
+    for p in pieces {
+        match p {
+            Piece::Slice(Node::Concat(ns)) => nodes.extend(ns),
+            Piece::Slice(n) if n.len() > 0 => nodes.push(n),
+            Piece::Slice(_) => {}
             Piece::App(..) => unreachable!("applications closed"),
-        })
-        .collect();
+        }
+    }
     f.streams[1].data = rest.into();
-    f.root = Node::concat(nodes);
+    f.root = match nodes.len() {
+        1 => nodes.pop().expect("a node"),
+        _ => Node::Concat(nodes),
+    };
     debug_assert_eq!(f.root.len(), input.len() as u64);
     if shared.is_none() {
         // (the data held, of the parts that were split: the whole of what they gave)
@@ -250,8 +257,7 @@ fn made_again<'a>(
 /// Parts `order` (by index) as streams of `raw`: the others than resources of no compression
 /// (`stored`) one after another, an application of at most [`APPLY_DATA`] bytes of data
 /// (`lens`; but for one alone) each; resources of no compression between them, those one right
-/// after another in the file (`spans`) together, as their slices are one slice of the root (a
-/// content).
+/// after another in the file (`spans`) together, a stream whose slices are each a content.
 fn groups(order: &[usize], stored: impl Fn(usize) -> bool, lens: &[usize], spans: &[Range<usize>]) -> Vec<Vec<usize>> {
     let mut groups: Vec<Vec<usize>> = Vec::new();
     // (the group open: of an application and its bytes of data, or of resources of no
