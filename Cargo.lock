@@ -101,6 +101,7 @@ dependencies = [
  "aqr-archive",
  "aqr-bcj",
  "aqr-common",
+ "aqr-flate",
  "aqr-formula",
  "aqr-lzma",
  "aqr-testkit",

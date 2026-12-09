@@ -20,6 +20,11 @@ impl aqr_archive::Modules for Modules {
         if let Some(r) = aqr_bcj::formula::decode(a.module, &a.params, inputs, a.len) {
             return r.map_err(|e| aqr_formula::Error::new(e.to_string()));
         }
+        if a.module == aqr_flate::formula::MODULE {
+            let res: Vec<&[u8]> = a.resources.iter().map(|r| &r[..]).collect();
+            return aqr_flate::formula::decode(&a.params, &res, inputs, a.len, 1)
+                .map_err(|e| aqr_formula::Error::new(e.to_string()));
+        }
         let decode = match a.module.name {
             "lzma-recons" => aqr_lzma::formula::decode,
             "lzma2-recons" => aqr_lzma::formula::decode2,

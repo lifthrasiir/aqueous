@@ -47,6 +47,9 @@ The compressors are:
   folder's size. Its record's header holds the properties and the dictionary size.
 - **LZMA2** (`21`; properties: the dictionary byte): one application of `lzma2-recons`, a
   segment for each dictionary reset.
+- **Deflate** (`04 01 08`): one application of aqr-flate's `flate-set` of a single stream (the
+  index empty, nothing derived), of the default profile (`flate:profile`), where the stream's
+  record is shorter than it.
 - **Copy** (`00`): no application: the packed stream is the data itself.
 
 Encoding the data must give back every packed stream exactly, and the folders' data is at most

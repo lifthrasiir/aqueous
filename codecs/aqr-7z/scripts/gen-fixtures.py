@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Writes tests/data/*.7z: deterministic files archived by 7-Zip (7zz) in LZMA2 and LZMA,
 solid and not, with the header encoded and plain, stored, in LZMA2 blocks of 64 KiB (dictionary
-resets). 7-Zip puts the PE file (made up) in a folder of BCJ and LZMA or LZMA2. Of that file and
-a text, archives of each other filter (`-mf`): BCJ2, ARM64, ARMT, SPARC, RISC-V, Delta, Swap2 and Swap4.
+resets), in Deflate. 7-Zip puts the PE file (made up) in a folder of BCJ and LZMA or LZMA2 (or
+Deflate). Of that file and a text, archives of each other filter (`-mf`): BCJ2, ARM64, ARMT, SPARC, RISC-V, Delta, Swap2 and Swap4.
 
     python3 -I scripts/gen-fixtures.py   # needs 7zz on the PATH
 """
@@ -52,6 +52,7 @@ VARIANTS = {
     'lzma': ['-m0=LZMA'],
     'lzma-files': ['-m0=LZMA', '-ms=off'],
     'copy': ['-mx0'],
+    'deflate': ['-m0=Deflate'],
     'blocks': ['-m0=LZMA2:d=256k:c=64k', '-mhc=off'],
 }
 

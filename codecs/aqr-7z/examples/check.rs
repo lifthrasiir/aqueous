@@ -57,6 +57,11 @@ fn main() {
             if let Some(r) = aqr_bcj::formula::decode(a.module, &a.params, inputs, a.len) {
                 return r.map_err(|e| aqr_formula::Error::new(e.to_string()));
             }
+            if a.module == aqr_flate::formula::MODULE {
+                let res: Vec<&[u8]> = a.resources.iter().map(|r| &r[..]).collect();
+                return aqr_flate::formula::decode(&a.params, &res, inputs, a.len, threads)
+                    .map_err(|e| aqr_formula::Error::new(e.to_string()));
+            }
             let decode = if a.module == aqr_lzma::formula::LZMA2 {
                 aqr_lzma::formula::decode2
             } else {

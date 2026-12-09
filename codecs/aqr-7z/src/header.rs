@@ -16,6 +16,7 @@ pub const SIGNATURE: usize = 32;
 pub const COPY: &[u8] = &[0];
 pub const LZMA: &[u8] = &[3, 1, 1];
 pub const LZMA2: &[u8] = &[0x21];
+pub const DEFLATE: &[u8] = &[4, 1, 8];
 
 /// Property ids.
 pub mod id {

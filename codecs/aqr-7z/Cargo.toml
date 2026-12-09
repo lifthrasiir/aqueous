@@ -2,7 +2,7 @@
 name = "aqr-7z"
 version = "0.1.0"
 edition = "2024"
-description = "7z archives rebuilt bit for bit: their LZMA and LZMA2 folders by aqr-lzma from the files' contents, the rest kept"
+description = "7z archives rebuilt bit for bit: their LZMA and LZMA2 folders by aqr-lzma, Deflate by aqr-flate, from the files' contents, the rest kept"
 publish = false
 
 [dependencies]
@@ -10,6 +10,7 @@ aqr-common.workspace = true
 aqr-formula.workspace = true
 aqr-bcj = { workspace = true, default-features = true }
 aqr-lzma = { workspace = true, default-features = true }
+aqr-flate = { workspace = true, default-features = true }
 
 [dev-dependencies]
 aqr-archive.workspace = true

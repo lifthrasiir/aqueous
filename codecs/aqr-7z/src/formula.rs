@@ -1,5 +1,6 @@
 //! aqr-7z's formulas (see aqr-formula): a 7z archive whose folders are rebuilt from their data:
-//! their coders of LZMA or LZMA2 by aqr-lzma's modules (`lzma-recons`, `lzma2-recons`), the
+//! their coders of LZMA or LZMA2 by aqr-lzma's modules (`lzma-recons`, `lzma2-recons`), of
+//! Deflate by aqr-flate's (`flate-set`), the
 //! filters over them (the branch converters, Delta, BCJ2) by aqr-bcj's, which apply them to the
 //! data before them; an encoded header of LZMA likewise. The rest of the archive is kept as it
 //! is. The data of a folder is the contents of the files it holds, by their kinds by their names
@@ -10,6 +11,7 @@ use std::ops::Range;
 
 use aqr_bcj::bcj2;
 use aqr_bcj::formula::{self as bcj, Filter};
+use aqr_flate::formula::Derived;
 use aqr_formula::{Apply, Formula, Kind, Kinds, Node};
 use aqr_lzma::formula::{self as lz, LIMIT};
 use aqr_lzma::{lzma, lzma2, recons};
@@ -23,6 +25,9 @@ aqr_common::zopt! {
     /// their kind next to them: so that the same contents elsewhere are found by their slices.
     pub static OWN_MIN: Opt<usize> = Opt::size("7z:own-min", 1 << 10, "contents at least this long are slices of their own");
 }
+
+/// The ids of the coders rebuilt from their data.
+const COMPRESSORS: [&[u8]; 4] = [header::COPY, header::LZMA, header::LZMA2, header::DEFLATE];
 
 /// The id of BCJ2's coder.
 const BCJ2: &[u8] = &[3, 3, 1, 0x1b];
@@ -53,6 +58,8 @@ enum Rebuild {
     Lzma(Vec<u8>),
     /// LZMA2: the lengths of the data and record of each segment, and the records.
     Lzma2(Vec<(usize, usize)>, Vec<u8>),
+    /// Deflate: its record (aqr-flate's, of [`aqr_flate::PROFILE`]).
+    Flate(Vec<u8>),
     /// Stored: the data is the packed stream.
     Copy,
 }
@@ -63,8 +70,8 @@ fn lzma_props(p: &[u8]) -> Option<(lzma::Props, u32)> {
     Some((lzma::Props::from_byte(b)?, u32::from_le_bytes(dict.try_into().ok()?)))
 }
 
-/// Splits `packed`, the stream of coder `c` of LZMA, LZMA2 or Copy, of `size` bytes of data (at
-/// most [`LIMIT`]): its data, and how it is rebuilt.
+/// Splits `packed`, the stream of coder `c` of LZMA, LZMA2, Deflate or Copy, of `size` bytes of
+/// data (at most [`LIMIT`]): its data, and how it is rebuilt.
 fn take(c: &Coder, size: u64, packed: &[u8], threads: usize) -> Option<(Vec<u8>, Rebuild)> {
     if c.ins != 1 || c.outs != 1 || size > LIMIT as u64 {
         return None;
@@ -91,6 +98,17 @@ fn take(c: &Coder, size: u64, packed: &[u8], threads: usize) -> Option<(Vec<u8>,
             }
             (used == packed.len() && data.len() as u64 == size).then_some((data, Rebuild::Lzma2(lens, records)))
         }
+        header::DEFLATE => {
+            let o = aqr_flate::Options {
+                threads,
+                max_data: size as usize,
+                zlib: aqr_flate::ZLIB.get(),
+                ..aqr_flate::Options::for_profile(aqr_flate::PROFILE.get()).ok()?
+            };
+            // (the stream as it is, where its record would be no smaller)
+            let (data, record) = aqr_flate::deconstruct_with(packed, &o).ok()?;
+            (data.len() as u64 == size && record.len() < packed.len()).then_some((data, Rebuild::Flate(record)))
+        }
         _ => None,
     }
 }
@@ -105,6 +123,11 @@ fn rebuild(f: &mut Formula, how: Rebuild, data: Node, len: u64) -> Node {
         Rebuild::Lzma2(lens, records) => {
             let inputs = vec![data, f.push("lzma2/record", records), f.push("lzma2/index", lz::index(&lens))];
             Node::apply(lz::LZMA2, Vec::new(), inputs, len)
+        }
+        Rebuild::Flate(record) => {
+            let record = f.push_as("flate/record", Kind::Compressed, record);
+            aqr_flate::formula::apply_one(aqr_flate::PROFILE.get(), data, record, len, Derived::None)
+                .expect("the profile's resources")
         }
         Rebuild::Copy => data,
     }
@@ -148,7 +171,7 @@ fn part(f: &Folder, i: u64) -> Option<Part> {
     let c = f.coder_of_out(o)?;
     let coder = &f.coders[c];
     let (base, _) = f.bases(c);
-    let compressor = [header::COPY, header::LZMA, header::LZMA2].contains(&&coder.id[..]);
+    let compressor = COMPRESSORS.contains(&&coder.id[..]);
     let pack = f.source(base)?.err()?;
     (compressor && coder.ins == 1 && coder.outs == 1).then_some((c, *f.sizes.get(o as usize)?, pack))
 }
@@ -172,7 +195,7 @@ fn shape(f: &Folder) -> Option<Shape> {
             return None;
         }
         match f.source(base)? {
-            Err(pack) if [header::COPY, header::LZMA, header::LZMA2].contains(&&coder.id[..]) => {
+            Err(pack) if COMPRESSORS.contains(&&coder.id[..]) => {
                 return Some(Shape::Chain(filters, (c, f.sizes[o as usize], pack)));
             }
             Ok(next) => {

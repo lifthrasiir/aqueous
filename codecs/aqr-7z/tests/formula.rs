@@ -10,6 +10,11 @@ impl aqr_archive::Modules for Modules {
         if let Some(r) = aqr_bcj::formula::decode(a.module, &a.params, inputs, a.len) {
             return r.map_err(|e| aqr_formula::Error::new(e.to_string()));
         }
+        if a.module == aqr_flate::formula::MODULE {
+            let res: Vec<&[u8]> = a.resources.iter().map(|r| &r[..]).collect();
+            return aqr_flate::formula::decode(&a.params, &res, inputs, a.len, 2)
+                .map_err(|e| aqr_formula::Error::new(e.to_string()));
+        }
         let decode = match a.module.name {
             "lzma-recons" => aqr_lzma::formula::decode,
             "lzma2-recons" => aqr_lzma::formula::decode2,
@@ -83,6 +88,10 @@ fn archives_rebuilt() {
             assert!(f.applies().len() == 1 && f.streams.iter().any(|s| s.content), "{name}");
         } else {
             assert!(!f.applies().is_empty(), "{name}");
+        }
+        if name == "deflate" {
+            // (the folders of Deflate by aqr-flate, the encoded header by aqr-lzma)
+            assert!(f.applies().iter().any(|a| a.module == aqr_flate::formula::MODULE), "{name}");
         }
     }
 }
