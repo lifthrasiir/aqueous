@@ -332,11 +332,39 @@ aqr_common::zopt! {
 fn decompress_into(a: &Args, input: &Path, to: &To) -> Result<bool, String> {
     // (mapped, so that what is read of it is the system's to drop)
     let c = map_archive(input, &stdio::shown(input))?;
-    decompress_bytes(a, input, &c, to)
+    decompress_bytes(a, input, &c, to, None)
 }
 
-/// [`decompress_into`] of archive `c`, the bytes of `input` (`-`: standard input, read whole).
-pub(crate) fn decompress_bytes(a: &Args, input: &Path, c: &[u8], to: &To) -> Result<bool, String> {
+/// The leaves of an archive evaluated already, by where their blocks start (of standard input,
+/// as it came: [`crate::incoming`]): whether a leaf is, and its outputs.
+pub(crate) struct Given<'g> {
+    pub has: &'g (dyn Fn(usize) -> bool + Sync),
+    pub get: &'g (dyn Fn(usize) -> Result<Vec<Vec<u8>>, Failure> + Sync),
+}
+
+/// The file of archive `archive` of a single file written to `sink` ([`aqr_archive::Archive::write_file`]),
+/// the leaves `given` gives not evaluated again.
+fn write_single(
+    archive: &aqr_archive::Archive,
+    threads: usize,
+    given: Option<&Given>,
+    sink: &mut aqr_archive::Sink,
+) -> Result<u64, Failure> {
+    match given {
+        None => archive.write_file(threads, sink),
+        Some(g) => archive.write_file_after(threads, 0, g.has, g.get, sink),
+    }
+}
+
+/// [`decompress_into`] of archive `c`, the bytes of `input` (`-`: standard input, read whole), of
+/// a single file the leaves `given` gives evaluated already.
+pub(crate) fn decompress_bytes(
+    a: &Args,
+    input: &Path,
+    c: &[u8],
+    to: &To,
+    given: Option<&Given>,
+) -> Result<bool, String> {
     let err = |e: &dyn std::fmt::Display| format!("{}: {e}", stdio::shown(input));
     // an encrypted one decrypted as it is read, into memory (not backed by a file, so that
     // nothing decrypted is written out but the output)
@@ -450,7 +478,7 @@ pub(crate) fn decompress_bytes(a: &Args, input: &Path, c: &[u8], to: &To) -> Res
         // (written as it is evaluated: a file of parts is not held whole)
         None if a.testing() => {
             let n = ticking(a, &*view, || {
-                archive.write_file(a.opt.threads, &mut |d: &[u8]| {
+                write_single(&archive, a.opt.threads, given, &mut |d: &[u8]| {
                     seen.saw(0, d, 0);
                     Ok(())
                 })
@@ -462,7 +490,7 @@ pub(crate) fn decompress_bytes(a: &Args, input: &Path, c: &[u8], to: &To) -> Res
             let mut w = std::io::BufWriter::with_capacity(1 << 20, std::io::stdout());
             let mut failed = None;
             let r = ticking(a, &*view, || {
-                archive.write_file(a.opt.threads, &mut |d: &[u8]| {
+                write_single(&archive, a.opt.threads, given, &mut |d: &[u8]| {
                     seen.saw(0, d, 0);
                     w.write_all(d).map_err(|e| {
                         let m = e.to_string();
@@ -524,7 +552,7 @@ pub(crate) fn decompress_bytes(a: &Args, input: &Path, c: &[u8], to: &To) -> Res
                 let mut w = sparse::Sparse::new(f);
                 let mut failed = None;
                 let r = ticking(a, &*view, || {
-                    archive.write_file(a.opt.threads, &mut |d: &[u8]| {
+                    write_single(&archive, a.opt.threads, given, &mut |d: &[u8]| {
                         seen.saw(0, d, 0);
                         let _s = aqr_common::trace::span("write");
                         w.write(d).map_err(|e| {
@@ -750,14 +778,8 @@ pub(crate) fn decompress_bytes(a: &Args, input: &Path, c: &[u8], to: &To) -> Res
                 Some(r) if fast => Some(r.open(plain, runner, upto).map_err(|e| err(&exit::seen(e)))?),
                 _ => None,
             };
-            tell_archival(
-                input,
-                repaired.as_ref().unwrap_or(&archive),
-                m,
-                read,
-                decrypting.is_some().then_some(&c[..]),
-            )
-            .map_err(|e| err(&exit::seen(e)))?;
+            tell_archival(input, repaired.as_ref().unwrap_or(&archive), m, read, decrypting.is_some().then_some(c))
+                .map_err(|e| err(&exit::seen(e)))?;
         }
     }
     // (tested by its index, its blocks taken as they are: a mirror block intact but differing

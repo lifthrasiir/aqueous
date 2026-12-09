@@ -92,6 +92,84 @@ fn through_stdio() {
     fs::remove_dir_all(&d).unwrap();
 }
 
+/// [`aqr`] of `input` given in pieces of `piece` bytes, a pause after each, as a pipe brings it.
+fn aqr_paced(d: &Path, tmp: &Path, args: &[&str], input: &[u8], piece: usize) -> (bool, Vec<u8>, String) {
+    let mut c = Command::new(env!("CARGO_BIN_EXE_aqr"))
+        .current_dir(d)
+        .env("TMPDIR", tmp)
+        .args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut i = c.stdin.take().unwrap();
+    let input = input.to_vec();
+    let feed = std::thread::spawn(move || {
+        for p in input.chunks(piece) {
+            if i.write_all(p).and_then(|()| i.flush()).is_err() {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+    });
+    let o = c.wait_with_output().unwrap();
+    feed.join().unwrap();
+    (o.status.success(), o.stdout, String::from_utf8_lossy(&o.stderr).into_owned())
+}
+
+/// How many files (or leaves) aqr told were of the leaves evaluated ahead (`-Z test:ahead`).
+fn ahead(err: &str) -> usize {
+    err.lines().filter_map(|l| l.strip_prefix("aqr: ahead: ")).map(|n| n.parse::<usize>().unwrap()).sum()
+}
+
+/// Standard input coming slowly: the leaves evaluated as their blocks come, before the
+/// metadata block (or the footer) tells what they are of; the files of the first segment, the
+/// single file into a file and to standard output, of those.
+#[test]
+fn leaves_ahead() {
+    let d = scratch("ahead");
+    let tmp = d.join("tmp");
+    fs::create_dir(&tmp).unwrap();
+    // (a part all share, and one of each's own: formula blocks first, then the streams)
+    let mut x = 7u32;
+    let mut noise = |n: usize| -> Vec<u8> {
+        (0..n)
+            .map(|_| {
+                x = x.wrapping_mul(1103515245).wrapping_add(12345);
+                b"abcdefgh "[(x >> 16) as usize % 9]
+            })
+            .collect()
+    };
+    let shared = noise(200_000);
+    fs::create_dir(d.join("t")).unwrap();
+    for k in 0..12 {
+        fs::write(d.join(format!("t/f{k:02}")), [&shared[..], &noise(40_000)].concat()).unwrap();
+    }
+    let (ok, _, err) = aqr(&d, &tmp, &["-q", "-o", "t.aqr", "t"], b"");
+    assert!(ok, "{err}");
+    let archive = fs::read(d.join("t.aqr")).unwrap();
+    let (ok, _, err) = aqr_paced(&d, &tmp, &["-dq", "-Z", "test:ahead", "-", "-o", "out"], &archive, 16 << 10);
+    assert!(ok, "{err}");
+    assert_eq!(files_of(&d.join("out")), files_of(&d.join("t")));
+    assert!(ahead(&err) > 0, "none ahead: {err}");
+
+    // a single file: into a file, and to standard output
+    let (ok, single, err) = aqr(&d, &tmp, &["-q", "-"], &shared);
+    assert!(ok, "{err}");
+    let (ok, _, err) = aqr_paced(&d, &tmp, &["-dq", "-Z", "test:ahead", "-", "-o", "one"], &single, 4 << 10);
+    assert!(ok && fs::read(d.join("one")).unwrap() == shared, "{err}");
+    assert_eq!(ahead(&err), 1, "{err}");
+    let (ok, out, err) = aqr_paced(&d, &tmp, &["-dq", "-Z", "test:ahead", "-"], &single, 4 << 10);
+    assert!(ok && out == shared, "{err}");
+    assert_eq!(ahead(&err), 1, "{err}");
+    // (a tree to standard output, no path given: told once its metadata block comes)
+    let (ok, _, err) = aqr_paced(&d, &tmp, &["-dq", "-"], &archive, 64 << 10);
+    assert!(!ok && err.contains("-o - (standard output) of a PATH"), "{err}");
+    assert!(fs::read_dir(&tmp).unwrap().next().is_none(), "left in TMPDIR");
+    fs::remove_dir_all(&d).unwrap();
+}
+
 /// `--passphrase-from`: of an environment variable, a file, standard input and a file
 /// descriptor (Unix); what does not open an archive fails it, nothing asked for.
 #[test]

@@ -372,7 +372,7 @@ impl Growing {
     /// `end`: its status, journal points and archive-wide members, and its tree alone (its contents numbered among its own, of the leaf
     /// blocks of all segments). Nothing is kept of a segment that does not read.
     pub(super) fn read(&mut self, p: Payload, at: usize, end: usize) -> Decoded<SegmentRead> {
-        let (prev, start) = self.last.map_or((HEADER_MAGIC.len() - 1, HEADER_MAGIC.len()), |l| l);
+        let (prev, start) = self.last.unwrap_or((HEADER_MAGIC.len() - 1, HEADER_MAGIC.len()));
         if at < start {
             return invalid("no metadata block where the archive is to end");
         }
@@ -480,6 +480,10 @@ struct Reading<'c, 'r> {
 
 impl<'c> Index<'c> {
     /// The number of leaf blocks.
+    pub(super) fn leaf_position(&self, l: usize) -> Option<usize> {
+        self.leaf_at.get(l).copied()
+    }
+
     pub(super) fn leaves_len(&self) -> usize {
         self.leaf_at.len()
     }

@@ -343,7 +343,13 @@ What the READMEs may not say up front: how each was made and what is left in bri
   `-P` (nonces) nor `-A` (Mirroring owns the footer), which end as they are but do not commit.
 - An archive from standard input (`aqr -d - -o DIR`) is extracted segment by segment as it comes
   in (`crates/aqr/src/incoming.rs`): its bytes kept in a file of no name, framed as they come
-  (`aqr_archive::incoming`), each segment opened once its metadata block is whole
+  (`aqr_archive::incoming`); the leaves of the first segment evaluated ahead of its metadata
+  block (`incoming::Speculation`: parsed as an archive of no metadata block, a leaf as the
+  non-leaf blocks its formula refers to came, at most 64 MiB of outputs; on threads of their
+  own, once the archive came in for 250 ms), their outputs held (256 MiB) or kept in a file of
+  no name (1 GiB), and written as the files of the first segment, or as the single file
+  (`Archive::write_file_after`; to standard output, in order as they are); each segment opened
+  once its metadata block is whole
   (`incoming::Segments`: what is read of the segments before kept, `index::Growing`; the tree
   that segment's alone, with its tombstones, merged by aqr as the spec merges; imports opening
   the archive before a segment with no footer, `Ends::PrefixUpto`) and its contents extracted;

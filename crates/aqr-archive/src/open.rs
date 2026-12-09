@@ -341,6 +341,37 @@ fn open_indexed_with<'c, 'n>(
     })
 }
 
+/// The blocks `c` of an archive coming in (from its header magic, to the end of a block), none of
+/// them a metadata block, parsed as an archive of no metadata block is, but for its footer: of
+/// those leaves whose blocks are all there, as their segment ([`crate::incoming::Speculation`]).
+pub(crate) fn of_blocks<'c, 'n>(c: &'c [u8], runner: &'n dyn Runner) -> Decoded<Archive<'c, 'n>> {
+    if !c.starts_with(&HEADER_MAGIC) {
+        return invalid("bad header magic");
+    }
+    let blocks = parse(&c[HEADER_MAGIC.len()..], 0, None, false, false, false, runner)?;
+    let loaded = blocks.modules.iter().map(|_| OnceLock::new()).collect();
+    Ok(Archive {
+        kept: Archived::Parsed(Box::new(blocks)),
+        runner,
+        loaded,
+        tree: None,
+        status: None,
+        journal: Vec::new(),
+        archive: tree::ArchiveExtra::default(),
+        budget: None,
+        tell: None,
+        items: Vec::new(),
+        let_go: false,
+        sealed: None,
+        payload: Payload::Plain(c),
+        prefix: None,
+    })
+}
+
+/// The leaf to write next ([`Archive::write_file_after`]), and the outputs of those after it
+/// evaluated before it is.
+type Pending = (usize, std::collections::BTreeMap<usize, Vec<Vec<u8>>>);
+
 /// The archive of the segments of `g` read ([`index::Growing`]) of bytes `c`, ending with the last
 /// one's metadata block, of tree `tree` (that segment's alone) and what else is told of it.
 pub(crate) fn of_segments<'c, 'n>(
@@ -771,6 +802,26 @@ impl<'c, 'n> Archive<'c, 'n> {
         }
     }
 
+    /// The bytes of the outputs of formula block `l` (by index among the leaf blocks), as its
+    /// program tells them.
+    pub(crate) fn formula_len(&self, l: usize) -> Decoded<u64> {
+        let blocks = self.parsed()?;
+        let leaf = &blocks.leaves[l].block;
+        let &LeafBlock::Formula { data, .. } = leaf else { return invalid("not a formula block") };
+        let d = blocks.formula_data(data)?;
+        let mut used = vec![false; blocks.non_leaf.len()];
+        let p = blocks.program(leaf, &d, &self.loaded, self.runner, &mut used)?;
+        Ok(p.weight(&vec![0; blocks.modules.len()]).1)
+    }
+
+    /// Where leaf block `l` starts in the archive (from its header magic).
+    pub fn leaf_position(&self, l: usize) -> Option<usize> {
+        match &self.kept {
+            Archived::Parsed(b) => b.leaves.get(l).map(|r| r.at),
+            Archived::Indexed(i) => i.leaf_position(l),
+        }
+    }
+
     /// The bytes of content `c` of the tree, as its metadata block tells.
     pub fn content_size(&self, c: usize) -> Option<u64> {
         self.tree.as_ref()?.1.get(c).map(|r| r.2)
@@ -840,6 +891,71 @@ impl<'c, 'n> Archive<'c, 'n> {
             outputs?.iter().try_for_each(|d| sink(d))
         })?;
         Ok(n)
+    }
+
+    /// [`Archive::write_file`] of the leaves from `from` on (by index among the leaf blocks, those
+    /// before written already), in order: the outputs of a leaf that `has` (by where its block
+    /// starts, [`Archive::leaf_position`]) taken of `get` rather than evaluated (as they were
+    /// before: [`crate::incoming::Speculation`]), the others evaluated, held until those before
+    /// them are written; one alone left to evaluate, its formula's output not held whole but
+    /// written as it is pulled. Returns the bytes written.
+    pub fn write_file_after(
+        &self,
+        threads: usize,
+        from: usize,
+        has: &(dyn Fn(usize) -> bool + Sync),
+        get: &(dyn Fn(usize) -> Decoded<Vec<Vec<u8>>> + Sync),
+        sink: &mut Sink,
+    ) -> Decoded<u64> {
+        if self.tree.is_some() {
+            return invalid("an archive of a tree");
+        }
+        let blocks = self.parsed()?;
+        let at: Vec<usize> = blocks.leaves.iter().map(|r| r.at).collect();
+        let n = at.len();
+        let missing: Vec<bool> = (0..n).map(|l| l >= from && !has(at[l])).collect();
+        let mut written = 0u64;
+        let mut counted = |d: &[u8]| {
+            written += d.len() as u64;
+            sink(d)
+        };
+        // (the next leaf to write, and those evaluated before it is)
+        let state: Mutex<Pending> = Mutex::new((from, Default::default()));
+        let emit = |sink: &mut Sink, state: &mut Pending| -> Decoded<()> {
+            while state.0 < n {
+                let l = state.0;
+                let outputs = match missing[l] {
+                    false => get(at[l])?,
+                    true => match state.1.remove(&l) {
+                        Some(o) => o,
+                        None => break,
+                    },
+                };
+                outputs.iter().try_for_each(|d| sink(d))?;
+                state.0 += 1;
+            }
+            Ok(())
+        };
+        let streaming: Mutex<&mut Sink> = Mutex::new(&mut counted);
+        emit(&mut **streaming.lock().unwrap(), &mut state.lock().unwrap())?;
+        let left = missing.iter().filter(|&&m| m).count();
+        if left == 1 {
+            // (written as it is evaluated, those before it written already)
+            let only = missing.clone();
+            self.each_leaf_into(threads, Some(&only), Some(&streaming), &|l, outputs| {
+                outputs?.iter().try_for_each(|d| (**streaming.lock().unwrap())(d))?;
+                state.lock().unwrap().0 = l + 1;
+                Ok(())
+            })?;
+        } else if left > 1 {
+            self.each_leaf_into(threads, Some(&missing), None, &|l, outputs| {
+                let mut st = state.lock().unwrap();
+                st.1.insert(l, outputs?);
+                emit(&mut **streaming.lock().unwrap(), &mut st)
+            })?;
+        }
+        emit(&mut **streaming.lock().unwrap(), &mut state.lock().unwrap())?;
+        Ok(written)
     }
 
     /// The content hashes of the outputs of an archive without a metadata block, in order (of

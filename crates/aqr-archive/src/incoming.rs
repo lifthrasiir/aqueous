@@ -1,8 +1,11 @@
 //! An unencrypted archive framed as its bytes come in, in order (standard input): each metadata
 //! block told once it is whole, so that the archive can be opened as it is after that segment
-//! ([`super::open_indexed_prefix`]) before the rest comes, and the footer, where the archive ends
-//! (spec, "Locating an archive", the step 3.2: the first footer read forward). Only the head of
-//! each block is held (its type and size), what it frames being the caller's to keep.
+//! before the rest comes ([`Segments`], each metadata block read once; or
+//! [`super::open_indexed_prefix`], all of them), and the footer, where the archive ends (spec,
+//! "Locating an archive", the step 3.2: the first footer read forward). Only the head of each
+//! block is held (its type and size), what it frames being the caller's to keep. Before the first
+//! metadata block comes, the leaves can be evaluated as the blocks they read come
+//! ([`Speculation`]), what they are of told later.
 
 use super::parse::{FrameErr, critical, frame_head};
 use super::{Decoded, FOOTER_MAGIC, HEADER_MAGIC, OVERLAY_FOOTER_MAGIC, OVERLAY_HEADER_MAGIC, SIZE_HINT, invalid};
@@ -41,10 +44,14 @@ pub struct Incoming {
     /// can take: a type of 10 bytes and a size field of 8).
     next: usize,
     head: Vec<u8>,
+    /// Where the last block framed starts (the one ending at `next`).
+    last: usize,
     /// What is whole once the bytes reach its end.
     pending: Option<Arrived>,
-    /// Whether a metadata block came, and a content block after the last one.
+    /// Whether a metadata block came, and a content block after the last one; where the first
+    /// one starts.
     metadata: bool,
+    first_metadata: Option<usize>,
     content_after: bool,
     /// Whether the footer came whole: the bytes after it not the archive's.
     ended: bool,
@@ -66,6 +73,21 @@ impl Incoming {
     /// The bytes taken so far.
     pub fn got(&self) -> usize {
         self.got
+    }
+
+    /// Where the blocks whole so far end: the bytes up to there are the header magic and whole
+    /// blocks (none before the magic is whole).
+    pub fn whole(&self) -> usize {
+        match self.kind {
+            None | Some(Kind::Other) => 0,
+            _ if self.got >= self.next => self.next,
+            _ => self.last,
+        }
+    }
+
+    /// Where the first metadata block starts, once its head came.
+    pub fn first_metadata(&self) -> Option<usize> {
+        self.first_metadata
     }
 
     /// Whether the footer came whole (the bytes after it taken as not the archive's).
@@ -146,10 +168,11 @@ impl Incoming {
             if crate::locate::metadata(h.ty) {
                 self.pending = Some(Arrived::Metadata { at, end });
                 (self.metadata, self.content_after) = (true, false);
+                self.first_metadata.get_or_insert(at);
             } else if critical(h.ty) && !matches!(h.ty, 0x00..=0x03) && h.ty != SIZE_HINT {
                 self.content_after = true;
             }
-            self.next = end;
+            (self.last, self.next) = (at, end);
             self.head.clear();
         }
         Ok(out)
@@ -162,6 +185,110 @@ impl Incoming {
             true => Ok(()),
             false => invalid("cut short"),
         }
+    }
+}
+
+/// The leaves of an archive coming in evaluated before its first metadata block comes, each as
+/// soon as the blocks it reads came ([`Speculation::evaluate`]): what they are (the files of a
+/// tree, or the parts of a single file) is not known before that block (or the footer) comes.
+#[derive(Default)]
+pub struct Speculation {
+    /// By where each leaf block starts: evaluated (or given up on).
+    done: std::collections::HashSet<usize>,
+    /// The blocks parsed last, to where.
+    parsed: usize,
+    /// By where each formula block starts, the number of non-leaf blocks it is to wait for.
+    waits: std::collections::HashMap<usize, usize>,
+    /// Where the leaf blocks parsed start, in order.
+    leaves: Vec<usize>,
+}
+
+/// The most bytes of the outputs of a leaf evaluated ([`Speculation::evaluate`]): one of more is
+/// left to the archive whole, which streams the leaf of a single file rather than holding it.
+pub const SPECULATED_DATA: u64 = 64 << 20;
+
+impl Speculation {
+    pub fn new() -> Speculation {
+        Speculation::default()
+    }
+
+    /// Where the leaf blocks of the blocks given so far start, in order.
+    pub fn leaves(&self) -> &[usize] {
+        &self.leaves
+    }
+
+    /// The leaves of `c` (the bytes from the header magic to the end of a block, none a metadata
+    /// block: [`Incoming::whole`]) not taken before whose blocks all came (of [`SPECULATED_DATA`]
+    /// bytes of outputs at most), by where their blocks start: taken now, to be evaluated
+    /// ([`Speculation::evaluate`]), as are those that will not be (a formula block that does not
+    /// read: as the archive whole tells). None where no block came since the last call. A
+    /// failure where the blocks do not parse (as they would not in the archive whole either).
+    pub fn ready(&mut self, c: &[u8], runner: &dyn crate::Runner) -> Decoded<Vec<usize>> {
+        if c.len() <= self.parsed {
+            return Ok(Vec::new());
+        }
+        self.parsed = c.len();
+        let archive = super::of_blocks(c, runner)?;
+        let blocks = archive.parsed()?;
+        let arrived = blocks.non_leaf.len();
+        self.leaves = blocks.leaves.iter().map(|r| r.at).collect();
+        let mut ready = Vec::new();
+        for (l, r) in blocks.leaves.iter().enumerate() {
+            if self.done.contains(&r.at) {
+                continue;
+            }
+            let (now, never) = match r.block {
+                super::parse::LeafBlock::Formula { data, non_leaf, .. } => {
+                    let wait = *self.waits.entry(r.at).or_insert_with(|| {
+                        blocks
+                            .formula_data(data)
+                            .and_then(|d| super::program::last_referred(&d, non_leaf))
+                            .map_or(usize::MAX, |last| last.map_or(0, |o| o + 1))
+                    });
+                    // (once its blocks came: of outputs not too long to hold)
+                    let came = wait != usize::MAX && wait <= arrived;
+                    let now = came && archive.formula_len(l).is_ok_and(|n| n <= SPECULATED_DATA);
+                    (now, !now && (wait == usize::MAX || came))
+                }
+                super::parse::LeafBlock::Stored(d, zstd, ..) => {
+                    let small = super::parse::decoded_len(d, zstd).is_ok_and(|n| n <= SPECULATED_DATA);
+                    (small, !small)
+                }
+                _ => (false, true),
+            };
+            if now || never {
+                self.done.insert(r.at);
+            }
+            if now {
+                ready.push(r.at);
+            }
+        }
+        Ok(ready)
+    }
+
+    /// Evaluates the leaves of `c` (as [`Speculation::ready`] took it, or more of the bytes) that
+    /// start at `leaves`, on up to `threads` threads, the outputs of each given to `f` (by where
+    /// its block starts) as it is evaluated, in no particular order; the failure of a leaf given
+    /// too. A failure where the blocks do not parse, or one of `f`.
+    pub fn evaluate(
+        c: &[u8],
+        leaves: &[usize],
+        runner: &dyn crate::Runner,
+        budget: Option<&crate::Budget>,
+        threads: usize,
+        f: &(dyn Fn(usize, Decoded<Vec<Vec<u8>>>) -> Decoded<()> + Sync),
+    ) -> Decoded<()> {
+        if leaves.is_empty() {
+            return Ok(());
+        }
+        let mut archive = super::of_blocks(c, runner)?;
+        if let Some(b) = budget {
+            archive.set_budget(b);
+        }
+        let blocks = archive.parsed()?;
+        let at: Vec<usize> = blocks.leaves.iter().map(|r| r.at).collect();
+        let only: Vec<bool> = at.iter().map(|a| leaves.contains(a)).collect();
+        archive.each_leaf_into(threads, Some(&only), None, &|l, outputs| f(at[l], outputs))
     }
 }
 
@@ -342,6 +469,113 @@ mod tests {
                 got.into_inner().unwrap()
             };
             assert_eq!(all(&p)[&0], all(&u)[&c], "segment {k}");
+        }
+    }
+
+    /// An archive of a single segment of `n` leaves, a file each: a part all share (a stream of
+    /// its own) and its own (another stream), of no metadata block where `single` (the files the
+    /// parts of a single file then).
+    fn leaves(n: usize, single: bool) -> Vec<u8> {
+        let mut f = Formula::default();
+        let enc = Encoder::new(Level::Zstd(3));
+        let w = SegmentWriter::new();
+        let mut c = SegmentWriter::header().to_vec();
+        let shared: Vec<u8> = (0..20000).map(|i| (i % 251) as u8 ^ (i / 300) as u8).collect();
+        let s = f.push("shared", shared.clone());
+        let mut leaves = Vec::new();
+        let mut sizes = Vec::new();
+        for k in 0..n {
+            let own: Vec<u8> = (0..5000 + k * 31).map(|i| (i * (k + 3) + i / 11) as u8).collect();
+            sizes.push((shared.len() + own.len()) as u64);
+            let o = f.push(format!("own{k}"), own);
+            let both = aqr_formula::Node::Concat(vec![s.clone(), o]);
+            leaves.push(Leaf { outputs: vec![both], sums: vec![None] });
+        }
+        let b = w.batch(&enc, &f, &leaves).unwrap();
+        if single {
+            return b.standalone().to_vec();
+        }
+        let mut w = w;
+        w.commit(&b);
+        c.extend_from_slice(b.blocks());
+        let entries = (0..n)
+            .map(|k| Entry {
+                parent: None,
+                name: format!("f{k}").into_bytes(),
+                node: EntryNode::File(k),
+                extra: Extra::default(),
+            })
+            .collect();
+        let t = Tree { root: Extra::default(), entries };
+        let contents: Vec<ContentAt> =
+            (0..n).map(|k| ContentAt { leaf: b.leaf_at[k], output: 0, size: sizes[k] }).collect();
+        c.extend_from_slice(&w.finish_as(&enc, &t, &contents, Status::Complete).unwrap().0);
+        c
+    }
+
+    /// The leaves of the first segment evaluated as their blocks come, in pieces: each once, as
+    /// the archive whole evaluates it, some before the segment is whole.
+    #[test]
+    fn speculated_in_pieces() {
+        let nat = natives();
+        for single in [false, true] {
+            let a = leaves(6, single);
+            let whole = crate::open(&a, &nat).unwrap();
+            let want = std::sync::Mutex::new(std::collections::BTreeMap::new());
+            whole.leaves(1, |l, o| Ok(_ = want.lock().unwrap().insert(whole.leaf_position(l).unwrap(), o))).unwrap();
+            let want = want.into_inner().unwrap();
+            assert_eq!(want.len(), 6);
+            for piece in [1, 333, 4096, a.len()] {
+                let mut i = Incoming::new();
+                let mut s = Speculation::new();
+                let got = std::sync::Mutex::new(std::collections::BTreeMap::new());
+                // (how many bytes came as each leaf was evaluated)
+                let mut when = Vec::new();
+                for c in a.chunks(piece) {
+                    let arrived = i.take(c).unwrap();
+                    if arrived.iter().any(|x| matches!(x, Arrived::Metadata { .. })) {
+                        break;
+                    }
+                    let c = &a[..i.whole()];
+                    let ready = s.ready(c, &nat).unwrap();
+                    Speculation::evaluate(c, &ready, &nat, None, 2, &|at, o| {
+                        assert!(got.lock().unwrap().insert(at, o.unwrap()).is_none(), "{at} twice");
+                        Ok(())
+                    })
+                    .unwrap();
+                    when.extend(std::iter::repeat_n(i.got(), ready.len()));
+                }
+                let got = got.into_inner().unwrap();
+                assert!(got.iter().all(|(at, o)| want.get(at) == Some(o)), "pieces of {piece}, single {single}");
+                // (a single file written of those evaluated and the others, from any leaf on)
+                if single {
+                    let file: Vec<u8> = want.values().flatten().flatten().copied().collect();
+                    for from in [0, 2] {
+                        let skip: usize = want.values().take(from).flatten().map(Vec::len).sum();
+                        let mut out = Vec::new();
+                        let n = whole
+                            .write_file_after(
+                                2,
+                                from,
+                                &|at| got.contains_key(&at),
+                                &|at| Ok(got[&at].clone()),
+                                &mut |d| Ok(out.extend_from_slice(d)),
+                            )
+                            .unwrap();
+                        assert_eq!((n as usize, &out[..]), (file.len() - skip, &file[skip..]), "pieces of {piece}");
+                    }
+                }
+                // (all of them where the blocks come apart from the metadata block)
+                if piece <= 333 {
+                    assert_eq!(got.len(), want.len(), "pieces of {piece}, single {single}");
+                    let apart = when.windows(2).filter(|w| w[0] != w[1]).count();
+                    assert!(
+                        apart >= 4 && when[0] < a.len() * 3 / 4,
+                        "pieces of {piece}, single {single}: {when:?} of {}",
+                        a.len()
+                    );
+                }
+            }
         }
     }
 

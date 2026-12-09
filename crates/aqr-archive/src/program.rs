@@ -97,6 +97,22 @@ impl<'a> Reader<'a> {
     }
 }
 
+/// The last of the non-leaf blocks (by its ordinal among all) that the program of formula data
+/// `d` (decoded) refers to, those it refers to from `first`: none where it refers to none.
+pub(crate) fn last_referred(d: &[u8], first: usize) -> Decoded<Option<usize>> {
+    let mut r = Reader { d, at: 0 };
+    let mut last = None;
+    let mut next = first;
+    for delta in r.nums()? {
+        let o = usize::try_from(delta)
+            .ok()
+            .and_then(|d| next.checked_add(d))
+            .ok_or_else(|| Failure::Invalid("a referenced block that does not exist".into()))?;
+        (last, next) = (Some(o), o + 1);
+    }
+    Ok(last)
+}
+
 /// `n` as an index below `bound`.
 pub(crate) fn below(n: u64, bound: usize) -> Decoded<usize> {
     usize::try_from(n).ok().filter(|&n| n < bound).ok_or_else(|| Failure::Invalid(format!("index {n} out of range")))
