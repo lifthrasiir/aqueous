@@ -11,8 +11,9 @@ Joliet's (1), then ISO 9660's own (2).
 ## Reading
 
 - **UDF** (ECMA-167 as OSTA UDF profiles it): the anchor at sector 256 (or the last sector), the
-  main volume descriptor sequence (partitions, the logical volume of 2048-byte blocks), the file
-  set descriptor, then the directories: file entries and extended file entries, their data in
+  main volume descriptor sequence (partitions, the logical volume of 2048-byte blocks; maps of
+  type 1, and the metadata partitions of UDF 2.50 on, whose blocks are those of their metadata
+  file, or of its mirror where the file's entry is not one), the file set descriptor, then the directories: file entries and extended file entries, their data in
   short or long allocation descriptors (chained by allocation extent descriptors) or inline.
 - **ISO 9660**: the trees of the primary volume descriptor and of the supplementary ones (Joliet's
   UCS-2 names), files of several extents as one; 8.3 names with versions dropped.

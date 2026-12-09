@@ -58,7 +58,7 @@ fn taken(d: &[u8]) -> Vec<(String, Vec<u8>)> {
 #[test]
 fn files_of_each_tree() {
     let want = expected();
-    for name in ["iso-joliet-udf102.iso", "joliet.iso", "udf201.iso"] {
+    for name in ["iso-joliet-udf102.iso", "joliet.iso", "udf201.iso", "udf250.iso"] {
         let d = fixture(name);
         let got = taken(&d);
         assert_eq!(got.len(), want.len(), "{name}");
@@ -150,12 +150,20 @@ fn no_raw_contents() {
     assert!(f.streams[2..last].iter().all(|s| s.class == "disk/text") && f.streams[last].class == REST);
 }
 
-/// UDF 2.50 keeps its files in a metadata partition, which is not read: no file is found.
+/// UDF 2.50 keeps its directories and file entries in a metadata partition, read through its
+/// metadata file, or through its mirror where the file's entry is damaged.
 #[test]
-fn metadata_partition_not_read() {
-    let d = fixture("udf250.iso");
-    assert!(aqr_iso::starts(&aqr_disk::Plain(&d)));
-    assert!(encode(&d).is_none());
+fn metadata_partition() {
+    let mut d = fixture("udf250.iso");
+    let want = taken(&d);
+    assert_eq!(want.len(), expected().len());
+    // the metadata file's entry (an extended file entry), at block 0 of the partition: sector 288
+    // of IMAPI2's images
+    let at = 288 * 2048;
+    assert_eq!(&d[at..at + 2], &[10, 1]);
+    d[at] = 0;
+    assert!(taken(&d) == want);
+    assert!(eval(&encode(&d).unwrap()) == d);
 }
 
 #[test]

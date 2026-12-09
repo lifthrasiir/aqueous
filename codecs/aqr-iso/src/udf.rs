@@ -2,9 +2,10 @@
 //! the last sector), the main volume descriptor sequence gives the partitions and the logical
 //! volume, whose file set descriptor gives the root directory. Files are (extended) file
 //! entries, their data in the extents of their allocation descriptors (short, long, chained by
-//! allocation extent descriptors) or inline. Partitions of type 1 maps only: a virtual,
-//! sparable or metadata partition (UDF 1.50 on, rare on pressed discs) is not read, and the
-//! files in it are not found.
+//! allocation extent descriptors) or inline. Partitions of type 1 maps, and the metadata
+//! partitions on them (UDF 2.50 on, as Blu-ray discs have), read through their metadata file
+//! (or its mirror); a virtual or sparable partition (UDF 1.50 on, of discs written in packets)
+//! is not read, and the files in it are not found.
 
 use std::borrow::Cow;
 use std::collections::HashSet;
@@ -27,16 +28,47 @@ fn tag(d: &dyn Image, at: usize, id: u16, max: usize) -> Option<Cow<'_, [u8]>> {
     is_tag(&d.get(at..at.checked_add(16)?)?, id).then(|| d.cut(at..at.saturating_add(max.max(16))))
 }
 
-/// Where the logical blocks of each partition reference number start, if read.
+/// Where the logical blocks of a partition are.
+enum Part {
+    /// In a row, from this sector on.
+    At(usize),
+    /// Those of a metadata partition: its file's recorded extents, each the byte of the file it
+    /// starts at and its bytes in the image, in order.
+    Mapped(Vec<(usize, Range<usize>)>),
+}
+
+/// The partitions of each partition reference number, if read.
 struct Volume {
-    parts: Vec<Option<usize>>,
+    parts: Vec<Option<Part>>,
 }
 
 impl Volume {
     /// Byte of logical block `lbn` of partition reference `part`.
     fn at(&self, part: u16, lbn: u32) -> Option<usize> {
-        let start = (*self.parts.get(part as usize)?)?;
-        (start + lbn as usize).checked_mul(SECTOR)
+        self.extent(part, lbn, SECTOR)?.first().map(|r| r.start)
+    }
+
+    /// The bytes of the image of `len` bytes from logical block `lbn` of partition reference
+    /// `part`: one range, or several of a metadata partition (none where it records none).
+    #[allow(clippy::single_range_in_vec_init)]
+    fn extent(&self, part: u16, lbn: u32, len: usize) -> Option<Vec<Range<usize>>> {
+        let start = (lbn as usize).checked_mul(SECTOR)?;
+        match self.parts.get(part as usize)?.as_ref()? {
+            Part::At(s) => {
+                let at = s.checked_add(lbn as usize)?.checked_mul(SECTOR)?;
+                Some(vec![at..at.checked_add(len)?])
+            }
+            Part::Mapped(runs) => {
+                let end = start.checked_add(len)?;
+                let first = runs.partition_point(|(o, r)| o + r.len() <= start);
+                let mut out = Vec::new();
+                for (o, r) in runs[first..].iter().take_while(|(o, _)| *o < end) {
+                    let (a, b) = (start.max(*o) - o, end.min(o + r.len()) - o);
+                    out.push(r.start + a..r.start + b);
+                }
+                Some(out)
+            }
+        }
     }
 }
 
@@ -61,17 +93,33 @@ pub fn files(d: &dyn Image) -> Vec<File> {
     }
     let Some(lvd) = lvd.filter(|l| le32(l, 212) as usize == SECTOR) else { return Vec::new() };
     let lvd = &lvd[..];
-    // the partition maps, of type 1 only
-    let (maps, mut parts, mut p) = (le32(lvd, 268) as usize, Vec::new(), 440);
+    // the partition maps, of type 1, then the metadata partitions (of type 2) on them
+    let (maps, mut parts, mut metadata, mut p) = (le32(lvd, 268) as usize, Vec::new(), Vec::new(), 440);
+    let number = |n: u16| numbers.iter().find(|m| m.0 == n).map(|m| Part::At(m.1));
     for _ in 0..maps.min(64) {
         let Some(m) = lvd.get(p..p + 2).and_then(|h| lvd.get(p..p + (h[1] as usize).max(2))) else { break };
         parts.push(match m[0] {
-            1 if m.len() >= 6 => numbers.iter().find(|n| n.0 == le16(m, 4)).map(|n| n.1),
+            1 if m.len() >= 6 => number(le16(m, 4)),
+            2 if m.len() >= 64 && m[5..28] == *b"*UDF Metadata Partition" => {
+                metadata.push((parts.len(), le16(m, 38), le32(m, 40), le32(m, 44)));
+                None
+            }
             _ => None,
         });
         p += m.len();
     }
-    let vol = Volume { parts };
+    let mut vol = Volume { parts };
+    for (i, number_of, file, mirror) in metadata {
+        // the partition (of the same number) the metadata file is in, as a reference of its own
+        let at = vol.parts.len() as u16;
+        vol.parts.push(number(number_of));
+        let runs = [file, mirror].into_iter().find_map(|lbn| {
+            let e = entry(d, &vol, Long { lbn, part: at })?;
+            (e.inline.is_none()).then_some(e.placed)
+        });
+        vol.parts.pop();
+        vol.parts[i] = runs.map(Part::Mapped);
+    }
     let fsd = long_ad(&lvd[248..264]);
     let Some(fsd) = vol.at(fsd.part, fsd.lbn).and_then(|at| tag(d, at, 256, 416)).filter(|f| f.len() >= 416) else {
         return Vec::new();
@@ -138,6 +186,8 @@ fn long_ad(b: &[u8]) -> Long {
 /// of the entry it is inline in.
 struct Entry {
     extents: Vec<Range<usize>>,
+    /// The recorded extents (unmerged), each with the byte of the file it starts at.
+    placed: Vec<(usize, Range<usize>)>,
     inline: Option<Range<usize>>,
 }
 
@@ -163,10 +213,13 @@ fn entry(d: &dyn Image, vol: &Volume, icb: Long) -> Option<Entry> {
     let (size, mut list) = match flags & 7 {
         0 => (8, fe[ads..ads_end].to_vec()),
         1 => (16, fe[ads..ads_end].to_vec()),
-        3 => return (l_ad >= left).then(|| Entry { extents: Vec::new(), inline: Some(at + ads..at + ads + left) }),
+        3 => {
+            let inline = Some(at + ads..at + ads + left);
+            return (l_ad >= left).then(|| Entry { extents: Vec::new(), placed: Vec::new(), inline });
+        }
         _ => return None,
     };
-    let mut extents: Vec<Range<usize>> = Vec::new();
+    let (mut extents, mut placed, total) = (Vec::new(), Vec::new(), left);
     // (chained lists bounded, as a loop of them would be endless)
     let mut chained = 0;
     while left > 0 {
@@ -180,20 +233,25 @@ fn entry(d: &dyn Image, vol: &Volume, icb: Long) -> Option<Entry> {
             break;
         }
         let part = if size == 16 { le16(ad, 8) } else { icb.part };
-        let start = vol.at(part, le32(ad, 4));
         match kind {
             3 => {
                 chained += 1;
                 // (an allocation extent descriptor is within a block)
+                let start = vol.at(part, le32(ad, 4));
                 let aed = start.filter(|_| chained <= 1024).and_then(|s| tag(d, s, 258, SECTOR))?;
                 list = aed.get(24..24 + le32(aed.get(..24)?, 20) as usize)?.to_vec();
             }
             0 => {
                 let n = len.min(left);
-                // (what is past the end of an image cut short is not read)
-                let r = start?..start?.saturating_add(n).min(d.len());
-                if !r.is_empty() {
-                    extents.push(r);
+                let mut o = total - left;
+                for r in vol.extent(part, le32(ad, 4), n)? {
+                    // (what is past the end of an image cut short is not read)
+                    let (len, r) = (r.len(), r.start..r.end.min(d.len()));
+                    if !r.is_empty() {
+                        extents.push(r.clone());
+                        placed.push((o, r));
+                    }
+                    o += len;
                 }
                 left -= n;
             }
@@ -206,7 +264,7 @@ fn entry(d: &dyn Image, vol: &Volume, icb: Long) -> Option<Entry> {
     for r in extents {
         push_extent(&mut merged, r);
     }
-    Some(Entry { extents: merged, inline: None })
+    Some(Entry { extents: merged, placed, inline: None })
 }
 
 /// A file identifier (OSTA compressed Unicode: 8 or 16 bits a character after a byte telling
@@ -242,7 +300,7 @@ mod tests {
     }
 
     fn entry_at_0(d: &[u8], lbn: u32) -> Option<Entry> {
-        entry(&Plain(d), &Volume { parts: vec![Some(0)] }, Long { lbn, part: 0 })
+        entry(&Plain(d), &Volume { parts: vec![Some(Part::At(0))] }, Long { lbn, part: 0 })
     }
 
     /// A file entry cut short by the image's end is not one.
