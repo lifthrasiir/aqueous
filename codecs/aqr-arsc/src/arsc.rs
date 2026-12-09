@@ -468,7 +468,11 @@ fn entries(d: &mut Dec, out: &mut Vec<u8>, start: usize, hs: usize, stop: usize)
         } else {
             let vt = d.r[s::VTYPE].u8()?;
             let data = if vt == STRING {
-                let v = crate::arsc::moved(d.last_str, d.r[s::VSTR].uv()?)?;
+                let v = match d.r[s::VSTR].uv()? {
+                    0 if pt == STRING => pv,
+                    0 => return Err(corrupt()),
+                    z => crate::arsc::moved(d.last_str, z - 1)?,
+                };
                 d.last_str = v;
                 v
             } else {

@@ -213,7 +213,8 @@ impl Enc {
                 let (vt, data) = (v[3], le32(v, 4).ok()?);
                 self.st[s::VTYPE].push(vt);
                 if vt == STRING {
-                    varint::put(&mut self.st[s::VSTR], zz(data as i64 - self.last_str as i64));
+                    let z = if pt == STRING && data == pv { 0 } else { 1 + zz(data as i64 - self.last_str as i64) };
+                    varint::put(&mut self.st[s::VSTR], z);
                     self.last_str = data;
                 } else {
                     varint::put(&mut self.st[s::VDATA], if vt == pt && data == pv { 0 } else { data as u64 + 1 });

@@ -34,7 +34,7 @@ Contents:
 
 ## 2. The module
 
-- **Module**: name `arsc-recons`, version 1.
+- **Module**: name `arsc-recons`, version 2 (version 1 had no code 0 of `vstr`, §5).
 - **Params**: none (zero bytes).
 - **Resources**: none.
 - **Inputs**: exactly 6, each of class `arsc/NAME`, which hold the streams below: input `k`
@@ -117,8 +117,9 @@ entry starts (from the entries' start), and the entry:
 - complex: 4 bytes of `map` (the parent); a varint `c` of `flags`, below 2^32, written as
   `u32`; `12 × c` bytes of `map`. The predicted key becomes the key;
 - else, its value type `vt`, a byte of `vtype`; its data: for `vt = 0x03` (a string's index),
-  moved from the last string index (0 at first, over all types) by a varint of `vstr`, and
-  then the last; else a varint `k` of `vdata`: 0, the predicted value, where the predicted
+  a varint `z` of `vstr`: 0, the predicted value, where the predicted value type is `vt`; else
+  moved from the last string index (0 at first, over all types) by `z − 1`; it is then the last;
+  else a varint `k` of `vdata`: 0, the predicted value, where the predicted
   value type is `vt`; else `k − 1`, below 2^32. Written: `8, 0, 0, vt`, the data (`u32`). The
   key, `vt` and the data become the predicted ones.
 
@@ -148,4 +149,18 @@ and value, not in the order the entries refer to its strings.
 - Binary XML was tried with the same chunks and its nodes by field (lines in deltas, ends from the
   starts open, attributes by name, raw value, type and data): 0.91 MB against 1.21 MB for all files as
   one stream, but a formula for each file cost more than that, so it was not taken.
+- String indices (2026-12, 10 tables: the 7 APKs' and RIDI's, Steam Link's, an Oculus one; 48.7 MB,
+  658K indices; inputs 7,079,964 B under zstd -9). Code 0 for the predicted string (version 2):
+  `vstr` 977,146 -> 969,828 B, inputs -> 7,070,304 (-0.14%). Moving from the last index of the
+  same type id instead: -0.01%; both, another -0.01%: not kept.
+- Not kept: the strings of the global pool stored by first reference (the pool is ascending runs,
+  one or a few a configuration: 58 to 173 in these files; the strings grouped by run, in the order
+  entries first refer to them within it, the pool's order derived by sorting each run; indices as
+  ranks there, a new string as the next of its run). `vstr` 977 -> 259 KB, `text` 5,492 -> 5,587 KB
+  (alphabetical order compresses better than the entries'), runs' sizes 1.4 KB: -8.8% of the
+  inputs. But decoding sorts the strings: 11 ms more for Fennec's (168K strings; the module
+  decodes the file in 12 ms), 6.5 ms with keys of their first 5 bytes (+16 bytes a string of
+  memory); speed was worth more here.
+- Compact and sparse entries (aapt2's `--enable-compact-entries`, flags 1, 2 and 8): none of the
+  10 tables has any; what is kept as it is (type specs, mostly) is 321 KB, 5 KB under zstd.
 - The module's Wasm block was 7.7 KB before `arsc-recons` was laid out as a stack (`1105fffe`), now 5.0 KB.

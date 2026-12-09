@@ -202,6 +202,46 @@ fn check(d: &[u8]) -> Vec<Vec<u8>> {
     encode::split(d).unwrap()
 }
 
+/// A string an entry refers to where the configuration before referred to the same is coded 0;
+/// others by their move from the last string referred to (FORMAT.md §5).
+#[test]
+fn strings_of_the_configuration_before() {
+    let values = ["a", "b", "c"].map(String::from);
+    let keys = ["k0", "k1", "k2"].map(String::from);
+    let mut pkg = pool(&["string".to_string()], false, 0, false);
+    pkg.extend(pool(&keys, true, 0, false));
+    for (config, refs) in [(b'-', [2u32, 0, 1]), (b'e', [2, 0, 2])] {
+        let (mut offs, mut entries) = (Vec::new(), Vec::new());
+        for (i, &r) in refs.iter().enumerate() {
+            offs.extend_from_slice(&(entries.len() as u32).to_le_bytes());
+            entries.extend_from_slice(&[8, 0, 0, 0]);
+            entries.extend_from_slice(&(i as u32).to_le_bytes());
+            entries.extend_from_slice(&[8, 0, 0, 0x03]);
+            entries.extend_from_slice(&r.to_le_bytes());
+        }
+        let mut h = vec![1, 0, 0, 0];
+        h.extend_from_slice(&3u32.to_le_bytes());
+        h.extend_from_slice(&((20 + 64 + 4 * 3) as u32).to_le_bytes());
+        let mut cfg = vec![0u8; 64];
+        cfg[..4].copy_from_slice(&64u32.to_le_bytes());
+        cfg[8] = config;
+        h.extend_from_slice(&cfg);
+        offs.extend_from_slice(&entries);
+        pkg.extend(chunk(0x0201, &h, &offs));
+    }
+    let mut ph = 0x7fu32.to_le_bytes().to_vec();
+    ph.extend_from_slice(&[0; 256]);
+    for v in [288u32, 1, 288 + pool(&["string".to_string()], false, 0, false).len() as u32, 3, 0] {
+        ph.extend_from_slice(&v.to_le_bytes());
+    }
+    let mut body = pool(&values, true, 0, false);
+    body.extend(chunk(0x0200, &ph, &pkg));
+    let d = chunk(0x0002, &1u32.to_le_bytes(), &body);
+    let st = check(&d);
+    // (2, -2, +1 moved, then 0 twice for the same strings, and +2 from 0)
+    assert_eq!(streams(&st)[s::VSTR], [5, 4, 3, 0, 0, 5]);
+}
+
 /// Tables of every shape come back; their chunks are taken, but the type specs.
 #[test]
 fn tables() {

@@ -44,7 +44,7 @@ Compressing the APKs takes 4% fewer instructions (1583 -> 1513 G, two rounds), t
 - **String indices (0.94 MB of the 6.76 MB).** The global pool is sorted by configuration and value (runs
   of about one configuration each), so the indices an entry refers to are a permutation. Storing the
   strings in the order of their first reference and deriving the pool's order by sorting each run
-  would drop most of it, if the run of every string can be told (strings shared by configurations).
+  takes the inputs 8.8% lower, but decoding about twice as long (FORMAT.md, design notes); not done.
 - **Binary XML.** Measured and not taken (2026-11-02): the same chunks with the nodes coded by field, in a
   module of 3 inputs, all files as one stream 0.91 MB against 1.21 MB under zstd -9, but a formula for
   each file costs more than that (a ZIP of K-9's XML: 332 KB against 249 KB; its files average 1.3 KB;
