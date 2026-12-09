@@ -22,7 +22,8 @@
 //! form). Entries stored as they are and those of zlib or gzip are files (the latter of their
 //! compressed blocks, which aqr-compress finds in them); those of other methods (Oodle) are
 //! files of compressed contents ([`aqr_disk::Compressed::Opaque`]); encrypted and deleted ones
-//! are the rest. An encrypted index is not read.
+//! are the rest. An encrypted index is not read. [`encode_with`] rebuilds the blocks of the
+//! entries of zlib (aqr-flate's `flate-set`), their data contents.
 
 use super::ue::R;
 use super::{file_with, u32le, u64le, within};
@@ -207,6 +208,12 @@ fn index(d: &[u8], f: &Footer) -> Option<Vec<(Vec<u8>, Entry)>> {
 
 /// The files of pak `d`; None where it is no pak, or its index is encrypted or not read.
 pub fn files(d: &[u8]) -> Option<Vec<File>> {
+    Some(listed(d)?.into_iter().map(|(f, _)| f).collect())
+}
+
+/// [`files`], each with the size of its data where it is of zlib (not gzip): its blocks zlib
+/// streams.
+fn listed(d: &[u8]) -> Option<Vec<(File, Option<u64>)>> {
     let f = footer(d)?;
     if f.encrypted {
         return None;
@@ -233,7 +240,134 @@ pub fn files(d: &[u8]) -> Option<Vec<File>> {
             }
         };
         let compressed = (e.method != 0 && !zlib).then_some(Compressed::Opaque { len: e.raw });
-        files.push(file_with(name, extent, compressed));
+        let of_zlib = zlib && e.raw > 0 && if f.version < 8 { e.method == 1 } else { !gzip(&f, e.method) };
+        files.push((file_with(name, extent, compressed), of_zlib.then_some(e.raw)));
     }
     Some(files)
+}
+
+/// Whether method `m` (version 8 on) is gzip.
+fn gzip(f: &Footer, m: u32) -> bool {
+    f.methods.get(m as usize - 1).is_some_and(|m| m.eq_ignore_ascii_case(b"gzip"))
+}
+
+/// The most bytes the zlib entries of a pak inflate to, all together, by their sizes: 64 MiB and
+/// 4 times the pack, 1 GiB at most. The entries past it stay files of their blocks.
+fn inflate_limit(n: usize) -> u64 {
+    ((64u64 << 20) + 4 * n as u64).min(1 << 30)
+}
+
+/// A zlib stream of an entry, rebuilt: where it is (its header, its DEFLATE stream, its
+/// Adler-32 one after another), its data and its record.
+struct Rebuilt {
+    deflate: std::ops::Range<usize>,
+    data: Vec<u8>,
+    record: Vec<u8>,
+}
+
+/// The blocks of the entry of zlib at `r` of `d`, of `raw` bytes of data: zlib streams one after
+/// another to its end, each rebuilt from its data by aqr-flate (`opts`; zlib's parameters of the
+/// one before hinted). None where any is not one, is damaged, or its record is not shorter.
+fn rebuilt(d: &[u8], r: std::ops::Range<usize>, raw: u64, opts: &aqr_flate::Options) -> Option<Vec<Rebuilt>> {
+    let (mut at, mut out, mut n, mut params) = (r.start, Vec::new(), 0u64, None);
+    while at < r.end {
+        let header = [*d.get(at)?, *d.get(at + 1)?];
+        let (cmf, flg) = (header[0], header[1]);
+        if cmf & 0x0f != 8 || cmf >> 4 > 7 || flg & 0x20 != 0 || !(cmf as u16 * 256 + flg as u16).is_multiple_of(31) {
+            return None;
+        }
+        let p = aqr_flate::Parsed::head(d.get(at + 2..r.end)?, opts).ok()?;
+        let deflate = at + 2..at + 2 + p.len();
+        let sum = u32::from_be_bytes(*d.get(deflate.end..r.end)?.first_chunk()?);
+        if aqr_common::adler32::hash(p.data()) != sum {
+            return None;
+        }
+        let hints = aqr_flate::Hints { params, ..aqr_flate::Hints::zlib_header(header) };
+        let (data, record, report) = p.deconstruct(opts, &hints).ok()?;
+        if record.len() >= deflate.len() {
+            return None;
+        }
+        params = report.zlib.or(params);
+        n += data.len() as u64;
+        at = deflate.end + 4;
+        out.push(Rebuilt { deflate, data, record });
+    }
+    (n == raw).then_some(out)
+}
+
+/// The formula of pak `d` whose entries of zlib have their blocks rebuilt by aqr-flate's module
+/// (`flate-set`), on up to `threads` threads: of each such entry its data a content of its kind
+/// by `kind` (aqr-compress takes it in turn), the blocks the outputs of the module's
+/// applications (by profile), the blocks' headers and Adler-32s the rest's, the records the
+/// stream `flate/record`. The other files are contents as they are, the rest the stream
+/// `unreal-pak/rest`. None where no entry of zlib is rebuilt (the pak is then aqr-disk's formula,
+/// its entries files of their blocks).
+pub fn encode_with(d: &[u8], kind: &aqr_formula::Kinds, threads: usize) -> Option<aqr_formula::Formula> {
+    use aqr_formula::Node;
+    let mut files = listed(d)?;
+    files.sort_by_key(|(f, _)| f.extents[0].start);
+    // the entries of zlib within the limit, in order
+    let (limit, mut inflated) = (inflate_limit(d.len()), 0u64);
+    let zlib: Vec<usize> = (0..files.len())
+        .filter(|&i| {
+            let take = files[i].1.is_some_and(|raw| inflated + raw <= limit);
+            inflated += if take { files[i].1.unwrap() } else { 0 };
+            take
+        })
+        .collect();
+    if zlib.is_empty() {
+        return None;
+    }
+    let opts = aqr_flate::Options { zlib: true, threads: 1, ..aqr_flate::Options::default() };
+    let made = aqr_common::pool::par_map(zlib.len(), threads, |k| {
+        let (f, raw) = &files[zlib[k]];
+        rebuilt(d, f.extents[0].clone(), raw.unwrap(), &opts)
+    });
+    if made.iter().all(Option::is_none) {
+        return None;
+    }
+    let mut made: std::collections::HashMap<usize, Vec<Rebuilt>> =
+        zlib.into_iter().zip(made).filter_map(|(i, m)| Some((i, m?))).collect();
+    let mut p = super::Pieces::new(d, "unreal-pak", kind);
+    // (each entry's data a content whole, which aqr-compress takes as one: the data of the
+    // module's application their concatenation, its index cutting it into the blocks')
+    let (mut records, mut data, mut lens, mut holes) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    let mut profile = None;
+    for (i, (f, _)) in files.iter_mut().enumerate() {
+        let r = f.extents[0].clone();
+        // (files overlapping one before are the rest's)
+        if r.start < p.at() {
+            continue;
+        }
+        let Some(blocks) = made.remove(&i) else {
+            p.content(&f.name, r);
+            continue;
+        };
+        for b in &blocks {
+            let pr = aqr_flate::record_profile(&b.record).ok()?;
+            if *profile.get_or_insert(pr) != pr {
+                return None;
+            }
+            holes.push(p.hole(b.deflate.clone()));
+            lens.push((b.data.len(), b.record.len(), b.deflate.len()));
+            records.extend_from_slice(&b.record);
+        }
+        data.push(p.push_content(&f.name, blocks.into_iter().flat_map(|b| b.data).collect()));
+    }
+    let records = p.f.push("flate/record", records);
+    let sizes: Vec<u64> = lens.iter().map(|l| l.2 as u64).collect();
+    let index = match aqr_flate::formula::index(&lens) {
+        i if i.is_empty() => Node::Concat(Vec::new()),
+        i => p.f.push("flate/index", i),
+    };
+    let derived = aqr_flate::formula::Derived::None;
+    let a = aqr_flate::formula::apply(profile?, Node::Concat(data), records, index, sizes.iter().sum(), derived).ok()?;
+    let nodes = match sizes.len() {
+        1 => vec![Node::Apply(Box::new(a))],
+        _ => p.f.split(a, sizes),
+    };
+    for (h, n) in holes.into_iter().zip(nodes) {
+        p.fill(h, n);
+    }
+    Some(p.finish())
 }

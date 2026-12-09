@@ -19,8 +19,9 @@ and stored once where the same files are archived along with it. `FORMAT.md` spe
   `<engine>-<extension>` (or the middleware's or tool's):
   - `godot-pck` (versions 1 to 4; not an encrypted directory), `unity-bundle` (UnityFS formats 6 to
     8; the nodes in blocks stored as they are, those of LZ4 or LZMA stay in the rest),
-    `unreal-pak` (versions 1 to 11; stored entries and those of zlib or gzip are files, Oodle
-    entries compressed contents; not encrypted or deleted ones, not IoStore), `source-vpk`
+    `unreal-pak` (versions 1 to 11; stored entries are files, zlib entries their data, their
+    blocks rebuilt by aqr-flate's `flate-set`, gzip entries files of their blocks, Oodle entries
+    compressed contents; not encrypted or deleted ones, not IoStore), `source-vpk`
     (versions 1 and 2, and its archives by the tree), `unreal-upk` (Unreal Engine 3's packages and
     texture caches).
   - `unity-assets` (serialized files, versions 9 to 22, each object a file; textures of BC1, BC3,
@@ -75,10 +76,9 @@ before aqr-bundle:
 ## Left
 
 - **Compressed packs.** Unity's LZ4 blocks (LZ4HC, which aqr-lz4 does not reproduce) and LZMA, XNB's
-  LZX and LZ4, and Oodle are not recompressed; Unreal's zlib blocks are found by the scan, not
-  rebuilt as streams of their own. What was measured (2026-12-09, FORMAT.md's design notes): Unity's
-  LZ4HC is liblz4's level 12 (the optimal parser), the open lead; XNB's LZX was wired and lost;
-  Unreal's zlib entries gain 5-37% but are turned down by aqr-compress's verdict today.
+  LZX and LZ4, and Oodle are not recompressed. What was measured (2026-12-09, FORMAT.md's design
+  notes): Unity's LZ4HC is liblz4's level 12 (the optimal parser), the open lead; XNB's LZX was
+  wired and lost. Unreal's zlib entries beyond 1 GiB of data in a pak stay files of their blocks.
 - **IoStore** (`.utoc`/`.ucas`), encrypted directories and files, and packs embedded in an
   executable are not read.
 - **Unverified formats.** `cri-cpk`, `cri-afs`, `wwise-pck` and the formats listed above have no

@@ -198,10 +198,18 @@ prefixes of the classes), as one extension is several engines':
   (`CAB-....resS`) has textures its serialized node streams from it, the bundle is a formula of
   its own (`unity::encode_with`): their pixels rebuilt as a `.resS` file's are.
 - `unreal-pak`: Unreal Engine 4 and 5's `.pak`, versions 1 to 11 (the entries encoded in bits
-  of 4.26 on, named by the full directory index). Stored entries and those of zlib or gzip (as
-  their compressed blocks, which aqr-compress's scan finds) are files; those of other methods
-  (Oodle) are files of compressed contents (`Compressed::Opaque`); encrypted and deleted ones,
-  and an encrypted index, are not read. IoStore (`.utoc`/`.ucas`) is not read.
+  of 4.26 on, named by the full directory index). Stored entries and those of gzip (as their
+  compressed blocks, which aqr-compress's scan finds) are files; those of other methods (Oodle)
+  are files of compressed contents (`Compressed::Opaque`); encrypted and deleted ones, and an
+  encrypted index, are not read. IoStore (`.utoc`/`.ucas`) is not read. Entries of zlib whose
+  blocks are zlib streams one after another to the entry's end, each rebuilt by aqr-flate (zlib
+  emulation, the parameters of the block before hinted) of a record shorter than its DEFLATE
+  stream, and inflating to the entry's size, are in a formula of their own
+  (`unreal::encode_with`): each entry's data a content whole (of its kind by its name), the
+  blocks' DEFLATE streams the outputs of one `flate-set` application (its data the entries'
+  data one after another, its index cutting them), the blocks' headers and Adler-32s the rest;
+  up to 64 MiB and 4 times the pak of data, 1 GiB at most, in order. The other entries of zlib
+  are files of their blocks, as without it.
 - `source-vpk`: Valve's VPK, versions 1 and 2. A directory file's own files (preload bytes and
   data); its archives (`NAME_000.vpk`, ..., of no header) are taken apart by its tree where they
   are archived along with it (aqr-compress's `vpk`: planned before the batches, by their names).
@@ -292,10 +300,11 @@ alone, starts as a cache does).
     93.37 MB (103.9 MB), and encoding several times as slow.
   - Unreal's zlib entries: a pak of them is aqr-disk's formula, each entry's blocks a content
     which aqr-compress scans, but the contents' formulas are turned down (`-Z smaller`): Filament's
-    `pakchunk3` 102.62 -> 100.85 MB as it is, 69.24 MB with `-Z no-smaller`. A formula of the pak
-    rebuilding its entries' blocks itself (one `flate-set` application, each entry's data a
-    content whole) took them: `pakchunk1`-`4` 76.62 -> 71.39, 9.60 -> 6.00, 100.85 -> 65.65,
-    70.79 -> 64.71 MB, at 3.5 -> 5.3, 1.8 -> 3.2, 7.1 -> 25.9, 13.2 -> 25.6 s, heap peaks 373 ->
-    604 MB (`pakchunk3`), decoding 0.07 -> 2.0 s; not kept for its cost, which the entries' data
-    being recompressed at all brings (the verdict in aqr-compress is where to decide it).
+    `pakchunk3` 102.62 -> 100.85 MB as it is, 69.24 MB with `-Z no-smaller`. The pak's formula
+    rebuilding its entries' blocks itself (`unreal::encode_with`) takes them: `pakchunk1`-`4`
+    76.62 -> 71.39, 9.60 -> 6.00, 100.85 -> 65.65, 70.79 -> 64.71 MB, at 3.5 -> 5.3, 1.8 -> 3.2,
+    7.1 -> 25.9, 13.2 -> 25.6 s, heap peaks 373 -> 604 MB (`pakchunk3`), decoding 0.07 -> 2.0 s:
+    the cost of recompressing data that was stored before. The blocks' data as slices of each
+    block (aqr-flate's `formula::streams`) were contents of 64 KiB each, too short for the scan
+    to find the MP3 and pixels in them (`pakchunk4` 67.26 MB): each entry's data is one content.
 

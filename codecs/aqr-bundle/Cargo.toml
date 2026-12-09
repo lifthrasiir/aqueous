@@ -17,7 +17,7 @@ aqr-common.workspace = true
 aqr-formula = { workspace = true, optional = true }
 aqr-disk = { workspace = true, optional = true }
 aqr-lz4 = { workspace = true, optional = true }
-aqr-flate = { workspace = true, optional = true }
+aqr-flate = { workspace = true, default-features = true, optional = true }
 aqr-msadpcm = { workspace = true, default-features = true, optional = true }
 aqr-tex = { workspace = true, default-features = true, optional = true }
 aqr-raw = { workspace = true, default-features = true, optional = true }

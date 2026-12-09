@@ -133,6 +133,12 @@ pub fn detect(d: &[u8]) -> Option<Pack> {
 /// (aqr-disk's [`aqr_disk::formula::Options::kind`]); None where it is not one, or no file of
 /// it has contents in it.
 pub fn encode_with(pack: Pack, d: &[u8], kind: &Kinds) -> Option<Formula> {
+    // (a pak's entries of zlib: their blocks rebuilt, on the pool's threads)
+    if pack == Pack::UnrealPak
+        && let Some(f) = unreal::encode_with(d, kind, aqr_common::pool::size())
+    {
+        return Some(f);
+    }
     encode_files(pack, d, &pack.files(d)?, kind)
 }
 
@@ -247,15 +253,35 @@ impl<'a> Pieces<'a> {
     /// The bytes of `r` (from where the pieces are) a content of the kind of `name`.
     pub fn content(&mut self, name: &[u8], r: std::ops::Range<usize>) {
         self.rest_to(r.start);
+        let node = self.push_content(name, self.d[r.clone()].to_vec());
+        self.parts.push(node);
+        self.at = r.end;
+    }
+
+    /// `data` a content of the kind of `name`, a stream of the formula of its own (placed by the
+    /// caller): its node.
+    pub fn push_content(&mut self, name: &[u8], data: Vec<u8>) -> aqr_formula::Node {
         let k = self.kind.of(name);
         let class = match k {
             Kind::Unknown => "raw".to_string(),
             Kind::Format(n) => format!("{}/{n}", self.prefix),
             k => format!("{}/{k}", self.prefix),
         };
-        let node = self.f.push_content(class, k, self.d[r.clone()].to_vec());
-        self.parts.push(node);
+        self.f.push_content(class, k, data)
+    }
+
+    /// A place for the node of the bytes of `r` (from where the pieces are), given later
+    /// ([`Pieces::fill`]): its index.
+    pub fn hole(&mut self, r: std::ops::Range<usize>) -> usize {
+        self.rest_to(r.start);
+        self.parts.push(aqr_formula::Node::Concat(Vec::new()));
         self.at = r.end;
+        self.parts.len() - 1
+    }
+
+    /// `node` in place `hole` ([`Pieces::hole`]).
+    pub fn fill(&mut self, hole: usize, node: aqr_formula::Node) {
+        self.parts[hole] = node;
     }
 
     /// `node` (of the formula, of `r`'s bytes) in place of the bytes of `r`.
