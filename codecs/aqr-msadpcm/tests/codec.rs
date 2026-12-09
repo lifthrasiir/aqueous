@@ -106,9 +106,8 @@ fn equal_channels_cost_about_one() {
     let mono = Layout::new(1, 70).unwrap();
     let left = tone(20_000, 1, 7);
     let other = tone(20_000, 1, 8);
-    let stereo: Vec<i16> = (0..left.len())
-        .flat_map(|i| [left[i], if (5000..8000).contains(&i) { other[i] } else { left[i] }])
-        .collect();
+    let stereo: Vec<i16> =
+        (0..left.len()).flat_map(|i| [left[i], if (5000..8000).contains(&i) { other[i] } else { left[i] }]).collect();
     let l = Layout::new(2, 140).unwrap();
     let d = adpcm(l, &stereo, 1);
     let (used, rec) = encode(l, &d);

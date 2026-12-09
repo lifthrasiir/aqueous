@@ -124,3 +124,17 @@ it): such a channel's nibbles cost little before, by their context `r`, but its 
 mono, 215 stereo, many of equal channels), 74.81 MB: the record 0.6505 -> 0.6469 of them (those
 under 64 KB 0.7365 -> 0.7358), encoding and decoding as fast (the best of 8 runs: 2.66 -> 2.69
 s, 3.54 -> 3.38 s).
+
+Tried with it and rejected (those files; and 80 waves of 140-byte blocks of the tests' encoder,
+which starts each block afresh, as XACT's does):
+
+- The nibble tree split into a sign under the full context and a magnitude under the
+  magnitudes before (folded, 17 × 2 × 9 × 9 × 8 adaptive bits rather than 17 × 17 × 17 × 15):
+  0.6469 -> 0.6580 (under 64 KB 0.7358 -> 0.7461; the tests' blocks +2.0%). The sign of the
+  nibbles before is worth more than the contexts cost, small inputs included; the tree's
+  sign comes first already, and with a node per context a full tree has no "two's complement
+  split" to lose.
+- `q` of a block's first nibbles from the block before: -0.008% here, +0.25% on the tests'
+  blocks.
+- Samples 2 and 1 predicted by the block's own coefficients rather than extrapolated: +0.017%,
+  the tests' blocks +0.44%.
