@@ -94,3 +94,9 @@ files) is one stream of class `egg`, as it is.
 - The files' CRC-32 and sizes (`egg::entry_sums`, the records read one after another, the
   blocks' data skipped; of files of one block, none of a solid archive's) tell aqr-compress's
   probe what the files archived along hold, as for ZIP and 7z.
+- Examined and left as is (a report claimed multi-block solid archives lose file boundaries and
+  non-solid files over 4 MiB are split per block): `formula.rs`'s `kinds` already cuts a solid
+  archive's first block by the sizes of the files before it, and the blocks of a file are not
+  4 MiB: of all 380 archives of the corpus (`F:\Data\aqr-corpus\egg`), 1 has a file in more than
+  one block (`egg_normal_zero5g`, 3 GiB + 2 GiB, past the decoding budget), none a solid archive
+  in more than one block (50 MB files are one block). Nothing to gain on real data; no change.
