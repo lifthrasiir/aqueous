@@ -8,7 +8,7 @@ use crate::encode;
 
 pub use crate::module::decode;
 
-pub const MODULE: Module = Module::new("dex-recons", 2).with_plan(memory);
+pub const MODULE: Module = Module::new("dex-recons", 3).with_plan(memory);
 
 /// The memory of the module: its initial memory, and its plan ([`crate::module::plan`]).
 fn memory(u: &aqr_formula::Usage<'_>) -> Option<u64> {

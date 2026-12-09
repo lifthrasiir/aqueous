@@ -271,7 +271,7 @@ fn args_of(op: u8, a: u64) -> u64 {
 
 /// Splits the code units `u` (an instruction array) into the streams; `None` where an
 /// instruction runs past them. The most words of arguments its invocations pass.
-pub fn encode(u: &[u16], caches: &mut Caches, words: &[u8], st: &mut St) -> Option<u64> {
+pub fn encode(u: &[u16], caches: &mut Caches, words: &[u8], regs: Regs, st: &mut St) -> Option<u64> {
     let mut outs = 0;
     let mut i = 0;
     while i < u.len() {
@@ -292,6 +292,7 @@ pub fn encode(u: &[u16], caches: &mut Caches, words: &[u8], st: &mut St) -> Opti
         };
         let ins = u.get(i..i + n)?;
         let mut index = 0;
+        let mut argn = 0;
         for fl in fields {
             let v = get(ins, fl);
             match fl.class {
@@ -301,10 +302,19 @@ pub fn encode(u: &[u16], caches: &mut Caches, words: &[u8], st: &mut St) -> Opti
                 }
                 Proto => caches.encode(Kind::Proto, v as u32, st),
                 ArgN => {
+                    argn = v >> 4;
                     outs = outs.max(args_of(op, v));
                     st[s::INS_ARGN].push((v ^ args_predicted(op, index, words)) as u8)
                 }
-                c => st[stream(c)].extend_from_slice(&v.to_le_bytes()[..fl.bits as usize / 8]),
+                // (16 or 32 bits, signed)
+                Branch if fl.bits >= 16 => {
+                    let sh = 64 - fl.bits as u32;
+                    varint::put(&mut st[s::INS_BRANCH], varint::zz(((v << sh) as i64) >> sh))
+                }
+                c => {
+                    let v = regs.field(c, op, v, argn, false);
+                    st[stream(c)].extend_from_slice(&v.to_le_bytes()[..fl.bits as usize / 8])
+                }
             }
         }
         i += n;
@@ -314,7 +324,14 @@ pub fn encode(u: &[u16], caches: &mut Caches, words: &[u8], st: &mut St) -> Opti
 
 /// The `n` code units of an instruction array from the streams, written to `out`; the most
 /// words of arguments its invocations pass.
-pub fn decode(n: usize, caches: &mut Caches, words: &[u8], raw: &mut Raw, out: &mut crate::dex::W) -> Result<u64> {
+pub fn decode(
+    n: usize,
+    caches: &mut Caches,
+    words: &[u8],
+    regs: Regs,
+    raw: &mut Raw,
+    out: &mut crate::dex::W,
+) -> Result<u64> {
     let mut outs = 0;
     let mut i = 0;
     let mut ins = [0u16; 5];
@@ -349,6 +366,7 @@ pub fn decode(n: usize, caches: &mut Caches, words: &[u8], raw: &mut Raw, out: &
             return Err(corrupt());
         }
         let mut index = 0;
+        let mut argn = 0;
         for fl in fields {
             if op == 0 && fl.class == Zero {
                 continue;
@@ -361,15 +379,24 @@ pub fn decode(n: usize, caches: &mut Caches, words: &[u8], raw: &mut Raw, out: &
                 }
                 ArgN => {
                     let a = raw[s::INS_ARGN].u8()? as u64 ^ args_predicted(op, index, words);
+                    argn = a >> 4;
                     outs = outs.max(args_of(op, a));
                     a
                 }
                 Proto => caches.decode(Kind::Proto, raw, max as u32)? as u64,
+                Branch if fl.bits >= 16 => {
+                    let v = varint::unzz(raw[s::INS_BRANCH].var()?);
+                    let sh = 64 - fl.bits as u32;
+                    if (v << sh) >> sh != v {
+                        return Err(corrupt());
+                    }
+                    v as u64 & (u64::MAX >> sh)
+                }
                 c => {
                     let b = raw[stream(c)].bytes(fl.bits as usize / 8)?;
                     let mut a = [0u8; 8];
                     a[..b.len()].copy_from_slice(b);
-                    u64::from_le_bytes(a)
+                    regs.field(c, op, u64::from_le_bytes(a), argn, true)
                 }
             };
             set(&mut ins, fl, v);
@@ -380,6 +407,44 @@ pub fn decode(n: usize, caches: &mut Caches, words: &[u8], raw: &mut Raw, out: &
         i += units;
     }
     Ok(outs)
+}
+
+/// The registers of a code item: `registers_size` and `ins_size`, by which the registers of
+/// fields of 4 bits are coded (FORMAT.md §4.8, "Registers").
+#[derive(Clone, Copy)]
+pub struct Regs {
+    pub regs: u16,
+    pub ins: u16,
+}
+
+impl Regs {
+    /// Register `r` of 4 bits as coded, its parameters first (`back`: the register of code `r`):
+    /// rotated by `ins_size` within the registers, where they are 16 at most.
+    fn rotated(self, r: u64, back: bool) -> u64 {
+        let (n, ins) = (self.regs as u64, self.ins as u64);
+        if n > 16 || ins > n || r >= n {
+            return r;
+        }
+        let s = if back { r + n - ins } else { r + ins };
+        if s >= n { s - n } else { s }
+    }
+
+    /// Field `v` of class `class` of instruction `op` as coded (`back`: the field of code `v`),
+    /// of `n` arguments where it is `Args`.
+    fn field(self, class: Class, op: u8, v: u64, n: u64, back: bool) -> u64 {
+        match class {
+            // (two registers, but for `const/4`, a register and a literal)
+            Reg4 => {
+                let hi = if op == 0x12 { v >> 4 } else { self.rotated(v >> 4, back) };
+                self.rotated(v & 15, back) | hi << 4
+            }
+            Args => (0..4).fold(0, |o, k| {
+                let x = (v >> (4 * k)) & 15;
+                o | if k < n { self.rotated(x, back) } else { x } << (4 * k)
+            }),
+            _ => v,
+        }
+    }
 }
 
 fn get(ins: &[u16], fl: &Field) -> u64 {

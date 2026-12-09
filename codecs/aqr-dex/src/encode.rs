@@ -264,7 +264,8 @@ fn split_code(d: &[u8], it: Item, mut debug: dex::Debug, words: &[u8], c: &mut S
         let q = (p + 16).checked_add(n.checked_mul(2)?)?;
         units.clear();
         units.extend(d.get(p + 16..q)?.as_chunks::<2>().0.iter().map(|&b| u16::from_le_bytes(b)));
-        let predicted = crate::code::encode(&units, &mut caches, words, c)?.min(0xffff) as i64;
+        let regs = crate::code::Regs { regs: u16::from_le_bytes([h[0], h[1]]), ins: u16::from_le_bytes([h[2], h[3]]) };
+        let predicted = crate::code::encode(&units, &mut caches, words, regs, c)?.min(0xffff) as i64;
         varint::put(&mut c[s::CODE_HEAD], zz(outs - predicted));
         p = q;
         if tries > 0 {

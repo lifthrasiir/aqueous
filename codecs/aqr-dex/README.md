@@ -43,7 +43,8 @@ cargo rt -p aqr-dex
 ## Left
 
 - **Opcodes and registers.** 3.6 MB each of the 31 MB of streams: a context model would code them by
-  the opcodes before; `registers_size` and `ins_size` derived from the methods' prototypes.
+  the opcodes before; `registers_size` and `ins_size` derived from the methods' prototypes. The
+  4-bit registers are rotated so that the parameters come first (`FORMAT.md`, §4.8): -0.6%.
 - **Order of a class's code items.** The source's order, not derivable, costs 0.32 MB; ranks within
   the class's own items came to 0.21 MB in a sketch.
 - **Debug info, annotations, encoded arrays, type lists, tries and handlers.** Debug info (1.13 MB)

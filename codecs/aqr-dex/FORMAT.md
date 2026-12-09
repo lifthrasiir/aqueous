@@ -35,7 +35,8 @@ Contents:
 
 ## 2. The module
 
-- **Module**: name `dex-recons`, version 2.
+- **Module**: name `dex-recons`, version 3 (version 2 had no registers rotated nor branches as
+  varints, §4.8).
 - **Params**: none (zero bytes).
 - **Resources**: none.
 - **Inputs**: exactly 14, each of class `dex/NAME`, which hold the streams below: input `k`
@@ -291,11 +292,21 @@ the module fail. Each starts with its opcode `op`, a byte of `ins-op`:
 | any other | 1 | 0:8–15 Z |
 
 A field of a whole unit is 16 bits; of units `a`–`b`, 32 or 64 bits over them, the low unit
-first. Classes: Z a byte of `ins-zero`; R4 a byte of `ins-reg4`; R8 a byte of `ins-reg8`; R16
-two bytes of `ins-reg16`; A two bytes of `ins-args`; L and B the field's bytes (1, 2, 4 or 8,
-little-endian) of `ins-lit` and `ins-branch`; N a byte of `ins-argn` (below); I an index
+first. Classes: Z a byte of `ins-zero`; R4 a byte of `ins-reg4`, its two 4-bit halves rotated
+(below; the high half of `12`, a literal, as it is); R8 a byte of `ins-reg8`; R16 two bytes of
+`ins-reg16`; A two bytes of `ins-args`, of their four 4-bit quarters (the lowest first) the
+first `c` rotated, `c` the high 4 bits of the instruction's N; L the field's bytes (1, 2, 4 or
+8, little-endian) of `ins-lit`; B of 8 bits a byte of `ins-branch`, of 16 or 32 bits a varint
+`z` of `ins-branch`, the field `unzigzag(z)` in two's complement, which must lie within the
+field's signed range; N a byte of `ins-argn` (below); I an index
 (§4.9) of the kind its opcode's mark says: ˢ string, ᵗ type, ᶠ field, ᵐ method, ᶜ call site,
 ʰ method handle, ᵖ prototype.
+
+**Rotated**: of a code item of `registers_size` `n` at most 16 and `ins_size` `i` at most
+`n`, a register `r < n` of 4 bits comes from the value `x` read as `x + n − i` where that is
+below `n`, else `x − i` (so `x` is `r + i` modulo `n`: the parameters, the last `i`
+registers, are 0 to `i − 1`, the others follow); `x ≥ n`, and any value where `n > 16` or
+`i > n`, as it is.
 
 N: for `op` `6E`–`72` the byte read XOR `w << 4` where `w < 16`, for `74`–`78` XOR `w & 255`,
 with `w` the words of the method the instruction's index names, plus 1 but for `71` and `77`;
@@ -359,6 +370,17 @@ data 1.92 MB (4.58 MB); the code items 17.65 MB (24.98 MB). In the code items:
   cost 1.3 MB.
 
 ## Design notes
+
+- Registers rotated and branches as varints (version 3; 36 DEX files of the 7 F-Droid APKs,
+  RIDI, Steam Link and an Oculus APK, 174.1 MB; `aqr-dex-check`, zstd -9): the inputs 42,476,773
+  -> 42,054,140 B (-1.00%). Rotating the 4-bit registers so that the parameters come first:
+  `ins-reg4` 1,984,694 -> 1,823,230, `ins-args` 2,312,912 -> 2,210,718 (-0.62% in all); branches
+  of 16 and 32 bits as zigzag varints: `ins-branch` 1,182,016 -> 1,033,742 (-0.38%). Decoding
+  255 -> 240 MB/s (best of 6 interleaved runs on the 6 largest files, a loaded machine).
+- Tried and not kept: rotating 8- and 16-bit registers too (`ins-reg8` +14 KB, `ins-reg16` -3
+  KB); rotating by the locals' count modulo 2^bits instead (the parameters first, the locals
+  last; +0.78% against none); `const/4`'s literal apart, in `ins-lit` (+163 KB) or
+  in `ins-op` (+116 KB); literals of 16 to 64 bits as zigzag varints (`ins-lit` +5 KB).
 
 - Speed on a thread (M4): splitting about 130 MB/s, decoding about 290 MB/s (620 MB/s before the
   instructions were split by field). The block is 21.0 KB (25.2 KB before the module was laid out

@@ -1210,10 +1210,12 @@ fn decode_code(raw: &mut Raw, w: &mut W, count: u32, mut debug: Debug, words: &[
         }
         offs.push(u32::try_from(w.at).map_err(|_| corrupt())?);
         let start = w.at;
-        for _ in 0..2 {
-            let v = u16::try_from(raw[s::CODE_HEAD].var()?).map_err(|_| corrupt())?;
-            w.put(&v.to_le_bytes())?;
+        let mut rs = [0u16; 2];
+        for r in &mut rs {
+            *r = u16::try_from(raw[s::CODE_HEAD].var()?).map_err(|_| corrupt())?;
+            w.put(&r.to_le_bytes())?;
         }
+        let regs = crate::code::Regs { regs: rs[0], ins: rs[1] };
         // (the outs, set below)
         w.put(&[0, 0])?;
         let tries = u16::try_from(raw[s::CODE_TRIES].var()?).map_err(|_| corrupt())?;
@@ -1222,7 +1224,7 @@ fn decode_code(raw: &mut Raw, w: &mut W, count: u32, mut debug: Debug, words: &[
         w.put(&debug.to_le_bytes())?;
         let n = raw[s::CODE_LEN].var32()?;
         w.put(&n.to_le_bytes())?;
-        let outs = crate::code::decode(n as usize, &mut caches, words, raw, w)?;
+        let outs = crate::code::decode(n as usize, &mut caches, words, regs, raw, w)?;
         let outs = moved(outs.min(0xffff) as u32, raw[s::CODE_HEAD].var()?, 0xffff)?;
         w.b[start + 4..start + 6].copy_from_slice(&(outs as u16).to_le_bytes());
         if tries > 0 {
@@ -1504,5 +1506,34 @@ mod tests {
         let (r, most) = big_alloc::largest(|| decode_code(&mut raw, &mut w, u32::MAX, Debug::new(Vec::new()), &[]));
         assert!(r.is_err());
         assert!(most < 1 << 20, "{most} bytes reserved");
+    }
+
+    /// The registers of 4 bits come rotated by `ins_size` (the parameters first) where a method
+    /// has 16 registers at most, but for `const/4`'s literal; branches of 16 and 32 bits as zigzag
+    /// varints; and back.
+    #[test]
+    fn registers_rotated_and_branches() {
+        use crate::code::{Caches, Regs};
+        // add-int/2addr v1, v2; const/4 v3, #-1; if-eq v0, v3, -2; goto/32 +3; invoke-static {v2, v3}, m0
+        let units = [0x21b0, 0xf312, 0x3032, 0xfffe, 0x002a, 3, 0, 0x2071, 0, 0x0032];
+        let regs = Regs { regs: 4, ins: 2 };
+        let mut st = St::default();
+        crate::code::encode(&units, &mut Caches::default(), &[], regs, &mut st).unwrap();
+        // (v0 v1 are 2 3, the parameters v2 v3 are 0 1)
+        assert_eq!(st[s::INS_REG4], [0x03, 0xf1, 0x12]);
+        assert_eq!(st[s::INS_ARGS], [0x10, 0x00]);
+        assert_eq!(st[s::INS_BRANCH], [3, 6]);
+        let wide = Regs { regs: 17, ins: 2 };
+        let mut st17 = St::default();
+        crate::code::encode(&units, &mut Caches::default(), &[], wide, &mut st17).unwrap();
+        assert_eq!(st17[s::INS_REG4], [0x21, 0xf3, 0x30]);
+        for (st, regs) in [(st, regs), (st17, wide)] {
+            let mut raw = Raw(st.0.iter().map(|v| R::new(v)).collect());
+            let mut b = [0u8; 20];
+            let mut w = W { b: &mut b, at: 0 };
+            crate::code::decode(units.len(), &mut Caches::default(), &[], regs, &mut raw, &mut w).unwrap();
+            let back: Vec<u16> = b.as_chunks::<2>().0.iter().map(|&u| u16::from_le_bytes(u)).collect();
+            assert_eq!(back, units);
+        }
     }
 }
