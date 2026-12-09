@@ -2055,9 +2055,11 @@ version = "0.1.0"
 dependencies = [
  "aqr-api",
  "aqr-archive",
+ "aqr-bz2",
  "aqr-common",
  "aqr-flate",
  "aqr-formula",
+ "aqr-lzma",
  "aqr-testkit",
  "flate2",
  "memchr",

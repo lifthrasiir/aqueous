@@ -2,19 +2,21 @@
 name = "aqr-zip"
 version = "0.1.0"
 edition = "2024"
-description = "ZIP archives rebuilt bit for bit from the contents of their entries, by aqr-flate, with their headers derived"
+description = "ZIP archives rebuilt bit for bit from the contents of their entries, by aqr-flate, aqr-bz2 and aqr-lzma, with their headers derived"
 publish = false
 
 [features]
 default = ["encode"]
 # The formulas (`formula`); without it, the code of the modules alone (`module`).
-encode = ["dep:aqr-formula", "aqr-flate/encode"]
+encode = ["dep:aqr-formula", "aqr-flate/encode", "dep:aqr-bz2", "aqr-bz2/encode", "dep:aqr-lzma", "aqr-lzma/encode"]
 
 [dependencies]
 aqr-api.workspace = true
 aqr-common.workspace = true
 aqr-formula = { workspace = true, optional = true }
 aqr-flate.workspace = true
+aqr-bz2 = { workspace = true, optional = true }
+aqr-lzma = { workspace = true, optional = true }
 memchr.workspace = true
 
 [dev-dependencies]

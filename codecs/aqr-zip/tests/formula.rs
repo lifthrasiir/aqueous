@@ -738,3 +738,20 @@ fn local_sizes_without_zip64() {
         roundtrip(&e);
     }
 }
+
+/// Bodies of bzip2 (libbzip2's, through Python) and LZMA (liblzma's through Python, with an end
+/// marker; 7-Zip's) rebuilt from their data by aqr-bz2's and aqr-lzma's modules, in `kept`: what
+/// is left of it is the LZMA bodies' headers, and the bodies too small to compress.
+#[test]
+fn other_methods() {
+    for (name, n, most) in [("py-bzip2.zip", 4, 0), ("py-lzma.zip", 4, 4 * 9), ("7z-lzma.zip", 2, 2 * 9)] {
+        let d = std::fs::read(format!("{}/tests/other/{name}", env!("CARGO_MANIFEST_DIR"))).unwrap();
+        let (f, bodies) = roundtrip_with(&d, &Options::default());
+        assert_eq!(count(&bodies, Body::Kept), n, "{name}: {bodies:?}");
+        let kept = f.streams.iter().find(|s| s.class == "zip/kept").unwrap();
+        assert!(kept.data.len() <= most, "{name}: {} bytes kept", kept.data.len());
+        // and none rebuilt where the limit leaves no room for their data
+        let (_, bodies) = roundtrip_with(&d, &Options { limit: 0, ..Options::default() });
+        assert_eq!(count(&bodies, Body::Kept), n, "{name}");
+    }
+}

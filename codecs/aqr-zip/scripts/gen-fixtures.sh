@@ -1,13 +1,15 @@
 #!/bin/sh
 # Makes tests/data: small archives written by real tools, each in its own way (data descriptors
 # with or without signature, zip64 fields, extra fields, comments, stored and deflated entries).
-# Needs python3, zip, ditto (macOS), bsdtar and go. Run from anywhere.
+# Needs python3, zip, ditto (macOS), bsdtar and go, and 7zz or 7z for tests/other. Run from anywhere.
+# tests/other: bodies of bzip2 and LZMA (python3's libbzip2 and liblzma, 7-Zip's LZMA).
 set -eu
 here=$(cd "$(dirname "$0")/.." && pwd)
 out="$here/tests/data"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-mkdir -p "$out" "$work/src/sub" "$work/src/empty"
+other="$here/tests/other"
+mkdir -p "$out" "$other" "$work/src/sub" "$work/src/empty"
 
 # The same files for every tool: text, a duplicate, an empty file, noise, a directory.
 python3 -I - "$work/src" <<'PY'
@@ -51,9 +53,14 @@ with zipfile.ZipFile(f"{out}/py-zip64.zip", "w", compression=zipfile.ZIP_DEFLATE
     for f in files:
         with open(f"{src}/{f}", "rb") as i, z.open(f, "w", force_zip64=True) as o:
             o.write(i.read())
+# (tests/other)
+out = f"{out}/../other"
+write("py-bzip2.zip", compression=zipfile.ZIP_BZIP2)
+write("py-lzma.zip", compression=zipfile.ZIP_LZMA)
 PY
 
 cd "$work/src"
+"$(command -v 7zz || command -v 7z)" a -bd -tzip -mm=LZMA "$other/7z-lzma.zip" a.txt sub noise.bin >/dev/null
 zip -q -X -r "$out/infozip.zip" a.txt sub noise.bin
 zip -q -r -9 "$out/infozip-extra.zip" a.txt sub noise.bin empty
 # to stdout: data descriptors

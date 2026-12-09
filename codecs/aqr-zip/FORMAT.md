@@ -63,7 +63,8 @@ Contents:
      `le64` the length of its data, `le64` the length of the body, then the body. Empty where
      there is no deflated body;
   3. `layout` (class `zip/layout`): §3;
-  4. `kept` (class `zip/kept`): the gaps and the bodies kept as they are, in order.
+  4. `kept` (class `zip/kept`): the gaps and the bodies kept as they are, in order. (The
+     encoder may make bodies of `kept` by other modules: §5.)
 - **Output**: the archive of §3. Its length must be the `len` the application declares.
 
 With `n` deflated bodies in the layout (§3.2), `deflated` is cut into `n` such entries, each
@@ -256,6 +257,13 @@ its offset `clip32` of the offset of `start(q)`, comment length `c`. Then `count
   `Options::limit` and aqr-flate's record is shorter than the body plus 16 bytes; *stored*
   (method 0, not encrypted); else *kept*, with the CRC-32 and size of the central directory,
   else the local header, else the data descriptor.
+- A kept body of bzip2 (method 12) or LZMA (method 14), not encrypted, whose data the headers
+  tell fits in what the limit leaves, is made in `kept` from its data by an application of
+  aqr-bz2's `bz2-recons` (libbzip2's streams; with a probe, a body of 256 KiB or more only
+  where its data may pay) or of aqr-lzma's `lzma-recons` (the stream after the body's 9 bytes
+  of header, the LZMA SDK's version, the size of the properties, 5, and the properties, which
+  stay in `kept`; with an end marker where bit 1 of the flags tells), one of each method for
+  all such bodies, their data by kind as the others'. `zip-recons` sees `kept` as ever.
 - The limit bounds the data inflated in all. The bodies are measured by a parse that keeps no
   data, then inflated in order of their expansion, the least first, while they fit: past it, the
   most expanding (zip bombs, 42.zip's zeros) are kept as they are, and cost no memory.

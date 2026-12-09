@@ -1,7 +1,8 @@
 //! aqr-zip as a module of entry formulas (see aqr-formula): a ZIP archive rebuilt from the
 //! contents of its entries ([`MODULE`]), its DEFLATE streams given by an application of
 //! aqr-flate's module (`flate-set`) with what that derives of them (CRC-32 and sizes).
-//! `FORMAT.md` specifies it. The contents may be recompressed in turn.
+//! `FORMAT.md` specifies it. Bodies of bzip2 and LZMA are made in the bytes it keeps by aqr-bz2's
+//! and aqr-lzma's modules. The contents may be recompressed in turn.
 
 use std::cell::RefCell;
 use std::collections::hash_map::Entry;
@@ -11,7 +12,7 @@ use std::sync::{Arc, Mutex};
 use aqr_flate::formula::Derived;
 use aqr_flate::{Hints, Parsed};
 use aqr_formula::probe::{self, Held, Probe};
-use aqr_formula::{ByKind, Bytes, Formula, Kind, Kinds, Module, Node};
+use aqr_formula::{Apply, ByKind, Bytes, Formula, Kind, Kinds, Module, Node};
 
 use crate::layout::{self, Made, Writer};
 use crate::zip::{self, DEFLATED, ENCRYPTED, Rec, STORED};
@@ -19,6 +20,10 @@ use crate::{Result, corrupt};
 
 pub use crate::module::decode;
 use crate::module::{par_jobs, par_map};
+
+/// The methods of bzip2 and LZMA.
+const BZIP2: u16 = 12;
+const LZMA: u16 = 14;
 
 /// An archive rebuilt from the contents of its entries, the deflated bodies given by aqr-flate's
 /// module ([`decode`]).
@@ -326,6 +331,45 @@ pub fn encode_with(input: &[u8], opt: &Options) -> Option<Encoded> {
         }
         bodies[i] = m;
     }
+    // The bodies of bzip2 and LZMA rebuilt from their data by aqr-bz2's and aqr-lzma's modules,
+    // within what is left of the limit; kept to the layout (with the CRC-32 and size the headers
+    // tell), their bytes made by those modules in `kept`.
+    let mut left = opt.limit.saturating_sub(inflated);
+    let enc = opt.probe.as_ref().map(|p| (p.archiver)(opt.threads));
+    let mut others: Vec<Option<Other>> = (0..locals.len()).map(|_| None).collect();
+    for (i, l) in locals.iter().enumerate() {
+        let method = l.method(input);
+        if made[i].is_some() || flags(l) & ENCRYPTED != 0 || ![BZIP2, LZMA].contains(&method) {
+            continue;
+        }
+        let usize = kept_entry(input, l, &map).1;
+        if usize > left {
+            continue;
+        }
+        let body = &input[l.body.clone()];
+        let kind = opt.kind.of(&input[l.name.clone()]);
+        let other = match method {
+            BZIP2 => {
+                let probed = body.len() >= PROBE_MIN.get();
+                let mut pays = |coded: usize, data: &[u8], whole: bool| match (&opt.probe, &enc) {
+                    (Some(p), Some(enc)) if whole && probed => {
+                        let held = || opt.held.as_ref().is_some_and(|(h, x)| h.holds(data, *x)) as u8 as f64;
+                        p.pays(&**enc, coded, || Some(16), data, held, kind)
+                    }
+                    _ => true,
+                };
+                aqr_bz2::formula::take_whole(body, aqr_bz2::Framing::Bzip2, opt.threads, usize as usize, &mut pays)
+                    .filter(|(_, d)| d.len() as u64 == usize)
+                    .map(|(p, d)| Other::Bzip2(p, d))
+            }
+            _ => take_lzma(body, flags(l), usize, opt.threads),
+        };
+        if let Some(o) = &other {
+            left -= usize;
+            inflated += o.data().len() as u64;
+        }
+        others[i] = other;
+    }
     for (i, l) in locals.iter().enumerate() {
         if made[i].is_none() {
             made[i] = Some(if l.method(input) == STORED && flags(l) & ENCRYPTED == 0 {
@@ -377,14 +421,38 @@ pub fn encode_with(input: &[u8], opt: &Options) -> Option<Encoded> {
     let (mut lens, mut derived) = (Vec::new(), Vec::new());
     // (the deflated bodies as they are, for the check below)
     let mut deflated = Vec::new();
-    let mut locals = locals.iter().zip(made.iter()).zip(bodies.iter_mut()).zip(crcs);
+    // the bodies of other methods rebuilt: their data by kind, their pieces of `kept` (with the
+    // bytes kept at their start) and their lengths, bzip2's streams, LZMA's records
+    let (mut bz2_data, mut lzma_data) = (ByKind::new(OWN_MIN.get()), ByKind::new(OWN_MIN.get()));
+    let mut rebuilt: Vec<(usize, usize, u16)> = Vec::new();
+    let (mut bz2_sizes, mut bz2_params, mut lzma_sizes) = (Vec::new(), Vec::new(), Vec::new());
+    let (mut lzma_lens, mut lzma_records) = (Vec::new(), Vec::new());
+    let mut locals = locals.iter().zip(made.iter()).zip(bodies.iter_mut()).zip(crcs).zip(others);
     for r in &recs {
         match r {
             Rec::Gap(g) => w.gap(g.clone()),
             Rec::Local(_) => {
-                let (((l, m), body), crc) = locals.next().unwrap();
+                let ((((l, m), body), crc), other) = locals.next().unwrap();
                 w.local(l, m, crc);
                 let kind = opt.kind.of(&input[l.name.clone()]);
+                if let (Made::Kept { .. }, Some(o)) = (m, other) {
+                    let piece = w.kept_ends.len() - 1;
+                    match o {
+                        Other::Bzip2(p, d) => {
+                            rebuilt.push((piece, 0, BZIP2));
+                            bz2_sizes.push(l.body.len() as u64);
+                            bz2_params.push(p);
+                            bz2_data.add(kind, &d);
+                        }
+                        Other::Lzma(d, record) => {
+                            rebuilt.push((piece, LZMA_HEADER, LZMA));
+                            lzma_sizes.push((l.body.len() - LZMA_HEADER) as u64);
+                            lzma_lens.push((d.len(), record.len()));
+                            lzma_records.extend_from_slice(&record);
+                            lzma_data.add(kind, &d);
+                        }
+                    }
+                }
                 match (m, body.take()) {
                     (Made::Stored, _) => {
                         stored.add(kind, &input[l.body.clone()]);
@@ -424,7 +492,10 @@ pub fn encode_with(input: &[u8], opt: &Options) -> Option<Encoded> {
     let mut f = Formula::default();
     f.push("raw", Vec::new());
     f.push("raw", Vec::new());
-    let (layout, kept) = (f.push("zip/layout", layout), own_slices(f.push("zip/kept", kept), &kept_ends));
+    let layout = f.push("zip/layout", layout);
+    // (the bytes kept but those that other methods' modules make, and the pieces they are cut in)
+    let (kept, pieces) = kept_pieces(kept, &kept_ends, &rebuilt);
+    let kept = f.push("zip/kept", kept);
     let flate = match lens.is_empty() {
         true => None,
         false => {
@@ -446,38 +517,174 @@ pub fn encode_with(input: &[u8], opt: &Options) -> Option<Encoded> {
             Node::Apply(Box::new(a))
         }
     };
+    // the bodies of bzip2 and LZMA, each method's of one application, in the order of the entries
+    let mut bz2 = Vec::new().into_iter();
+    if !bz2_sizes.is_empty() {
+        let raw = f.streams.len();
+        f.push("raw", Vec::new());
+        let data = bz2_data.push(&mut f, raw, "zip");
+        let a = aqr_bz2::formula::apply_framed(aqr_bz2::Framing::Bzip2, &bz2_params, data, bz2_sizes.iter().sum());
+        bz2 = outputs(&mut f, a, bz2_sizes).into_iter();
+    }
+    let mut lzma = Vec::new().into_iter();
+    if !lzma_sizes.is_empty() {
+        let raw = f.streams.len();
+        f.push("raw", Vec::new());
+        let data = lzma_data.push(&mut f, raw, "zip");
+        let records = f.push("lzma/record", lzma_records);
+        let index = f.push("lzma/index", aqr_lzma::module::index(&lzma_lens));
+        let len = lzma_sizes.iter().sum();
+        let a = Apply {
+            module: aqr_lzma::formula::MODULE,
+            resources: vec![],
+            params: Vec::new(),
+            inputs: vec![data, records, index],
+            len,
+            memory_limit: aqr_formula::NO_LIMIT,
+            task_limits: Vec::new(),
+        };
+        lzma = outputs(&mut f, a, lzma_sizes).into_iter();
+    }
+    let pieces = pieces.into_iter().map(|p| match p {
+        Piece::Kept(end) => Piece::Kept(end),
+        Piece::Made(BZIP2) => Piece::Made(bz2.next().expect("a node for each body")),
+        Piece::Made(_) => Piece::Made(lzma.next().expect("a node for each body")),
+    });
+    let kept = own_slices(kept, pieces);
     f.root = Node::apply(MODULE, Vec::new(), vec![stored, flate, layout, kept], input.len() as u64);
     Some(Encoded { formula: f, inflated })
 }
 
-/// `all`, a slice of a whole stream, as slices of the pieces ending at `ends` of at least
-/// [`KEPT_OWN`] bytes, those shorter one after another being one.
-fn own_slices(all: Node, ends: &[usize]) -> Node {
+/// A piece of `kept` (a gap, a body): kept, ending at this byte of the stream; or made by
+/// another node (of [`Other`]'s method, then that node).
+enum Piece<M> {
+    Kept(usize),
+    Made(M),
+}
+
+/// The bytes of `kept` (pieces ending at `ends`) but those of the bodies `rebuilt` (each its
+/// piece, the bytes at its start kept, and its method), and its pieces in order: each of those
+/// bodies the bytes at its start kept, then made.
+fn kept_pieces(kept: Vec<u8>, ends: &[usize], rebuilt: &[(usize, usize, u16)]) -> (Vec<u8>, Vec<Piece<u16>>) {
+    if rebuilt.is_empty() {
+        return (kept, ends.iter().map(|&e| Piece::Kept(e)).collect());
+    }
+    let (mut rest, mut pieces, mut start) = (Vec::new(), Vec::new(), 0);
+    let mut rebuilt = rebuilt.iter().peekable();
+    for (k, &end) in ends.iter().enumerate() {
+        match rebuilt.next_if(|r| r.0 == k) {
+            Some(&(_, head, method)) => {
+                rest.extend_from_slice(&kept[start..start + head]);
+                if head > 0 {
+                    pieces.push(Piece::Kept(rest.len()));
+                }
+                pieces.push(Piece::Made(method));
+            }
+            None => {
+                rest.extend_from_slice(&kept[start..end]);
+                pieces.push(Piece::Kept(rest.len()));
+            }
+        }
+        start = end;
+    }
+    (rest, pieces)
+}
+
+/// `all`, a slice of a whole stream, as slices of the pieces kept of at least [`KEPT_OWN`]
+/// bytes, those shorter one after another being one, and the nodes of the pieces made between
+/// them.
+fn own_slices(all: Node, pieces: impl IntoIterator<Item = Piece<Node>>) -> Node {
     let Node::Slice { stream, .. } = all else { return all };
-    let (mut parts, mut start, mut open) = (Vec::<(usize, usize)>::new(), 0, false);
+    // (a slice of the stream, or a node made)
+    let (mut parts, mut start, mut open) = (Vec::<std::result::Result<(usize, usize), Node>>::new(), 0, false);
+    let mut made = false;
     let kept_own = KEPT_OWN.get();
-    for &end in ends {
+    for p in pieces {
+        let end = match p {
+            Piece::Made(n) => {
+                parts.push(Err(n));
+                (open, made) = (false, true);
+                continue;
+            }
+            Piece::Kept(end) => end,
+        };
         let small = end - start < kept_own;
         match parts.last_mut() {
-            Some(p) if open && small => p.1 = end,
+            Some(Ok(p)) if open && small => p.1 = end,
             _ if end == start => {}
-            _ => parts.push((start, end)),
+            _ => parts.push(Ok((start, end))),
         }
         (open, start) = (small, end);
     }
-    match parts.len() {
-        0 | 1 => all,
-        _ => Node::Concat(parts.into_iter().map(|(a, b)| Node::slice(stream, a as u64, (b - a) as u64)).collect()),
+    if !made && parts.len() <= 1 {
+        return all;
+    }
+    let node = |p| match p {
+        Ok((a, b)) => Node::slice(stream, a as u64, (b - a) as u64),
+        Err(n) => n,
+    };
+    Node::Concat(parts.into_iter().map(node).collect())
+}
+
+/// How a body of another method than DEFLATE is rebuilt.
+enum Other {
+    /// bzip2 (as libbzip2 makes it): the stream's parameters, the data.
+    Bzip2(aqr_bz2::module::StreamParams, Vec<u8>),
+    /// LZMA: the data and the record of the stream after the body's header.
+    Lzma(Vec<u8>, Vec<u8>),
+}
+
+impl Other {
+    fn data(&self) -> &[u8] {
+        match self {
+            Other::Bzip2(_, d) | Other::Lzma(d, _) => d,
+        }
     }
 }
 
-/// The output of `a`, an application of [`MODULE`] or of aqr-flate's, on `inputs`.
+/// The bytes of an LZMA body's header: the LZMA SDK's version, the size of the properties (5)
+/// and the properties (APPNOTE 5.8.8).
+const LZMA_HEADER: usize = 9;
+
+/// The LZMA body `body` of an entry of `flags` and `usize` bytes of data, rebuilt from its data
+/// (with an end marker where bit 1 of the flags tells, else without), where it is all the stream.
+fn take_lzma(body: &[u8], flags: u16, usize: u64, threads: usize) -> Option<Other> {
+    let h = body.get(..LZMA_HEADER)?;
+    if h[2..4] != [5, 0] {
+        return None;
+    }
+    let props = aqr_lzma::lzma::Props::from_byte(h[4])?;
+    let dict = u32::from_le_bytes(h[5..9].try_into().unwrap());
+    let s = &body[LZMA_HEADER..];
+    let known = (flags & 2 == 0).then_some(usize);
+    let sp = aqr_lzma::recons::split(s, props, dict, known, usize::try_from(usize).ok()?, threads).ok()?;
+    (sp.used == s.len() && sp.data.len() as u64 == usize).then_some(Other::Lzma(sp.data, sp.record))
+}
+
+/// The outputs of `a`, of `sizes` bytes.
+fn outputs(f: &mut Formula, a: Apply, sizes: Vec<u64>) -> Vec<Node> {
+    match sizes.len() {
+        1 => vec![Node::Apply(Box::new(a))],
+        _ => f.split(a, sizes),
+    }
+}
+
+/// The output of `a`, an application of [`MODULE`] or of aqr-flate's, aqr-bz2's (`bz2-recons`)
+/// or aqr-lzma's (`lzma-recons`), on `inputs`.
 pub fn apply(a: &aqr_formula::Apply, inputs: &[&[u8]], threads: usize) -> Result<Vec<u8>> {
     let res: Vec<&[u8]> = a.resources.iter().map(|r| &r[..]).collect();
     match a.module {
         m if m == MODULE && res.is_empty() => decode(&a.params, inputs, a.len, threads),
         m if m == aqr_flate::formula::MODULE => aqr_flate::formula::decode(&a.params, &res, inputs, a.len, threads)
             .map_err(|_| crate::Error("DEFLATE stream not rebuilt")),
+        m if m == aqr_bz2::formula::MODULE && res.is_empty() => {
+            aqr_bz2::formula::decode(&a.params, inputs, a.len, threads)
+                .map_err(|_| crate::Error("bzip2 stream not rebuilt"))
+        }
+        m if m == aqr_lzma::formula::MODULE && res.is_empty() => {
+            aqr_lzma::formula::decode(&a.params, inputs, a.len, threads)
+                .map_err(|_| crate::Error("LZMA stream not rebuilt"))
+        }
         _ => Err(corrupt()),
     }
 }
