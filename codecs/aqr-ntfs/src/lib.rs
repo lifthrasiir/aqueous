@@ -14,7 +14,8 @@
 //! a file of WOF's by its `WofCompressedData`. Left in the rest: resident data (in its record),
 //! encrypted streams (their clusters as they are), the system files (records 0 to 15, and those below
 //! `$Extend`), directories and their indexes, and what does not read: a record whose fixups do not
-//! match, runs that do not decode.
+//! match, runs that do not decode. Deleted files whose records and clusters are still free are
+//! read too, of rank [`RECOVERED`].
 
 use std::collections::HashMap;
 use std::ops::Range;
@@ -31,6 +32,7 @@ pub const FS: aqr_disk::FileSystem = aqr_disk::FileSystem { name: "ntfs", starts
 const SYSTEM: u64 = 16;
 const ROOT: u64 = 5;
 const EXTEND: u64 = 11;
+const BITMAP: u64 = 6;
 
 /// The stride of the fixups: they end every 512 bytes of a record, whatever the sector.
 const STRIDE: usize = 512;
@@ -262,6 +264,8 @@ pub fn files(d: &dyn Image) -> Vec<File> {
     let mut map = MftMap::of(&mft, v.cluster);
     drop(mft);
     let mut entries: HashMap<u64, Entry> = HashMap::new();
+    // (those of records not in use: deleted files, their attributes as they were left)
+    let mut gone: HashMap<u64, Entry> = HashMap::new();
     let mut i = 0;
     while i < count {
         let Some(r) = map.record(d, i, v.record).and_then(fixed) else {
@@ -269,17 +273,18 @@ pub fn files(d: &dyn Image) -> Vec<File> {
             continue;
         };
         let flags = le16(&r, 22);
-        if flags & 1 == 0 {
-            i += 1;
-            continue;
-        }
+        let in_use = flags & 1 != 0;
         // (the base record's reference, of its sequence number too: none of a base record, and
         // record 0, the MFT's, of an extension record of the MFT)
         let base = match le64(&r, 32) {
             0 => i as u64,
             b => b & 0xffff_ffff_ffff,
         };
-        let e = entries.entry(base).or_default();
+        let e = match in_use {
+            true => entries.entry(base),
+            false => gone.entry(base),
+        }
+        .or_default();
         e.directory |= base == i as u64 && flags & 2 != 0;
         for a in attrs(&r) {
             match (a.kind, a.body) {
@@ -299,7 +304,7 @@ pub fn files(d: &dyn Image) -> Vec<File> {
                 }
                 (0x80, Body::Resident(v)) if a.name.is_empty() => e.resident = Some(v.len() as u64),
                 (0x80, Body::Runs { vcn, runs, data, initialized, unit }) => {
-                    if base == 0 && a.name.is_empty() && vcn > 0 {
+                    if in_use && base == 0 && a.name.is_empty() && vcn > 0 {
                         // (the MFT's own runs, of an extension record of it)
                         map.extend(vcn, &runs, v.cluster);
                     }
@@ -350,12 +355,8 @@ pub fn files(d: &dyn Image) -> Vec<File> {
     numbers.sort_unstable();
     let mut out = Vec::new();
     let wof: Vec<u16> = "WofCompressedData".encode_utf16().collect();
-    for n in numbers {
-        let e = &entries[&n];
-        if e.directory {
-            continue;
-        }
-        let Some(p) = path(n, &entries, &mut paths, 0) else { continue };
+    // the files of entry `e` at path `p`, of rank `rank`, onto `out`
+    let emit = |e: &Entry, p: Vec<u8>, rank: u8, out: &mut Vec<File>| {
         // (a compressed stream: its units' clusters allocated, in order, and the bytes of each)
         let units = |s: &Stream| -> Option<(Vec<Range<usize>>, aqr_disk::Compressed)> {
             let ((len, _), unit) = (s.sizes?, s.lznt1?);
@@ -403,13 +404,8 @@ pub fn files(d: &dyn Image) -> Vec<File> {
             && aqr_disk::Compressed::wof_chunk(algorithm).is_some()
             && let Some(extents) = taken(s)
         {
-            out.push(File {
-                name: p,
-                extents,
-                rank: 0,
-                compressed: Some(aqr_disk::Compressed::Wof { algorithm, len }),
-            });
-            continue;
+            out.push(File { name: p, extents, rank, compressed: Some(aqr_disk::Compressed::Wof { algorithm, len }) });
+            return;
         }
         let mut names: Vec<&Vec<u16>> = e.streams.keys().collect();
         names.sort();
@@ -427,11 +423,67 @@ pub fn files(d: &dyn Image) -> Vec<File> {
                 full.push(b':');
                 full.extend(utf16_to_utf8(name.iter().copied()));
             }
-            out.push(File { name: full, extents, rank: 0, compressed });
+            out.push(File { name: full, extents, rank, compressed });
         }
+    };
+    for n in numbers {
+        let e = &entries[&n];
+        if e.directory {
+            continue;
+        }
+        let Some(p) = path(n, &entries, &mut paths, 0) else { continue };
+        emit(e, p, 0, &mut out);
+    }
+    // The deleted files: of each record not in use (a base record of a file, not of the system's),
+    // its streams as a file in use's, where all their clusters are free in `$Bitmap` and no other
+    // deleted file's. Their bytes are only a guess at what the file held (the clusters may have
+    // been written since by files deleted after), so they are of rank RECOVERED: the image is
+    // rebuilt whatever they hold. Its path is its parent's where that is in use, else its name.
+    let mut numbers: Vec<u64> = gone.keys().copied().filter(|&n| n >= SYSTEM && !entries.contains_key(&n)).collect();
+    if numbers.is_empty() {
+        return out;
+    }
+    numbers.sort_unstable();
+    let Some(mut bitmap) = entries.get(&BITMAP).and_then(|e| e.streams.get(&[][..])).map(|s| {
+        let (data, initialized) = s.sizes.unwrap_or_default();
+        let bytes = extents(&in_vcn_order(s), v.cluster, initialized.min(data));
+        bytes.into_iter().flat_map(|r| d.cut(r).into_owned()).collect::<Vec<u8>>()
+    }) else {
+        return out;
+    };
+    for n in numbers {
+        let e = &gone[&n];
+        let Some((_, name, parent)) = e.name.as_ref().filter(|_| !e.directory) else { continue };
+        let name = utf16_to_utf8(name.iter().copied());
+        let p = match path(*parent, &entries, &mut paths, 0) {
+            Some(p) if !p.is_empty() => [&p[..], b"/", &name].concat(),
+            _ => name,
+        };
+        let mut files = Vec::new();
+        emit(e, p, RECOVERED, &mut files);
+        // (the clusters of the extents, as they start at a cluster's first byte)
+        let clusters = |r: &Range<usize>| r.start as u64 / v.cluster..(r.end as u64).div_ceil(v.cluster);
+        let bit = |c: u64| usize::try_from(c / 8).ok().map(|b| (b, 1u8 << (c % 8)));
+        let free = |bitmap: &[u8], c: u64| bit(c).and_then(|(b, m)| bitmap.get(b).map(|x| x & m == 0)) == Some(true);
+        let all = || files.iter().flat_map(|f| &f.extents).flat_map(clusters);
+        if files.is_empty() || !all().all(|c| free(&bitmap, c)) {
+            continue;
+        }
+        // (taken: none of another deleted file's)
+        for c in all() {
+            let (b, m) = bit(c).expect("free");
+            bitmap[b] |= m;
+        }
+        out.extend(files);
     }
     out
 }
+
+/// The rank of the deleted files read ([`File::rank`]): their contents guessed from free clusters,
+/// after every file the file system tells of (aqr-iso's trees take 0 to 2). What they hold is only
+/// a guess, as lossless as any slicing of the image; a reader of free space (aqr-compress's
+/// `--lossy slack`) is to leave them out.
+pub const RECOVERED: u8 = 0x80;
 
 /// Where the MFT's bytes are: its runs in order, the bytes of each and where they start in the
 /// image (None of a hole).

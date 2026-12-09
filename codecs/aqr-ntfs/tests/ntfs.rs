@@ -192,3 +192,29 @@ fn lznt1_files() {
         assert!(u.is_some_and(|u| u.data == text.repeat(3000)), "{name}");
     }
 }
+
+/// The deleted files whose clusters are free (gap.NNN of odd NNN, those photo.jpg and frag.bin
+/// did not take), of rank RECOVERED, their contents those written; none where its clusters are a
+/// live file's (fill.bin's, or those of the files written after).
+#[test]
+fn deleted_files_recovered() {
+    let d = fixture("ntfs.img");
+    let files = aqr_ntfs::files(&aqr_disk::Plain(&d));
+    let (gone, live): (Vec<_>, Vec<_>) = files.iter().partition(|f| f.rank == aqr_ntfs::RECOVERED);
+    let mut n = 0;
+    for f in &gone {
+        let name = String::from_utf8(f.name.clone()).unwrap();
+        let data: Vec<u8> = f.extents.iter().flat_map(|r| d[r.clone()].to_vec()).collect();
+        if let Some(k) = name.strip_prefix("gap.") {
+            let k: usize = k.parse().unwrap();
+            assert!(k % 2 == 1 && data == vec![(k % 251) as u8; 4096], "{name}");
+            n += 1;
+        }
+        for r in &f.extents {
+            assert!(!live.iter().flat_map(|l| &l.extents).any(|l| l.start < r.end && r.start < l.end), "{name}");
+        }
+    }
+    eprintln!("{n} of 300 deleted files recovered");
+    assert!(n >= 10, "{n} recovered");
+    assert!(encode(&d).unwrap().eval(&modules()).unwrap() == d);
+}
