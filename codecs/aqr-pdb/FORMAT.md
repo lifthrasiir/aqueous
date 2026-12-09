@@ -3,9 +3,11 @@
 This document specifies the modules of aqr-formula entry formulas that rebuild PDB files (the
 MSF container of Microsoft's debugging information) from streams:
 [`pdb-msf`](#2-the-pdb-msf-module), the container from its streams' data, its layout and the
-rest of its blocks, and [`pdb-symbols`](#3-the-pdb-symbols-module), the CodeView symbol records
-of the modules' streams from their fields, and [`pdb-types`](#4-the-pdb-types-module), the TPI
-and IPI streams (the type records) with their hash streams. The document is meant to be complete: an
+rest of its blocks, [`pdb-symbols`](#3-the-pdb-symbols-module), the CodeView symbol records
+of the modules' streams from their fields, [`pdb-types`](#4-the-pdb-types-module), the TPI
+and IPI streams (the type records) with their hash streams, and
+[`pdb-globals`](#5-the-pdb-globals-module), the hash streams of the global and public symbols
+(GSI and PSI) from the symbol records. The document is meant to be complete: an
 implementation of the modules can be written from it alone. Sections marked *(encoder)*
 describe the choices this implementation makes when it builds formulas; the modules do not
 depend on them.
@@ -16,6 +18,7 @@ Contents:
 2. [The `pdb-msf` module](#2-the-pdb-msf-module)
 3. [The `pdb-symbols` module](#3-the-pdb-symbols-module)
 4. [The `pdb-types` module](#4-the-pdb-types-module)
+5. [The `pdb-globals` module](#5-the-pdb-globals-module)
 
 ## 1. Conventions
 
@@ -391,6 +394,59 @@ fields do not end at its length, its padding is not the usual, a leaf has a code
 or its kind has no layout. A numeric leaf is escaped where it is not in the shortest form, not
 whole or past ±2⁶². Formulas take the streams where the records are 64 KiB or more.
 
+## 5. The `pdb-globals` module
+
+The DBI stream (stream 3) names, as `u16`s at 12, 16 and 20 of its header, the GSI stream, the
+PSI stream and the **symbol records** stream: CodeView records, each a `u16` length (of what
+follows it), a `u16` kind and its fields, to the stream's end. The records of kind `0x110e`
+(`S_PUB32`: `u32` flags, `u32` offset, `u16` section, name) are the **publics**, the others the
+**globals**. The GSI stream is a hash table of the globals; the PSI stream a header, a hash table
+of the publics and their address map. The module makes both from the records.
+
+- **Module**: name `pdb-globals`, version 1.
+- **Params**: varints: the globals `g`, the publics `p`, then five `u32`s of the PSI header
+  (below), each below 2^32; then the **tail**, the bytes to the end.
+- **Resources**: none.
+- **Inputs**: exactly 2: the symbol records (`sym`, below 2^32 − 1 bytes) and `cref` (of class
+  `pdb-globals/cref`).
+- **Output**: the GSI stream, then the PSI stream.
+
+A record's **name** is its bytes up to a NUL (which must be in the record) from: 14 (with the
+length) for kinds `0x110c`, `0x110d`, `0x110e`, `0x1112`, `0x1113` and `0x1125` to `0x1128`; 8 for
+`0x1108`; for `0x1107`, 10 plus the bytes after the numeric leaf (§4.3, the code a `u16` at 8: of
+a code below `0x8000` none, else as the code's type: `0x8000` 1, `0x8001`–`0x8002` 2,
+`0x8003`–`0x8005` 4, `0x8006`, `0x8009`, `0x800a`, `0x800c` 8, `0x8007` 10, `0x8008`, `0x800d`
+16, `0x800b` 6, `0x800e` 20, `0x800f` 32, `0x8010` 2 plus the `u16` after the code; other codes
+fail). A record of another kind fails, as do a length below 2 and a record past the stream's end;
+there must be `g` globals and `p` publics. A record's **offset** is where it starts in `sym`, its
+**bucket** the string hash (§4.4) of its name modulo 4096.
+
+A **hash table** of records, each with a reference count: the records sorted by bucket, the
+length of the name, the name with `A`–`Z` taken as `a`–`z` (bytewise), then the offset; then the
+`u32`s `0xffffffff`, `0xf12f091a`, 8 times the records and `516 + 4 × u` (`u` the buckets of
+any record), then each record's offset plus 1 and its count, a bitmap of 516 bytes (bit `b % 8` of
+byte `b / 8` set for each bucket `b` of any record), then for each such bucket in order 12 times
+the position of its first record in the sorted order, a `u32`.
+
+The reference counts, of the GSI's records and then the PSI's in the order of the tables: 1, but
+for the exceptions in `cref`, each two varints, the records of 1 before it (since the last
+exception, or the start) and its count (below 2^32). `cref` must be at its end after the last
+record of the PSI's table, and its exceptions all taken.
+
+The GSI stream is the hash table of the globals. The PSI stream is the `u32`s: the bytes of the
+publics' hash table, `4p`, the five `u32`s of the params; then the publics' hash table, then the
+**address map**, each public's offset as a `u32`, the publics sorted by section (the `u16` at
+12), offset (the `u32` at 8 taken as signed), name (bytewise) and offset in `sym`; then the
+tail. The output must be its declared length.
+
+### Encoding *(encoder)*
+
+The streams are taken where all three are in the file, apart and not taken by another module,
+and where the GSI and PSI streams decoded from the params and inputs made are the same.
+Microsoft's linkers and `lld-link` make them so: the 13 PDBs of Windows 11 and the two of
+`lld-link` looked at all decode. Formulas take them where the GSI and PSI streams are 64 KiB or
+more in all, a PDB of no other module taken too (§2).
+
 ## Design notes
 
 - The modules' streams, through `aqr-pdb-check` (zstd -3), as they are -> zstd -3 -> the streams:
@@ -403,5 +459,11 @@ whole or past ±2⁶². Formulas take the streams where the records are 64 KiB o
 - The modules' streams being whole outputs, they are a few runs for the content scan, each
   inferred once; as the modules' symbols alone were outputs, `uniform.pdb`'s were 57 pieces,
   1.28 s of inference against 0.29 s at once.
+- `pdb-globals` on 13 public PDBs of Windows 11 (2026-12-09; 0.8 to 83 MB): the GSI and PSI
+  streams are 15 to 35% of the file under zstd -3 (`kernel32.pdb` 45.6 of 219 KB,
+  `Windows.Storage.pdb` 702 KB of 4.64 MB). Of the globals only constants and user-defined types
+  have counts above 1 (`combase.pdb` 2865 bytes of `cref`). The address map's ties are by name,
+  the hash tables' by offset; offsets are signed (`ntkrnlmp.pdb` has a public at `0xffffffff`).
+  The NGen PDBs of .NET (`mscorlib.ni.pdb`) are not taken: their PSI lacks some publics.
 - A name's text (a type's name and decorated name twice, again for its forward declaration) has no
   dictionary of earlier names: it would be memory growing with the data.

@@ -587,6 +587,11 @@ path = "src/bin/pdb-types.rs"
 required-features = ["wasm"]
 
 [[bin]]
+name = "pdb-globals"
+path = "src/bin/pdb-globals.rs"
+required-features = ["wasm"]
+
+[[bin]]
 name = "div3-recons"
 path = "src/bin/div3-recons.rs"
 required-features = ["wasm"]

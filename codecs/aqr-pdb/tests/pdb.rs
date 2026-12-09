@@ -264,6 +264,8 @@ impl aqr_archive::Modules for Native {
             aqr_pdb::formula::decode_symbols(&a.params, inputs, a.len)
         } else if a.module == aqr_pdb::formula::TYPES {
             aqr_pdb::formula::decode_types(&a.params, inputs, a.len)
+        } else if a.module == aqr_pdb::formula::GLOBALS {
+            aqr_pdb::formula::decode_globals(&a.params, inputs, a.len)
         } else {
             return Err(aqr_formula::Error::new(format!("no module {}", a.module)));
         };
@@ -1076,4 +1078,211 @@ fn c13_lines_round_trip() {
         }
     }
     assert!(errors > 100, "{errors}");
+}
+
+// ---------------------------------------------------------------------------------------------
+// The global and public symbols' hash streams (GSI, PSI)
+
+/// A record's offset, kind and name.
+type Named = (u32, u16, Vec<u8>);
+
+/// A symbol record of the globals' stream: `u16` length, kind, payload, NUL-padded to 4.
+fn grec(kind: u16, payload: &[u8]) -> Vec<u8> {
+    record(kind, payload, 0)
+}
+
+/// The symbol records' stream: publics (some at one address, names alike but for case, one name
+/// twice) and globals of the kinds that name themselves differently; each record's offset, kind
+/// and name.
+fn global_records(n: u32) -> (Vec<u8>, Vec<Named>) {
+    let (mut sym, mut all) = (Vec::new(), Vec::new());
+    let mut push = |sym: &mut Vec<u8>, kind: u16, payload: Vec<u8>, name: &str| {
+        all.push((sym.len() as u32, kind, name.as_bytes().to_vec()));
+        sym.extend(grec(kind, &payload));
+    };
+    for k in 0..n {
+        let name = match k % 7 {
+            0 => format!("?Func{k}@@YAXXZ"),
+            1 => format!("_imp_Thing{}", k / 2),
+            2 => format!("_IMP_THING{}", k / 2),
+            3 => "duplicate".to_string(),
+            _ => format!("g_{}_{k}", "x".repeat((k % 13) as usize)),
+        };
+        // S_PUB32: flags, offset (a few below 0 as signed, a few alike), section
+        let off = if k % 11 == 0 { 0xffff_fff0 - k } else { 0x1000 + 16 * (k / 3) };
+        let mut p = u32s(&[k % 3, off]);
+        p.extend_from_slice(&((1 + k % 4) as u16).to_le_bytes());
+        p.extend_from_slice(name.as_bytes());
+        p.push(0);
+        push(&mut sym, 0x110e, p, &name);
+        match k % 5 {
+            0 => {
+                // S_LPROCREF: checksum, offset, module, name
+                let name = format!("local{k}");
+                let mut r = u32s(&[0, 16 * k]);
+                r.extend_from_slice(&1u16.to_le_bytes());
+                r.extend_from_slice(name.as_bytes());
+                r.push(0);
+                push(&mut sym, 0x1127, r, &name);
+            }
+            1 => {
+                // S_UDT: type, name
+                let name = format!("Struct{}", k / 2);
+                let mut r = u32s(&[0x1000 + k]);
+                r.extend_from_slice(name.as_bytes());
+                r.push(0);
+                push(&mut sym, 0x1108, r, &name);
+            }
+            2 => {
+                // S_CONSTANT: type, numeric leaf (inline, or 4 bytes after its code), name
+                let name = format!("CONST_{k}");
+                let mut r = u32s(&[0x74]);
+                if k % 2 == 0 {
+                    r.extend_from_slice(&7u16.to_le_bytes());
+                } else {
+                    r.extend_from_slice(&0x8004u16.to_le_bytes());
+                    r.extend_from_slice(&(k * 100_000).to_le_bytes());
+                }
+                r.extend_from_slice(name.as_bytes());
+                r.push(0);
+                push(&mut sym, 0x1107, r, &name);
+            }
+            _ => {}
+        }
+    }
+    (sym, all)
+}
+
+/// A hash table of `recs` (offset, name, reference count) as the test makes it.
+fn test_table(recs: &[(u32, Vec<u8>, u32)]) -> Vec<u8> {
+    let mut v: Vec<_> = recs.iter().map(|r| (test_string_hash(&r.1) % 4096, r)).collect();
+    v.sort_by(|a, b| {
+        (a.0, a.1.1.len(), a.1.1.to_ascii_lowercase(), a.1.0).cmp(&(
+            b.0,
+            b.1.1.len(),
+            b.1.1.to_ascii_lowercase(),
+            b.1.0,
+        ))
+    });
+    let mut buckets = vec![None; 4096];
+    for (k, (b, _)) in v.iter().enumerate().rev() {
+        buckets[*b as usize] = Some(k as u32);
+    }
+    let used: Vec<u32> = buckets.iter().flatten().copied().collect();
+    let mut t = u32s(&[u32::MAX, 0xeffe_0000 + 19990810, 8 * v.len() as u32, 516 + 4 * used.len() as u32]);
+    for (_, r) in &v {
+        t.extend(u32s(&[r.0 + 1, r.2]));
+    }
+    let mut bitmap = vec![0u8; 516];
+    for (b, k) in buckets.iter().enumerate() {
+        if k.is_some() {
+            bitmap[b / 8] |= 1 << (b % 8);
+        }
+    }
+    t.extend(bitmap);
+    t.extend(u32s(&used.iter().map(|k| 12 * k).collect::<Vec<_>>()));
+    t
+}
+
+/// The GSI and PSI streams of `sym`'s records `all`, the globals' reference counts by `cref`,
+/// the PSI ending in `tail` (its header naming `thunks` thunks).
+fn test_globals(
+    sym: &[u8],
+    all: &[(u32, u16, Vec<u8>)],
+    cref: impl Fn(u32) -> u32,
+    thunks: u32,
+    tail: &[u8],
+) -> (Vec<u8>, Vec<u8>) {
+    let globals: Vec<_> = all.iter().filter(|r| r.1 != 0x110e).map(|r| (r.0, r.2.clone(), cref(r.0))).collect();
+    let publics: Vec<_> = all.iter().filter(|r| r.1 == 0x110e).map(|r| (r.0, r.2.clone(), 1)).collect();
+    let gsi = test_table(&globals);
+    let hash = test_table(&publics);
+    let mut addr: Vec<_> = publics.iter().map(|r| r.0).collect();
+    let at = |o: u32| {
+        let o = o as usize;
+        let off = u32::from_le_bytes(sym[o + 8..o + 12].try_into().unwrap()) as i32;
+        let sec = u16::from_le_bytes(sym[o + 12..o + 14].try_into().unwrap());
+        (sec, off)
+    };
+    let name = |o: u32| all.iter().find(|r| r.0 == o).unwrap().2.clone();
+    addr.sort_by_key(|&a| (at(a), name(a), a));
+    let mut psi = u32s(&[hash.len() as u32, 4 * addr.len() as u32, thunks, 4, 2, 0x100, 0]);
+    psi.extend(hash);
+    psi.extend(u32s(&addr));
+    psi.extend_from_slice(tail);
+    (gsi, psi)
+}
+
+#[test]
+fn globals_round_trip() {
+    use aqr_pdb::{globals, module};
+    let (sym, all) = global_records(500);
+    for (cref, thunks, tail) in [(0u32, 0, &[][..]), (3, 2, &[1, 0, 0, 0, 2, 0, 0, 0][..])] {
+        let crefs = |o: u32| if cref != 0 && o.is_multiple_of(cref) { 2 + o % 5 } else { 1 };
+        let (gsi, psi) = test_globals(&sym, &all, crefs, thunks, tail);
+        let (params, c) = globals::encode(&sym, &gsi, &psi).expect("taken");
+        assert_eq!(c.is_empty(), cref == 0);
+        let len = (gsi.len() + psi.len()) as u64;
+        let out = module::globals(&params, &[&sym, &c], len).unwrap();
+        assert_eq!(out, [gsi.clone(), psi.clone()].concat());
+        assert!(module::globals(&params, &[&sym, &c], len + 1).is_err());
+        assert!(module::globals_plan(&params, &[sym.len() as u64, c.len() as u64], len).is_some());
+        // a table not as derived is not taken
+        let mut odd = psi.clone();
+        let n = 28 + 16 + 8;
+        odd.swap(n, n + 8);
+        odd.swap(n + 1, n + 9);
+        assert!(globals::encode(&sym, &gsi, &odd).is_none() || odd == psi);
+    }
+}
+
+#[test]
+fn globals_corrupt() {
+    use aqr_pdb::{globals, module};
+    let (sym, all) = global_records(300);
+    let (gsi, psi) = test_globals(&sym, &all, |o| 1 + (o % 7 == 0) as u32, 0, &[]);
+    let (params, c) = globals::encode(&sym, &gsi, &psi).unwrap();
+    let len = (gsi.len() + psi.len()) as u64;
+    // cut records and counts fail; bytes flipped fail or not, but never panic
+    assert!(module::globals(&params, &[&sym[..sym.len() - 1], &c], len).is_err());
+    assert!(module::globals(&params, &[&sym, &c[..c.len() - 1]], len).is_err());
+    assert!(module::globals(&params[..1], &[&sym, &c], len).is_err());
+    for seed in 0..600usize {
+        let (mut s, mut cc) = (sym.clone(), c.clone());
+        if seed % 4 == 0 {
+            cc[seed * 31 % c.len()] ^= 1 << (seed % 8);
+        } else {
+            s[seed * 7919 % sym.len()] ^= 1 << (seed % 8);
+        }
+        let _ = module::globals(&params, &[&s, &cc], len);
+    }
+}
+
+#[test]
+fn formula_globals() {
+    // the hash streams of many publics derived: streams 0-2 filled, 3 the DBI, 4 the GSI, 5 the
+    // PSI, 6 the symbol records
+    let (sym, all) = global_records(9000);
+    let (gsi, psi) = test_globals(&sym, &all, |o| 1 + (o % 13 == 0) as u32, 0, &[]);
+    let mut d = dbi(&[]);
+    for (at, k) in [(12, 4u16), (16, 5), (20, 6)] {
+        d[at..at + 2].copy_from_slice(&k.to_le_bytes());
+    }
+    let streams = vec![
+        Some(vec![0; 60]),
+        Some(b"pdb info".to_vec()),
+        Some(vec![1; 56]),
+        Some(d),
+        Some(gsi),
+        Some(psi),
+        Some(sym),
+    ];
+    for shuffle in [false, true] {
+        let file = msf_file(4096, &streams, shuffle, 0);
+        let f = aqr_pdb::formula::encode(&file, 1).expect("taken");
+        let modules: Vec<_> = f.applies().iter().map(|a| a.module.name).collect();
+        assert_eq!(modules, ["pdb-msf", "pdb-globals"]);
+        f.check_outputs().unwrap();
+        assert_eq!(f.eval(&Native).unwrap(), file);
+    }
 }

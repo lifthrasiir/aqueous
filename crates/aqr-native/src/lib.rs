@@ -456,6 +456,7 @@ pub const NATIVE: &[Native] = &[
         }),
         |p, _, i, n, _| aqr_pdb::module::types(p, i, n).map_err(err),
     ),
+    bare("pdb-globals", |p, _, i, n, _| aqr_pdb::module::globals(p, i, n).map_err(err)),
     bare("arsc-recons", |p, _, i, n, _| aqr_arsc::module::decode(p, i, n).map_err(err)),
     bare("wasm-recons", |p, _, i, n, _| aqr_wasm::module::decode(p, i, n).map_err(err)),
     bare("gnu-gettext-recons", |p, _, i, n, _| aqr_gnu_gettext::module::decode(p, i, n).map_err(err)),

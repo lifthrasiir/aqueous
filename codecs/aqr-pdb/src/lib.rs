@@ -7,6 +7,7 @@
 pub mod dbi;
 #[cfg(feature = "encode")]
 pub mod formula;
+pub mod globals;
 pub mod module;
 pub mod msf;
 pub mod symbols;

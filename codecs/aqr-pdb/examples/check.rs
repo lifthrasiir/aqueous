@@ -33,6 +33,11 @@ fn main() {
         a.iter().filter(|x| x.ends_with(".pdb")).for_each(|p| types(p, dump.as_deref()));
         return;
     }
+    if std::env::args().nth(1).as_deref() == Some("--globals") {
+        // the GSI and PSI streams derived: `--globals FILE...`
+        std::env::args().skip(2).for_each(|p| globals(&p));
+        return;
+    }
     if std::env::args().nth(1).as_deref() == Some("--formula") {
         std::env::args().skip(2).for_each(|p| time_formula(&p));
         return;
@@ -137,4 +142,41 @@ fn types(p: &str, dump: Option<&str>) {
             std::fs::write(format!("{dir}/{name}.{n}"), s).unwrap();
         }
     }
+}
+
+/// The GSI and PSI streams of a file through `pdb-globals`: their sizes, zstd -3 of them, and the
+/// time to derive them (the best of 5).
+fn globals(p: &str) {
+    let d = std::fs::read(p).unwrap();
+    let Some(([streams, _, _], spans)) = aqr_pdb::msf::encode_streams(&d) else { return };
+    let stream = |k: usize| spans.get(k).cloned().flatten().map(|r| &streams[r]).unwrap_or(&[]);
+    let dbi = stream(3);
+    let index = |at: usize| u16::from_le_bytes([dbi[at], dbi[at + 1]]) as usize;
+    let (gsi, psi, sym) = (stream(index(12)), stream(index(16)), stream(index(20)));
+    let t = std::time::Instant::now();
+    let Some((params, crefs)) = aqr_pdb::globals::encode(sym, gsi, psi) else {
+        println!("{p}: globals not taken");
+        return;
+    };
+    let enc = t.elapsed();
+    let len = (gsi.len() + psi.len()) as u64;
+    let dec = (0..5)
+        .map(|_| {
+            let t = std::time::Instant::now();
+            assert!(aqr_pdb::module::globals(&params, &[sym, &crefs], len).unwrap().len() as u64 == len);
+            t.elapsed()
+        })
+        .min()
+        .unwrap();
+    println!(
+        "{p}: symbols {} B (zstd -3 {}), GSI {} + PSI {} B (zstd -3 {}), params {} B, crefs {} B (zstd -3 {}); encode {enc:.2?}, decode {dec:.2?}",
+        sym.len(),
+        z(sym),
+        gsi.len(),
+        psi.len(),
+        z(gsi) + z(psi),
+        params.len(),
+        crefs.len(),
+        z(&crefs)
+    );
 }

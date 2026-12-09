@@ -6423,6 +6423,44 @@ fn pdb_symbols_plan_holds() {
     }
 }
 
+/// pdb-globals lays its memory out as a stack, its limit its plan: of records mostly public and
+/// mostly global, few and many, their reference counts 1 and not.
+#[test]
+fn pdb_globals_plan_holds() {
+    poison();
+    for (n, every) in [(30u32, 1u32), (20_000, 3), (5000, 50)] {
+        let mut sym = Vec::new();
+        for k in 0..n {
+            let public = k % every == 0;
+            let name = format!("{}{k}", if public { "?pub@@" } else { "global_" });
+            let mut r = (if public { 0x110eu16 } else { 0x1127 }).to_le_bytes().to_vec();
+            r.extend_from_slice(&[k as u8; 4]);
+            r.extend_from_slice(&(k * 16).to_le_bytes());
+            r.extend_from_slice(&(1 + (k % 3) as u16).to_le_bytes());
+            r.extend_from_slice(name.as_bytes());
+            r.push(0);
+            r.resize((r.len() + 2).next_multiple_of(4) - 2, 0);
+            sym.extend_from_slice(&(r.len() as u16).to_le_bytes());
+            sym.extend(r);
+        }
+        let (_, out) = aqr_pdb::globals::derived(&sym).expect("derived");
+        let gsi_len = 16
+            + u32::from_le_bytes(out[8..12].try_into().unwrap()) as usize
+            + u32::from_le_bytes(out[12..16].try_into().unwrap()) as usize;
+        let (mut gsi, psi) = (out[..gsi_len].to_vec(), &out[gsi_len..]);
+        // a few counts other than 1
+        for k in (0..(gsi_len - 16 - 516) / 8).step_by(7) {
+            gsi[16 + 8 * k + 4] = 2 + (k % 5) as u8;
+        }
+        let (params, crefs) = aqr_pdb::globals::encode(&sym, &gsi, psi).expect("taken");
+        let mut f = Formula::default();
+        let nodes = vec![f.push("raw", sym.clone()), f.push("raw", crefs)];
+        let want = [&gsi[..], psi].concat();
+        f.root = Node::apply(aqr_decompress::PDB_GLOBALS, params, nodes, want.len() as u64);
+        plan_holds(&format!("globals {n} {every}"), f, &want);
+    }
+}
+
 /// pdb-types is a part module with six outputs and takes the same plan whatever the lengths: a
 /// TPI stream of pointers, argument lists, procedures and field lists with their hash stream
 /// derived (and not), of a few records and of many, and an IPI stream after it.

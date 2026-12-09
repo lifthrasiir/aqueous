@@ -184,3 +184,20 @@ fn types_stream(
         [&mut outs.0, &mut outs.1, &mut outs.2, &mut outs.3, &mut outs.4, &mut outs.5],
     )
 }
+
+/// The memory plan of `pdb-globals` ([`aqr_api::stack`]): what it takes beyond its initial
+/// memory at most ([`crate::globals::plan`]), of `params`, inputs of `inputs` bytes and `len`
+/// bytes of output.
+pub fn globals_plan(params: &[u8], inputs: &[u64], len: u64) -> Option<u64> {
+    (inputs.len() == 2).then_some(())?;
+    crate::globals::plan(params, inputs, len)
+}
+
+/// `pdb-globals`: the GSI and PSI streams, one after the other, `len` bytes in all, from
+/// `params` and `inputs` (the symbol records' stream, the reference counts).
+pub fn globals(params: &[u8], inputs: &[&[u8]], len: u64) -> Result<Vec<u8>> {
+    match inputs {
+        &[sym, crefs] => crate::globals::decode(params, sym, crefs, len),
+        _ => Err(corrupt()),
+    }
+}

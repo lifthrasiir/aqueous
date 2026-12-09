@@ -1,18 +1,20 @@
 //! aqr-pdb as modules of entry formulas (see aqr-formula): a PDB file rebuilt from its streams
-//! (`pdb-msf`), the modules' symbol records from theirs (`pdb-symbols`; FORMAT.md), which the
-//! archive compresses.
+//! (`pdb-msf`), the modules' symbol records from theirs (`pdb-symbols`; FORMAT.md), the type
+//! records (`pdb-types`) and the global and public symbols' hash streams (`pdb-globals`), which
+//! the archive compresses.
 
 use std::ops::Range;
 
 use aqr_formula::{Apply, Formula, Kind, Module, Node};
 
-use crate::{dbi, msf, symbols, types};
+use crate::{dbi, globals, msf, symbols, types};
 
-pub use crate::module::{msf as decode, symbols as decode_symbols, types as decode_types};
+pub use crate::module::{globals as decode_globals, msf as decode, symbols as decode_symbols, types as decode_types};
 
 pub const MODULE: Module = Module::new("pdb-msf", 1).with_plan(memory);
 pub const SYMBOLS: Module = Module::new("pdb-symbols", 2).with_plan(symbols_memory);
 pub const TYPES: Module = Module::new("pdb-types", 1).with_plan(types_memory);
+pub const GLOBALS: Module = Module::new("pdb-globals", 1).with_plan(globals_memory);
 
 aqr_common::zopt_namespace!("pdb", "Program Database files (aqr-pdb)");
 
@@ -20,10 +22,13 @@ aqr_common::zopt! {
     /// Files of modules' symbols shorter than this in all are left as they are: the modules' blocks
     /// (about 14 KB) would cost more than the symbols coded save, and the container alone saves
     /// nothing (Windows' public PDBs, mostly public symbols and section contributions, archive 4 to
-    /// 13% larger through it).
+    /// 13% larger through it, unless their GSI and PSI streams are derived: [`MIN_GLOBALS`]).
     static MIN_SYMBOLS: Opt<usize> = Opt::size("pdb:min-symbols", 512 << 10, "modules' symbols shorter than this in all are left as they are");
     /// TPI and IPI streams of less than this in all are left as they are, for the same reason.
     static MIN_TYPES: Opt<usize> = Opt::size("pdb:min-types", 64 << 10, "TPI and IPI streams shorter than this in all are left as they are");
+    /// GSI and PSI streams of less than this in all are not derived ([`GLOBALS`]): the module's
+    /// block and the container's would cost more than they save.
+    static MIN_GLOBALS: Opt<usize> = Opt::size("pdb:min-globals", 64 << 10, "GSI and PSI streams shorter than this in all are left as they are");
     /// Whether the modules' symbols are taken apart ([`SYMBOLS`]) at all.
     static TAKE_SYMBOLS: Opt<bool> = Opt::flag("pdb:symbols", true, "take the modules' symbols apart");
 }
@@ -41,6 +46,11 @@ fn symbols_memory(u: &aqr_formula::Usage<'_>) -> Option<u64> {
 /// The memory of [`TYPES`]: its initial memory, and its plan ([`crate::types::plan`]).
 fn types_memory(u: &aqr_formula::Usage<'_>) -> Option<u64> {
     Some(crate::types::plan(u.initial()))
+}
+
+/// The memory of [`GLOBALS`]: its initial memory, and its plan ([`crate::module::globals_plan`]).
+fn globals_memory(u: &aqr_formula::Usage<'_>) -> Option<u64> {
+    Some(u.initial() + crate::module::globals_plan(u.params, u.inputs, u.output())?)
 }
 
 /// Whether `d` starts like an MSF file.
@@ -66,6 +76,7 @@ pub fn encode(input: &[u8], _threads: usize) -> Option<Formula> {
         made.extend(subs.into_iter().zip(outputs));
     }
     made.extend(types_apply(&mut f, &streams, &spans));
+    made.extend(globals_apply(&mut f, &streams, &spans, &made));
     if made.is_empty() {
         return None;
     }
@@ -87,6 +98,49 @@ pub fn encode(input: &[u8], _threads: usize) -> Option<Formula> {
     let inputs = vec![Node::concat(parts), f.push_as("pdb/layout", Kind::Table, layout), f.push("pdb/rest", rest)];
     f.root = Node::apply(MODULE, Vec::new(), inputs, input.len() as u64);
     Some(f)
+}
+
+/// The GSI and PSI streams among `streams` (the streams one after another, each where `spans`
+/// tells) through [`GLOBALS`], from the symbol records' stream (a stream of its own, which it
+/// fills too), where none of the three overlaps a stream of `made`: where each is, and the node
+/// that makes it. None are made where the GSI and PSI streams are fewer than [`MIN_GLOBALS`]
+/// bytes in all.
+fn globals_apply(
+    f: &mut Formula,
+    streams: &[u8],
+    spans: &[Option<Range<usize>>],
+    made: &[(Range<usize>, Node)],
+) -> Vec<(Range<usize>, Node)> {
+    let stream = |k: usize| spans.get(k).cloned().flatten().filter(|r| !r.is_empty());
+    let Some(dbi) = stream(3) else { return Vec::new() };
+    let index = |at: usize| aqr_common::bytes::try_le16(&streams[dbi.clone()], at).and_then(|k| stream(k as usize));
+    let (Some(gsi), Some(psi), Some(sym)) = (index(12), index(16), index(20)) else { return Vec::new() };
+    let rs = [gsi.clone(), psi.clone(), sym.clone()];
+    if gsi.len() + psi.len() < MIN_GLOBALS.get()
+        || rs.iter().enumerate().any(|(k, r)| {
+            made.iter().any(|m| m.0.start < r.end && r.start < m.0.end)
+                || rs[..k].iter().any(|q| q.start < r.end && r.start < q.end)
+        })
+    {
+        return Vec::new();
+    }
+    let Some((params, crefs)) = globals::encode(&streams[sym.clone()], &streams[gsi.clone()], &streams[psi.clone()])
+    else {
+        return Vec::new();
+    };
+    let sym_node = f.push_content("pdb/symbols", Kind::Unknown, streams[sym.clone()].to_vec());
+    let a = Apply {
+        module: GLOBALS,
+        resources: vec![],
+        params,
+        inputs: vec![sym_node.clone(), f.push_as("pdb-globals/cref", Kind::Table, crefs)],
+        len: 0,
+        memory_limit: aqr_formula::NO_LIMIT,
+        task_limits: Vec::new(),
+    };
+    let outputs = f.split(a, vec![gsi.len() as u64, psi.len() as u64]);
+    let [g, p] = <[Node; 2]>::try_from(outputs).ok().unwrap();
+    vec![(gsi, g), (psi, p), (sym, sym_node)]
 }
 
 /// The TPI and IPI streams among `streams` (the streams one after another, each where `spans`

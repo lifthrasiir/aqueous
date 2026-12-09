@@ -384,6 +384,10 @@ pub const PDB_SYMBOLS: Module = aqr_pdb::formula::SYMBOLS;
 /// The TPI and IPI streams of a PDB file with their hash streams (six outputs) from aqr-pdb's
 /// streams of their records' fields. A part module. No resources.
 pub const PDB_TYPES: Module = aqr_pdb::formula::TYPES;
+/// The GSI and PSI streams of a PDB file (its global and public symbols' hash tables and the
+/// publics' address map, one output) from its symbol records' stream and their reference
+/// counts. No resources.
+pub const PDB_GLOBALS: Module = aqr_pdb::formula::GLOBALS;
 /// An Android resource table from aqr-arsc's streams (string pools, entries, chunks). No params
 /// or resources.
 pub const ARSC: Module = aqr_arsc::formula::MODULE;
@@ -554,6 +558,7 @@ const NATIVE: &[Known] = &[
     entry(PDB_MSF),
     entry(PDB_SYMBOLS),
     entry(PDB_TYPES),
+    entry(PDB_GLOBALS),
     entry(ARSC),
     entry(WASM),
     entry(GNU_GETTEXT),

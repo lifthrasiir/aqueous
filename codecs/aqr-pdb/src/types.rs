@@ -313,7 +313,7 @@ fn walk(io: &mut dyn Io, kind: u16) -> Result<()> {
 
 /// The bytes after the code of a numeric leaf of `code` that `rest` starts with; `None` for a
 /// code that is not one.
-fn leaf_size(code: u16, rest: &[u8]) -> Option<usize> {
+pub(crate) fn leaf_size(code: u16, rest: &[u8]) -> Option<usize> {
     Some(match code {
         0..=0x7fff => 0,
         0x8000 => 1,
@@ -468,7 +468,7 @@ fn anonymous(name: &[u8]) -> bool {
 }
 
 /// The hash of a string by the old hash of the PDB format.
-fn hash_string(s: &[u8]) -> u32 {
+pub(crate) fn hash_string(s: &[u8]) -> u32 {
     let mut r = 0u32;
     let (words, mut rest) = s.as_chunks::<4>();
     for w in words {
