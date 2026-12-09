@@ -277,6 +277,39 @@ fn version_0_banks() {
     assert!(Layout::of(&e1).is_none() || extent(&e1).is_some());
 }
 
+/// `d` (a bank of version 1) with `n` bytes of `fill` after its samples' headers, counted in
+/// their size, as Unity's banks pad them.
+fn padded(d: &[u8], n: usize, fill: u8) -> Vec<u8> {
+    let headers = u32::from_le_bytes(d[12..16].try_into().unwrap()) as usize;
+    let mut e = d.to_vec();
+    e.splice(0x3C + headers..0x3C + headers, std::iter::repeat_n(fill, n));
+    e[12..16].copy_from_slice(&((headers + n) as u32).to_le_bytes());
+    e
+}
+
+/// Samples' headers padded with fewer than 32 zeros: the bank is taken, its samples coded; with
+/// 32 zeros or other bytes, it is not a bank.
+#[test]
+fn padded_samples_headers() {
+    for d in [bank(15, &[64, 96, 32], 20), bank(7, &[72 * 2 + 32], 4), vorbis_bank(0x632b1fac, 1, 10)] {
+        let l = Layout::of(&d).unwrap();
+        for n in [1, 4, 28, 31] {
+            let e = padded(&d, n, 0);
+            assert!(starts(&e) && starts(&e[..0x3C + 8]), "{n}");
+            let m = Layout::of(&e).unwrap();
+            assert_eq!((m.codec, m.head, m.headers.len()), (l.codec, l.head + n, l.headers.len()));
+            assert_eq!(extent(&e), Some(e.len()));
+            let f = formula::encode(&e, 1).unwrap();
+            assert_eq!(f.applies().len(), formula::encode(&d, 1).unwrap().applies().len());
+            assert_eq!(back(&e).as_deref(), Some(&e[..]), "{n}");
+        }
+        for (n, fill) in [(32, 0), (1, 1), (8, 0xab)] {
+            let e = padded(&d, n, fill);
+            assert!(!starts(&e) && Layout::of(&e).is_none(), "{n} {fill}");
+        }
+    }
+}
+
 /// A channels chunk of 0, of more than 8 and of 255: the sample is coded or kept as it is, and
 /// comes back.
 #[test]

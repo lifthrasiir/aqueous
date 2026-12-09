@@ -62,7 +62,8 @@ pub const CHUNK_VORBIS: u32 = 11;
 impl Layout {
     /// The layout of the bank at the start of `d`, or None where it is not one: the magic, a
     /// version of 0 or 1, at least one sample, the samples' headers (each with its chunks)
-    /// taking exactly their declared size, and the samples' offsets in order within the data.
+    /// taking their declared size but for a [`padding`], and the samples' offsets in order
+    /// within the data.
     pub fn of(d: &[u8]) -> Option<Layout> {
         let word = |p: usize| Some(u32::from_le_bytes(d.get(p..p + 4)?.try_into().ok()?));
         if d.get(..4)? != b"FSB5" {
@@ -104,7 +105,7 @@ impl Layout {
             }
             infos.push(info);
         }
-        if p != header + headers || offsets[0] != 0 || offsets.windows(2).any(|w| w[0] > w[1]) || offsets[n - 1] > data
+        if !padding(d, p, header + headers) || offsets[0] != 0 || offsets.windows(2).any(|w| w[0] > w[1]) || offsets[n - 1] > data
         {
             return None;
         }
@@ -126,7 +127,8 @@ impl Layout {
 /// Whether `d` starts like an FSB5 bank, as far as it goes (the head of a file, the data
 /// perhaps not there): the magic, a version of 0 or 1, at least one sample, and the samples'
 /// headers within `d` as [`Layout::of`] takes them (each with its chunks, the offsets in order
-/// from 0 within the data; where `d` holds them all, taking exactly their declared size).
+/// from 0 within the data; where `d` holds them all, taking their declared size but for a
+/// [`padding`]).
 pub fn starts(d: &[u8]) -> bool {
     let word = |p: usize| Some(u32::from_le_bytes(d.get(p..p + 4)?.try_into().ok()?));
     let header = match (d.get(..4), word(4)) {
@@ -159,7 +161,14 @@ pub fn starts(d: &[u8]) -> bool {
             }
         }
     }
-    p == end
+    padding(d, p, end)
+}
+
+/// Whether the bytes from `p` to `end`, after the samples' headers, are a padding: fewer than
+/// 32, zeros as far as `d` goes. The banks of Unity's audio clips pad their samples' headers
+/// so (most of 3 to 28 bytes).
+fn padding(d: &[u8], p: usize, end: usize) -> bool {
+    p <= end && end - p < 32 && d[p.min(d.len())..end.min(d.len())].iter().all(|&b| b == 0)
 }
 
 /// The bytes of the bank at the start of `d`.

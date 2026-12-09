@@ -38,7 +38,8 @@ after the word. A sample's data runs from its offset to the next sample's, or to
 data, padding included.
 
 `encode` takes a bank whose version is 0 or 1, with at least one sample, whose samples' headers
-take exactly their declared bytes, whose first offset is 0, whose offsets are in order within
+take their declared bytes but for fewer than 32 zeros after them (the banks of Unity's audio
+clips pad them so), whose first offset is 0, whose offsets are in order within
 the data, and whose data is within the input. Its formula is the concatenation of a stream of
 the bytes before the data (class `fsb5/head`), a stream per sample's data (class `fsb5/vorbis`,
 `fsb5/ima-adpcm`, `fsb5/pcm16`, `fsb5/mpeg` or `fsb5/data` by the codec), and a stream of what
