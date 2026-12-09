@@ -1,0 +1,15 @@
+//! `lz4hc-recons` (aqr-lz4), a part module.
+
+#![no_main]
+
+// (its memory laid out as a stack: what it takes is its plan, `aqr_lz4::hc::plan`)
+aqr_modules::part! {
+    fn apply(params_len, in0_len, size)
+        windows(
+            Input 0 = aqr_lz4::part::WINDOW,
+            Output 0 = aqr_lz4::part::WINDOW,
+        )
+    {
+        aqr_lz4::hc::decode_part(params_len, in0_len, size)
+    }
+}

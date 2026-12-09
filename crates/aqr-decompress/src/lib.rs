@@ -186,6 +186,10 @@ pub const INFLATE: Module = aqr_flate::formula::INFLATE;
 /// and the compressor's settings; inputs: the data.
 pub const LZ4: Module = aqr_lz4::formula::MODULE;
 
+/// liblz4's HC compressor at an optimal level on data cut into pieces, the blocks one after
+/// another (Unity's bundles). Parameters: the level and the size of the pieces; inputs: the data.
+pub const LZ4_HC: Module = aqr_lz4::formula::HC_MODULE;
+
 /// aqr-lzma reconstruction of LZMA streams, one after another, from their data and records.
 /// Inputs: the data, the records and the index cutting them into the streams'.
 pub const LZMA: Module = aqr_lzma::formula::MODULE;
@@ -492,6 +496,7 @@ const NATIVE: &[Known] = &[
     entry(FLATE),
     entry(INFLATE),
     entry(LZ4),
+    entry(LZ4_HC),
     entry(LZMA),
     entry(LZMA2),
     entry(LZMA_DECODE),

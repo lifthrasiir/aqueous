@@ -231,6 +231,14 @@ pub const NATIVE: &[Native] = &[
         }),
         |p, _, i, n, t| aqr_lz4::module::decode(p, i, n, t).map_err(err),
     ),
+    part(
+        "lz4hc-recons",
+        false,
+        aqr_api::emu::Entry::part(&same::<2>(1, 1, aqr_lz4::part::WINDOW), 3, |a| {
+            aqr_lz4::hc::decode_part(a[0], a[1], a[2])
+        }),
+        |p, _, i, n, t| aqr_lz4::hc::decode(p, i, n, t).map_err(err),
+    ),
     threaded("lzma-recons", |p, _, i, n, t| aqr_lzma::module::decode(p, i, n, t).map_err(err)),
     threaded("lzma2-recons", |p, _, i, n, t| aqr_lzma::module::decode2(p, i, n, t).map_err(err)),
     bare("lzma-decode", |p, _, i, n, _| aqr_lzma::module::decode_alone(p, i, n).map_err(err)),

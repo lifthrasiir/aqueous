@@ -5416,6 +5416,51 @@ fn lz4_plans_hold() {
     assert_eq!(frame(9 << 20), frame(30 << 20));
 }
 
+/// lz4hc-recons (a part module of windows of four pages) lays its memory out as a stack, its limit
+/// its plan: of data shorter than a piece, of a piece and a bit, and of several pieces at each
+/// optimal level (pieces of 128 KiB as Unity's, and of 64 KiB); the plan is the same for 3 MB and
+/// 300 MB of pieces of 128 KiB.
+#[test]
+fn lz4hc_plans_hold() {
+    poison();
+    let words: Vec<&[u8]> = vec![b"unity ", b"bundle ", b"chain ", b"optimal ", b"parser ", b"block "];
+    let mut rng = aqr_common::rng::Rng::new(12);
+    let mut text = |n: usize| {
+        let mut t = Vec::new();
+        while t.len() < n {
+            t.extend_from_slice(words[rng.below(words.len() as u64) as usize]);
+            let k = rng.below(4) as usize;
+            t.extend(rng.bytes(k));
+        }
+        t.truncate(n);
+        t
+    };
+    let m = aqr_lz4::formula::HC_MODULE;
+    for (n, level, size) in
+        [(100usize, 12u8, 1usize << 17), (140_000, 10, 1 << 17), (300_000, 11, 1 << 16), (400_000, 12, 1 << 17)]
+    {
+        let d = text(n);
+        let blocks: Vec<u8> = d.chunks(size).flat_map(|p| aqr_lz4::hc::compress(p, level).unwrap()).collect();
+        let mut f = Formula::default();
+        let data = f.push("raw", d);
+        f.root = Node::apply(m, aqr_lz4::hc::put_params(level, size), vec![data], blocks.len() as u64);
+        plan_holds(&format!("lz4hc {n} {level} {size}"), f, &blocks);
+    }
+    let plan_of = |n: u64| {
+        let usage = aqr_formula::Usage {
+            params: &aqr_lz4::hc::put_params(12, 1 << 17),
+            resources: &[],
+            inputs: &[n],
+            outputs: &[n],
+            contents: &vec![],
+            initial_pages: aqr_decompress::initial_pages_of(m).unwrap(),
+        };
+        m.plan_for(&usage).unwrap().instance
+    };
+    assert_eq!(plan_of(3 << 20), plan_of(300 << 20));
+    assert!(plan_of(300 << 20) < 2 << 20, "{}", plan_of(300 << 20));
+}
+
 /// bz2-recons (a part module of windows of four pages) takes the same plan past a block, whatever
 /// the lengths: 3 MB and 9 MB of data at level 1 (a block holds 100 KB of RLE1 output) and 24 MB
 /// of data at level 9, runs and ranks among the blocks, the plan not growing with the data.

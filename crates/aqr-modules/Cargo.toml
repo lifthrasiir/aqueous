@@ -82,6 +82,11 @@ path = "src/bin/lz4-recons.rs"
 required-features = ["wasm"]
 
 [[bin]]
+name = "lz4hc-recons"
+path = "src/bin/lz4hc-recons.rs"
+required-features = ["wasm"]
+
+[[bin]]
 name = "lzma-recons"
 path = "src/bin/lzma-recons.rs"
 required-features = ["wasm"]
