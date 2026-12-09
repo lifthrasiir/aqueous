@@ -348,7 +348,8 @@ What the READMEs may not say up front: how each was made and what is left in bri
   non-leaf blocks its formula refers to came, at most 64 MiB of outputs; on threads of their
   own, once the archive came in for 250 ms), their outputs held (256 MiB) or kept in a file of
   no name (1 GiB), and written as the files of the first segment, or as the single file
-  (`Archive::write_file_after`; to standard output, in order as they are); each segment opened
+  (`Archive::write_file_after`; to standard output, in order as they are, a leaf data block
+  that is the next decoded as its data comes, `incoming::LeafStream`); each segment opened
   once its metadata block is whole
   (`incoming::Segments`: what is read of the segments before kept, `index::Growing`; the tree
   that segment's alone, with its tombstones, merged by aqr as the spec merges; imports opening

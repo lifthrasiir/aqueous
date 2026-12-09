@@ -5,8 +5,10 @@
 //! "Locating an archive", the step 3.2: the first footer read forward). Only the head of each
 //! block is held (its type and size), what it frames being the caller's to keep. Before the first
 //! metadata block comes, the leaves can be evaluated as the blocks they read come
-//! ([`Speculation`]), what they are of told later.
+//! ([`Speculation`]), what they are of told later; and a leaf data block decoded as its data
+//! comes ([`Incoming::receiving`], [`LeafStream`]).
 
+pub use super::parse::LeafStream;
 use super::parse::{FrameErr, critical, frame_head};
 use super::{Decoded, FOOTER_MAGIC, HEADER_MAGIC, OVERLAY_FOOTER_MAGIC, OVERLAY_HEADER_MAGIC, SIZE_HINT, invalid};
 
@@ -32,6 +34,18 @@ pub enum Arrived {
     Footer { at: usize, end: usize, content_after: bool },
 }
 
+/// A block whose head came, not whole yet ([`Incoming::receiving`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Receiving {
+    /// Where it starts, its type, where its data starts and ends (its padding after it).
+    pub at: usize,
+    pub ty: u64,
+    pub data: usize,
+    pub data_end: usize,
+    /// Of a leaf block, its index among the leaf blocks.
+    pub leaf: Option<usize>,
+}
+
 /// The framing of an archive's bytes coming in ([module](self)).
 #[derive(Debug, Default)]
 pub struct Incoming {
@@ -44,8 +58,11 @@ pub struct Incoming {
     /// can take: a type of 10 bytes and a size field of 8).
     next: usize,
     head: Vec<u8>,
-    /// Where the last block framed starts (the one ending at `next`).
+    /// Where the last block framed starts (the one ending at `next`), and what it is.
     last: usize,
+    receiving: Option<Receiving>,
+    /// The leaf blocks framed.
+    leaves: usize,
     /// What is whole once the bytes reach its end.
     pending: Option<Arrived>,
     /// Whether a metadata block came, and a content block after the last one; where the first
@@ -83,6 +100,11 @@ impl Incoming {
             _ if self.got >= self.next => self.next,
             _ => self.last,
         }
+    }
+
+    /// The block whose head came but not the rest of it, where there is one.
+    pub fn receiving(&self) -> Option<Receiving> {
+        self.receiving.filter(|r| self.kind == Some(Kind::Standalone) && !self.ended && self.got < r.data_end)
     }
 
     /// Where the first metadata block starts, once its head came.
@@ -165,6 +187,9 @@ impl Incoming {
                 .ok_or(super::Failure::from(FrameErr::Truncated))?;
             let at = self.next;
             let end = data_end + (data_end - at) % 2;
+            let leaf = matches!(h.ty, 0x20..=0x37 | 0x70..=0x77).then_some(self.leaves);
+            self.leaves += leaf.is_some() as usize;
+            self.receiving = Some(Receiving { at, ty: h.ty, data: self.next + h.data, data_end, leaf });
             if crate::locate::metadata(h.ty) {
                 self.pending = Some(Arrived::Metadata { at, end });
                 (self.metadata, self.content_after) = (true, false);
@@ -210,6 +235,11 @@ pub const SPECULATED_DATA: u64 = 64 << 20;
 impl Speculation {
     pub fn new() -> Speculation {
         Speculation::default()
+    }
+
+    /// Takes the leaf block at `at` as if it were evaluated: it is not to be ([`LeafStream`]).
+    pub fn skip(&mut self, at: usize) {
+        self.done.insert(at);
     }
 
     /// Where the leaf blocks of the blocks given so far start, in order.
@@ -576,6 +606,49 @@ mod tests {
                     );
                 }
             }
+        }
+    }
+
+    /// A leaf data block decoded as its data comes, told as it is received: in pieces of any
+    /// length, as the archive whole has it, stored or Zstandard data; damaged or cut short, not.
+    #[test]
+    fn leaf_streamed() {
+        let data: Vec<u8> = (0..1_500_000u32).map(|i| (i % 251 ^ i / 1000) as u8).collect();
+        for level in [Level::Zstd(3), Level::STORED] {
+            let a = crate::encode(&Formula::raw("x", data.clone()), None, level).unwrap();
+            // (told while its data comes)
+            let mut i = Incoming::new();
+            let mut told = None;
+            for c in a.chunks(1000) {
+                i.take(c).unwrap();
+                if let Some(r) = i.receiving() {
+                    assert!(told.is_none_or(|t| t == r));
+                    told = Some(r);
+                }
+            }
+            let r = told.expect("a block received in pieces");
+            assert_eq!(r.leaf, Some(0));
+            assert_eq!(r.ty & 0x08 != 0, level != Level::STORED, "{:#x}", r.ty);
+            assert!(r.data_end - r.data < data.len() || level == Level::STORED);
+            let d = &a[r.data..r.data_end];
+            for piece in [1, 7, 4096, d.len()] {
+                let mut s = LeafStream::new(r.ty, d.len()).unwrap();
+                let mut out = Vec::new();
+                for c in d.chunks(piece) {
+                    s.take(c, &mut |o| Ok(out.extend_from_slice(o))).unwrap();
+                }
+                assert_eq!(s.finish().unwrap(), data.len() as u64, "{level:?}, pieces of {piece}");
+                assert!(out == data, "{level:?}, pieces of {piece}");
+            }
+            // (damaged in its middle, or cut short: failing, as it is taken or once it is whole)
+            let mut bad = d.to_vec();
+            bad[d.len() / 2] ^= 0x40;
+            let mut s = LeafStream::new(r.ty, d.len()).unwrap();
+            let r1 = bad.chunks(4096).try_for_each(|c| s.take(c, &mut |_| Ok(())));
+            assert!(r1.is_err() || s.finish().is_err(), "{level:?}");
+            let mut s = LeafStream::new(r.ty, d.len()).unwrap();
+            s.take(&d[..d.len() - 1], &mut |_| Ok(())).unwrap();
+            assert!(s.finish().is_err(), "{level:?}");
         }
     }
 

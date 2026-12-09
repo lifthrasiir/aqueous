@@ -19,10 +19,11 @@
 //! the first segment written of them as they are evaluated, those failing evaluated again with
 //! the others; or, of no metadata block, the single file ([`decompress::Given`]). To standard
 //! output, they are written in their order as they are ([`Streamed`]), the archive then taken
-//! as one of a single file: one of several, an error once its metadata block comes. A leaf of
-//! more outputs than [`aqr_archive::incoming::SPECULATED_DATA`] is left to the archive whole,
-//! which streams the one leaf of a single file rather than holding it: the file of a single leaf
-//! (as aqr makes them) is written once that leaf came whole, not as its block comes.
+//! as one of a single file: one of several, an error once its metadata block comes. A leaf data
+//! block (of no dictionary) that is the next leaf to write is decoded as its data comes
+//! ([`LeafStream`]: the single leaf aqr makes of a file), not held. Another leaf of more outputs
+//! than [`aqr_archive::incoming::SPECULATED_DATA`] is left to the archive whole, which streams
+//! the one leaf of a single file rather than holding it.
 //!
 //! Standard input is read whole first, as a file would be: an encrypted or overlay archive, one
 //! tested, a path of it to standard output (`-o -`), `--at`, and one that does not open before
@@ -31,7 +32,7 @@
 //! written to standard output, an error.
 
 use super::*;
-use aqr_archive::incoming::{Arrived, Incoming, Kind, Merging, Segments, Speculation};
+use aqr_archive::incoming::{Arrived, Incoming, Kind, LeafStream, Merging, Receiving, Segments, Speculation};
 use std::collections::HashMap;
 use std::io::Read;
 use std::sync::mpsc;
@@ -43,6 +44,8 @@ enum Heard {
     Unframed(Option<Failure>),
     /// The blocks whole so far end here, before any metadata block ([`Incoming::whole`]).
     Whole(usize),
+    /// So many bytes came, and of the block whose head came but not the rest of it, what it is.
+    Got(usize, Option<Receiving>),
     /// All of it read: its bytes.
     Ended(usize),
     Failed(String),
@@ -103,6 +106,7 @@ fn read_in(spool: &fs::File, tx: mpsc::Sender<Heard>, framing: bool) {
             _ = tx.send(Heard::Whole(w));
         }
         arrived.into_iter().for_each(|x| _ = tx.send(Heard::Arrived(x)));
+        _ = tx.send(Heard::Got(len, i.receiving()));
     }
     if let Some(Err(f)) = incoming.as_ref().map(Incoming::finish) {
         _ = tx.send(Heard::Unframed(Some(f)));
@@ -450,6 +454,25 @@ pub(crate) fn decompress_stdin(a: &Args, to: &To) -> Result<bool, String> {
     let len = ticking(a, &*view, || -> Result<Option<usize>, String> {
         std::thread::scope(|sc| {
             let mut jobs = Vec::new();
+            // (the leaf data block written to standard output as it comes: what it is, its
+            // decoding, and to where its data was taken)
+            let mut stream: Option<(Receiving, LeafStream, usize)> = None;
+            // (standard output opened for the single file: whether it is, not skipped)
+            let open_out = |streamed: &std::sync::Mutex<Option<Streamed>>| -> Result<bool, String> {
+                let mut st = streamed.lock().unwrap();
+                if st.is_none() {
+                    let Some((place, _)) = to.destination(a, false, false, &ask)? else { return Ok(false) };
+                    begin("decompress", &[input.to_owned()], to.told(a, &place));
+                    *st = Some(Streamed {
+                        w: std::io::BufWriter::with_capacity(1 << 20, std::io::stdout()),
+                        leaves: Vec::new(),
+                        next: 0,
+                        held: HashMap::new(),
+                        total: 0,
+                    });
+                }
+                Ok(true)
+            };
             // (the leaves taken to be evaluated ahead, by where they start)
             let mut taken = std::collections::HashSet::new();
             let lost_ahead = std::sync::Mutex::new(Vec::new());
@@ -496,19 +519,10 @@ pub(crate) fn decompress_stdin(a: &Args, to: &To) -> Result<bool, String> {
                             continue;
                         }
                         if a.stdout {
-                            let mut st = streamed.lock().unwrap();
-                            if st.is_none() {
-                                let Some((place, _)) = to.destination(a, false, false, &ask)? else { return Ok(None) };
-                                begin("decompress", &[input.to_owned()], to.told(a, &place));
-                                *st = Some(Streamed {
-                                    w: std::io::BufWriter::with_capacity(1 << 20, std::io::stdout()),
-                                    leaves: Vec::new(),
-                                    next: 0,
-                                    held: HashMap::new(),
-                                    total: 0,
-                                });
+                            if !open_out(&streamed)? {
+                                return Ok(None);
                             }
-                            st.as_mut().unwrap().leaves = sp.leaves().to_vec();
+                            streamed.lock().unwrap().as_mut().unwrap().leaves = sp.leaves().to_vec();
                         }
                         taken.extend(ready.iter().copied());
                         let (kept, streamed, unwritten, runner) = (&kept, &streamed, &unwritten, &runner);
@@ -533,8 +547,84 @@ pub(crate) fn decompress_stdin(a: &Args, to: &To) -> Result<bool, String> {
                         }));
                         continue;
                     }
+                    // (a leaf data block to standard output as its data comes, where it is the next
+                    // leaf to write: not evaluated ahead then)
+                    Ok(Heard::Got(mut n, mut receiving)) => {
+                        // (as far as the reader is, where it is ahead: those told after it, of blocks whole,
+                        // taken after this, the latest of them)
+                        let mut whole_to = None;
+                        while let Ok(h) = rx.try_recv() {
+                            match h {
+                                Heard::Got(m, r) => (n, receiving) = (m, r),
+                                Heard::Whole(m) => whole_to = Some(m),
+                                h => {
+                                    queue.push_back(h);
+                                    break;
+                                }
+                            }
+                        }
+                        if let Some(m) = whole_to {
+                            queue.push_front(Heard::Whole(m));
+                        }
+                        if !a.stdout || whole {
+                            continue;
+                        }
+                        if stream.is_none()
+                            && let Some(sp) = spec.as_mut()
+                            && let Some(r) = receiving
+                            && let Some(leaf) = r.leaf
+                            && streamed.lock().unwrap().as_ref().map_or(0, |st| st.next) == leaf
+                            && let Some(ls) = LeafStream::new(r.ty, r.data_end - r.data)
+                        {
+                            if !open_out(&streamed)? {
+                                return Ok(None);
+                            }
+                            sp.skip(r.at);
+                            stream = Some((r, ls, r.data));
+                        }
+                        let Some((r, ls, fed)) = &mut stream else { continue };
+                        let to_ = n.min(r.data_end);
+                        if to_ > *fed {
+                            // SAFETY: as below
+                            let map =
+                                unsafe { memmap2::MmapOptions::new().len(to_).map(&*spool) }.map_err(|e| err(&e))?;
+                            let mut st = streamed.lock().unwrap();
+                            let st = st.as_mut().unwrap();
+                            let mut failed = None;
+                            let r = ls.take(&map[*fed..to_], &mut |d: &[u8]| {
+                                st.total += d.len() as u64;
+                                st.w.write_all(d).map_err(|e| {
+                                    let m = format!("standard output: {e}");
+                                    failed = Some(m.clone());
+                                    Failure::Resource(m)
+                                })
+                            });
+                            if let Some(m) = failed {
+                                return Err(m);
+                            }
+                            r.map_err(|e| {
+                                format!("-: {} (what came before written to standard output)", exit::seen(e))
+                            })?;
+                            *fed = to_;
+                        }
+                        if *fed == r.data_end {
+                            let (_, ls, _) = stream.take().unwrap();
+                            ls.finish().map_err(|e| {
+                                format!("-: {} (what came before written to standard output)", exit::seen(e))
+                            })?;
+                            let mut st = streamed.lock().unwrap();
+                            let st = st.as_mut().unwrap();
+                            st.next += 1;
+                            st.write().map_err(|e| format!("standard output: {e}"))?;
+                        }
+                        continue;
+                    }
                     Ok(Heard::Ended(n)) => {
                         jobs.drain(..).for_each(|j| _ = j.join());
+                        if stream.is_some() {
+                            exit::note(exit::Code::Invalid);
+                            return Err("-: cut short (what came before written to standard output)".into());
+                        }
                         if let Some(m) = unwritten.lock().unwrap().take() {
                             return Err(m);
                         }

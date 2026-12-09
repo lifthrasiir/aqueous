@@ -170,6 +170,61 @@ fn leaves_ahead() {
     fs::remove_dir_all(&d).unwrap();
 }
 
+/// The file of an archive of a single file to standard output as its block comes: written
+/// before the rest of the archive came; the same as the file whole.
+#[test]
+fn single_file_as_it_comes() {
+    use std::io::Read;
+    let d = scratch("single");
+    let tmp = d.join("tmp");
+    fs::create_dir(&tmp).unwrap();
+    let mut x = 11u32;
+    let text: Vec<u8> = (0..6_000_000)
+        .map(|_| {
+            x = x.wrapping_mul(1103515245).wrapping_add(12345);
+            b"abcdefgh \n"[(x >> 16) as usize % 10]
+        })
+        .collect();
+    let (ok, archive, err) = aqr(&d, &tmp, &["-q", "-"], &text);
+    assert!(ok, "{err}");
+    let mut c = Command::new(env!("CARGO_BIN_EXE_aqr"))
+        .current_dir(&d)
+        .env("TMPDIR", &tmp)
+        .args(["-dq", "-"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut i = c.stdin.take().unwrap();
+    let mut o = c.stdout.take().unwrap();
+    let (tx, rx) = std::sync::mpsc::channel();
+    let reader = std::thread::spawn(move || {
+        let mut out = vec![0; 1 << 16];
+        let n = o.read(&mut out).unwrap();
+        tx.send(n).unwrap();
+        out.truncate(n);
+        o.read_to_end(&mut out).unwrap();
+        out
+    });
+    let part = archive.len() * 6 / 10;
+    i.write_all(&archive[..part]).unwrap();
+    i.flush().unwrap();
+    let first = rx.recv_timeout(std::time::Duration::from_secs(30)).expect("nothing written before the rest came");
+    assert!(first > 0);
+    i.write_all(&archive[part..]).unwrap();
+    drop(i);
+    let out = reader.join().unwrap();
+    let status = c.wait().unwrap();
+    assert!(status.success());
+    assert!(out == text, "{} of {} bytes", out.len(), text.len());
+    // (cut short: failing, after what came was written)
+    let (ok, out, err) = aqr(&d, &tmp, &["-dq", "-"], &archive[..part]);
+    assert!(!ok && err.contains("cut short") && !out.is_empty() && text.starts_with(&out), "{err}");
+    assert!(fs::read_dir(&tmp).unwrap().next().is_none(), "left in TMPDIR");
+    fs::remove_dir_all(&d).unwrap();
+}
+
 /// `--passphrase-from`: of an environment variable, a file, standard input and a file
 /// descriptor (Unix); what does not open an archive fails it, nothing asked for.
 #[test]

@@ -936,6 +936,169 @@ fn unzstd_with(dctx: &mut zstd_safe::DCtx, window: u8, blocks: &[u8], size: u64,
     Ok(out)
 }
 
+/// A leaf data block of no dictionary decoded as its data comes, in pieces (an archive coming in:
+/// [`crate::incoming`]), its output given as it is decoded: of Zstandard data, its frame made of
+/// its fields as `unzstd` makes it, decompressed as its blocks come; its size and checksum
+/// checked once it came whole ([`LeafStream::finish`]).
+pub struct LeafStream {
+    dctx: Option<zstd_safe::DCtx<'static>>,
+    /// The bytes of its content (its data less its checksum), and those taken so far.
+    content: usize,
+    took: usize,
+    /// Of Zstandard data, its fields as far as they came, until they are whole; the size they
+    /// declare; and whether its frame ended.
+    head: Vec<u8>,
+    size: Option<u64>,
+    ended: bool,
+    /// The bytes given so far, and their checksum.
+    out: u64,
+    hash: Xxh64,
+    checked: bool,
+    sum: Vec<u8>,
+    buf: Vec<u8>,
+}
+
+/// The most bytes the fields of Zstandard data take before its blocks: two LEB128 numbers of 64
+/// bits and the window descriptor.
+const ZSTD_FIELDS_MAX: usize = 21;
+
+impl LeafStream {
+    /// Of a block of type `ty` whose data is `len` bytes (after its head): none where it is not
+    /// a leaf data block, or one of a dictionary.
+    pub fn new(ty: u64, len: usize) -> Option<LeafStream> {
+        if !(0x20..=0x37).contains(&ty) || ty & 0x10 != 0 {
+            return None;
+        }
+        let checked = ty & 0x04 != 0;
+        let content = len.checked_sub(if checked { 8 } else { 0 })?;
+        Some(LeafStream {
+            dctx: (ty & 0x08 != 0).then(zstd_safe::DCtx::create),
+            content,
+            took: 0,
+            head: Vec::new(),
+            size: None,
+            ended: false,
+            out: 0,
+            hash: Xxh64::new(0),
+            checked,
+            sum: Vec::new(),
+            buf: Vec::new(),
+        })
+    }
+
+    /// Takes the next bytes of its data, `d`, giving `sink` what they decode to.
+    pub fn take(&mut self, d: &[u8], sink: &mut Sink) -> Decoded<()> {
+        let n = d.len().min(self.content - self.took);
+        let (c, rest) = d.split_at(n);
+        self.took += n;
+        self.sum.extend_from_slice(rest);
+        if self.sum.len() > if self.checked { 8 } else { 0 } {
+            return invalid("more data than its block's");
+        }
+        if self.dctx.is_none() {
+            return self.give(c, sink);
+        }
+        if self.size.is_some() {
+            return self.feed(c, sink);
+        }
+        // its fields, as far as they came
+        self.head.extend_from_slice(c);
+        let mut at = 0;
+        let fields = leb(&self.head, &mut at).and_then(|delta| {
+            let shrink = if delta == 0 { leb(&self.head, &mut at)? } else { 0 };
+            let &window = self.head.get(at).ok_or_else(|| Failure::Invalid("truncated".into()))?;
+            Ok((delta, shrink, window))
+        });
+        let (delta, shrink, window) = match fields {
+            Ok(f) => f,
+            Err(_) if self.head.len() < ZSTD_FIELDS_MAX && self.took < self.content => return Ok(()),
+            Err(e) => return Err(e),
+        };
+        let blocks = (self.content - at - 1) as u64;
+        let size = blocks
+            .checked_add(delta)
+            .and_then(|n| n.checked_sub(shrink))
+            .ok_or_else(|| Failure::Invalid("bad size".into()))?;
+        if size > (blocks / 4 + 1).saturating_mul(ZSTD_BLOCK_MAX) {
+            return invalid("a size declared beyond what its Zstandard blocks make");
+        }
+        self.size = Some(size);
+        let frame = [ZSTD_MAGIC[0], ZSTD_MAGIC[1], ZSTD_MAGIC[2], ZSTD_MAGIC[3], 0, window];
+        self.feed(&frame, sink)?;
+        let blocks = self.head.split_off(at + 1);
+        self.head = Vec::new();
+        self.feed(&blocks, sink)
+    }
+
+    /// Decompresses `input`, more of its frame.
+    fn feed(&mut self, input: &[u8], sink: &mut Sink) -> Decoded<()> {
+        if input.is_empty() {
+            return Ok(());
+        }
+        if self.ended {
+            return invalid("zstd data after its frame");
+        }
+        let mut dctx = self.dctx.take().expect("of Zstandard data");
+        let mut buf = std::mem::take(&mut self.buf);
+        buf.resize(ZSTD_BLOCK_MAX as usize, 0);
+        let mut i = InBuffer::around(input);
+        let r = loop {
+            let mut o = OutBuffer::around(&mut buf[..]);
+            let hint = match dctx.decompress_stream(&mut o, &mut i) {
+                Ok(h) => h,
+                Err(e) => break Err(zstd_failure(e)),
+            };
+            let (w, full) = (o.pos(), o.pos() == o.capacity());
+            if let Err(e) = self.give(&buf[..w], sink) {
+                break Err(e);
+            }
+            if hint == 0 {
+                self.ended = true;
+                break match i.pos() == input.len() {
+                    true => Ok(()),
+                    false => invalid("zstd data after its frame"),
+                };
+            }
+            if i.pos() == input.len() && !full {
+                break Ok(());
+            }
+        };
+        (self.dctx, self.buf) = (Some(dctx), buf);
+        r
+    }
+
+    fn give(&mut self, d: &[u8], sink: &mut Sink) -> Decoded<()> {
+        if d.is_empty() {
+            return Ok(());
+        }
+        self.out += d.len() as u64;
+        if self.out > self.size.unwrap_or(self.content as u64) {
+            return invalid("decompressed data longer than declared");
+        }
+        self.hash.update(d);
+        sink(d)
+    }
+
+    /// Its data came whole: the bytes given, where they are as many as declared, of its checksum.
+    pub fn finish(self) -> Decoded<u64> {
+        if self.took < self.content || self.sum.len() < if self.checked { 8 } else { 0 } {
+            return invalid("cut short");
+        }
+        let size = match self.dctx {
+            Some(_) if !self.ended => return invalid("truncated zstd data"),
+            Some(_) => self.size.unwrap_or(0),
+            None => self.content as u64,
+        };
+        if self.out != size {
+            return invalid("zstd data of another size than declared");
+        }
+        if self.checked && !sum_holds(&self.hash.digest().to_le_bytes()[..], &self.sum[..]) {
+            return invalid("checksum mismatch");
+        }
+        Ok(self.out)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
