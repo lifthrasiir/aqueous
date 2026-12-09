@@ -329,7 +329,7 @@ The contexts, all fresh at the start; `misc_i` is `misc[32i..32i+32)`:
 
 | context | size | index |
 |---|---|---|
-| `is_match` | 2 × 12 × 9 × 3 × 3 | `(((prev × 12 + lb(L)) × 9 + dc) × 3 + lazy) × 3 + repc` |
+| `is_match` | 2 × 12 × 9 × 3 × 3 | `(((prev × 12 + lb(cur)) × 9 + dc) × 3 + lazy) × 3 + repc` |
 | `is_rep` | 3 × 12 | `repc × 12 + lb(L)` (`repc ≥ 1` there) |
 | `rep_idx` | 4 × 4 (`tree_2`) | from `4 rarg` |
 | `rep_full` | 12 | `lb(m)` |
@@ -440,7 +440,9 @@ while pos < fe:
   rbest = max rl;  rarg = the first i with rl[i] = rbest
   cur = max(L, rbest)
   lazy: where cur ≥ 2 and pos + 1 < fe: insert below pos + 1;
-        nx = the longest length of pairs(pos + 1, min(fe − pos − 1, 4100), ok);
+        nx = the longest length of pairs(pos + 1, min(fe − pos − 1, 4100), ok),
+             at least min(lcp(pos + 1 − cache[i], pos + 1), fe − pos − 1, 4100, cur + 2)
+             where 0 < cache[i] ≤ min(pos + 1, R);
         lazy = [nx > cur] + [nx > cur + 1];  else lazy = 0
   repc = 0 where rbest < 2, 1 where rbest < L, else 2;  dc = 8 without pairs, else db(Ld)
   bit is_match[…]: 0 the literal U[pos]: pos += 1, prev = 0, next

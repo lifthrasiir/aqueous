@@ -435,7 +435,13 @@ fn walk(
                 mf.advance(pos + 1);
                 mf.pairs(pos + 1, (fe - pos - 1).min(CAP), ok(cache), &mut next_pairs);
                 ahead = pos + 1;
-                let nx = next_pairs.last().map_or(0, |p| p.0);
+                let ncap = (fe - pos - 1).min(CAP).min(cur + 2);
+                let mut nx = next_pairs.last().map_or(0, |p| p.0);
+                for &d in &cache {
+                    if nx < ncap && d != 0 && d <= pos + 1 && d <= reach {
+                        nx = nx.max(lcp_up(u, pos + 1 - d, pos + 1, ncap));
+                    }
+                }
                 (nx > cur) as usize + (nx > cur + 1) as usize
             } else {
                 0
@@ -448,7 +454,7 @@ fn walk(
                 2
             };
             let dc = if longest.0 == 0 { 8 } else { db(longest.1) };
-            let c = (((prev * 12 + lb(longest.0)) * 9 + dc) * 3 + lazy) * 3 + repc;
+            let c = (((prev * 12 + lb(cur)) * 9 + dc) * 3 + lazy) * 3 + repc;
             let g = if encoding { *given.get(k).ok_or_else(corrupt)? } else { Token::Lit(0) };
             k += 1;
             bits.cat(Cat::Start);

@@ -64,6 +64,21 @@ slow. At level 9 three archives are taken (`paq8hp5l.rar` 204 → 119 KB). A sma
 rar 7.23's default `-m3` (516 KB) is not taken either: its contents archive smaller than the
 record (3%) and the module's block (23 KB) cost.
 
+Since 2026-12-09 the walk's `is_match` contexts take the length of the longest match with the
+repeated distances (`cur`, not the longest pair's), and the lazy step counts the repeated
+distances' matches at `pos + 1` too (FORMAT.md §5.5). `aqr-rar-check` on Windows, one thread:
+
+| set | record before | after |
+|---|---|---|
+| the 10gb corpus's RAR archives (RAR 3.x) | 104,273 B | 96,640 B (−7.3%) |
+| the first 60 MB of a 1.4 GB RAR5 archive of a train simulator's route (1868 streams, 30.19 MB packed) | 390,322 B | 381,561 B (−2.2%) |
+| the fixtures of `tests/data` | 3,906 B | 3,880 B (−0.7%) |
+
+Split and join, both binaries run side by side 8 times on the first 20 MB of the RAR5 archive:
++0.5% cycles (−0.1 to +1.5%). The lazy step's matches are measured only up to `cur + 2`.
+An escape is taken only where the distance is no pair's (a pair of that distance is as long as
+the match can be), and codes the length first: there is nothing to gain by matching lengths first.
+
 ## Tests
 
 - `tests/recons.rs`: the fixtures of `tests/data` (generated data archived by rar 7.23 and 6.24:
