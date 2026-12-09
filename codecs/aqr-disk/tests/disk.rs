@@ -203,9 +203,11 @@ fn files_in_pieces() {
 /// at most, several where longer), wherever they start; the shorter ones stay in the rest.
 #[test]
 fn zeros_of_the_rest() {
-    let len = (5 << 19) + 3000;
-    let mut d = toy(len, &[&[1000..1100]]);
-    // a run of 256 and one of 255 bytes, neither aligned; then zeros to the end (2.5 MiB)
+    let big = 8192..8192 + (2 << 20);
+    let len = big.end + (3 << 19);
+    let mut d = toy(len, &[&[1000..1100], &[big.clone()]]);
+    // a run of 256 and one of 255 bytes, neither aligned; then zeros to the big file, and after
+    // it to the end (1.5 MiB)
     for at in [2000, 2257, 3001, 3257] {
         d[at] = 1;
     }
@@ -213,26 +215,59 @@ fn zeros_of_the_rest() {
     rebuilds(&f, &d);
     let zeros = f.streams.last().unwrap();
     assert!(zeros.class == REST && zeros.data.len() == 1 << 20 && zeros.data.iter().all(|&b| b == 0));
-    // the rest: of its pieces (but the file's), the bytes out of runs of 256 zeros or more
-    let mut rest = Vec::new();
-    for piece in [&d[..1000], &d[1100..]] {
+    // the rest: of its pieces (but the files'), the bytes out of runs of 256 zeros or more
+    let rest = without_runs(&[&d[..1000], &d[1100..big.start], &d[big.end..]], usize::MAX);
+    assert!(rest.len() < 1000 && f.streams[1].data[..] == rest[..]);
+    assert!(rest.windows(255).filter(|w| w.iter().all(|&b| b == 0)).count() == 1, "the run of 255 kept");
+    // the table's zeros to the file, those after it, the run of 256, the one after it, that to
+    // the big file and 2 of the last
+    assert_eq!(zero_slices(&f), (7, (d.len() - big.len() - 100 - rest.len()) as u64));
+}
+
+/// Of an image mostly of zeros, the runs of zeros are 2/3 of it at most, the shortest first.
+#[test]
+fn zeros_of_the_rest_bounded() {
+    let len = 3 << 20;
+    let mut d = toy(len, &[&[1000..1100]]);
+    d[2000] = 1;
+    let f = formula::encode_with(&d, &options()).unwrap();
+    rebuilds(&f, &d);
+    // (the run to the end, the longest, left in the rest)
+    let rest = without_runs(&[&d[..1000], &d[1100..]], 2001);
+    assert!(f.streams[1].data[..] == rest[..]);
+    let (_, taken) = zero_slices(&f);
+    assert!(taken > 0 && taken as usize <= len / 3 * 2);
+}
+
+/// The bytes of `pieces` but their runs of 256 zeros or more, of those ending before `end` of all.
+fn without_runs(pieces: &[&[u8]], end: usize) -> Vec<u8> {
+    let (mut rest, mut at) = (Vec::new(), 0);
+    for piece in pieces {
         let mut i = 0;
         while i < piece.len() {
             let n = piece[i..].iter().take_while(|&&b| b == 0).count();
             match n {
-                256.. => i += n,
+                256.. if at + i + n <= end => i += n,
                 0 => (rest.push(piece[i]), i += 1).1,
                 _ => (rest.extend(&piece[i..i + n]), i += n).1,
             }
         }
+        at += piece.len();
     }
-    assert!(rest.len() < 1000 && f.streams[1].data[..] == rest[..]);
-    assert!(rest.windows(255).filter(|w| w.iter().all(|&b| b == 0)).count() == 1, "the run of 255 kept");
-    let mut slices = 0;
-    f.root.visit(&mut |n| slices += matches!(n, Node::Slice { stream, .. } if *stream == f.streams.len() - 1) as usize);
-    // the table's zeros to the file, those after it, the run of 256, the one after it, and 3 of
-    // the last
-    assert_eq!(slices, 7);
+    rest
+}
+
+/// The slices of the stream of zeros (the last) of `f`, and their bytes.
+fn zero_slices(f: &Formula) -> (usize, u64) {
+    let (mut n, mut bytes) = (0, 0);
+    f.root.visit(&mut |s| {
+        if let Node::Slice { stream, len, .. } = *s
+            && stream == f.streams.len() - 1
+        {
+            (n, bytes) = (n + 1, bytes + len);
+        }
+    });
+    (n, bytes)
 }
 
 /// File systems on partitions: of a GPT, an MBR and an APM, each partition of its own (a toy

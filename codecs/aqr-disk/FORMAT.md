@@ -17,7 +17,10 @@ document tells what the streams hold, for whoever reads or recompresses the form
 The rest is its pieces one after another, in the order of the image, but its runs of 256 zeros
 or more: each run is a slice of the stream of zeros (several, of 1 MiB each but the last, where
 it is longer), so a rest piece is a concatenation of slices of the two streams where it has runs.
-The stream of zeros is of the class of the rest, so the archive puts it after the rest.
+The stream of zeros is of the class of the rest, so the archive puts it after the rest. The runs
+taken are 2/3 of the image at most, the shortest first (the longer ones left in the rest): the
+formula then holds a third of the image, so its work stays within the spec's bound (F57) where
+its output counts for nothing too, as a container's disk under the container's chunks.
 
 A content stream is a file's contents as they are (its pieces in their order, those of
 contiguous extents one), recompressed in turn by whoever takes the formula (aqr-compress, by the

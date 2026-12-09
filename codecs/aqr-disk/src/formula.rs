@@ -76,12 +76,30 @@ pub fn build(input: &[u8], files: &[File], pieces: &[Piece], opt: &Options) -> F
         match p.file {
             Some((i, _)) => of[i].push(j),
             None => {
-                let at = zeros.len();
                 zero_runs(input, p.span.clone(), &mut zeros);
-                rest_len += p.span.len() - zeros[at..].iter().map(Range::len).sum::<usize>();
+                rest_len += p.span.len();
             }
         }
     }
+    // (the work of the formula bounded by what it holds, as where it is of a container's disk,
+    // whose zeros the container's output does not count: [`ZEROS_SHARE`] of the image at most, of
+    // the shortest runs first)
+    let most = input.len() / ZEROS_SHARE.1 * ZEROS_SHARE.0;
+    if zeros.iter().map(Range::len).sum::<usize>() > most {
+        let mut by_len: Vec<usize> = (0..zeros.len()).collect();
+        by_len.sort_by_key(|&k| zeros[k].len());
+        let (mut taken, mut keep) = (0, vec![false; zeros.len()]);
+        for k in by_len {
+            if taken + zeros[k].len() > most {
+                break;
+            }
+            taken += zeros[k].len();
+            keep[k] = true;
+        }
+        let mut keep = keep.into_iter();
+        zeros.retain(|_| keep.next().expect("each"));
+    }
+    rest_len -= zeros.iter().map(Range::len).sum::<usize>();
     of.iter_mut().for_each(|js| js.sort_by_key(|&j| pieces[j].file.map(|f| f.1)));
     // the files stored compressed taken apart (their contents their data), on up to `threads`
     let packed: Vec<usize> = (0..files.len())
@@ -278,6 +296,12 @@ pub fn build(input: &[u8], files: &[File], pieces: &[Piece], opt: &Options) -> F
 /// The least run of zeros of the rest that is a slice of the stream of zeros: shorter ones cost
 /// more as nodes than as bytes of the rest.
 pub const ZEROS_LEAST: usize = 256;
+
+/// Of the image, the share at most that slices of the stream of zeros take (2/3): the formula then
+/// holds a third of the image at least, so its work (the image pushed a few times over) stays
+/// within the bound of the spec (F57, 32 times its basis) also where it is nested and its output
+/// counts for nothing, as a container's disk is.
+const ZEROS_SHARE: (usize, usize) = (2, 3);
 
 /// The longest slice of the stream of zeros (and its length at most).
 const ZEROS_MOST: usize = 1 << 20;
