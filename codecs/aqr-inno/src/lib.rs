@@ -160,6 +160,26 @@ fn lzma_at(d: &[u8], at: usize) -> bool {
         && d.get(at + CHUNK_HEAD) == Some(&0)
 }
 
+/// The file data of the installer `d` where it is stored (`Compression=none`), of the table of
+/// 5.1.5 on: the bytes after the first chunk's signature, to the setup header. A chunk is then the
+/// signature and the files as they are; it is taken as stored where it is of no compression
+/// known: not LZMA ([`lzma_at`], its first 4 KiB decoding: a BMP file's head may look like the
+/// chunk's), zlib, bzip2 (`BZh`), nor LZMA2 (a dictionary byte up to 40, then a first chunk
+/// resetting the dictionary, 1 or 0xe0 on).
+pub fn stored(d: &[u8]) -> Option<Range<usize>> {
+    let t = new_table(d)?;
+    let at = t.data;
+    let &[p, c] = d.get(at + 4..)?.first_chunk::<2>()?;
+    let end = t.header.min(t.exe);
+    let lzma = || {
+        let body = d.get(at + CHUNK_HEAD..end).unwrap_or_default();
+        lzma_at(d, at) && Props::from_byte(p).is_some_and(|props| aqr_lzma::lzma::plausible(body, props, 4 << 10))
+    };
+    let lzma2 = p <= 40 && (c == 1 || c >= 0xe0);
+    let known = zlib_at(d, at + 4) || d.get(at + 4..at + 7) == Some(b"BZh") || lzma2 || lzma();
+    (d.get(at..at + 4) == Some(CHUNK) && !known && at + 4 < end).then_some(at + 4..end)
+}
+
 /// A stream of LZMA of the installer taken apart: the bytes it takes, its data and its record
 /// (for aqr-lzma's `lzma-recons`).
 #[derive(Debug, Default)]
@@ -441,6 +461,33 @@ mod tests {
         e[at + 7] = b'3';
         assert_eq!(table(&e), None);
         assert!(table(&d).is_some());
+    }
+
+    #[test]
+    fn stored_data_is_found() {
+        // a chunk of `Compression=none`: the signature, then a BMP file whose head looks like an
+        // LZMA chunk's (properties 0x42, a dictionary of 7.8 MB, a zero byte) but does not decode
+        let mut bmp = b"BM\xbe\x77\0\0\0\0\0\0\x36\0\0\0\x28\0\0\0".to_vec();
+        bmp.extend((0..3000u32).map(|i| (i * 7 % 256) as u8));
+        let data = 0x80;
+        let mut d = made(data, data, data, data);
+        d.extend_from_slice(CHUNK);
+        d.extend_from_slice(&bmp);
+        let header = d.len();
+        d.extend_from_slice(b"Inno Setup Setup Data (5.2.3)");
+        let exe = d.len();
+        d.extend_from_slice(&[7; 40]);
+        let t = Table { total: d.len(), exe, header, data };
+        d[0x40..0x40 + TABLE].copy_from_slice(&t.to_bytes());
+        assert!(lzma_at(&d, data));
+        assert_eq!(stored(&d), Some(data + 4..header));
+        assert!(split(&d, 1).is_empty());
+        // (not of LZMA, of zlib, of bzip2)
+        let text: Vec<u8> = (0..5000).map(|i| (i % 251) as u8).collect();
+        assert_eq!(stored(&installer(&[&text]).0), None);
+        assert_eq!(stored(&zlib_installer(&[b"one file"]).0), None);
+        d[data + 4..data + 7].copy_from_slice(b"BZh");
+        assert_eq!(stored(&d), None);
     }
 
     #[test]

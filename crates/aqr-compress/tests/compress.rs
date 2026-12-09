@@ -766,6 +766,30 @@ fn pe_inno_old_zlib() {
     assert_eq!(m.iter().filter(|&&m| m == X86.name).count(), 2, "{f}");
 }
 
+/// An Inno Setup installer of 5.1.5 on whose file data is stored (`Compression=none`: the chunk's
+/// signature, then the files as they are): the data is a content, scanned in turn (here a zlib
+/// stream among text is found), not kept as it is.
+#[test]
+fn pe_inno_stored() {
+    let (mut d, _) = pe();
+    let table = d.len();
+    d.resize(table + 44, 0);
+    let data = d.len();
+    d.extend_from_slice(b"zlb\x1a");
+    d.extend_from_slice(&text(3000));
+    d.extend_from_slice(&zlib(&text(20_000), 6));
+    d.extend_from_slice(&text(3000));
+    let header = d.len();
+    d.extend_from_slice(b"Inno Setup Setup Data (5.2.3)");
+    let exe = d.len();
+    d.extend_from_slice(&[0x5d; 40]);
+    let t = aqr_inno::Table { total: d.len(), exe, header, data }.to_bytes();
+    d[table..table + 44].copy_from_slice(&t);
+    assert_eq!(aqr_inno::stored(&d), Some(data + 4..header));
+    let f = roundtrip(&d, &Options { file: Nest::Exact, ..all() });
+    assert!(modules(&f).contains(&FLATE.name), "{f}");
+}
+
 /// aqr-exe's x86 and ARM64 filters take their plans at most, to the page.
 #[test]
 fn exe_plans_hold() {

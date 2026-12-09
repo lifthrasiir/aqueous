@@ -5,7 +5,7 @@ use std::time::Instant;
 fn main() {
     let path = std::env::args().nth(1).expect("usage: aqr-inno-check FILE");
     let d = std::fs::read(&path).expect("read");
-    println!("{:?}", aqr_inno::table(&d));
+    println!("{:?}, stored {:?}", aqr_inno::table(&d), aqr_inno::stored(&d));
     let t = Instant::now();
     let pieces = aqr_inno::split(&d, std::thread::available_parallelism().map_or(1, |n| n.get()));
     println!("{} streams split in {:.2?}", pieces.len(), t.elapsed());

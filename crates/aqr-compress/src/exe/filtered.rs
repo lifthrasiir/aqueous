@@ -87,6 +87,7 @@ pub(super) fn filtered(
                 Node::apply(aqr_lzma::formula::MODULE, Vec::new(), inputs, size as u64)
             }
             Arch::InnoZlib => f.push_content("inno", Kind::Format(crate::Format::Zlib.name()), section.to_vec()),
+            Arch::InnoStored => f.push_content("inno", Kind::Unknown, section.to_vec()),
             Arch::Kept => f.push("pe/kept", section.to_vec()),
             Arch::Resource => f.push_content(RESOURCE, Kind::Unknown, section.to_vec()),
             Arch::Data => match data.and_then(|data| data.get(&off)) {
@@ -229,6 +230,7 @@ pub(super) fn code_apply(
         | Arch::Stored(_)
         | Arch::Inno(_)
         | Arch::InnoZlib
+        | Arch::InnoStored
         | Arch::Kept
         | Arch::Resource
         | Arch::Signature

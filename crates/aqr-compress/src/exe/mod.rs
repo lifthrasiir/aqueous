@@ -11,8 +11,8 @@
 //! once, a language's DLL of resources and its program's, say); of an NSIS
 //! installer, the files its data stores, each a content of its format ([`crate::nsis`]); of an Inno
 //! Setup installer, the LZMA streams of its file data rebuilt from their data, and 4.0's zlib
-//! streams recompressed in turn ([`aqr_inno`]). Of a 64-bit Mach-O
-//! image, the symbol table and its string table by `exe-recons/macho-symtab`; of its `__DWARF`
+//! streams recompressed in turn, its file data stored as it is a content ([`aqr_inno`]). Of a
+//! 64-bit Mach-O image, the symbol table and its string table by `exe-recons/macho-symtab`; of its `__DWARF`
 //! segment, its DWARF by aqr-dwarf's modules ([`crate::dwarf`]). ELF images, of their code and
 //! their DWARF.
 //!
@@ -78,6 +78,9 @@ enum Arch {
     /// A zlib stream of an Inno Setup installer (4.0's chunks of file data and setup program,
     /// [`aqr_inno::zlib_streams`]): a content of its format, recompressed in turn.
     InnoZlib,
+    /// An Inno Setup installer's file data stored as it is ([`aqr_inno::stored`]): a content,
+    /// scanned in turn.
+    InnoStored,
     /// Data compressed already (of an Inno Setup installer's data, what is not taken), kept as it
     /// is in a stream of its own: in the rest, it would have the rest's compressible bytes stored
     /// as they are along with it.
@@ -102,6 +105,9 @@ aqr_common::zopt! {
     /// Bytes of an installer's data kept apart ([`Arch::Kept`]) at least: those between its streams
     /// (their heads) are left with the rest.
     static MIN_KEPT: Opt<usize> = Opt::size("exe:min-kept", 64, "installer data kept apart of at least this many bytes");
+    /// Whether an Inno Setup installer's file data stored as it is (`Compression=none`) is a
+    /// content of its own, scanned in turn ([`aqr_inno::stored`]), rather than kept.
+    static INNO_STORED: Opt<bool> = Opt::flag("exe:inno-stored", true, "scan an Inno Setup installer's stored file data as a content");
     /// Whether an Inno Setup 4.0 installer's zlib streams are recompressed in turn
     /// ([`aqr_inno::zlib_streams`]).
     static INNO_ZLIB: Opt<bool> = Opt::flag("exe:inno-zlib", true, "recompress Inno Setup 4.0's zlib chunks and setup program");
@@ -224,10 +230,13 @@ pub(crate) fn pe(d: &[u8], opt: &crate::Options, depth: u32, cx: &crate::Cx) -> 
         true => aqr_inno::zlib_streams(d, |s| crate::flate::zlib_deflate(s).map(|r| r.end + 4)),
         false => Vec::new(),
     };
+    // its file data where stored as it is (`Compression=none`), a content
+    let stored = aqr_inno::stored(d).filter(|_| opt.recompresses() && INNO_STORED.get());
     // (and the rest of its data, the setup header and the setup program, compressed: apart from
     // the rest of the image)
     if let Some(t) = aqr_inno::table(d).filter(|_| aqr_inno::end(d).is_some()) {
-        let mut taken: Vec<_> = inno.iter().map(|p| p.range.clone()).chain(zlib.iter().cloned()).collect();
+        let mut taken: Vec<_> =
+            inno.iter().map(|p| p.range.clone()).chain(zlib.iter().cloned()).chain(stored.clone()).collect();
         taken.sort_by_key(|r| r.start);
         let mut at = t.data;
         let min_kept = MIN_KEPT.get();
@@ -239,6 +248,7 @@ pub(crate) fn pe(d: &[u8], opt: &crate::Options, depth: u32, cx: &crate::Cx) -> 
         }
     }
     sections.extend(zlib.iter().map(|r| (0, r.start, r.len(), Arch::InnoZlib)));
+    sections.extend(stored.map(|r| (0, r.start, r.len(), Arch::InnoStored)));
     sections.extend(inno.iter().enumerate().map(|(k, p)| (0, p.range.start, p.range.len(), Arch::Inno(k))));
     let f = filtered(d, "pe", sections, &[], &[], None, &[], inno)?;
     let mut undos = inno_undos(&f);

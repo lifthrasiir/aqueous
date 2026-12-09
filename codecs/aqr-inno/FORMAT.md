@@ -61,6 +61,12 @@ offset: a chunk is taken where its properties byte is valid and its stream decod
 within the bytes before the setup header, and is what encoding its packets gives
 (aqr-lzma's `recons::split`). The walk ends at the first chunk that fails; those before it are taken.
 
+Stored (`Compression=none`, of the table of 5.1.5 on): the data starts with the chunk's signature,
+then the files as they are; taken where what follows the signature is none of LZMA (its head valid
+and its first 4 KiB decoding: a BMP file's head may look like a chunk's), zlib, bzip2 (`BZh`) or
+LZMA2 (a dictionary byte up to 40, then 1 or 0xe0 on), from after the signature to the setup
+header.
+
 Of zlib (4.0): the chunks are `zlb\x1a`, then a zlib stream (RFC 1950: a header of deflate with a
 window of up to 32 KiB and no dictionary, then its Adler-32), walked as those of LZMA, a chunk
 taken where its stream inflates and its checksum holds; and the setup program, a zlib stream where
@@ -72,7 +78,8 @@ The streams are those of aqr-exe's formula of the image (the rest of the image, 
 each stream included), and for each LZMA stream three more: `inno` (its data, a content scanned in
 turn), `lzma/record` and `lzma/index` (empty). The node of the stream is the application of
 `lzma-recons` to the three, of the stream's length. A zlib stream is a content of the format zlib
-(class `inno`), recompressed in turn as zlib streams are (aqr-flate).
+(class `inno`), recompressed in turn as zlib streams are (aqr-flate). Stored data is a content
+(class `inno`) scanned in turn (`-Z exe:inno-stored=false`: kept as it is, with what is not taken).
 
 ## Design notes
 
