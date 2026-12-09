@@ -251,8 +251,8 @@ of kind 2), with rANS, and of *raw bits*, written to the raw bit stream in order
 
 The tables part is a bit stream: first one bit per table (0 to 116, or to 120 in a record of
 kind 2), 1 if the table is used. Then, for every used table in order, its *levels*, one per symbol of its alphabet.
-Each level is 0 (the symbol is absent) or 1 to 63. They are coded with `prev = 0` at the
-start of each table, as a series of gamma codes `g`:
+Each level is 0 (the symbol is absent) or 1 to 63. They are coded with `prev = 63` (the level
+of a table's largest count) at the start of each table, as a series of gamma codes `g`:
 
 - `g = 0`: gamma(`r`) follows. The next `r + 1` symbols have level 0. The run must not pass
   the alphabet's end.
@@ -658,3 +658,13 @@ threads overlap what is independent around it:
 Files under 64 KB are handled on the calling thread. A panic in a worker is a panic of the
 call, so `formula::encode` gives no formula. Not done: parsing the zlib streams of a
 multi-stream image in parallel (a stream's end is known once it is parsed).
+
+### Table levels start from 63
+
+A table's levels are coded as differences from the previous one, and the first from `prev = 63`, the
+level of the largest count (it was 0). The first nonzero level of a table is 63 for 40% of the
+tables (7301 of 18066 on 242 PNGs of Program Files and SystemApps) and else mostly 50 to 62; 63 as
+the start costs 5.4 bits for it on average, 12.9 from 0, and no other fixed start does better
+(62: 5.9). 144 of the files with a formula: 23,668,869 -> 23,659,177 bytes (-0.04%); aqr-psd, 100
+files of its corpus, 76,188,064 -> 76,168,178 (-0.03%). Tables are shared by aqr-png, aqr-psd,
+aqr-pdf, aqr-raw and aqr-clip (`aqr_common::rans32`); the format of all of them changed.

@@ -373,7 +373,7 @@ gives 0 and leaves the state's value as it is (6.5), but the symbol still counts
 `i mod 4` rotation.
 
 **Levels.** Each symbol of a table's alphabet has a level: 0 (absent) or 1 to 63. They are
-read with `prev = 0` at the start of the table, as a series of gamma codes `g`:
+read with `prev = 63` at the start of the table, as a series of gamma codes `g`:
 
 - `g = 0`: gamma(`r`) follows. The next `r + 1` symbols have level 0. The run must not pass the
   alphabet's end. `prev` is left as it is.

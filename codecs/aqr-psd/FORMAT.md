@@ -321,7 +321,7 @@ The head is a bit stream (section 1). For each table `t = 0 .. 401` in order:
 - If used, a table of levels for the 256 symbols:
 
   ```text
-  prev = 0;  i = 0
+  prev = 63;  i = 0
   while i < 256:
     z = gamma
     if z == 0:  run = gamma + 1;  i + run must be <= 256;  levels[i .. i+run] = 0;  i += run

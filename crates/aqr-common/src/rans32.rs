@@ -16,6 +16,10 @@ const RANS_L: u32 = 1 << 15;
 const STEPS: u32 = 4;
 const LEVELS: usize = 64;
 
+/// The level the differences of a table start from: the largest count's, which is the first level
+/// coded more often than any other (and the next ones are close to it).
+const START: i32 = (LEVELS - 1) as i32;
+
 /// Integer weights of the levels: 2^((l - 1) / STEPS) * 256, truncated, computed exactly once at
 /// compile time from a table of 2^(k/4) in fixed point, so that both sides agree bit for bit.
 static WEIGHT: [u64; LEVELS] = {
@@ -102,9 +106,9 @@ pub fn write_table<const BITS: u32, const MSB: bool>(w: &mut BitW<MSB>, counts: 
     let n = counts.len();
     let max = counts.iter().copied().max().unwrap_or(0);
     let levels: Vec<u8> = counts.iter().map(|&c| level_of(c, max)).collect();
-    // Each level as the zigzag difference from the previous one, with an Elias-gamma code;
-    // zeros (absent symbols) are runs.
-    let mut prev = 0i32;
+    // Each level as the zigzag difference from the previous one (from [`START`] for the first), with an
+    // Elias-gamma code; zeros (absent symbols) are runs.
+    let mut prev = START;
     let mut i = 0;
     while i < n {
         let l = levels[i] as i32;
@@ -144,7 +148,7 @@ pub fn read_table_into<const BITS: u32, const MSB: bool>(
     let start = out.len();
     out.resize(start + n, 0);
     let levels = &mut out[start..];
-    let mut prev = 0i32;
+    let mut prev = START;
     let mut i = 0;
     while i < n {
         let z = r.gamma()?;
