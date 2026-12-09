@@ -80,3 +80,16 @@ cargo rt -p aqr-xsv
 - **Hexadecimal fields.** `UnicodeData.txt`'s code points stay text (0.906 of zstd -3).
 - **Entropy coding of the numbers.** Varints for zstd; rANS per column, as aqr-obj does, would
   code them better.
+
+## Tried and rejected
+
+- **LF instead of 0x00 ending the text fields** (2026-12-09), so that the `text` stream is
+  `mostly_text` (aqr-wrt allows 1 byte in 1000 that is not text; a zero byte per field is far
+  over) and reaches the text path. It does: the stream is then taken as a log by aqr-log (the
+  chain exists for `Kind::Text` streams). Measured by archiving the `text` stream of the first
+  30 MB of Land Registry `pp-2023.csv` (19.95 MB of it, zero bytes made LF) through `aqr`:
+  2,548,293 -> 2,514,389 B (-1.3% of the stream, -1.0% of the 3.27 MB archive), but the stream's
+  time 0.26 -> 0.7-1.0 s (the file's 1.7 s becomes about 2.4 s) and heap peak 44 -> 75-87 MB.
+  ghcn_daily_centralpark: 33,482 -> 33,496 B (nothing). The other corpus files are numeric or
+  not taken as tables. Not worth +40% time for 1%; it would also change the format (the decoder
+  reads to LF; fields holding LF or NUL need an escape) and so the module.
