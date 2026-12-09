@@ -183,7 +183,8 @@ count) and context, from what the stream has coded before it:
   at `128ch + 1 + i`, `Master` of partition `part` at `128ch + 3 + min(part, 31)`, `Y[i]` at
   `128ch + 35 + min(i, 92)`; a `Class` of submap `s`, vector `v`, partition `part` at `32768 +
   (s × C + v) × 1024 + min(part, 1023)`. Each such value coded is then kept in its slot, as
-  `min(value, 65534)`.
+  `min(value, 65534)`. The value of an entry (`Master`, `Y`, `Class`) is its rank in its book, not
+  its entry number, so that a short code is a small context.
 - `Type`, `Mode`, `Window`: context 0.
 
 ### 6.3 Tables
@@ -217,7 +218,12 @@ Measured on The Crew's FSB5 banks (aqr-fsb's tool, one thread on Windows): of 12
 120.5 MB of framed packets, the record is 90.67%, encoded at 23 MB/s and decoded at 21 MB/s; of
 950 small samples, 12.5 MB, 93.2%. Tried: `Vq` contexts of the magnitudes at the entry's position
 in the previous packet and in the previous vector gained 0.01 pp for 20% of the time, dropped;
-no `Vq` context costs 0.3 pp.
+no `Vq` context costs 0.3 pp. The contexts of `Master`, `Y` and `Class` were of the entry
+number of the last entry, which `min(value, 15)` saturated (of the entries of 4 Ogg files, 33% of
+`Y` and 79% of `Class` were 16 or more; as ranks, 22% and 38%); the rank in its place made the
+record of 4 Ogg files (29.1 MB, `aqr-ogg`'s check) 26,826,790 -> 26,752,632 bytes (-0.28%, 92.03%
+-> 91.78% of the files), in the speed of before. A wider cap than 15 would be one more key a
+context, in the plan; not tried.
 
 ## 8. The setup database *(encoder)*
 

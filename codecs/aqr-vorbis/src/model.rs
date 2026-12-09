@@ -463,15 +463,17 @@ impl<'s> Contexts<'s> {
         self.before[slot] = self.mag(book, e);
     }
 
-    /// Records entry `e` of book `book` read as `f`, after its key was asked.
-    pub fn entry(&mut self, f: Field, book: usize, e: u32) {
+    /// Records entry `e` of rank `r` of book `book` read as `f`, after its key was asked. (The
+    /// contexts of the entries read after are of ranks, which are small where the entry's code
+    /// is short, not of entry numbers, which are not.)
+    pub fn entry(&mut self, f: Field, book: usize, e: u32, r: u32) {
         match f {
             Field::Vq { .. } => self.before[self.pending] = self.mag(book, e),
-            Field::Master { ch, part } => self.set_last(self.slot_master(ch, part), e),
-            Field::Y { ch, i } => self.set_last(self.slot_y(ch, i), e),
+            Field::Master { ch, part } => self.set_last(self.slot_master(ch, part), r),
+            Field::Y { ch, i } => self.set_last(self.slot_y(ch, i), r),
             Field::Class { submap, v, part } => {
                 let slot = self.slot_class(submap, v, part);
-                self.set_last(slot, e)
+                self.set_last(slot, r)
             }
             _ => {}
         }

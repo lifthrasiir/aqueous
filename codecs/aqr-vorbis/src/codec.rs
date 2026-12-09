@@ -164,7 +164,8 @@ impl Source for Gather<'_, '_> {
         let e = self.setup.codebooks[book].read(&mut self.r)?;
         let key = self.cx.entry_key(f, book);
         self.put(book, key, e);
-        self.cx.entry(f, book, e);
+        let r = self.keys.rank(book, e);
+        self.cx.entry(f, book, e, r);
         self.values += 1;
         Some(e)
     }
@@ -287,6 +288,8 @@ struct Emit<'a, 'k> {
     w: Writer,
     left: Option<usize>,
     bad: bool,
+    /// The rank of the entry [`Emit::get`] read last.
+    rank: u32,
 }
 
 impl Emit<'_, '_> {
@@ -320,6 +323,7 @@ impl Emit<'_, '_> {
             break;
         }
         let e = self.keys.entry(book, r as usize)?;
+        self.rank = r;
         self.setup.codebooks[book].write(e, &mut self.w);
         Some(e)
     }
@@ -366,7 +370,7 @@ impl Source for Emit<'_, '_> {
             self.bad = true;
             return None;
         };
-        self.cx.entry(f, book, e);
+        self.cx.entry(f, book, e, self.rank);
         Some(e)
     }
 }
@@ -543,7 +547,7 @@ pub fn decode_into(setup: &Setup, record: &[u8], len: usize, out: &mut Vec<u8>) 
         }
         out.extend_from_slice(&[0, 0]);
         let w = Writer::after(std::mem::take(out), len);
-        let mut e = Emit { setup, keys: &keys, cx: &mut cx, map: &keys.default, dec: &mut l, w, left, bad: false };
+        let mut e = Emit { setup, keys: &keys, cx: &mut cx, map: &keys.default, dec: &mut l, w, left, bad: false, rank: 0 };
         let end = packet::walk_in(setup, &mut scratch, &mut e)?;
         let (bad, rest, mut w) = (e.bad, e.left, e.w);
         dec.put_back(l);
