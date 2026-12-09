@@ -570,6 +570,7 @@ dependencies = [
  "aqr-dll-git",
  "aqr-dll-infer-recs",
  "aqr-dll-jpeg",
+ "aqr-dll-lz4",
  "aqr-dll-lzma",
  "aqr-dll-lzx",
  "aqr-dll-memchr",
@@ -736,6 +737,15 @@ dependencies = [
  "aqr-dll-memchr",
  "aqr-dll-rt",
  "aqr-jpeg",
+]
+
+[[package]]
+name = "aqr-dll-lz4"
+version = "0.1.0"
+dependencies = [
+ "aqr-dll-rt",
+ "aqr-dll-xxhash-rust",
+ "aqr-lz4",
 ]
 
 [[package]]

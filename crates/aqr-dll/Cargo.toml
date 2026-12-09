@@ -22,6 +22,7 @@ aqr-dll-flate = { path = "shared/flate" }
 aqr-dll-git = { path = "shared/git" }
 aqr-dll-infer-recs = { path = "shared/infer-recs" }
 aqr-dll-jpeg = { path = "shared/jpeg" }
+aqr-dll-lz4 = { path = "shared/lz4" }
 aqr-dll-lzma = { path = "shared/lzma" }
 aqr-dll-lzx = { path = "shared/lzx" }
 aqr-dll-memchr = { path = "shared/memchr" }

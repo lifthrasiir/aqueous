@@ -1,0 +1,14 @@
+[package]
+name = "aqr-dll-lz4"
+version = "0.1.0"
+edition = "2024"
+description = "Made by layout.py: crates that the same modules use, as a dylib that their native libraries link against"
+publish = false
+
+[lib]
+crate-type = ["dylib"]
+
+[dependencies]
+aqr-dll-rt = { path = "../rt" }
+aqr-dll-xxhash-rust = { path = "../xxhash-rust" }
+aqr-lz4 = { path = "../../../../codecs/aqr-lz4", default-features = false }

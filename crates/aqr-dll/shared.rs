@@ -10,6 +10,7 @@ extern crate aqr_dll_flate;
 extern crate aqr_dll_git;
 extern crate aqr_dll_infer_recs;
 extern crate aqr_dll_jpeg;
+extern crate aqr_dll_lz4;
 extern crate aqr_dll_lzma;
 extern crate aqr_dll_lzx;
 extern crate aqr_dll_memchr;
