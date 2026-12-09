@@ -417,8 +417,9 @@ formats! {
     /// data only.
     Fsb5 = "fsb5" {
         recompressor: Pure(aqr_fsb::formula::encode),
-        // (as aqr-raw's, which its PCM samples go through)
-        heap: 12.0,
+        // (of Vorbis samples: aqr-vorbis's symbols, 16 bytes a byte reserved, and its rANS
+        // coder's, 27.6 bytes a byte of a bank of 17.8 MB in all; PCM samples take aqr-raw's 12)
+        heap: 28.0,
         exts: &["fsb"],
         extent: aqr_fsb::fsb5::extent,
     }

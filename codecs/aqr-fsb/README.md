@@ -33,6 +33,14 @@ Vorbis banks of 7.0 GB unpadded (FMOD's own `.bank` files among them). Taking th
 The heap peak of the Vorbis set went 0.92 -> 1.89 GB (of the budget of 2 GB), as many more
 samples are recoded at once.
 
+A bank of Vorbis samples takes 27.6 bytes of heap a byte as it is recoded (aqr-vorbis's
+symbols, 16 bytes a byte reserved, and its rANS coder's), which aqr-compress's estimate
+(`heap: 28`) takes of the budget while it runs, as it does for every pure format; it was not
+taken before, and the estimate was 12. A Short Hike's 35 Unity bundles over 100 KB (168.34 MB,
+their FSB5 banks in LZ4 blocks, 16 recoded at once) peaked at 2.10-2.38 GB, now 1.80-1.93 GB;
+764 Vorbis banks of 14 games cut from Unity's `.resource` files (301.06 MB): 1.92-1.98 ->
+1.73-1.86 GB. Archives the same, times the same (8.2-8.5 s and 3.2-3.5 s).
+
 16-bit PCM samples (Unity's audio clips of "PCM" compression), through aqr-raw's
 `pcm-recons`: 772 banks of 25 games, 400.22 MB, `aqr -c` 289.47 MB (72.3%: not taken before,
 aqr-compress's model of records) -> 131.67 MB (32.9%), 2.9 -> 3.2 s (one bank of 90 MB, one

@@ -279,7 +279,7 @@ Apple M4, 커밋 `155318ff`, 위와 같은 명령어로 레벨마다 한 번씩 
 - 풀기(목표 2 GB): `aqr`는 leaf를 무게(식이 말하는, 한꺼번에 드는 가장 많은 바이트, 적용의 메모리 한도를 넣어)의 합이
   프로세스의 budget(`-M`, 기본 2 GB; 검증도 같은 것을 쓴다) 안일 때만 동시에 푼다(`Archive::set_budget`,
   `aqr_common::budget`). budget은 신고된 무게와 실제 heap(64 KiB 이상 블록) 중 큰 쪽을 보며, 압축의 batch와 LZMA match
-  finder도 같은 budget에서 들어간다. 첫 leaf가 기다리는 동안에는 뒤의 leaf가 예산 안에서 앞지른다(`Gate`). 예산을 넘는
+  finder, pure 형식의 recompression(heap 추정 `formats::Spec::heap`이 8 MiB 이상인 것)도 같은 budget에서 들어간다. 첫 leaf가 기다리는 동안에는 뒤의 leaf가 예산 안에서 앞지른다(`Gate`). 예산을 넘는
   leaf는 아무것도 돌지 않을 때 혼자 들어간다. 측정 절의 `-K` heap 최대(`leaf` 2.2–3.0 GB)는 그런 leaf가 혼자 돌 때의
   것이다. part 모듈로 바뀐 적용은 길이와 무관한 계획이라 무게가 작다(`streaming-encoder-design.md`); 무게가 남은
   leaf의 목록은 `cargo aqr -I -v`가 적용마다 한도를 말해 준다.

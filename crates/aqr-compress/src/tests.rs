@@ -2557,6 +2557,22 @@ fn fits_at_the_boundary() {
     assert!(Format::ALL.iter().any(|f| f.heap() > 0.0));
 }
 
+/// A pure recompression takes its estimate of heap of the budget of the process while it runs,
+/// where it is of [`crate::recompressors::TAKEN_MIN`] or more (the banks of a Unity bundle,
+/// recoded at once, passed the budget as they took nothing of it).
+#[test]
+fn pure_takes_its_heap_of_the_budget() {
+    let small = crate::recompressors::taken(Format::Fsb5, 1000);
+    assert!(small.is_none());
+    let len = 1 << 20;
+    let n = (Format::Fsb5.heap() * len as f64) as u64;
+    assert!(n >= crate::recompressors::TAKEN_MIN);
+    let t = crate::recompressors::taken(Format::Fsb5, len);
+    assert!(t.is_some());
+    // (other tests may hold some too)
+    assert!(aqr_common::budget::global().held() >= n);
+}
+
 /// `-Z heap:FORMAT` changes what a format's inputs are turned down by (that of its name alone),
 /// `-Z test:estimate=off` turns nobody down; an input turned down is kept as it is.
 #[test]

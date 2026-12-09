@@ -100,6 +100,7 @@ pub(crate) fn pure(format: Format, d: &[u8], p: &Pure) -> Option<Option<Formula>
         if format == Format::Text {
             tests::TEXTS.lock().unwrap().push(d.len());
         }
+        let _taken = taken(format, d.len());
         attempted(format, d, || match r {
             Recompressor::Pure(e) => e(d, p.opt.threads),
             Recompressor::PureWith(e) => e(d, p),
@@ -107,6 +108,27 @@ pub(crate) fn pure(format: Format, d: &[u8], p: &Pure) -> Option<Option<Formula>
         })
     };
     Some(if format == Format::Text { p.once.code(d, code) } else { code() })
+}
+
+/// Estimates ([`formats::Spec::heap`]) of fewer bytes are not taken of the budget ([`taken`]):
+/// as many as threads at once hold little, and they would all take one lock.
+pub(crate) const TAKEN_MIN: u64 = 8 << 20;
+
+/// The heap that recompressing `len` bytes as `format` takes by its estimate
+/// ([`formats::Spec::heap`]), taken of the budget of the process ([`aqr_common::budget::global`])
+/// as there is room for it beside what is taken and in use (or as nothing is taken: one over it
+/// runs alone), until dropped; none for an estimate under [`TAKEN_MIN`]. The recompressions of a
+/// pure format are leaves (they wait for nothing that takes of it), so that those running at
+/// once keep within the budget as a batch's are, its files all made at once. (A Unity bundle's
+/// FSB5 banks of Vorbis samples, 16 at once at 28 bytes of heap a byte, took 2.25 GB of the
+/// 2 GB.)
+pub(crate) fn taken(format: Format, len: usize) -> Option<aqr_common::budget::Taken<'static>> {
+    let n = (format.heap() * len as f64) as u64;
+    if n < TAKEN_MIN {
+        return None;
+    }
+    let _w = aqr_common::trace::wait("budget");
+    Some(aqr_common::budget::global().wait(|room| (room.held == 0 || room.fits(n)).then_some(((), n))).1)
 }
 
 /// What `make`, the recompressor of `format` on `d`, makes, within the heap one recompression
