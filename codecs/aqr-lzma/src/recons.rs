@@ -20,6 +20,9 @@ const NICE: usize = 64;
 /// Candidates looked at for the nearest match of a length beyond those: a distance not found
 /// is coded instead.
 const LIMIT: usize = 64;
+/// Candidates looked at (of the chain, from the first) where none of [`LIMIT`] is found and the
+/// record says the distance is the nearest among them.
+const DEEP: usize = 256;
 
 #[inline]
 fn bucket(x: usize) -> usize {
@@ -51,7 +54,7 @@ impl Default for Tree9 {
 /// probabilities, in order.
 pub const CTX_LENS: [usize; 14] = {
     const ST: usize = lzma::STATES;
-    [ST * 64, ST * 64, ST * 64, ST * 8, 64, 64, 8 * 16, 4 * 8, 8 * 512, 8 * 512, 64, 7 * 8, 32, 256]
+    [ST * 512, ST * 64, ST * 64, ST * 8, 64, 64, 8 * 16, 4 * 8, 8 * 512, 8 * 512, 64, 7 * 8, 32, 256]
 };
 /// The bits of all of them.
 pub const CTX_BITS: usize = {
@@ -96,7 +99,10 @@ struct Ctx<'a> {
     /// Eight trees of 512.
     pair_short: &'a mut [Bit],
     match_len: Tree9,
-    far: Bit,
+    /// Whether a distance is not the nearest, by the length's bucket (not coded where there is none).
+    far: [Bit; 8],
+    /// Where none is found among [`LIMIT`]: whether the distance is the nearest among [`DEEP`].
+    deep: [Bit; 8],
     /// A distance not found: its offset from the nearest of the last four.
     far_rep: [Bit; 4],
     far_sign: [Bit; 4],
@@ -132,7 +138,8 @@ impl<'a> Ctx<'a> {
             pair_full: h,
             pair_short: i,
             match_len: Tree9::default(),
-            far: Bit::default(),
+            far: [Bit::default(); 8],
+            deep: [Bit::default(); 8],
             far_rep: [Bit::default(); 4],
             far_sign: [Bit::default(); 4],
             far_bucket: k,
@@ -372,8 +379,7 @@ fn walk<S: Side>(
         let hint = mf.first(&v, pos, cap);
         let (bm, b0) = (bucket(hint), bucket(rl[0]));
         let brest = bucket(rl[1].max(rl[2]).max(rl[3]));
-        let ctx = state * 64 + bm * 8 + b0;
-        if !s.bit(&mut x.is_match[ctx], pk.kind != Kind::Lit, Cat::Type) {
+        if !s.bit(&mut x.is_match[state * 512 + bm * 64 + b0 * 8 + brest], pk.kind != Kind::Lit, Cat::Type) {
             state = lzma::after_lit(state);
             on(&v, Ev::Packet(Packet::LIT))?;
             pos += 1;
@@ -462,9 +468,19 @@ fn walk<S: Side>(
             if n < MIN_LEN as usize || n > cap {
                 return None;
             }
-            let near = mf.nearest(&v, pos, n, LIMIT);
-            let is_near = near.is_some_and(|q| pk.dist as usize == pos - q - 1);
-            let d = if s.bit(&mut x.far, !is_near, Cat::Dist) {
+            // The nearest, or where none is among the first candidates, the nearest further on
+            // where the record says it is found there (so that no walk is long in vain).
+            let near = match mf.nearest(&v, pos, n, LIMIT) {
+                Some(q) => (!s.bit(&mut x.far[bucket(n)], pk.dist as usize != pos - q - 1, Cat::Dist)).then_some(q),
+                None if n >= 4 => {
+                    let deep = given.is_some() && mf.is_nearest(&v, pos, n, pk.dist as usize, DEEP);
+                    if s.bit(&mut x.deep[bucket(n)], deep, Cat::Dist) { Some(mf.deep(&v, pos, n, DEEP)?) } else { None }
+                }
+                None => None,
+            };
+            let d = if let Some(q) = near {
+                (pos - q - 1) as u32
+            } else {
                 // The last distance nearest to it, the sign, and the offset by its bit length.
                 let off = |k: usize| pk.dist as i64 - reps[k] as i64;
                 let k = (0..4).min_by_key(|&k| off(k).unsigned_abs()).unwrap();
@@ -481,8 +497,6 @@ fn walk<S: Side>(
                     return None;
                 }
                 d as u32
-            } else {
-                (pos - near? - 1) as u32
             };
             if d as usize >= pos.min(reach) || v.lcp(pos - d as usize - 1, pos, n) < n {
                 return None;

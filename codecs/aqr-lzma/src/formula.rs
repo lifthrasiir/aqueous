@@ -11,10 +11,10 @@ use crate::{alone, lzma2, recons, xz};
 
 pub use crate::module::{decode, decode_alone, decode2, index};
 
-pub const MODULE: Module = Module::new("lzma-recons", 4).with_plan(plan).with_contents(&[0]);
+pub const MODULE: Module = Module::new("lzma-recons", 5).with_plan(plan).with_contents(&[0]);
 
 /// The module rebuilding the segments of LZMA2 streams, one after another.
-pub const LZMA2: Module = Module::new("lzma2-recons", 3).with_plan(plan2).with_contents(&[0]);
+pub const LZMA2: Module = Module::new("lzma2-recons", 4).with_plan(plan2).with_contents(&[0]);
 
 /// The module decoding a `.lzma` file to its data ([`crate::module::decode_alone`]): data
 /// compressed by LZMA in place of the archive's zstd, stored as it is (aqr-compress's `-Z lzma`).

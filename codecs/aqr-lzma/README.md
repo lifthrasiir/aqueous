@@ -57,6 +57,11 @@ Apple M4, 2026-11-02. Speeds are of the data, per thread (4 threads for the `.ta
 | a tar of its `mingw480/libexec` (58.0 MB), `xz -6 -T1` | 19.29 | 58.0 | 3.07 | 15.9% | 30 MB/s | 23 MB/s |
 | the same, `-T4` (blocks of 24 MiB) | 19.49 | 58.0 | 3.03 | 15.5% | 31 MB/s | 24 MB/s |
 
+- Since `lzma-recons` 5 / `lzma2-recons` 4 (2026-12, `FORMAT.md`'s design notes): distances
+  found further along the chains, `brest` in `is_match`, and the nearest of 8-15 bytes no longer
+  taken from the list of 16. Records of the 123 `.tar.lzma` 9.84 -> 9.11 MB (12.5% of the
+  streams), of a `.lzma` of 64 MiB at reach 8 MiB −8.1%, of an `xz -6` −9.3%; split 2-4% slower,
+  rebuild 1.5-3%. The table is of before.
 - The members of those `.tar.lzma` (421 MB) and the data of that 7z folder are files of the
   benchmark, so with the data shared the streams cost about 14 MB instead of 96.5 MB.
 - Modules' memory by dictionary (the plan, for data over it): 4 KiB 12.8 MiB, 1 MiB 25.8 MiB,

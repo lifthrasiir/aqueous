@@ -144,6 +144,33 @@ impl<const K: usize> Chain<K> {
     }
 }
 
+/// A chain of any key, for the walks of [`Mf::deep`].
+trait Walk {
+    fn nearest_of(&self, v: &View, pos: usize, n: usize, limit: usize) -> Option<usize>;
+    fn is_nearest_of(&self, v: &View, pos: usize, n: usize, at: usize, limit: usize) -> bool;
+}
+
+impl<const K: usize> Walk for Chain<K> {
+    fn nearest_of(&self, v: &View, pos: usize, n: usize, limit: usize) -> Option<usize> {
+        self.nearest(v, pos, n, limit)
+    }
+
+    fn is_nearest_of(&self, v: &View, pos: usize, n: usize, at: usize, limit: usize) -> bool {
+        let (d, b) = (v.d, v.base);
+        let r = pos - b;
+        // (positions decrease along the walk: none past `at`; and given up where, as dense as
+        // the chain is so far, `at` would be well past `limit`)
+        let far = (pos - at) as u64;
+        self.walk(d, r, pos)
+            .take(limit)
+            .enumerate()
+            .take_while(|&(i, c)| c >= at && (i < 16 || 2 * far * i as u64 <= limit as u64 * (pos - c) as u64))
+            .find(|&(_, c)| d[c - b + n - 1] == d[r + n - 1] && lcp_up(d, c - b, r, n) >= n)
+            .map(|(_, c)| c)
+            == Some(at)
+    }
+}
+
 /// The newest positions of each hash kept together, on the chains [`Mf::longest`] goes through
 /// (its `depth`): as many as a cache line of 64 bytes holds.
 const RECENT: usize = 16;
@@ -340,7 +367,8 @@ impl Mf {
         // Each chain is gone through nearest first, so the first match found as long is the
         // nearest.
         if self.found_at == pos {
-            for found in [&self.short.found, &self.long.found] {
+            // (the list of 16 bytes holds only the nearest matches of 16 bytes at least)
+            for found in &[&self.short.found, &self.long.found][..1 + (n >= LONG) as usize] {
                 if let Some(&(_, c)) = found.iter().find(|&&(l, _)| l as usize >= n) {
                     return Some(c as usize);
                 }
@@ -353,6 +381,31 @@ impl Mf {
         } else {
             self.short.nearest(v, pos, n, limit)
         }
+    }
+
+    /// The chain [`Mf::nearest`] walks for `n` bytes (4 at least).
+    fn chain_of(&self, n: usize) -> &dyn Walk {
+        if n >= LONG {
+            &self.long
+        } else if n >= MID {
+            &self.mid
+        } else {
+            &self.short
+        }
+    }
+
+    /// [`Mf::nearest`] along the chain alone, for `n` of 4 bytes at least.
+    pub fn deep(&self, v: &View, pos: usize, n: usize, limit: usize) -> Option<usize> {
+        (pos + n <= v.end).then(|| self.chain_of(n).nearest_of(v, pos, n, limit)).flatten()
+    }
+
+    /// Whether [`Mf::deep`] gives the distance `dist`, looking no farther back along the chain
+    /// than its position (nor at all where it is out of reach).
+    pub fn is_nearest(&self, v: &View, pos: usize, n: usize, dist: usize, limit: usize) -> bool {
+        pos + n <= v.end
+            && dist < pos
+            && dist < self.reach
+            && self.chain_of(n).is_nearest_of(v, pos, n, pos - dist - 1, limit)
     }
 
     /// After [`Mf::longest`] at `pos`: the matches there, each longer than all those nearer
@@ -493,6 +546,25 @@ mod tests {
             assert_eq!(pa, pb, "{pos}");
             for n in [4, 6, MID, 12, LONG, 24] {
                 assert_eq!(a.nearest(&v, pos, n, 64), b.nearest(&v, pos, n, 64), "{pos} {n}");
+            }
+        }
+    }
+
+    /// The nearest match of each length after [`Mf::longest`] too, where what it found is
+    /// longer but farther (once, the list of 16 bytes answered for lengths below 16).
+    #[test]
+    fn nearest_after_longest() {
+        const REACH: usize = 1 << 16;
+        let mut r = aqr_common::rng::Rng::new(9);
+        let d: Vec<u8> = (0..1 << 16).map(|_| b"aab"[r.below(3) as usize]).collect();
+        let v = View::whole(&d);
+        let mut mf = Mf::new(d.len(), REACH);
+        for pos in (64..d.len() - 64).step_by(13) {
+            mf.advance(&v, pos);
+            mf.longest(&v, pos, DEPTH, 64, 64);
+            for n in 4..24 {
+                let want = (pos.saturating_sub(REACH)..pos).rev().find(|&c| v.lcp(c, pos, n) >= n);
+                assert_eq!(mf.nearest(&v, pos, n, usize::MAX), want, "{pos} {n}");
             }
         }
     }

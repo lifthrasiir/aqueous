@@ -143,9 +143,10 @@ above).
   position are equal.) The lengths increase, and so do the distances.
 - **nearest(pos, n)**, after longest(pos), `2 ≤ n` and `pos + n ≤ N`: for n = 2 or 3,
   head(n, pos). Else the position of the first entry of chain 4's list with a length of at
-  least `n`, else of chain 16's; else, of the first 64 candidates of chain K (16 if n ≥ 16,
-  8 if n ≥ 8, else 4), the first `c` with `D[c + n − 1] = D[pos + n − 1]` and
-  `lcp(c, pos, n) ≥ n`. None otherwise.
+  least `n`, else (for n ≥ 16) of chain 16's; else **walk(pos, n, 64)**: of the first 64
+  candidates of chain K (16 if n ≥ 16, 8 if n ≥ 8, else 4), the first `c` with
+  `D[c + n − 1] = D[pos + n − 1]` and `lcp(c, pos, n) ≥ n`. None otherwise.
+- **deep(pos, n)**, `4 ≤ n` and `pos + n ≤ N`: walk(pos, n, 256).
 
 ## The record
 
@@ -207,7 +208,7 @@ cap = min(273, E − pos)
 rl[k] = lcp(pos − reps[k] − 1, pos, cap) if reps[k] < min(pos, R), else 0      (k = 0 … 3)
 b0 = bucket(rl[0]),  bh = bucket(first(pos)),  brest = bucket(max(rl[1], rl[2], rl[3]))
 
-bit is_match[s][bh][b0]: 0 a literal (done)
+bit is_match[s][bh][b0][brest]: 0 a literal (done)
 bit is_rep[s][bh][bucket(max(rl))]:
   0: a match (below)
   1: bit g0[s][b0][brest]:
@@ -229,10 +230,14 @@ else:
   bit pair_full[min(j, 3)][bucket(top)]: 1: n = top
     0: n = top − tree9 pair_short[bucket(top)] − 1;  fails unless lo ≤ n < top
 fails unless 2 ≤ n ≤ cap
-bit far: 0: d = pos − nearest(pos, n) − 1 (fails where there is none)
-         1: k = tree(2) far_rep;  negative = bit far_sign[k];  b = tree(6) far_bucket
-            fails if b > 32;  o = b if b ≤ 1, else 2^(b−1) + (b − 1 raw bits)
-            d = reps[k] − o if negative, else reps[k] + o (exactly)
+q = nearest(pos, n)
+if there is one:   bit far[bucket(n)]: 0: d = pos − q − 1;  1: far (below)
+else if n ≥ 4:     bit deep[bucket(n)]: 1: d = pos − deep(pos, n) − 1 (fails where there is none);
+                                        0: far
+else:              far
+far:     k = tree(2) far_rep;  negative = bit far_sign[k];  b = tree(6) far_bucket
+         fails if b > 32;  o = b if b ≤ 1, else 2^(b−1) + (b − 1 raw bits)
+         d = reps[k] − o if negative, else reps[k] + o (exactly)
 fails unless 0 ≤ d < min(pos, R) and lcp(pos − d − 1, pos, n) ≥ n
 ```
 
@@ -350,10 +355,11 @@ as the memory limit (`plan.rs`).
 
 ## Formula module
 
-The module is `lzma-recons`, version 4 (version 1 did not have [parts](#parts); in version 2 the
+The module is `lzma-recons`, version 5 (version 1 did not have [parts](#parts); in version 2 the
 parts' table preceded their bodies, a part's end was the next one's start, and a last distance
 beyond `R` was taken; in version 3 the header had no reach byte: the match finder's reach was
-`R`). It rebuilds one or more streams, each from its data and its record, and its output is the
+`R`; in version 4 `is_match` had no `brest`, `far` was one bit coded where nearest(pos, n) was
+none too, there was no `deep`, and nearest(pos, n) took chain 16's list for any `n`). It rebuilds one or more streams, each from its data and its record, and its output is the
 streams one after another. A container cuts the output by the streams'
 lengths (a Split instruction of the formula), and adds what lies around them (the 13-byte
 header of a `.lzma` file; a 7z archive's headers).
@@ -390,8 +396,9 @@ all of it: the match finder's queries stay within `R` before the position and `c
 it, and what it hashes ahead within 32 + 16. The bytes read of the record must be all of it, as
 the data and output must be all of theirs.
 
-The module `lzma2-recons`, version 3 (in version 1 the chunks' headers were a list at the start
-of the record; in version 2 the header had no reach byte), is the same for the segments of LZMA2 streams: each
+The module `lzma2-recons`, version 4 (in version 1 the chunks' headers were a list at the start
+of the record; in version 2 the header had no reach byte; version 3 coded the packets as
+`lzma-recons` version 4), is the same for the segments of LZMA2 streams: each
 "stream" above is a segment, from its data and [its record](#the-record-of-a-segment), and the
 output is the segments' bytes one after another (the segments of an LZMA2 stream, then its end
 byte, make the stream). A `.xz` file cuts the output by its blocks' streams, and adds the rest
@@ -422,6 +429,11 @@ file is stored as it is.
 - `split` decodes the stream, codes its packets as above, and checks that encoding the packets
   gives back the stream (for LZMA2, each segment's chunks) (the decoder's end condition already pins its flush, so this does not
   fail for a stream that decodes).
+- `deep` is 1 where the distance is deep(pos, n), except where the walk to it is given up:
+  past its first 16 candidates, at the `i`-th (from 0) at `c`, where `2 i (pos − q) > 256 (pos − c)`,
+  `q` the distance's position (as dense as the chain is so far, `q` would be past the 128th
+  candidate). Most distances not found are beyond 256 candidates, and a walk the decoder takes
+  only where it finds one, so this bounds the encoder's walks in vain.
 - Where a match's distance is not the nearest one, `far_rep` names the last distance nearest
   to it (the first of equals), and the offset is from it.
 - A stream of more than 64 MiB of data is coded in parts: one starts at the first packet at or
@@ -444,6 +456,23 @@ file is stored as it is.
 - The record is mostly the packet types (36%) and the lengths of matches (42%); distances are
   16%, as a match's distance is almost always the nearest one matching for its length. Deeper
   search (16 candidates per chain, not 4) makes the records about 6% smaller, slowly.
+- Distances not found (2026-12, this machine under load, 7 largest `.tar.lzma` of the 10gb, one
+  thread each, side by side): most were found walking further along the chain, mostly 4-7 bytes
+  among long chains of 4 (in a probe of 40 files: 155 K of 165 K at the 65th to 30,000th candidate,
+  never behind a nearer match), costing about 23 bits each. Nearest(pos, n) also took chain 16's
+  list (the nearest of 16 bytes at least) for lengths of 8-15, often farther than the nearest. With
+  that fixed, `far` by the length's bucket and not coded where nothing is found, `brest` in
+  `is_match` (packet types −4%), and `deep`: records 6.280 -> 5.768 MB (−8.2%), split +5.5%,
+  rebuild ±0. On all 123 `.tar.lzma` 9.839 -> 9.113 MB (−7.4%; split +3.5%, rebuild +1.5%); the
+  tar of `mingw480/libexec` by `xz -6` 3.063 -> 2.778 MB (−9.3%; +4%, +3.5%); by `xz
+  --format=lzma` of 64 MiB at reach 8 MiB 1.415 -> 1.300 MB (−8.1%; +2%, +3%).
+  Measured and not kept: the deep walk without its giving up, or walking 256 or 1024 candidates
+  for every distance (`nearest` at 1024: records −10.4% on the 123, split +40%); giving up at
+  `i (pos − q) > 256 (pos − c)` (−11.1% on the 7, split +10.5%, +12.5% on the `xz -6`); the
+  chain of 8 bytes in longest (16 candidates: lengths −14%, records a further −6.3%, split +21%,
+  and its buckets of 16 natively 64 MiB more; 2 candidates without buckets: −3.7%, split +8%,
+  rebuild +6%; 1: −2.7%, split +5%); `far` also by the bit length of the nearest's distance
+  (nothing).
 - Dropped: an 8-byte chain (records +21-30% for a 6% faster split); a search depth of 4 rather than
   16 (records +6%); a long-distance index for matches beyond the reach `F` (measured, not kept:
   `docs/streaming-encoder-design.md`).
