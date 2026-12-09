@@ -8,11 +8,17 @@ publish = false
 [dependencies]
 aqr-common.workspace = true
 aqr-formula.workspace = true
+# (the recompressors of tracks' frames)
+aqr-ac3 = { workspace = true, default-features = true }
+aqr-flac = { workspace = true, default-features = true }
+aqr-mp3 = { workspace = true, default-features = true }
 # (`description_bound`, what a formula takes in an archive)
 aqr-archive.workspace = true
 xxhash-rust = { workspace = true, features = ["xxh3"] }
 
 [dev-dependencies]
+# (the AC-3 stream of its test file)
+aqr-div3 = { workspace = true, default-features = true }
 aqr-testkit.workspace = true
 
 # Tools are named <crate>-<tool> (the crate's own one, src/main.rs, after the crate), so

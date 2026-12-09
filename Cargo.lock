@@ -1365,9 +1365,13 @@ dependencies = [
 name = "aqr-mkv"
 version = "0.1.0"
 dependencies = [
+ "aqr-ac3",
  "aqr-archive",
  "aqr-common",
+ "aqr-div3",
+ "aqr-flac",
  "aqr-formula",
+ "aqr-mp3",
  "aqr-testkit",
  "xxhash-rust",
 ]

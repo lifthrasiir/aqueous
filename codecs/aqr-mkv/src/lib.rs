@@ -20,6 +20,10 @@ const TRACKS: u32 = 0x1654_ae6b;
 const TRACK_ENTRY: u32 = 0xae;
 const TRACK_NUMBER: u32 = 0xd7;
 const TRACK_TYPE: u32 = 0x83;
+const CODEC_ID: u32 = 0x86;
+const CODEC_PRIVATE: u32 = 0x63a2;
+/// A TrackEntry's ContentEncodings: its frames compressed, encrypted or their headers stripped.
+const CONTENT_ENCODINGS: u32 = 0x6d80;
 /// A TrackEntry's TrackType of a video track.
 const VIDEO: u64 = 1;
 
@@ -69,6 +73,32 @@ pub struct Frame {
     /// A SimpleBlock's flags (0x80 a keyframe, 0x01 discardable, bits 1–2 the lacing); 0 for a
     /// Block, whose flags tell neither.
     pub flags: u8,
+    /// The bytes of the lacing's header at the start of `span` (the number of frames and their
+    /// sizes; 0 without lacing): the frames laced follow it, one after the other. None where
+    /// the header does not read within the span.
+    pub laced: Option<usize>,
+}
+
+impl Frame {
+    /// The bytes of the frames the block holds, after the lacing's header ([`Frame::laced`]).
+    pub fn payload(&self) -> Option<std::ops::Range<usize>> {
+        self.laced.map(|n| self.span.start + n..self.span.end)
+    }
+}
+
+/// A track (a TrackEntry of the Tracks).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Track {
+    pub number: u64,
+    /// Its TrackType (1 video, 2 audio, 0x11 subtitles).
+    pub kind: u64,
+    /// Its CodecID (`A_FLAC`, `A_AC3`, ...), empty where there is none.
+    pub codec: Vec<u8>,
+    /// Where its CodecPrivate's data is in the file.
+    pub private: Option<Range<usize>>,
+    /// Whether it has ContentEncodings (its frames compressed, encrypted or their headers
+    /// stripped: not the codec's bytes as they are).
+    pub encoded: bool,
 }
 
 /// Whether `d` starts with an EBML header of DocType `webm` or `matroska` followed by a
@@ -98,6 +128,8 @@ pub struct Walk {
     pub frames: Vec<Frame>,
     /// The numbers of the video tracks (TrackType 1 in the Tracks' entries).
     pub video: Vec<u64>,
+    /// The tracks that tell their number and type, in order.
+    pub tracks: Vec<Track>,
 }
 
 /// The frames and the video tracks of file `d`. The walk stops where the elements do not
@@ -128,8 +160,11 @@ fn elements(d: &[u8], mut p: usize, end: usize, parent: Option<u32>, depth: usiz
         };
         match id {
             TRACK_ENTRY if parent == Some(TRACKS) && stop <= end => {
-                if let Some(n) = track_entry(&d[start..stop]).filter(|&(_, kind)| kind == VIDEO) {
-                    w.video.push(n.0);
+                if let Some(t) = track_entry(d, start..stop) {
+                    if t.kind == VIDEO {
+                        w.video.push(t.number);
+                    }
+                    w.tracks.push(t);
                 }
             }
             _ if container => {
@@ -154,7 +189,8 @@ fn elements(d: &[u8], mut p: usize, end: usize, parent: Option<u32>, depth: usiz
                 }
                 if at < stop {
                     let flags = if id == SIMPLE_BLOCK { d[at - 1] } else { 0 };
-                    w.frames.push(Frame { span: at..stop, track, flags });
+                    let laced = lacing(&d[at..stop], d[at - 1] >> 1 & 3);
+                    w.frames.push(Frame { span: at..stop, track, flags, laced });
                 }
             }
             _ => {}
@@ -164,20 +200,63 @@ fn elements(d: &[u8], mut p: usize, end: usize, parent: Option<u32>, depth: usiz
     p
 }
 
-/// The TrackNumber and TrackType of a TrackEntry of data `d`, where it tells both.
-fn track_entry(d: &[u8]) -> Option<(u64, u64)> {
-    let (mut number, mut kind, mut p) = (None, None, 0);
-    while let Some((id, Some(size), h)) = header(d, p) {
-        let e = (p + h).checked_add(size as usize).filter(|&e| e <= d.len())?;
+/// The track of the TrackEntry of data `d[r]`, where it tells its TrackNumber and TrackType.
+fn track_entry(d: &[u8], r: Range<usize>) -> Option<Track> {
+    let (mut number, mut kind, mut t, mut p) = (None, None, Track::default(), r.start);
+    while let Some((id, Some(size), h)) = header(&d[..r.end], p) {
+        let e = (p + h).checked_add(size as usize).filter(|&e| e <= r.end)?;
         let v = (size <= 8).then(|| d[p + h..e].iter().fold(0u64, |a, &b| a << 8 | b as u64));
         match id {
             TRACK_NUMBER => number = v,
             TRACK_TYPE => kind = v,
+            CODEC_ID => t.codec = d[p + h..e].to_vec(),
+            CODEC_PRIVATE => t.private = Some(p + h..e),
+            CONTENT_ENCODINGS => t.encoded = true,
             _ => {}
         }
         p = e;
     }
-    Some((number?, kind?))
+    (t.number, t.kind) = (number?, kind?);
+    Some(t)
+}
+
+/// The bytes of the lacing's header of `lacing` (0 none, 1 Xiph's, 2 fixed sizes, 3 EBML's) at
+/// the start of block data `d`, where it reads and the sizes it tells fit in `d`.
+fn lacing(d: &[u8], lacing: u8) -> Option<usize> {
+    if lacing == 0 {
+        return Some(0);
+    }
+    let n = *d.first()? as usize + 1;
+    let (mut p, mut sizes) = (1, 0u64);
+    match lacing {
+        1 => {
+            for _ in 1..n {
+                loop {
+                    let b = *d.get(p)?;
+                    p += 1;
+                    sizes += b as u64;
+                    if b != 255 {
+                        break;
+                    }
+                }
+            }
+        }
+        2 => return (d.len() - 1).is_multiple_of(n).then_some(1),
+        _ => {
+            let (first, m) = vint(d, p)?;
+            let mut size = first? as i64;
+            p += m;
+            sizes = size as u64;
+            for _ in 2..n {
+                let (v, m) = vint(d, p)?;
+                // (a signed difference: the value less half of its range)
+                size += v? as i64 - ((1i64 << (7 * m - 1)) - 1);
+                p += m;
+                sizes = sizes.checked_add(u64::try_from(size).ok()?)?;
+            }
+        }
+    }
+    (sizes <= (d.len() - p) as u64).then_some(p)
 }
 
 #[cfg(test)]
