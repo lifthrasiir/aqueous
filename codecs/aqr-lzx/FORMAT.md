@@ -239,13 +239,15 @@ All contexts are fresh at the start of a stream's record:
 | `kind` | 4 × 2 | `prev × 2 + j` |
 | `deflt` | 4 | `k` |
 | `whole` | 4 | `k` |
-| `is_match` | 8 × 8 × 4 | `(lb(longest) × 8 + lb(rl0)) × 4 + min(lb(rl1), 3)` |
+| `is_match` | 8 × 8 × 4 × 2 × 3 | `(((lb(longest) × 8 + lb(rl0)) × 4 + min(lb(rl1), 3)) × 2 + [rl2 ≥ 2]) × 3 + far` |
 | `is_rep` | as `is_match` | as `is_match` |
 | `rep0` | 8 × 8 | `lb(longest) × 8 + lb(rl0)` |
 | `rep1` | 8 × 8 | `lb(rl1) × 8 + lb(rl2)` |
 | `len_eq` | 4 × 8 | `q = kind × 8 + lb(pred)` |
 | `len_short` | 4 × 8 | `q` |
 | `len_by` | 2 × 4 × 8 (gamma) | `q` (shorter), `32 + q` (longer) |
+| `len_front` | 8 × 4 | `lb(pred) × 4 + k − 1` |
+| `front_at` | 4 (gamma) | `k − 1` |
 | `escape` | 8 | `lb(len)` |
 | `rank` | 8 × 4 (gamma) | `lb(len) × 4 + min(lb(longest), 3)` |
 | `tree_eq` | 17 × 3 | `pred × 3 + tree` |
@@ -282,6 +284,10 @@ chain start at its head for `pos` and go on by `prev[c mod W]` while they are ne
   `lcp(c, pos, cap)` for `c = head2[k2(pos)]` if `pos + 2 ≤ N`, `c` is near and that is at least 2;
   and, if `cap ≥ 3`, `lcp(c, pos, cap)` for each of the first 32 candidates `c` of chain 3 (from
   `head3[h3(pos)]`); 0 if none. (It may be 1; 0 and 1 are alike everywhere they are used.)
+  Taken in that order, a candidate whose `lcp` is greater than every one before it is a *step*:
+  **lo** is the offset `pos − c` of the last step (0 if none), and the **front** is the `lcp`s of
+  the steps that are at least 2, in order (ascending; the last is `longest` where that is at
+  least 2): the lengths a nearer match gives short of the longest.
 - **offsets(pos, n)**: the chain is chain 3 (from `head3[h3(pos)]`) if `n ≥ 3` and
   `pos + 3 ≤ N`, else chain 2 (from `head2[k2(pos)]`) if `pos + 2 ≤ N`, else none. Of its first
   4096 candidates `c`, in order, those with `lcp(c, pos, n) ≥ n` give the offsets `pos − c`
@@ -340,6 +346,7 @@ while pos < end:
   insert the positions below pos
   cap = min(end − pos, 257);  longest = longest(pos, cap)
   rl_k = lcp(pos − R[k], pos, cap) if R[k] ≤ pos, else 0      (k = 0, 1, 2)
+  far = 0 if lo < 256, 1 if lo < 16384, else 2
   bit is_match[...]: 0 → a literal; pos += 1; the frame (below); next
   rep = none
   if some rl_k ≥ 2 and bit is_rep[...] = 1:
@@ -348,7 +355,10 @@ while pos < end:
   len, q = kind × 8 + lb(pred):
     if pred ≥ 2 and bit len_eq[q] = 1: len = pred
     else if pred > 2 and (kind < 3 or bit len_short[q] = 1):
-      len = pred − 1 − gamma(len_by[q]);  fails if below 0
+      (a new offset) S = the front but its last, from the greatest;  k = min(|S|, 4)
+      if kind = 3 and k > 0 and bit len_front[...] = 1:
+        len = S[gamma(front_at[k − 1])];  fails if there is none
+      else: len = pred − 1 − gamma(len_by[q]);  fails if below 0
     else: len = max(pred, 1) + 1 + gamma(len_by[32 + q])
     fails unless 2 ≤ len ≤ cap
   off:
@@ -425,12 +435,13 @@ the pretree's lengths: P = huffman(g, 15), g counting each symbol and each 19's 
 
 ## 5. Formula module
 
-The module is `lzx-recons`, version 3 (version 2 had two capacities in the record and was a whole
-module; version 1 had none, §4.3). It is a **part module** (spec, "Module execution"): its inputs
-are read and its output written in order through windows, so that it holds the window and the
-block being coded of a CAB stream, never the stream. It rebuilds one or more streams, each from
-its data and its record, between bytes it is given as they are: its output is a part of a
-container as it is.
+The module is `lzx-recons`, version 4 (version 3 had `is_match` and `is_rep` of 8 × 8 × 4,
+without `rl2` and `far`, and no `len_front`, §4.1, §4.4; version 2 had two capacities in the
+record and was a whole module; version 1 had none, §4.3). It is a **part module** (spec, "Module
+execution"): its inputs are read and its output written in order through windows, so that it
+holds the window and the block being coded of a CAB stream, never the stream. It rebuilds one or
+more streams, each from its data and its record, between bytes it is given as they are: its
+output is a part of a container as it is.
 
 **Parameters**: none for streams of the WIM variant; one byte `w`, `15 ≤ w ≤ 21`, for streams of
 the CAB variant with a window of `2^w`. Anything else fails.
@@ -491,6 +502,18 @@ that the plan does not depend on the trees). A block is written as soon as its r
 - The record's bytes go mostly to whether a token is a match and to its length; offsets, coded
   by rank, cost little. install.wim of a Windows Server 2008 R2 DVD: of 171.0 MB of records,
   91.1 MB kinds, 72.7 MB lengths, 6.3 MB trees, 0.8 MB offsets, 0.1 MB the rest.
+- What the record takes from the match finder, and what it does not (version 4, against 3, on
+  LZX folders of CAB files: 24 of 31.7 MB of streams, 486.0 MB of data, records 3,506,808 ->
+  3,303,894 bytes, -5.8%; 60 of 70.8 MB, 644.8 MB of data, 9,598,863 -> 9,039,019 bytes, -5.8%):
+  - `is_match` and `is_rep` by `rl2` and how far the longest match is (`far`): kinds -21%.
+    A short match far away is seldom taken.
+  - A new match shorter than the longest, as one of the lengths of nearer matches (the front):
+    lengths -3.8%. Of the new matches, 41% are as long as the longest, 17% shorter (half of
+    them of the front) and 43% longer: past the 32 candidates looked at. 128 candidates take
+    2.6% off the record but twice the time.
+  - Not taken: whether `longest(pos + 1)` is longer than `longest(pos)` (a lazy parse's step
+    aside): kinds -5% more, records -0.7%, but 20-25% slower both ways (a second walk per
+    token).
 - aqr-wim (WIM files) and aqr-mszip (CAB and CHM files) make the applications: see their
   `FORMAT.md`s.
 - Splitting is streamed like the module (`recons::split_stream_to`): the stream is read twice, a

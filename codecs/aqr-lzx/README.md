@@ -48,6 +48,10 @@ Every resource was rebuilt. With the data at `zstd -3 --long` (1,765.5 MB), abou
 all against 2,538 MB of LZX, before the data is recompressed further. Through `aqr` the whole
 DVD (3.17 GB) archives to 2,483.1 MB (aqr-wim's README).
 
+Version 4 of the record (contexts of the match finder's offsets, FORMAT.md §6) takes 5.8% off
+the records of 60 LZX folders of CAB files (70.8 MB of streams, 9.60 -> 9.04 MB), at the same
+speed; the figures above are of version 3.
+
 CAB and CHM files (aqr-mszip's README, on an M4, 2026-10-31): 456 LZX folders (584.7 MB) of 441
 CAB files with records of 7.88%, split at 22 and rebuilt at 37 MB/s of data on one thread; 139
 CHM files' sections with records of 4.91%.

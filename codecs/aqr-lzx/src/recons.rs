@@ -164,9 +164,11 @@ impl Mf {
     }
 
     /// The longest match at `pos` of at most `cap` bytes, among the first [`DEPTH`] candidates
-    /// of the chain of 3 and the nearest of 2: its length (0 where none) and offset.
-    fn longest(&self, d: &[u8], pos: usize, cap: usize) -> (usize, usize) {
+    /// of the chain of 3 and the nearest of 2: its length (0 where none) and offset; `front`, the
+    /// lengths (at least 2) of those longer than every one before them.
+    fn longest(&self, d: &[u8], pos: usize, cap: usize, front: &mut Front) -> (usize, usize) {
         let (mut best, mut off) = (0, 0);
+        front.n = 0;
         if cap < MIN_MATCH {
             return (0, 0);
         }
@@ -175,6 +177,7 @@ impl Mf {
             let n = lcp_up(d, c as usize, pos, cap);
             if n >= MIN_MATCH {
                 (best, off) = (n, pos - c as usize);
+                front.push(n);
             }
         }
         if cap >= 3 {
@@ -188,6 +191,9 @@ impl Mf {
                     let n = lcp_up(d, p, pos, cap);
                     if n > best {
                         (best, off) = (n, pos - p);
+                        if n >= MIN_MATCH {
+                            front.push(n);
+                        }
                     }
                 }
                 c = prev[p & self.mask];
@@ -210,6 +216,25 @@ impl Mf {
             }
             c = prev[p & self.mask];
         }
+    }
+}
+
+/// The lengths of the matches [`Mf::longest`] finds longer than every nearer one, shortest
+/// (and nearest) first: those a parse may take short of the longest for a nearer offset.
+struct Front {
+    n: usize,
+    len: [u16; DEPTH + 1],
+}
+
+impl Front {
+    fn new() -> Front {
+        Front { n: 0, len: [0; DEPTH + 1] }
+    }
+
+    #[inline(always)]
+    fn push(&mut self, n: usize) {
+        self.len[self.n] = n as u16;
+        self.n += 1;
     }
 }
 
@@ -270,6 +295,9 @@ struct Ctx {
     len_by: Vec<[Bit; 32]>,
     rank: Vec<[Bit; 32]>,
     off_escape: [Bit; 16],
+    /// A shorter new match: one of the nearer matches' lengths or not, which.
+    len_front: Vec<Bit>,
+    front_at: Vec<[Bit; 32]>,
     /// Trees: a length as predicted, else its value (by the prediction); the pretree's choices.
     tree_eq: Vec<Bit>,
     tree_val: Vec<[Bit; 32]>,
@@ -287,9 +315,9 @@ struct Ctx {
 
 /// The vectors of `Ctx` in the order they are made: how many elements, of how many adaptive
 /// bits each (a gamma's table has 32).
-pub const CTX_VECS: [(usize, usize); 16] = [
-    (8 * 8 * 4, 1),
-    (8 * 8 * 4, 1),
+pub const CTX_VECS: [(usize, usize); 18] = [
+    (8 * 8 * 4 * 2 * 3, 1),
+    (8 * 8 * 4 * 2 * 3, 1),
     (8 * 8, 1),
     (8 * 8, 1),
     (4 * 8 * 8, 1),
@@ -304,6 +332,8 @@ pub const CTX_VECS: [(usize, usize); 16] = [
     (8 * 8 * 2, 1),
     (4, 1),
     (4, 1),
+    (8 * 4, 1),
+    (4, 32),
 ];
 
 /// Bytes of what the module holds on WebAssembly (32-bit pointers), checked there by
@@ -354,6 +384,8 @@ impl Ctx {
             run_full: v(14),
             run_n: Default::default(),
             same5: v(15),
+            len_front: v(16),
+            front_at: g(17),
             zero: Default::default(),
             gamma: Default::default(),
         }
@@ -1139,16 +1171,24 @@ impl Walker {
         let (fixed, frame_end) = (self.fixed, &mut self.frame_end);
         let mut t = 0;
         let mut pos = at;
+        let mut front = Front::new();
         while pos < end {
             mf.advance(d, pos);
             let cap = (end - pos).min(MAX_MATCH);
             let w = want.map(|w| w.get(t).copied().ok_or_else(corrupt)).transpose()?;
             t += 1;
-            let (longest, _) = mf.longest(d, pos, cap);
+            let (longest, loff) = mf.longest(d, pos, cap, &mut front);
             let rl: [usize; 3] = std::array::from_fn(|k| {
                 if (reps[k] as usize) <= pos { lcp_up(d, pos - reps[k] as usize, pos, cap) } else { 0 }
             });
-            let ctx = (lb(longest) * 8 + lb(rl[0])) * 4 + lb(rl[1]).min(3);
+            // (by the longest match, how far it is, and the repeats' matches)
+            let far = match loff {
+                0..256 => 0,
+                256..16384 => 1,
+                _ => 2,
+            };
+            let ctx =
+                (((lb(longest) * 8 + lb(rl[0])) * 4 + lb(rl[1]).min(3)) * 2 + (rl[2] >= MIN_MATCH) as usize) * 3 + far;
             let is_match = side.bit(&mut c.is_match[ctx], matches!(w, Some(Tok::Match { .. })), Cat::Kind);
             if toks.len() == toks.capacity() && fixed {
                 return Err(Error("more tokens than the record counts"));
@@ -1178,11 +1218,11 @@ impl Walker {
                 None
             };
             // the length, against the repeat's or the longest match's
-            let (kind, pred) = match rep {
-                Some(k) => (k as usize, rl[k as usize]),
-                None => (3, longest),
+            let (kind, pred, below) = match rep {
+                Some(k) => (k as usize, rl[k as usize], &[][..]),
+                None => (3, longest, &front.len[..front.n.saturating_sub(1)]),
             };
-            let len = self_len(side, c, kind, pred, wlen, cap)?;
+            let len = self_len(side, c, kind, pred, below, wlen, cap)?;
             let off = match rep {
                 Some(k) => {
                     reps.swap(0, k as usize);
@@ -1284,14 +1324,28 @@ fn pad(
 }
 
 /// A match's length against `pred`, of a match of `kind` (a repeat 0-2, or 3 for new), of at
-/// most `cap`.
-fn self_len(side: &mut impl Side, c: &mut Ctx, kind: usize, pred: usize, want: usize, cap: usize) -> Result<usize> {
+/// most `cap`; `below`, the lengths of nearer matches shorter than `pred` (ascending).
+fn self_len(
+    side: &mut impl Side,
+    c: &mut Ctx,
+    kind: usize,
+    pred: usize,
+    below: &[u16],
+    want: usize,
+    cap: usize,
+) -> Result<usize> {
     let ctx = kind * 8 + lb(pred);
     if pred >= MIN_MATCH && side.bit(&mut c.len_eq[ctx * 2], want == pred, Cat::Len) {
         return Ok(pred);
     }
     let shorter = pred > MIN_MATCH && (kind < 3 || side.bit(&mut c.len_short[ctx], want < pred, Cat::Len));
-    let len = if shorter {
+    // one of the nearer matches' lengths, the longest first
+    let k = below.len().min(4);
+    let wi = below.iter().rev().position(|&l| l as usize == want);
+    let len = if shorter && k > 0 && side.bit(&mut c.len_front[lb(pred) * 4 + k - 1], wi.is_some(), Cat::Len) {
+        let i = side.gamma(&mut c.front_at[k - 1], wi.unwrap_or(0) as u32, Cat::Len)? as usize;
+        *below.iter().rev().nth(i).ok_or_else(corrupt)? as usize
+    } else if shorter {
         let v = side.gamma(&mut c.len_by[ctx], (pred.saturating_sub(want + 1)) as u32, Cat::Len)? as usize;
         pred.checked_sub(v + 1).ok_or_else(corrupt)?
     } else {
