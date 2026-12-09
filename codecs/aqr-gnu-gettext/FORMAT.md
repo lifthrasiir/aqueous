@@ -78,3 +78,5 @@ Why this layout (measured on the 1,170 distinct `.mo` files of the 10 GB corpus,
 MB; all the files lay their strings out so and have msgfmt's hash tables. The strings'
 lengths alone as varints are 0.77 MB under zstd, and their NULs (none but in 2,560 of 1.38
 million strings) next to nothing.
+
+Not split (measured 2026-12-09, zstd -3/-19 and xz over each set's files in one): `rest` as three streams, header, originals and translations, was +0.6 to +2.6% on Stellarium's 241 locales (8.98 MB) and -1.3 to +0.6% on Audacity's 100 (15.2 MB): a long window already finds each file's originals in the earlier files', and the translations (over 90% of `rest` compressed) gain nothing. The NULs as a sparse list would save under 0.05% of the archive.
