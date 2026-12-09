@@ -95,7 +95,7 @@ The header holds, in order:
    of the byte its last value ends in.
 3. `g(K + 1)`: `K`, the keys with tables of their own, then each, in increasing order of key
    `k`: `g(k − next + 1)` (`next` as above), then its table's **levels**, one per symbol of the
-   key's alphabet (§6.2): from `prev = 0`, `g(0)` then `g(r − 1)` is a run of `r` levels 0; any
+   key's alphabet (§6.2): from `prev = 63`, `g(0)` then `g(r − 1)` is a run of `r` levels 0; any
    other `g(zz(l − prev) + 1)` is the level `l`, from 1 to 63, and `prev = l`. The levels must
    end exactly at the alphabet's end.
 
@@ -413,3 +413,6 @@ Not normative.
   ones from the levels, all in one vector of frequencies, with no hashing), the decoder, the
   contexts (slots only for the floors' values and the residues' partitions the setup has) and
   the walk's room; freed top first.
+- The own tables' levels start from `prev = 63` (the level the largest count takes), as
+  aqr-common's `rans32` tables do: on the 4 Ogg files of the corpus (29.1 MB) the records
+  went 26,752,632 -> 26,748,942 bytes (-0.014%), at no cost.

@@ -47,10 +47,14 @@ fn level_of(count: u32, max: u32) -> u32 {
     l.clamp(1.0, (LEVELS - 1) as f64) as u32
 }
 
-/// Writes levels: each as the zigzag difference from the one before plus 1 (gamma), a run of 0s
-/// as gamma 0 and its length less 1.
+/// The level the first one's difference is from: the top one, which the largest count takes (some
+/// 7 bits a table less than from 0, as in aqr-common's `rans32`).
+const FIRST_PREV: i64 = LEVELS as i64 - 1;
+
+/// Writes levels: each as the zigzag difference from the one before (at first [`FIRST_PREV`])
+/// plus 1 (gamma), a run of 0s as gamma 0 and its length less 1.
 fn write_levels(w: &mut BitW, levels: &[u32]) {
-    let (mut prev, mut i) = (0i64, 0);
+    let (mut prev, mut i) = (FIRST_PREV, 0);
     while i < levels.len() {
         if levels[i] == 0 {
             let run = levels[i..].iter().take_while(|&&l| l == 0).count();
@@ -77,7 +81,7 @@ fn gamma1(r: &mut BitR) -> Result<usize> {
 
 /// Reads `n` levels (up to 256) into `levels`.
 fn read_levels(r: &mut BitR, n: usize, levels: &mut [u32; 256]) -> Result<()> {
-    let (mut at, mut prev) = (0, 0i64);
+    let (mut at, mut prev) = (0, FIRST_PREV);
     while at < n {
         let g = gamma(r)?;
         if g == 0 {
