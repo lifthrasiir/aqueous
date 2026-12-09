@@ -905,12 +905,14 @@ Its kind by `tree_2(kind[(kl·4 + ku)·4 …])`, kl and ku the kinds of L and U 
 5. Of dual planes, the component `tree_2(ccs)`.
 6. The colour values (their range and number by the fields so far, §15.1), each by its predicted
    value: of the first of L and U that is normal of the same partitions, modes and range, its
-   value unquantized (source 0); else of the modes 0, 4, 6, 8, 10 and 12 by the pixels predicted
+   value unquantized (source 0); else of the modes 0, 4, 5, 6, 8, 9, 10, 12 and 13 by the pixels predicted
    of the partition (source 1): of mipmap m < M − 1 the coarse predictions of its texels, else the
    column to the left and the row above; lo the first of the least sum of R, G, B, hi the first of
    the most; of mode 0 (Llo, Lhi), 4 (Llo, Lhi, lo_A, hi_A), 8 (lo_R, hi_R, lo_G, hi_G, lo_B, hi_B),
-   12 (those, lo_A, hi_A), 6 (hi_R, hi_G, hi_B, s), 10 (hi_R, hi_G, hi_B, s, lo_A, hi_A), L the sum
-   divided by 3 and s = `clamp(256·sum(lo) / max(sum(hi), 1), 0, 255)`; else 128 (source 2). The
+   12 (those, lo_A, hi_A), 6 (hi_R, hi_G, hi_B, s), 10 (hi_R, hi_G, hi_B, s, lo_A, hi_A), 5, 9, 13
+   (of L, of R, G, B, of A: the pair `(2a mod 256, (o mod 64)·2 + (a AND 128))` of its lo value a
+   and o = `clamp(hi − lo, −32, 31)`; 5 of L and A, 9 of R, G, B, 13 of those and A), L the sum
+   divided by 3 and s = `clamp(256·sum(lo) / max(sum(hi), 1), 0, 255)`; else (the modes 1 and 2, 3, 7, 11, 14, 15) 128 (source 2). The
    values of a range in the order of what they unquantize to (then of their own) are its *ranks*;
    of the rank pr of the first nearest the prediction:
 
@@ -1050,6 +1052,12 @@ PVRTC and ASTC (2026-11-14, `-j 8`, encoding / decoding MB/s, the streams the sa
 - PVRTC: a word's images at its pixels are taken of the colours of the 3x3 words around it,
   decoded once, not of 4 words decoded for each pixel; of 2 bits a pixel, only the pixels of no
   value stored are made again in the end.
+- ASTC, the modes 5, 9 and 13 (base plus offset, 7-8% of astcenc's blocks at 4x4 to 8x8; mode 1
+  never) predicted as the others by their pixels, not a flat 128 (2026-12-09): 4x4 0.3477 ->
+  0.3461 (endpoints 0.0969 -> 0.0952), 6x6 0.4349 -> 0.4337, 6x6 `-normal` 0.7593 -> 0.7575, the
+  speed the same (7.4 / 8.5 MB/s, -j 8, interleaved). The HDR modes 7 and 11 (all of astcenc's
+  `-ch` blocks but a few) stay at 128: their values pack a 12-bit endpoint with the mode's bits,
+  a model of them is a task of its own (4x4 HDR endpoints are 0.264 of the 0.8142).
 - ASTC: the partitions' hash once a block, not once a texel; the nearest rank of a value by a
   table made with the work buffers (5,132 bytes); the weights read and written by the block's
   bits reversed; a weight's line between the endpoints once for each partition and plane; the

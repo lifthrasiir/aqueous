@@ -225,9 +225,24 @@ impl Astc {
                 let hi = *px.iter().rev().max_by_key(|v| lum(v)).unwrap();
                 let l3 = |v: [i32; 4]| (v[0] + v[1] + v[2]) / 3;
                 let s = (256 * lum(&lo) / lum(&hi).max(1)).clamp(0, 255);
+                // (base and offset of a channel as the modes 5, 9 and 13 store them: the base's
+                // bit 0 is dropped, its bit 7 lies in the offset's bit 7, the offset is 6 bits signed)
+                let bo = |a: i32, b: i32| {
+                    let o = (b - a).clamp(-32, 31);
+                    [(a << 1) & 0xff, (o & 0x3f) << 1 | (a & 0x80)]
+                };
+                let (mut lb, mut rb, mut ab) = ([0; 2], [[0; 2]; 3], [0; 2]);
+                if matches!(cem, 5 | 9 | 13) {
+                    lb = bo(l3(lo), l3(hi));
+                    rb = [bo(lo[0], hi[0]), bo(lo[1], hi[1]), bo(lo[2], hi[2])];
+                    ab = bo(lo[3], hi[3]);
+                }
                 let v: &[i32] = match cem {
                     0 => &[l3(lo), l3(hi)],
                     4 => &[l3(lo), l3(hi), lo[3], hi[3]],
+                    5 => &[lb[0], lb[1], ab[0], ab[1]],
+                    9 => &[rb[0][0], rb[0][1], rb[1][0], rb[1][1], rb[2][0], rb[2][1]],
+                    13 => &[rb[0][0], rb[0][1], rb[1][0], rb[1][1], rb[2][0], rb[2][1], ab[0], ab[1]],
                     8 => &[lo[0], hi[0], lo[1], hi[1], lo[2], hi[2]],
                     12 => &[lo[0], hi[0], lo[1], hi[1], lo[2], hi[2], lo[3], hi[3]],
                     6 => &[hi[0], hi[1], hi[2], s],
