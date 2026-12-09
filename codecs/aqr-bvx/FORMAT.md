@@ -356,16 +356,18 @@ The parse of a segment from `pos = start` with `run = 0`, until `pos = E`:
 
 ```text
 LZFSE:  (g0, g1, class) = guesses of the table at pos;  l0 = the longer of g0, g1
-        l1 = the length of the first guess at pos + 1, lengths up to 64 (0 if pos + 1 = E)
+        l1 = the length of the first guess at pos + 1, lengths up to 64 (0 if pos + 1 = E),
+            and class1 the class of the guesses there (0 if pos + 1 = E)
+        x = (class × 7 + class1) × 2 + (1 if run > 0, else 0)
 LZVN:   l0 = near(pos), the chain holding the positions below pos;
-        l1 = near(pos + 1), the chain holding those below pos + 1 (0 if pos + 1 = E)
+        l1 = near(pos + 1), the chain holding those below pos + 1 (0 if pos + 1 = E);  x = 0
 (pairs and nearest below look at the chain holding the positions below pos + 1)
 cmp = 2 if l1 > l0, 1 if l1 = l0, else 0
-bit start[(bucket(run) × 12 + lb(l0)) × 3 + cmp]: 0 a literal (pos += 1, run += 1), next
+bit start[(x × 12 + lb(l0)) × 3 + cmp]: 0 a literal (pos += 1, run += 1), next
 1: a match after run literals:
   LZFSE, where g0 is not none:
-    bit best[class × 12 + lb(len g0)]: 1 the match is g0
-    else, where g1 is not none and not g0: bit second[class × 12 + lb(len g1)]: 1 it is g1
+    bit best[x × 12 + lb(len g0)]: 1 the match is g0
+    else, where g1 is not none and not g0: bit second[x × 12 + lb(len g1)]: 1 it is g1
     a match so given ends the step (below)
   P = pairs(pos), of m entries
   j = 0;  while j < m and bit take[min(j, 3) × 9 + r] = 0: j += 1
@@ -386,12 +388,12 @@ the match (run, n, dist);  pos += n, run = 0
 at the end: tail = run
 ```
 
-with `bucket(x) = min(bitlen(x), 7)` and `lb(l) = l` for `l < 8`, else `min(5 + bitlen(l), 11)`.
+with `lb(l) = l` for `l < 8`, else `min(5 + bitlen(l), 11)`.
 
 | context | size |
 |---|---|
-| `start` | 8 × 12 × 3 |
-| `best`, `second` | 7 × 12 each |
+| `start` | 98 × 12 × 3 |
+| `best`, `second` | 98 × 12 each |
 | `take` | 4 × 9 |
 | `longer` | 64 (gamma) |
 | `full` | 12 |
@@ -478,8 +480,20 @@ record in `bvx/record`, and what follows the stream in one of class `bvx`.
   (frequencies, coder states, padding, how runs and matches are cut into triples and instructions)
   is what the compressor does, which the record only notes where a stream differs. LZVN comes along
   with LZFSE: libcompression's LZFSE streams of small data are LZVN blocks.
-- In LZFSE records, 85% is whether a match starts at a position. The compressor's choice between its
-  table's best match there and one at the next position is modelled only through the lengths of both.
+- In LZFSE records, most is whether a match starts at a position. Its context and that of the
+  guesses (§6.4's `x`) are the classes of the table's guesses there and at the next position and
+  whether literals come before; the run's length beyond that, the guess's distance (5 buckets of
+  its bit length) and whether it repeats the last match's distance only diluted it. Before, the
+  start was coded under the run's bucket (8), and the guesses under the class at the position
+  alone. On 353 LZFSE streams of the lzfse reference compressor (a black box, matching
+  libcompression's LZFSE blocks on the fixtures; 300 icons as BGRA, 80 pieces of text and DLLs,
+  46.2 MB): records 516.9 -> 336.1 KB (1.12% -> 0.73% of the streams; start 403.2 -> 250.2 KB,
+  lengths 105.2 -> 77.9 KB), alike on icons, text and code (-30% to -33%); the fixtures
+  1,728 -> 1,169 B. The guesses at a second position ahead took 7% more but cost 45% of the time.
+- In LZVN segments (short) the start is coded without the run's bucket: on 297 streams of the
+  same compressor (0.36 MB) records 10.6 -> 8.7 KB, the fixture 42 -> 31 B. Whether the repeat
+  distance matches there, the nearest candidate's distance class (below 2048, 16384) and, for
+  `far`, the rank of the pair or whether it repeats the last distance all made it worse.
 - Taking asset catalogs' streams at every level was dropped: at level mid it gave 191.11 MB against
   220.47 MB without (−13.3%), but compressing took 55.5 s against 1.7 s (the data is 14 times the
   catalogs) with a peak of 7.8 GB, so they are taken at level 9 only. The streams a scan finds were made

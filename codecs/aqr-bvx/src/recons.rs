@@ -42,12 +42,6 @@ struct Kind {
 const LZFSE: Kind = Kind { min: 4, window: D_MAX as usize };
 const LZVN: Kind = Kind { min: 3, window: 65535 };
 
-/// Bucket of a run of literals: its bit length, at most 7.
-#[inline]
-fn bucket(x: u32) -> usize {
-    ((u32::BITS - x.leading_zeros()) as usize).min(7)
-}
-
 /// Bucket of a length: itself below 8, else 8-11 by its bit length.
 #[inline]
 fn lb(l: usize) -> usize {
@@ -359,9 +353,15 @@ pub enum Cat {
 }
 pub const CATS: usize = 4;
 
+/// Classes of the table's guesses at a position (see [`guesses`]).
+const CLASSES: usize = 7;
+/// Contexts of LZFSE segments' guesses: the classes at a position and at the next one, and
+/// whether literals come before.
+const GUESS_CTX: usize = CLASSES * CLASSES * 2;
+
 /// The contexts of a kind of segment's parses.
 struct Walk {
-    start: [Bit; 8 * 12 * 3],
+    start: [Bit; GUESS_CTX * 12 * 3],
     take: [Bit; 4 * 9],
     longer: [Bit; 64],
     full: [Bit; 12],
@@ -369,23 +369,23 @@ struct Walk {
     far: [Bit; 12],
     dist_bits: [Bit; 64],
     /// Whether the match is the table's first guess, or its second.
-    best: [Bit; 7 * 12],
-    second: [Bit; 7 * 12],
+    best: [Bit; GUESS_CTX * 12],
+    second: [Bit; GUESS_CTX * 12],
 }
 
 impl Walk {
     fn new() -> Self {
         let b = Bit::default();
         Walk {
-            start: [b; 8 * 12 * 3],
+            start: [b; GUESS_CTX * 12 * 3],
             take: [b; 4 * 9],
             longer: [b; 64],
             full: [b; 12],
             short: [[b; 64]; 12],
             far: [b; 12],
             dist_bits: [b; 64],
-            best: [b; 7 * 12],
-            second: [b; 7 * 12],
+            best: [b; GUESS_CTX * 12],
+            second: [b; GUESS_CTX * 12],
         }
     }
 }
@@ -489,11 +489,13 @@ fn walk(
     let mut here: Option<usize> = None;
     while pos < d.len() {
         mf.advance(pos);
-        let (l0, l1, g) = if let Some(t) = &mut table {
+        // (in LZFSE segments, `x` is the classes of the guesses here and at the next position)
+        let (l0, l1, g, x) = if let Some(t) = &mut table {
             let g = guesses(t.pair(pos, usize::MAX));
             mf.advance(pos + 1);
             // (the next position's only as a context, of lengths up to 64 told apart)
-            (g.0.0.max(g.1.0), if pos + 1 < d.len() { guesses(t.pair(pos + 1, 64)).0.0 } else { 0 }, g)
+            let h = if pos + 1 < d.len() { guesses(t.pair(pos + 1, 64)) } else { ((0, 0), (0, 0), 0) };
+            (g.0.0.max(g.1.0), h.0.0, g, g.2 * CLASSES + h.2)
         } else {
             let l0 = match here.take() {
                 Some(l) => l,
@@ -502,12 +504,14 @@ fn walk(
             mf.advance(pos + 1);
             let l1 = if pos + 1 < d.len() { mf.near(pos + 1) } else { 0 };
             here = Some(l1);
-            (l0, l1, ((0, 0), (0, 0), 0))
+            (l0, l1, ((0, 0), (0, 0), 0), 0)
         };
         let want = want.and_then(|(ms, _)| ms.get(next));
         let starts = want.is_some_and(|m| m.lits == run);
         let cmp = if l1 > l0 { 2 } else { (l1 == l0) as usize };
-        if !c.bit(&mut w.start[(bucket(run) * 12 + lb(l0)) * 3 + cmp], starts, Cat::Start) {
+        // (LZFSE: whether literals come before; LZVN's segments are too short for more contexts)
+        let x = if table.is_some() { x * 2 + (run > 0) as usize } else { 0 };
+        if !c.bit(&mut w.start[(x * 12 + lb(l0)) * 3 + cmp], starts, Cat::Start) {
             pos += 1;
             run += 1;
             continue;
@@ -515,12 +519,12 @@ fn walk(
         here = None;
         let want = want.copied().unwrap_or(Match { lits: run, len: 0, dist: 0 });
         let (len, dist) = (want.len as usize, want.dist as usize);
-        let (g0, g1, class) = g;
+        let (g0, g1, _) = g;
         let mut guess = None;
         if g0.0 > 0 {
-            if c.bit(&mut w.best[class * 12 + lb(g0.0)], (len, dist) == g0, Cat::Len) {
+            if c.bit(&mut w.best[x * 12 + lb(g0.0)], (len, dist) == g0, Cat::Len) {
                 guess = Some(g0);
-            } else if g1.0 > 0 && g1 != g0 && c.bit(&mut w.second[class * 12 + lb(g1.0)], (len, dist) == g1, Cat::Len) {
+            } else if g1.0 > 0 && g1 != g0 && c.bit(&mut w.second[x * 12 + lb(g1.0)], (len, dist) == g1, Cat::Len) {
                 guess = Some(g1);
             }
         }

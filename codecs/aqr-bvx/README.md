@@ -62,7 +62,9 @@ Records, a sample of the same catalogs (756 streams, `aqr-bvx-check`; every stre
 | LZFSE, 213 (18 of them of libcompression on text and code) | 6.02 | 77.66 | 90.5 | 1.50% |
 | LZVN, 543 (13 of them likewise) | 0.57 | 0.86 | 14.1 | 2.49% |
 
-`compression_tool`'s streams (of 73 KB blocks) cost 1.16%. Rebuilding runs at about 170 MB/s of data
+These records predate the contexts of the start of a match of 2026-12 (`FORMAT.md`, design notes),
+which took a third off the records of the fixtures and of streams of the lzfse reference compressor
+(LZFSE 1.12% -> 0.73%, LZVN 2.96% -> 2.42%). `compression_tool`'s streams (of 73 KB blocks) cost 1.16%. Rebuilding runs at about 170 MB/s of data
 on one thread; splitting a DMG's chunks about 37 MB/s. The module `bvx-recons` is 78 KB of Wasm (a
 block of 20 KB in an archive). Of the data, zstd -9 makes 4.62 MB (5.07 MB at -3) of the sample's 5.04 MB
 of LZFSE streams, so the gain is a few percent where the data is not recompressed further.
@@ -82,8 +84,9 @@ cargo rt -p aqr-bvx         # fixtures of libcompression, random parses and bloc
   chunks behind a table), Apple Archive's blocks, and raw LZVN streams (the kernel's).
 - **`bvx1`.** LZFSE's first block version is not taken.
 - **LZVN's compressor.** LZVN segments use the generic match finder alone, without a model of its own.
-- **Match starts in LZFSE.** 85% of the records is whether a match starts at a position; it is
-  modelled only through the lengths there and at the next position (a match of 4 bytes with nothing
-  after it is taken half the time).
+- **Match starts in LZFSE.** Most of the records is whether a match starts at a position; it is
+  modelled through the table's guesses there and at the next position (their classes and lengths)
+  and whether literals come before. The guesses two positions ahead take 7% more off the records
+  but cost 45% of the time.
 - **Image model.** The data is pixels of 4 bytes, alpha last, the transparent ones zeros: a model of
   images on it is where the rest of the gain is (`docs/macos-app-todo.md` section 4).
