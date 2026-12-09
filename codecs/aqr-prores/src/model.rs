@@ -267,7 +267,7 @@ const MANT_N: usize = 2 * CAT * 2 * 8 * 3 * 3;
 const SIGN_N: usize = 2 * KB * 9;
 const NZ_N: usize = 2 * NZB * 9 * 64;
 const DC_N: usize = 2 * 2 * 16 * (CAT + 1);
-const DC_SIGN_N: usize = 2 * 2 * 3;
+const DC_SIGN_N: usize = 2 * 2 * 9;
 
 impl Default for Model {
     fn default() -> Self {
@@ -355,8 +355,8 @@ impl Model {
                 _ => 0,
             },
         };
-        let rl = if bx > 0 { Some(self.res[i - 1] as usize) } else { None };
-        let ra = if by > 0 { Some(self.res[i - bw] as usize) } else { None };
+        let rl = if bx > 0 { Some((self.res[i - 1] & 63) as usize) } else { None };
+        let ra = if by > 0 { Some((self.res[i - bw] & 63) as usize) } else { None };
         let rb = match (rl, ra) {
             (Some(x), Some(y)) => (x + y).div_ceil(2),
             (Some(x), None) | (None, Some(x)) => x,
@@ -364,16 +364,25 @@ impl Model {
         };
         let hp = q.is_some() as usize;
         let ctx = ((cc * 2 + hp) * 16 + rb.min(15)) * (CAT + 1);
+        let sg = |j: usize| (self.res[j] >> 6) as usize;
+        let sc = match (bx > 0, by > 0) {
+            (true, true) => sg(i - 1) * 3 + sg(i - bw),
+            (true, false) => sg(i - 1) * 3,
+            (false, true) => sg(i - bw),
+            _ => 0,
+        };
         let r = p.blocks[i][0] as i32 - pred;
         let k = self.unary(c, ctx, cat(r), CAT, (kind::DC, 0), |m| &mut m.dc);
+        let mut sgn = 0u8;
         let r = if k == 0 {
             0
         } else {
-            let neg = c.bit(&mut self.dc_sign[(cc * 2 + hp) * 3], r < 0);
+            let neg = c.bit(&mut self.dc_sign[(cc * 2 + hp) * 9 + sc], r < 0);
             let m = (1u32 << (k - 1)) | c.raw(r.unsigned_abs() & ((1 << (k - 1)) - 1), k as u32 - 1);
+            sgn = 1 + !neg as u8;
             if neg { -(m as i32) } else { m as i32 }
         };
-        self.res[i] = k as u8;
+        self.res[i] = k as u8 | sgn << 6;
         if C::DECODE {
             p.blocks[i][0] = (pred + r) as i16;
         }

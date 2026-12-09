@@ -59,7 +59,7 @@ fn main() {
             chunks.last_mut().unwrap().push(a);
         }
         // Frame bytes, coded bytes, seconds of encoding and decoding, and whether it round-trips.
-        let res: Vec<(usize, usize, f64, f64, bool)> = chunks
+        let res: Vec<(usize, usize, f64, f64, bool, usize)> = chunks
             .par_iter()
             .map(|ch| {
                 let span = ch[0]..ch[ch.len() - 1] + size(ch[ch.len() - 1]);
@@ -85,18 +85,20 @@ fn main() {
                 }
                 let back = back.unwrap_or_else(|| Ok(s.to_vec()));
                 let ok = back.is_ok_and(|b| b == s);
-                (ch.iter().map(|&a| size(a)).sum(), e.coded.len() + e.side.len(), te, td, ok)
+                (ch.iter().map(|&a| size(a)).sum(), e.coded.len() + e.side.len(), te, td, ok, zstd::bulk::compress(&e.side, 1).map_or(0, |z| z.len().min(e.side.len())))
             })
             .collect();
         let (i, o): (usize, usize) = (res.iter().map(|r| r.0).sum(), res.iter().map(|r| r.1).sum());
         let (te, td): (f64, f64) = (res.iter().map(|r| r.2).sum(), res.iter().map(|r| r.3).sum());
+        let side: usize = res.iter().map(|r| r.5).sum();
         let nbad = res.iter().filter(|r| !r.4).count();
         println!(
-            "{}: {} chunks, {:.1} MB -> {:.4}, encode {:.1} MB/s, decode {:.1} MB/s of a chunk's wall time, its stripes on threads{}",
+            "{}: {} chunks, {:.1} MB -> {:.4} ({} B side after zstd -1), encode {:.1} MB/s, decode {:.1} MB/s of a chunk's wall time, its stripes on threads{}",
             p.file_name().unwrap().to_string_lossy(),
             res.len(),
             i as f64 / 1e6,
             o as f64 / i as f64,
+            side,
             i as f64 / 1e6 / te,
             i as f64 / 1e6 / td,
             if nbad > 0 { format!(", {nbad} CHUNKS FAILED") } else { String::new() }
