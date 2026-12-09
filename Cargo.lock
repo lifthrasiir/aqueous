@@ -1946,6 +1946,7 @@ dependencies = [
  "aqr-formula",
  "aqr-lzx",
  "aqr-testkit",
+ "aqr-xpress",
  "memmap2",
 ]
 

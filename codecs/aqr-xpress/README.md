@@ -28,8 +28,9 @@ assert_eq!(recons::join(&sp.data, &sp.record)?, chunks.concat());
 - WOF's XPRESS4K, 8K and 16K files (CompactOS, `compact /exe`) taken apart by aqr-disk from NTFS
   volumes in disk images (streams of 8 MiB of data at most; aqr-disk's README has the figures), and
   `RtlCompressBuffer` XPRESS_HUFF buffers, the standard and the maximum engines.
-- Not taken: WIM's XPRESS resources (aqr-wim does not use it yet; chunks of 32 KiB, the same format, no
-  sample here), ESE databases and hibernation files, XPRESS without Huffman (plain LZ77).
+- WIM's XPRESS resources (chunks of 32 KiB), taken apart by aqr-wim (streams of 32 MiB of data at
+  most; aqr-wim's README has the figures: records 1.4% of a WIM that wimgapi wrote).
+- Not taken: ESE databases and hibernation files, XPRESS without Huffman (plain LZ77).
 
 ## Results
 
@@ -73,6 +74,5 @@ on `wof4k.chunks` and `gen.chunks` and checks its memory plan.
   engine's record (2.5-4.2% of the compressed bytes on text): Windows' hash table is not known, and the
   positions of the chain it misses are guessed from the nearest candidate's length and distance.
 - **Splitting speed.** 12 MB/s on text (standard), two trial walks on the first 256 KiB.
-- **WIM's XPRESS resources.** aqr-wim does not use the module yet; no sample here.
 - **Threads.** A large buffer is split on one thread.
 - **Plain XPRESS.** XPRESS without Huffman (LZ77 alone) is not taken.

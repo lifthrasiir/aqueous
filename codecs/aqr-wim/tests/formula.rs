@@ -188,12 +188,48 @@ fn fixture_as_made() {
     assert!(d == wim(false));
 }
 
+/// `tests/data/xpress.wim`: a WIM of XPRESS that Windows made (wimgapi's `WIMExportImage`, to
+/// a file of XPRESS, of a WIM of no compression that 7-Zip made of three files: this crate's
+/// sources and FORMAT.md, 45,343 bytes, two chunks; their first 32,768 bytes and 20,000 random
+/// ones, a chunk and a chunk stored; 17 bytes, a resource of no compression). Its resources of
+/// chunks (the image's metadata too) taken apart by aqr-xpress, and given back.
+#[test]
+fn xpress_taken_apart() {
+    let d = std::fs::read(format!("{}/tests/data/xpress.wim", env!("CARGO_MANIFEST_DIR"))).unwrap();
+    let w = aqr_wim::wim::parse(&d).expect("a WIM");
+    assert_eq!(w.codec, Some(aqr_wim::wim::Codec::Xpress));
+    let chunked = w.resources.iter().filter(|r| matches!(r, aqr_wim::wim::Resource::Chunks { .. })).count();
+    assert_eq!(chunked, 3);
+    let f = formula::encode(&d, 2).expect("a formula");
+    assert!(eval(&f) == d);
+    assert!(f.streams.iter().any(|s| s.class == "xpress/record"));
+    assert!(!f.streams.iter().any(|s| s.class.starts_with("lzx/")));
+    assert_eq!(raw_len(&f), 45_343 + 52_768 + 17 + 512);
+    let shared = aqr_formula::Bytes::shared(std::sync::Arc::new(d.clone()));
+    let mut g = formula::encode_shared(&shared, 2).unwrap();
+    g.streams.iter_mut().for_each(|s| s.data = s.data.made());
+    assert!(g == f);
+    // cut short, or a byte of its chunks changed: a formula, where there is one, gives it back
+    for cut in [208, 300, d.len() / 2, d.len() - 10] {
+        if let Some(f) = formula::encode(&d[..cut], 1) {
+            assert!(eval(&f) == d[..cut], "cut at {cut}");
+        }
+    }
+    for at in (230..d.len() - 2000).step_by(997) {
+        let mut e = d.clone();
+        e[at] ^= 0x5a;
+        if let Some(f) = formula::encode(&e, 1) {
+            assert!(eval(&f) == e, "changed at {at}");
+        }
+    }
+}
+
 #[test]
 fn not_a_wim() {
     assert!(formula::encode(b"MSWIM\0\0\0", 1).is_none());
     assert!(formula::encode(&[0; 300], 1).is_none());
     let mut d = wim(false);
-    // XPRESS
+    // LZX chunks claimed as XPRESS (not read: kept)
     d[16..20].copy_from_slice(&0x20082u32.to_le_bytes());
     assert!(formula::encode(&d, 1).is_none_or(|f| eval(&f) == d));
 }

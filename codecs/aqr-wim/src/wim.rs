@@ -8,7 +8,8 @@
 //! A compressed resource is a table of where its chunks start (all but the first, from the
 //! table's end; 4 bytes each, 8 where the data is over 4 GiB), then the chunks, each of
 //! [`CHUNK`] bytes of data but the last, compressed on its own: a chunk of as many bytes as its
-//! data is stored. The file's flags say how chunks are compressed; only LZX is taken here.
+//! data is stored. The file's flags say how chunks are compressed; LZX and XPRESS are taken
+//! here.
 
 use std::ops::Range;
 
@@ -61,11 +62,20 @@ pub enum Resource {
     Data(Range<usize>),
 }
 
-/// The WIM file at the start of `d`: its header's flags, and the resources of its lookup table
-/// that are taken apart, by where they are in the file. None where it is not one of LZX or of
-/// no compression, chunks of [`CHUNK`] bytes, whose lookup table is within it.
+/// How the chunks of a file's compressed resources are compressed, of those taken.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Codec {
+    Lzx,
+    Xpress,
+}
+
+/// The WIM file at the start of `d`: its header's flags, how its chunks are compressed (None
+/// where it is not compressed), and the resources of its lookup table that are taken apart, by
+/// where they are in the file. None where it is not one of LZX, XPRESS or no compression, chunks
+/// of [`CHUNK`] bytes, whose lookup table is within it.
 pub struct Wim {
     pub flags: u32,
+    pub codec: Option<Codec>,
     pub resources: Vec<Resource>,
 }
 
@@ -80,7 +90,13 @@ pub fn parse(d: &[u8]) -> Option<Wim> {
     let flags = u32::from_le_bytes(d[16..20].try_into().unwrap());
     let chunk = u32::from_le_bytes(d[20..24].try_into().unwrap()) as usize;
     let compressed = flags & COMPRESSED != 0;
-    if compressed && (flags & (XPRESS | LZX | LZMS) != LZX || chunk != CHUNK) {
+    let codec = match flags & (XPRESS | LZX | LZMS) {
+        _ if !compressed => None,
+        LZX => Some(Codec::Lzx),
+        XPRESS => Some(Codec::Xpress),
+        _ => return None,
+    };
+    if compressed && chunk != CHUNK {
         return None;
     }
     let lookup = Reshdr::read(&d[48..72]);
@@ -117,7 +133,7 @@ pub fn parse(d: &[u8]) -> Option<Wim> {
         end = span.end;
         resources.push(res);
     }
-    Some(Wim { flags, resources })
+    Some(Wim { flags, codec, resources })
 }
 
 /// The chunks of compressed resource `r` at `span`.
@@ -146,8 +162,9 @@ fn chunks(d: &[u8], r: &Reshdr, span: Range<usize>) -> Option<Resource> {
         let len = CHUNK.min(orig - i * CHUNK);
         // (each chunk at most as long as its data, as stored chunks are)
         // (and at least a 2048th of it: an LZX chunk of 32 KiB, with its block's header and its
-        // trees, is longer than 16 bytes, so that a file cannot claim more data than a few
-        // thousand times its size, planned as buffers before any chunk is read)
+        // trees, is longer than 16 bytes, and an XPRESS chunk, with its table of 256 bytes, too,
+        // so that a file cannot claim more data than a few thousand times its size, planned as
+        // buffers before any chunk is read)
         if b <= a || b - a > len || len > (b - a).saturating_mul(MAX_RATIO) {
             return None;
         }

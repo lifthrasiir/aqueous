@@ -1,5 +1,5 @@
 //! aqr-wim as an entry formula (see aqr-formula): the file as applications of aqr-lzx's
-//! lzx-recons one after another, each giving a part of the file as it is: streams of chunks
+//! lzx-recons (or aqr-xpress's xpress-recons) one after another, each giving a part of the file as it is: streams of chunks
 //! rebuilt from their data (in the content streams `raw`, a slice each, a content) and records,
 //! and the bytes between them (header, chunk tables, lookup table, XML data, resources not
 //! taken) from `wim/rest`. A resource of no compression is a slice of `raw` between them, a
@@ -7,11 +7,9 @@
 
 use std::ops::Range;
 
+use crate::wim::{self, Codec, Resource};
 use aqr_formula::store::Writer;
 use aqr_formula::{Bytes, Formula, Kind, Node};
-use aqr_lzx::formula::Stream;
-
-use crate::wim::{self, Resource};
 
 /// The class of the stream of the bytes between the streams of chunks, stream 1.
 pub const REST: &str = "wim/rest";
@@ -19,11 +17,58 @@ pub const REST: &str = "wim/rest";
 aqr_common::zopt_namespace!("wim", "WIM images (aqr-wim)");
 
 aqr_common::zopt! {
-    /// Chunks of a stream of aqr-lzx at most (32 MiB of data): a resource of more is several.
-    pub static STREAM_CHUNKS: Opt<usize> = Opt::value("wim:stream-chunks", 1024, "chunks of a stream of aqr-lzx at most");
-    /// Bytes of data of an application of aqr-lzx's module at most (but for one stream alone), so
-    /// that its memory is bounded however large the file.
-    pub static APPLY_DATA: Opt<usize> = Opt::size("wim:apply-data", 32 << 20, "bytes of data of an application of aqr-lzx's module at most");
+    /// Chunks of a stream of aqr-lzx (or aqr-xpress) at most (32 MiB of data): a resource of
+    /// more is several.
+    pub static STREAM_CHUNKS: Opt<usize> = Opt::value("wim:stream-chunks", 1024, "chunks of a stream of aqr-lzx or aqr-xpress at most");
+    /// Bytes of data of an application of aqr-lzx's (or aqr-xpress's) module at most (but for
+    /// one stream alone), so that its memory is bounded however large the file.
+    pub static APPLY_DATA: Opt<usize> = Opt::size("wim:apply-data", 32 << 20, "bytes of data of an application of aqr-lzx's or aqr-xpress's module at most");
+}
+
+/// A stream of an application: the bytes kept before it (a node), its data (a node of its
+/// data's bytes) and its record, as aqr-lzx's and aqr-xpress's `formula::Stream`.
+struct Stream {
+    kept: Node,
+    data: Node,
+    record: Vec<u8>,
+}
+
+/// The data of chunks `chunks` written into `data` (of their data's length), and their record:
+/// None where they do not split.
+fn split_into(codec: Codec, chunks: &[(&[u8], usize)], data: &mut [u8]) -> Option<Vec<u8>> {
+    match codec {
+        Codec::Lzx => aqr_lzx::recons::split_into(chunks, data).ok(),
+        Codec::Xpress => aqr_xpress::recons::split_into(chunks, data).ok(),
+    }
+}
+
+/// The data of chunks `chunks` written into `data`, as [`split_into`] wrote it, without the
+/// record.
+fn data_into(codec: Codec, chunks: &[(&[u8], usize)], data: &mut [u8]) -> Option<()> {
+    match codec {
+        Codec::Lzx => aqr_lzx::recons::data_into(chunks, data).ok(),
+        Codec::Xpress => aqr_xpress::recons::data_into(chunks, data).ok(),
+    }
+}
+
+/// The application of `codec`'s module in `f` whose output is each of `streams` after the bytes
+/// kept before it, then `tail`: `len` bytes in all.
+fn apply(codec: Codec, f: &mut Formula, streams: Vec<Stream>, tail: Node, len: u64) -> Node {
+    match codec {
+        Codec::Lzx => {
+            let s =
+                streams.into_iter().map(|s| aqr_lzx::formula::Stream { kept: s.kept, data: s.data, record: s.record });
+            aqr_lzx::formula::apply(f, s.collect(), tail, len)
+        }
+        Codec::Xpress => {
+            let s = streams.into_iter().map(|s| aqr_xpress::formula::Stream {
+                kept: s.kept,
+                data: s.data,
+                record: s.record,
+            });
+            aqr_xpress::formula::apply(f, s.collect(), tail, len)
+        }
+    }
 }
 
 /// A stream of chunks of a resource (its chunks, their bytes and their data's lengths), or a
@@ -41,7 +86,7 @@ enum Piece {
     Slice(Node),
 }
 
-/// The formula of WIM file `input`, or None where it is none (of LZX or no compression) or has
+/// The formula of WIM file `input`, or None where it is none (of LZX, XPRESS or no compression) or has
 /// no resource taken apart. Chunks are split on up to `threads` threads.
 pub fn encode(input: &[u8], threads: usize) -> Option<Formula> {
     encode_as(input, None, threads)
@@ -67,6 +112,8 @@ fn encode_as(input: &[u8], shared: Option<&Bytes>, threads: usize) -> Option<For
         }
     };
     let w = wim::parse(input)?;
+    // (of a file of no compression: no chunks)
+    let codec = w.codec.unwrap_or(Codec::Lzx);
     // the streams of chunks of each resource, of at most [`STREAM_CHUNKS`], and the resources of
     // no compression
     let mut parts: Vec<Part> = Vec::new();
@@ -98,7 +145,7 @@ fn encode_as(input: &[u8], shared: Option<&Bytes>, threads: usize) -> Option<For
             return Some(Vec::new());
         }
         let mut own = vec![0; lens[i]];
-        aqr_lzx::recons::split_into(&parts[i].chunks, &mut own).ok()
+        split_into(codec, &parts[i].chunks, &mut own)
     });
     // (the chunks read through: of a file mapped, its pages let go of, read again as the data
     // is made again of them)
@@ -126,7 +173,7 @@ fn encode_as(input: &[u8], shared: Option<&Bytes>, threads: usize) -> Option<For
         data.push(Some(match stored(g[0]) {
             // (a run of them, one right after another in the file)
             true => whole.slice(spans[g[0]].start..spans[g[g.len() - 1]].end),
-            false => made_again(whole, input, g.iter().map(|&i| &parts[i].chunks[..]), at),
+            false => made_again(codec, whole, input, g.iter().map(|&i| &parts[i].chunks[..]), at),
         }));
     }
 
@@ -162,7 +209,7 @@ fn encode_as(input: &[u8], shared: Option<&Bytes>, threads: usize) -> Option<For
     {
         Some(Piece::App(streams, start, _)) => {
             let tail = kept_rest(rest, at..end);
-            let app = aqr_lzx::formula::apply(f, streams, tail, (end - start) as u64);
+            let app = apply(codec, f, streams, tail, (end - start) as u64);
             pieces.push(Piece::Slice(app));
         }
         other => {
@@ -209,7 +256,7 @@ fn encode_as(input: &[u8], shared: Option<&Bytes>, threads: usize) -> Option<For
     for p in pieces {
         match p {
             Piece::Slice(Node::Concat(ns)) => nodes.extend(ns),
-            Piece::Slice(n) if n.len() > 0 => nodes.push(n),
+            Piece::Slice(n) if !n.is_empty() => nodes.push(n),
             Piece::Slice(_) => {}
             Piece::App(..) => unreachable!("applications closed"),
         }
@@ -230,6 +277,7 @@ fn encode_as(input: &[u8], shared: Option<&Bytes>, threads: usize) -> Option<For
 /// The data of the streams of chunks `parts` (of `input`, whose bytes `whole` shares), `len`
 /// bytes, made again from the chunks where it is needed ([`encode_shared`]).
 fn made_again<'a>(
+    codec: Codec,
     whole: &Bytes,
     input: &[u8],
     parts: impl Iterator<Item = &'a [(&'a [u8], usize)]>,
@@ -245,7 +293,7 @@ fn made_again<'a>(
         for p in &parts {
             let chunks: Vec<(&[u8], usize)> = p.iter().map(|(r, n)| (&whole[r.clone()], *n)).collect();
             piece.resize(aqr_lzx::recons::data_len(&chunks), 0);
-            aqr_lzx::recons::data_into(&chunks, &mut piece).expect("chunks split before");
+            data_into(codec, &chunks, &mut piece).expect("chunks split before");
             b.write(&piece);
             // (of a file mapped, let go of again: see `encode_as`)
             chunks.iter().for_each(|&(c, _)| aqr_formula::store::let_go(c));
