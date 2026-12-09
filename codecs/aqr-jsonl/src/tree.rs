@@ -28,6 +28,26 @@ pub const T_NEW: u8 = 5;
 pub const T_NUMTEXT: u8 = 6;
 pub const T_OBJ: u8 = 7;
 pub const T_ARR: u8 = 8;
+/// Types `T_SCALED - 3` to `T_SCALED + 3`: a number of the descriptor of the path's previous
+/// number moved by `t - T_SCALED` digits ([`scaled`]).
+pub const T_SCALED: u8 = 12;
+/// How far [`T_SCALED`] types move a scale.
+pub const SCALED_REACH: i32 = 3;
+
+/// Descriptor `(mode, f, s)` moved by `d` digits: its scale, and a fixed one's digits after the
+/// point too (`None` where that is not valid).
+pub fn scaled((mode, f, s): (u8, u8, i32), d: i32) -> Option<(u8, u8, i32)> {
+    let s = s + d;
+    let f = if aqr_num::render_of(mode) == aqr_num::dec::R_FIX {
+        if !(0..=18).contains(&s) {
+            return None;
+        }
+        (f & !aqr_num::fixed::F_FRAC) | s as u8
+    } else {
+        f
+    };
+    ((aqr_num::MIN_SCALE..=aqr_num::MAX_SCALE).contains(&s) && aqr_num::valid(mode, f)).then_some((mode, f, s))
+}
 
 /// The end of a line: LF, CR LF, or nothing (the last line of a file).
 pub const E_LF: u64 = 0;
@@ -326,9 +346,12 @@ impl<'a> Decoder<'a> {
                 let text = if path.flags & F_SHARED != 0 { &mut self.shared } else { &mut path.text };
                 out.extend_from_slice(zstring(text)?)
             }
-            k @ (T_NUM | T_NEW) => {
+            k @ (T_NUM | T_NEW | 9..=15) => {
                 let was = path.last.map_or(0, |l| l.2);
-                if k == T_NEW {
+                if k >= 9 {
+                    let last = path.last.ok_or_else(corrupt)?;
+                    path.last = Some(scaled(last, k as i32 - T_SCALED as i32).ok_or_else(corrupt)?);
+                } else if k == T_NEW {
                     let (mode, f) = (byte(&mut path.desc), byte(&mut path.desc));
                     let s = varint::unzz(get(&mut path.desc));
                     if !aqr_num::valid(mode, f) || !(aqr_num::MIN_SCALE as i64..=aqr_num::MAX_SCALE as i64).contains(&s)

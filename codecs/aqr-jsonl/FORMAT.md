@@ -71,7 +71,8 @@ The file is a sequence of *lines*. A line is kept as it is, or is a JSON *value*
 - **keys**: the keys of the key lists (§5), each a string, in the order they are defined.
 - **types**: of each value of a path, a byte t: 0 `null`, 1 `false`, 2 `true`, 3 a string, 4 a
   number of the path's descriptor, 5 a number of a new descriptor, 6 a number as it is written,
-  7 an object, 8 an array. Other bytes are errors.
+  7 an object, 8 an array, 9 to 15 a number of the path's descriptor moved by t − 12 digits
+  (below). Other bytes are errors.
 - **shapes**: of each object and array of a path, its shape (§5): varints and bits.
 - **names**: of each member of an object of a map path, its key, a string.
 - **text**: of each string of a path, its bytes between the quotes, and of each number as it
@@ -87,6 +88,11 @@ The file is a sequence of *lines*. A line is kept as it is, or is a JSON *value*
 
   (mode, f) must be valid (aqr-num's README, "Descriptor"). It is the path's descriptor from
   then on; a number of the path's descriptor before the first is an error.
+
+  The descriptor (mode, f, s) moved by d digits is (mode, f', s + d): f' = f with bits 0–4 set to
+  s + d where the render (mode's bits 0–3) is fixed (0), else f. It is an error where s + d is
+  not within -60 to 60 (0 to 18 for a fixed render) or (mode, f') is not valid. The moved one
+  is the path's descriptor from then on.
 - **nums**: of each number of a path of a descriptor, an svarint: its integer v, or where the
   path's flags have bit 1, v − p (wrapping, in 64 bits), p being the integer of the path's
   previous such number (0 for the first). Where they have bit 3 too, p is that integer rescaled
@@ -213,6 +219,10 @@ more or fewer key lists than the params tell.
   and aqr-obj have it) made the building footprints' `nums` 55.89 -> 47.21 MB through zstd -3,
   the file's streams 58.88 -> 50.20 MB (-14.7%); OpenAlex works -0.4%, the others unchanged; no
   speed lost (`aqr-jsonl-bench`).
+- **Descriptors moved.** Those coordinates (a fixed render) still changed descriptor one number
+  in two or three, each a type 5 and 3 bytes of `desc`: types 9 to 15 tell a change of up to 3
+  digits in `types` alone. `types` and `desc` 2.77 -> 2.14 MB through zstd -3, the file's streams
+  50.20 -> 49.56 MB (-1.3%); OpenAlex works -0.1%, the others unchanged.
 
 - **Strings by path or in the order of the file.** GitHub's events repeat their ids and URLs
   across fields, which strings by path take apart (GH Archive 1.051 of zstd -3, against 0.876

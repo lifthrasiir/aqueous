@@ -16,8 +16,8 @@ use aqr_num::style::{Style as NumStyle, choose};
 
 use crate::parse::{self, S_CLOSE, S_COLON, S_COMMA, S_OPEN, Tok, Toks, skip};
 use crate::tree::{
-    E_COMMA, F_DELTA, F_MAP, F_RESCALE, F_SHARED, MAX_LISTS, MAX_PATHS, MAX_WIDTH, Style, T_ARR, T_FALSE, T_NEW,
-    T_NULL, T_NUM, T_NUMTEXT, T_OBJ, T_STR, T_TRUE,
+    E_COMMA, F_DELTA, F_MAP, F_RESCALE, F_SHARED, MAX_LISTS, MAX_PATHS, MAX_WIDTH, SCALED_REACH, Style, T_ARR, T_FALSE,
+    T_NEW, T_NULL, T_NUM, T_NUMTEXT, T_OBJ, T_SCALED, T_STR, T_TRUE, scaled,
 };
 
 pub use crate::module::decode;
@@ -502,6 +502,13 @@ impl<'a, 'b> Second<'a, 'b> {
                         path.scales.push(sc as i8);
                         if path.last == Some((mode, fl, sc)) {
                             path.types.push(T_NUM);
+                        } else if let Some(last) = path.last
+                            && let d = sc - last.2
+                            && d.abs() <= SCALED_REACH
+                            && scaled(last, d) == Some((mode, fl, sc))
+                        {
+                            path.last = Some((mode, fl, sc));
+                            path.types.push((T_SCALED as i32 + d) as u8);
                         } else {
                             path.last = Some((mode, fl, sc));
                             path.desc.extend_from_slice(&[mode, fl]);
@@ -1162,6 +1169,10 @@ mod tests {
         }
         let f = roundtrip(s.as_bytes(), Style::default());
         assert!(path_flags(&f).iter().any(|&(fl, _)| fl & F_RESCALE != 0), "{:?}", path_flags(&f));
+        // and the changes of scale are types of their own, not descriptors
+        let types = f.streams.iter().find(|s| s.class == "jsonl/types").unwrap();
+        assert!(types.data.iter().filter(|&&t| t != T_SCALED && (9..=15).contains(&t)).count() > 1000);
+        assert!(f.streams.iter().find(|s| s.class == "jsonl/desc").unwrap().data.len() < 100);
         // scales far apart (rescaling by more than 10^18), zeros, extremes
         let vals = ["1e-40", "0.000001", "123456789012345678", "0", "-0.5", "1.25e30", "7", "-9223372036854775808"];
         let mut s = String::new();
