@@ -48,4 +48,6 @@ Seven games' media (82,570 Vorbis media, 26 setups), `recode`, 16 threads, Windo
   other sizes, packets with granules).
 - **aoTuV's setups.** Satisfactory's low-rate media (9 of 82,570) are kept as they are.
 - **Fixed cost of a stream** in aqr-vorbis's encoder (about 0.24 ms: its keys, default tables and
-  rANS tables).
+  rANS tables). Media of a setup recoded together would save it and 2.4% of the records (No
+  Man's Sky's bank pak; FORMAT.md, design notes), but need aqr-compress to make one formula of
+  several contents.

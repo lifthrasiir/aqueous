@@ -115,3 +115,11 @@ Not normative.
 - Encoding gives a formula only where it is smaller (no comparison with the medium), and a
   setup is parsed once per distinct setup: for a bank of 15,000 media of 8 KB on average, what
   each costs apart from its packets was otherwise most of the time.
+- Media recoded together: each medium is a content of its own (a bank's media are files of
+  aqr-bundle's `wwise-bnk`), so recoding several in one application of `vorbis-recons` (which
+  takes them as one stream unchanged) would need aqr-compress to make one formula of several
+  contents. Measured (not made) on No Man's Sky's `NMSARC.audioBNK.pak` (3,385 media, 40.0 MB
+  of packets, distinct media once): the distinct media's records, apart 36,603,950 bytes, by
+  setup in 2 MiB batches 35,739,311 (-2.4%); of those under 16 KiB -4.5%, under 64 KiB -2.9%;
+  encoding 3.0 -> 0.9 thread seconds and decoding 1.7 -> 1.2. An application costs about 165
+  to 300 bytes of tables and 0.5 to 1 ms of encoding.
