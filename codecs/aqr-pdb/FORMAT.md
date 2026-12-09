@@ -443,7 +443,7 @@ tail. The output must be its declared length.
 
 The streams are taken where all three are in the file, apart and not taken by another module,
 and where the GSI and PSI streams decoded from the params and inputs made are the same.
-Microsoft's linkers and `lld-link` make them so: the 13 PDBs of Windows 11 and the two of
+Microsoft's linkers and `lld-link` make them so: the 15 PDBs of Windows 11 and the two of
 `lld-link` looked at all decode. Formulas take them where the GSI and PSI streams are 64 KiB or
 more in all, a PDB of no other module taken too (§2).
 
@@ -459,7 +459,7 @@ more in all, a PDB of no other module taken too (§2).
 - The modules' streams being whole outputs, they are a few runs for the content scan, each
   inferred once; as the modules' symbols alone were outputs, `uniform.pdb`'s were 57 pieces,
   1.28 s of inference against 0.29 s at once.
-- `pdb-globals` on 13 public PDBs of Windows 11 (2026-12-09; 0.8 to 83 MB): the GSI and PSI
+- `pdb-globals` on 15 public PDBs of Windows 11 (2026-12-09; 0.8 to 83 MB): the GSI and PSI
   streams are 15 to 35% of the file under zstd -3 (`kernel32.pdb` 45.6 of 219 KB,
   `Windows.Storage.pdb` 702 KB of 4.64 MB). Of the globals only constants and user-defined types
   have counts above 1 (`combase.pdb` 2865 bytes of `cref`). The address map's ties are by name,

@@ -38,32 +38,6 @@ records. Through `aqr` (level mid), each file alone, the TPI and IPI streams cod
 
 The 9 other PDBs of Windows (public symbols) and two of .NET are kept as before.
 
-`pdb-globals` (2026-12-09, on a Windows PC, 13 public PDBs of Windows 11 from Microsoft's symbol
-server): through `aqr` (level mid, each file alone) before -> with the GSI and PSI streams derived,
-measured by a stand-in (the file with those streams zeroed, formula taken as it is; the module's
-block, about 4 KB, to add):
-
-| | before | with `pdb-globals` |
-|---|---|---|
-| `kernel32.pdb` (1.06 MB) | 166.2 KB | 139.2 KB (-16.3%) |
-| `ntdll.pdb` | 342.8 KB | 306.1 KB (-10.7%) |
-| `user32.pdb` | 174.0 KB | 150.2 KB (-13.7%) |
-| `crypt32.pdb` | 273.5 KB | 240.8 KB (-12.0%) |
-| `urlmon.pdb` | 327.6 KB | 275.7 KB (-15.9%) |
-| `win32kfull.pdb` | 513.9 KB | 443.5 KB (-13.7%) |
-| `d3d11.pdb` | 529.6 KB | 448.1 KB (-15.4%) |
-| `shell32.pdb` | 2.058 MB | 1.705 MB (-17.1%) |
-| `kernelbase.pdb` | 2.430 MB | 1.714 MB (-29.5%) |
-| `Windows.Storage.pdb` | 3.586 MB | 2.684 MB (-25.2%) |
-| `mshtml.pdb` | 4.570 MB | 3.143 MB (-31.2%) |
-| `ole32.pdb` | 4.001 MB | 3.790 MB (-5.3%) |
-| `combase.pdb` (83.4 MB) | 12.53 MB | 12.18 MB (-2.9%) |
-
-The module derives `Windows.Storage.pdb`'s 1.23 MB of GSI and PSI (from 19.9 MB of symbol
-records) in about 50 ms natively, `kernel32.pdb`'s in 0.5 ms. Compressing `Windows.Storage.pdb`
-takes 0.69 -> 1.13 thread seconds (the file was not taken apart before), `mshtml.pdb` 1.23 -> 1.15;
-heap peaks 62 -> 60 MB and 183 -> 110 MB.
-
 | (before -> with, 10 threads) | compressing | testing |
 |---|---|---|
 | `uniform.pdb` | 101 -> 56 MB/s | 1347 -> 544 MB/s |
@@ -72,6 +46,37 @@ heap peaks 62 -> 60 MB and 183 -> 110 MB.
 
 Peak memory compressing `uniform.pdb` 331 -> 473 MB, testing 136 MB. The modules' blocks are
 4.5 KB (`pdb-msf`) and 7.0 KB (`pdb-symbols`).
+
+`pdb-globals` (2026-12-09, on a Windows PC): 15 public PDBs of Windows 11 from Microsoft's symbol
+server, through `aqr` (level mid, each file alone), before -> with the GSI and PSI streams derived
+(the module's block 8.1 KB):
+
+| | before | with `pdb-globals` |
+|---|---|---|
+| `gdi32full.pdb` (0.8 MB) | 139.7 KB | 128.6 KB (-7.9%) |
+| `rpcrt4.pdb` | 161.7 KB | 139.8 KB (-13.5%) |
+| `kernel32.pdb` | 166.2 KB | 147.2 KB (-11.4%) |
+| `user32.pdb` | 174.0 KB | 158.3 KB (-9.0%) |
+| `crypt32.pdb` | 273.5 KB | 248.9 KB (-9.0%) |
+| `urlmon.pdb` | 327.6 KB | 283.7 KB (-13.4%) |
+| `ntdll.pdb` | 342.8 KB | 314.1 KB (-8.4%) |
+| `win32kfull.pdb` | 513.9 KB | 451.3 KB (-12.2%) |
+| `d3d11.pdb` | 529.6 KB | 456.2 KB (-13.9%) |
+| `shell32.pdb` | 2.058 MB | 1.713 MB (-16.7%) |
+| `kernelbase.pdb` | 2.430 MB | 1.722 MB (-29.1%) |
+| `Windows.Storage.pdb` | 3.586 MB | 2.692 MB (-24.9%) |
+| `mshtml.pdb` | 4.570 MB | 3.151 MB (-31.0%) |
+| `ole32.pdb` | 4.001 MB | 3.800 MB (-5.0%) |
+| `combase.pdb` (83.4 MB) | 12.53 MB | 12.53 MB |
+
+`combase.pdb` is not taken at all: `pdb-msf`'s plan for it (319 MiB) is over the application
+bound (256 MiB). Single-threaded (`-T 1`), compressing: `kernel32.pdb` 0.16 -> 0.16 s,
+`shell32.pdb` 0.82 -> 0.58 s, `kernelbase.pdb` 0.35 -> 0.56 s, `Windows.Storage.pdb` 0.62 -> 0.85
+s, `mshtml.pdb` 1.03 -> 0.86 s; testing (`kernel32.pdb` below 0.01 s, the others in that order) 0.02 -> 0.03 s, 0.01 -> 0.05
+s, 0.03 -> 0.07 s, 0.02 -> 0.04 s. Heap peaks compressing about the same (`mshtml.pdb` 153 -> 83
+MB, `Windows.Storage.pdb` 38 -> 41 to 64 MB), testing up to 23 to 57 MB (the file is rebuilt by
+`pdb-msf`, not copied). The module derives `Windows.Storage.pdb`'s 1.23 MB of GSI and PSI (from
+19.9 MB of symbol records) in about 50 ms natively.
 
 ## Tests
 
