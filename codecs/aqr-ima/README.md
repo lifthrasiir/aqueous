@@ -6,6 +6,10 @@ their channels and bytes per channel. The module `ima-recons` rebuilds whole blo
 [FORMAT.md](FORMAT.md) specifies it and how it works: a binary arithmetic code of adaptive bits
 in contexts of the IMA decoder's state.
 
+```sh
+cargo run --release -p aqr-ima --example aqr-ima-check -- FILE.wav|FILE.cN.ima|DIR...   # record against blocks, speed
+```
+
 ## What is taken
 
 Any bytes of whole blocks (a tail that is not a whole block is the caller's).

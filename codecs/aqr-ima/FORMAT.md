@@ -111,3 +111,19 @@ Measured on The Crew's FSB5 banks (aqr-fsb's tool, one thread on Windows), 817 s
 banks, 100.2 MB of blocks: the record is 57.80% of them, encoded at 32.6 MB/s and decoded at
 25.0 MB/s. (xz -9e gives about 67% of such data.) Version 1 had aqr-lzo's adaptive bits (a
 rate of 1/(n + 1.5) by a table and a multiplication): 58.17%, 23.4 and 20.2 MB/s.
+
+Tried and rejected, 2026-12 (`aqr-ima-check`; 2262 IMA samples of The Crew's banks, 244.76 MB,
+record 0.6069 of them, 0.7164 of the 821 under 64 KB; and 754 WAV files of ffmpeg 4.2's
+`adpcm_ima_wav` made of a third of them, 74.53 MB, 0.6580):
+
+- Smaller nibble contexts ("over-split" tables): a sign under the full context and the 3 bits of
+  magnitude under the magnitudes before, their signs dropped (16 × 2 × 9 × 9 × 8 adaptive bits):
+  0.6069 -> 0.6142, under 64 KB 0.7164 -> 0.7236, the WAV files 0.6580 -> 0.6662. `r` cut to
+  its sign and top bit: 0.6243 (the small ones 0.7162). The tree's sign comes first already; the
+  contexts pay on small inputs too.
+- `q` of a block's first nibble from the block before: +0.12% (FMOD starts each block afresh),
+  the WAV files -0.01%.
+- The headers cost 6.5% of the record (9.6 MB, about 11 bits each, nearly all the predictor's
+  difference: the source's sample against the decoded one, about a step). Extrapolating the end's
+  predictor by its last step (or half of it): +0.01% (WAV -0.01%); the difference's length by the
+  end's index rather than its bucket: +0.2%.

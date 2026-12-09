@@ -18,3 +18,7 @@ aqr-formula = { workspace = true, optional = true }
 [dev-dependencies]
 aqr-formula.workspace = true
 aqr-testkit.workspace = true
+
+[[example]]
+name = "aqr-ima-check"
+path = "examples/check.rs"
