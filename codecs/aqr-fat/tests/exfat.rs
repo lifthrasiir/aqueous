@@ -115,3 +115,26 @@ fn starts_only_exfat() {
         assert!(!aqr_fat::exfat::starts(&aqr_disk::Plain(&fixture(n))), "{n}");
     }
 }
+
+/// The deleted files whose clusters are free (gap.NN of odd NN, those not written over), of
+/// rank RECOVERED, their contents those written; none where its clusters are a live file's.
+#[test]
+fn deleted_files_recovered() {
+    let d = fixture("exfat");
+    let files = aqr_fat::exfat::files(&aqr_disk::Plain(&d));
+    let (gone, live): (Vec<_>, Vec<_>) = files.iter().partition(|f| f.rank == aqr_fat::RECOVERED);
+    let mut n = 0;
+    for f in &gone {
+        let name = String::from_utf8(f.name.clone()).unwrap();
+        if let Some(k) = name.strip_prefix("gap.") {
+            let k: u8 = k.parse().unwrap();
+            assert!(k % 2 == 1 && contents(&d, f) == vec![k; 4096], "{name}");
+            n += 1;
+        }
+        for r in &f.extents {
+            assert!(!live.iter().flat_map(|l| &l.extents).any(|l| l.start < r.end && r.start < l.end), "{name}");
+        }
+    }
+    assert!(n >= 5, "{n} recovered");
+    assert!(encode(&d).unwrap().eval(&none).unwrap() == d);
+}

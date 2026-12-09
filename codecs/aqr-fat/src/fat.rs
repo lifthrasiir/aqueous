@@ -8,7 +8,7 @@ use std::ops::Range;
 
 use aqr_disk::Image;
 
-use crate::{File, extents, le16, le32};
+use crate::{File, RECOVERED, extents, le16, le32};
 use aqr_disk::{MAX_DEPTH, join_path, utf16_to_utf8};
 
 /// Most bytes of a directory read: the 65536 entries a directory may have.
@@ -181,6 +181,70 @@ struct Long {
     next: u8,
 }
 
+/// The deleted files of a volume's directories: of each entry marked deleted, its contents
+/// guessed as clusters from its first, contiguous, up to its size (a file written in one piece,
+/// as most are), where all of them are free in the FAT and no other deleted file's. Their bytes
+/// are only a guess at what the file held, so they are of rank [`RECOVERED`]: what is not theirs
+/// stays in the rest, and the image is rebuilt whatever they hold.
+struct Deleted<'a> {
+    v: &'a Volume,
+    fat: &'a [u8],
+    /// The long name's entries just before, deleted too: their units and sum, in order.
+    lfn: Vec<([u16; 13], u8)>,
+    /// The clusters of the deleted files taken, a bit each (from cluster 2; made at the first).
+    taken: Vec<u8>,
+}
+
+impl Deleted<'_> {
+    /// The name (in its directory) and file of deleted entry `e`, where it is a file taken.
+    fn entry(&mut self, e: &[u8]) -> Option<(Vec<u8>, File)> {
+        let attr = e[11];
+        if attr & 0x3f == 0x0f {
+            let mut u = [0; 13];
+            let units = (1..11).step_by(2).chain((14..26).step_by(2)).chain((28..32).step_by(2));
+            u.iter_mut().zip(units).for_each(|(u, p)| *u = le16(e, p));
+            self.lfn.push((u, e[13]));
+            return None;
+        }
+        let lfn = std::mem::take(&mut self.lfn);
+        if attr & 0x18 != 0 {
+            return None;
+        }
+        let v = self.v;
+        let size = le32(e, 28) as u64;
+        let high = if v.width == Width::Fat32 { (le16(e, 20) as u32) << 16 } else { 0 };
+        let first = high | le16(e, 26) as u32;
+        let n = size.div_ceil(v.cluster as u64);
+        if n == 0 || first < 2 || u64::from(first) + n > u64::from(v.count) + 2 {
+            return None;
+        }
+        let clusters = first..first + n as u32;
+        if self.taken.is_empty() {
+            self.taken = vec![0; (v.count as usize).div_ceil(8)];
+        }
+        let bit = |c: u32| ((c - 2) as usize / 8, 1u8 << ((c - 2) % 8));
+        let taken = |t: &[u8], c: u32| t[bit(c).0] & bit(c).1 != 0;
+        if !clusters.clone().all(|c| v.next(self.fat, c) == Some(0) && !taken(&self.taken, c)) {
+            return None;
+        }
+        clusters.for_each(|c| self.taken[bit(c).0] |= bit(c).1);
+        // the long name where its entries' sum is that of the short name whose first character
+        // (lost) is the long name's in upper case, or `_`
+        let units: Vec<u16> = lfn.iter().rev().flat_map(|l| l.0).collect();
+        let n = units.iter().position(|&u| u == 0 || u == 0xffff).unwrap_or(units.len());
+        let sum = |c: u8| e[1..11].iter().fold(c, |s, &c| s.rotate_right(1).wrapping_add(c));
+        let firsts = [units.first().filter(|&&u| u < 0x80).map_or(b'_', |&u| (u as u8).to_ascii_uppercase()), b'_'];
+        let name = match n > 0 && firsts.iter().any(|&c| lfn.iter().all(|l| l.1 == sum(c))) {
+            true => utf16_to_utf8(units[..n].iter().copied()),
+            false => short_name(&[b"_", &e[1..]].concat()),
+        };
+        let at = v.heap + (first as usize - 2) * v.cluster;
+        #[allow(clippy::single_range_in_vec_init)]
+        let extents = vec![at..at + size as usize];
+        Some((name, File { name: Vec::new(), extents, rank: RECOVERED, compressed: None }))
+    }
+}
+
 /// The files of FAT volume `d`.
 pub fn files(d: &dyn Image) -> Vec<File> {
     let Some(v) = volume(d) else { return Vec::new() };
@@ -190,6 +254,7 @@ pub fn files(d: &dyn Image) -> Vec<File> {
     // (the directories to read: their path and first cluster, None of the root region)
     let mut todo: Vec<(Vec<u8>, Option<u32>, usize)> = vec![(Vec::new(), None, 0)];
     let mut seen = std::collections::HashSet::new();
+    let mut gone = Deleted { v: &v, fat: &fat, lfn: Vec::new(), taken: Vec::new() };
     if let Err(c) = v.root {
         seen.insert(c);
     }
@@ -202,6 +267,9 @@ pub fn files(d: &dyn Image) -> Vec<File> {
                 0 => break,
                 0xe5 => {
                     long = None;
+                    if let Some(f) = gone.entry(e) {
+                        out.push(File { name: join_path(&path, f.0), ..f.1 });
+                    }
                     continue;
                 }
                 _ => {}
@@ -227,6 +295,7 @@ pub fn files(d: &dyn Image) -> Vec<File> {
                 }
                 continue;
             }
+            gone.lfn.clear();
             let long = long.take();
             if attr & 0x08 != 0 || e[0] == b'.' {
                 continue;

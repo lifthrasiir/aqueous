@@ -24,13 +24,22 @@ other implementation's code was read.
 - **exFAT**: the main boot sector, the directory entry sets from the root; a file's contents its
   first ValidDataLength bytes (contiguous where NoFatChain, else its chain in the first FAT).
 
+- **Deleted files** (rank `RECOVERED`, after every live file): an entry marked deleted (FAT's
+  `0xE5`, its long name where its entries' sum is that of the short name with the long name's
+  first letter or `_`, else `_` for the lost one; exFAT's sets of bit 7 clear) whose clusters,
+  guessed contiguous from its first up to its size, are all free (FAT entries 0, exFAT's bitmap)
+  and no other deleted file's. Their bytes are only a guess, so they are files as any other: the
+  image is rebuilt whatever they hold, and contents that are not what the name says are only
+  recompressed as worse (their format's codec turns them down). Their names count for the kind
+  only. Deleted directories are not read.
+
 Whatever the bytes: a chain ends where it leaves the clusters, at a bad cluster, or when the
 clusters followed in all reach twice their count (chains that meet or loop); the bytes of
 directories read in all are at most the volume's; each directory is read once, at most 256 deep;
 what is past the end of an image cut short is not read.
 
 Stays in the rest: the boot regions, the FATs, the directories, exFAT's bitmap and up-case table,
-a file's bytes past its size or exFAT's ValidDataLength, free clusters and deleted files. Not
+a file's bytes past its size or exFAT's ValidDataLength, free clusters (but the deleted files taken). Not
 read: the second FAT, FAT32's FSInfo and backup boot sector, TexFAT, checksums (exFAT's sets and
 boot region are not checked, so a damaged one does not stop the reading).
 
@@ -47,12 +56,23 @@ pieces) against the volume compressed as it is:
 Reading the volume and making the formula take 53 ms; the rest is the files' own recompression
 (aqr-infer-recs' records the most), as of the same files in a tar archive.
 
+Deleted files (Windows 11, 2026-12-09, `cargo aqr` default level): a FAT32 volume of 600 MiB
+(4 KiB clusters) written by mtools with 108 files (36 wallpaper JPEGs, 30 MP3s, a 17 MB ZIP,
+3 ELF binaries, 38 Markdown files; 76 MB), every other one deleted, then 11 MP3s (10 MB) written
+into a directory (after the others, by the allocator's hint): 53 deleted files recovered of 54, 65
+live. Archive 66,246,553 -> 61,030,779 B (-7.9%; the rest stream 28.8 -> ~23 MB); compressing
+2.7-3.5 s either way (3.0-3.6 thread seconds, noise), heap peak 612 -> 618 MB; testing (`-K`)
+0.47-0.55 -> 0.65-0.76 s, as the recovered JPEGs and MP3s are now recompressed (decoded) as the
+live ones are.
+
 ## Tests
 
 `cargo rt -p aqr-fat`:
 
 - The fixtures of hdiutil (FAT12, FAT16, FAT32, exFAT: long and Korean names, subdirectories, an
   empty file, two files in the gaps of deleted ones, in pieces on FAT), rebuilt through aqr-disk.
+- Deleted files: of the fixtures' deleted gap files, those whose clusters were not written over
+  are read with their contents; none overlaps a live file.
 - Volumes cut short and changed bytes, chains that meet, data that is no volume.
 
 aqr-compress's tests archive the FAT32 fixture, its JPEG file in pieces recompressed by aqr-jpeg

@@ -144,3 +144,29 @@ fn chains_met() {
     let f = encode(&d).unwrap();
     assert!(f.eval(&none).unwrap() == d);
 }
+
+/// The deleted files whose clusters are free (gap.NN of odd NN, those not written over), of
+/// rank RECOVERED, their contents those written; none where its clusters are a live file's.
+#[test]
+fn deleted_files_recovered() {
+    for name in FIXTURES {
+        let d = fixture(name);
+        let cluster = u16::from_le_bytes([d[11], d[12]]) as usize * d[13] as usize;
+        let files = aqr_fat::fat::files(&aqr_disk::Plain(&d));
+        let (gone, live): (Vec<_>, Vec<_>) = files.iter().partition(|f| f.rank == aqr_fat::RECOVERED);
+        let mut n = 0;
+        for f in &gone {
+            let file = String::from_utf8(f.name.clone()).unwrap();
+            let data: Vec<u8> = f.extents.iter().flat_map(|r| d[r.clone()].to_vec()).collect();
+            if let Some(k) = file.strip_prefix("_ap.") {
+                let k: u8 = k.parse().unwrap();
+                assert!(k % 2 == 1 && data == vec![k; cluster], "{name}: {file}");
+                n += 1;
+            }
+            for r in &f.extents {
+                assert!(!live.iter().flat_map(|l| &l.extents).any(|l| l.start < r.end && r.start < l.end), "{file}");
+            }
+        }
+        assert!(n >= 5, "{name}: {n} recovered");
+    }
+}

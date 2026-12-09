@@ -7,7 +7,7 @@
 //! (undefined on disk). Checksums (the sets', the boot region's) are not checked: a damaged one
 //! does not stop the reading.
 
-use crate::{File, le16, le32, le64};
+use crate::{File, RECOVERED, le16, le32, le64};
 use aqr_disk::{Image, MAX_DEPTH, utf16_to_utf8};
 use std::borrow::Cow;
 use std::collections::HashSet;
@@ -110,9 +110,31 @@ struct Walk<'a> {
     /// The directory bytes still allowed to be read.
     budget: usize,
     out: Vec<File>,
+    /// The allocation bitmap (from the root's entry, read before any other directory), the
+    /// clusters of the deleted files taken set in it.
+    bitmap: Option<Vec<u8>>,
 }
 
 impl Walk<'_> {
+    /// A deleted file of `len` bytes from cluster `first`: its contents guessed as its clusters
+    /// from the first, contiguous (as most files are, and all of NoFatChain), where all are free
+    /// in the bitmap and no other deleted file's. Of rank [`RECOVERED`], its bytes only a guess.
+    fn deleted(&mut self, name: Vec<u8>, first: u32, len: u64) {
+        let Some(bitmap) = &mut self.bitmap else { return };
+        let n = len.div_ceil(self.v.size as u64);
+        if n == 0 || !self.v.valid(first) || u64::from(first) + n > u64::from(self.v.count) + 2 {
+            return;
+        }
+        let clusters = first..first + n as u32;
+        let bit = |c: u32| ((c - 2) as usize / 8, 1u8 << ((c - 2) % 8));
+        if !clusters.clone().all(|c| bitmap.get(bit(c).0).is_some_and(|b| b & bit(c).1 == 0)) {
+            return;
+        }
+        clusters.for_each(|c| bitmap[bit(c).0] |= bit(c).1);
+        let extents = self.v.stream(self.d, self.fat, first, true, len);
+        self.out.push(File { name, extents, rank: RECOVERED, compressed: None });
+    }
+
     fn dir(&mut self, path: &[u8], extents: &[Range<usize>], depth: usize) {
         let mut bytes = Vec::new();
         for r in extents {
@@ -126,18 +148,31 @@ impl Walk<'_> {
             if e[0] == 0 {
                 break;
             }
-            if e[0] != 0x85 {
-                continue;
+            if e[0] == 0x81 && depth == 0 && self.bitmap.is_none() {
+                let extents = self.v.stream(
+                    self.d,
+                    self.fat,
+                    le32(e, 20),
+                    false,
+                    le64(e, 24).min(self.v.count.div_ceil(8) as u64),
+                );
+                self.bitmap = Some(extents.iter().flat_map(|r| self.d.cut(r.clone()).into_owned()).collect());
             }
+            // a set in use, or one deleted (its types' bit 7 clear)
+            let used = match e[0] {
+                0x85 => 0x80,
+                0x05 => 0,
+                _ => continue,
+            };
             // the set: the stream extension next, then the names
             let secondary = (e[1] as usize).min(bytes.len() / 32 - i);
             let set = &bytes[i * 32..(i + secondary) * 32];
-            let Some(s) = set.get(..32).filter(|s| s[0] == 0xC0) else { continue };
+            let Some(s) = set.get(..32).filter(|s| s[0] == 0x40 | used) else { continue };
             let attributes = le16(e, 4);
             let (flags, units) = (s[1], s[3] as usize);
             let (valid, first, length) = (le64(s, 8), le32(s, 20), le64(s, 24));
             let mut name = Vec::new();
-            for n in set.as_chunks::<32>().0.iter().skip(1).take_while(|n| n[0] == 0xC1) {
+            for n in set.as_chunks::<32>().0.iter().skip(1).take_while(|n| n[0] == 0x41 | used) {
                 name.extend((0..15).map(|k| le16(n, 2 + 2 * k)));
             }
             name.truncate(units);
@@ -151,6 +186,12 @@ impl Walk<'_> {
             }
             full.extend(utf16_to_utf8(name).into_iter().map(|b| if b == b'/' { b'_' } else { b }));
             let contiguous = flags & 2 != 0;
+            if used == 0 {
+                if attributes & 0x10 == 0 {
+                    self.deleted(full, first, valid.min(length));
+                }
+                continue;
+            }
             if attributes & 0x10 != 0 {
                 // each directory once, and not too deep
                 if depth < MAX_DEPTH && self.v.valid(first) && self.seen.insert(first) {
@@ -170,7 +211,7 @@ pub fn files(d: &dyn Image) -> Vec<File> {
     let Some(v) = volume(d) else { return Vec::new() };
     // (the first FAT, once: of a container every read puts its bytes together)
     let fat: Cow<[u8]> = d.cut(v.fat..v.fat.saturating_add(v.entries.saturating_mul(4)));
-    let mut w = Walk { d, fat: &fat, v: &v, seen: HashSet::new(), budget: d.len(), out: Vec::new() };
+    let mut w = Walk { d, fat: &fat, v: &v, seen: HashSet::new(), budget: d.len(), out: Vec::new(), bitmap: None };
     w.seen.insert(v.root);
     let root = v.stream(d, &fat, v.root, false, u64::MAX);
     w.dir(&[], &root, 0);

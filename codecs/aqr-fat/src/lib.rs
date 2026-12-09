@@ -11,6 +11,12 @@ pub mod fat;
 pub use aqr_disk::File;
 use aqr_disk::bytes::{le16, le32, le64};
 
+/// The rank of the deleted files read ([`File::rank`]): their contents guessed from free clusters,
+/// after every file the file system tells of (aqr-iso's trees take 0 to 2). What they hold is only
+/// a guess, as lossless as any slicing of the image; a reader of free space (aqr-compress's
+/// `--lossy slack`) is to leave them out.
+pub const RECOVERED: u8 = 0x80;
+
 /// FAT12, FAT16 and FAT32 as a file system of aqr-disk.
 pub const FAT: aqr_disk::FileSystem = aqr_disk::FileSystem { name: "fat", starts: fat::starts, files: fat::files };
 
