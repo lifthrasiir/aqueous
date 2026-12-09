@@ -6494,7 +6494,8 @@ fn pdb_globals_plan_holds() {
             + u32::from_le_bytes(out[12..16].try_into().unwrap()) as usize;
         let (mut gsi, psi) = (out[..gsi_len].to_vec(), &out[gsi_len..]);
         // a few counts other than 1
-        for k in (0..(gsi_len - 16 - 516) / 8).step_by(7) {
+        // (the hash records, before the bitmap and the buckets)
+        for k in (0..u32::from_le_bytes(gsi[8..12].try_into().unwrap()) as usize / 8).step_by(7) {
             gsi[16 + 8 * k + 4] = 2 + (k % 5) as u8;
         }
         let (params, crefs) = aqr_pdb::globals::encode(&sym, &gsi, psi).expect("taken");
