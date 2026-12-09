@@ -76,7 +76,9 @@ before aqr-bundle:
 
 - **Compressed packs.** Unity's LZ4 blocks (LZ4HC, which aqr-lz4 does not reproduce) and LZMA, XNB's
   LZX and LZ4, and Oodle are not recompressed; Unreal's zlib blocks are found by the scan, not
-  rebuilt as streams of their own.
+  rebuilt as streams of their own. What was measured (2026-12-09, FORMAT.md's design notes): Unity's
+  LZ4HC is liblz4's level 12 (the optimal parser), the open lead; XNB's LZX was wired and lost;
+  Unreal's zlib entries gain 5-37% but are turned down by aqr-compress's verdict today.
 - **IoStore** (`.utoc`/`.ucas`), encrypted directories and files, and packs embedded in an
   executable are not read.
 - **Unverified formats.** `cri-cpk`, `cri-afs`, `wwise-pck` and the formats listed above have no

@@ -273,4 +273,29 @@ alone, starts as a cache does).
   SE_Kinetic.acb 93.96 -> 97.00 MB; they are of compressed data by their names.
 - The bundles' contents are copied into their streams by kind (on top of the tar archive
   inflated), so bottles take more memory when encoding (5.56 -> 7.72 GB for 68).
+- Compressed packs, surveyed on the Steam libraries here (2026-12-09): Unity bundles of LZ4HC
+  blocks (5,744 files, about 115 GB with those mixing stored blocks), of LZMA (244, 217 MB), XNB
+  of LZX (4,338, 148 MB: Stardew Valley, A Virus Named TOM), Unreal paks of zlib (Filament,
+  Astroneer); no BA2, PSARC or XP3.
+  - Unity's LZ4HC blocks are liblz4's `LZ4_compress_HC` at level 12 (17 of 18 blocks sampled;
+    the other at any level from 3), which aqr-lz4 does not reproduce. zstd -3 of the blocks'
+    data is no smaller than of the bundles (A Short Hike and Islanders 275.5 against 275.9 MB):
+    what undoing them would gain is what the contents' formats gain.
+  - Unity's LZMA (one block of `5d 00 00 08 00` a bundle): xz -6 of the data is 206.5 MB against
+    the blocks' 217.4 MB, below what aqr-lzma's records cost (10-18% of a stream). Not wired.
+  - XNB's LZX (the blocks' bytes joined are a CAB stream of a window of 2^16, which aqr-lzx's
+    `split_stream` takes: all 4,338 rebuilt) was wired, the stream an application of `lzx-recons`
+    cut into the blocks (`Formula::split`), the data taken as a stored file's, and rejected:
+    records are 17.5% of the streams, and the data (pixel art, fonts, 15 times the LZX on
+    average) codes worse than LZX at 64 KiB: Stardew's 3,550 files 53.06 -> 164.8 MB (textures by
+    `raster-recons`), 57.7 MB (the data as contents), A Virus Named TOM's 812 files 90.56 ->
+    93.37 MB (103.9 MB), and encoding several times as slow.
+  - Unreal's zlib entries: a pak of them is aqr-disk's formula, each entry's blocks a content
+    which aqr-compress scans, but the contents' formulas are turned down (`-Z smaller`): Filament's
+    `pakchunk3` 102.62 -> 100.85 MB as it is, 69.24 MB with `-Z no-smaller`. A formula of the pak
+    rebuilding its entries' blocks itself (one `flate-set` application, each entry's data a
+    content whole) took them: `pakchunk1`-`4` 76.62 -> 71.39, 9.60 -> 6.00, 100.85 -> 65.65,
+    70.79 -> 64.71 MB, at 3.5 -> 5.3, 1.8 -> 3.2, 7.1 -> 25.9, 13.2 -> 25.6 s, heap peaks 373 ->
+    604 MB (`pakchunk3`), decoding 0.07 -> 2.0 s; not kept for its cost, which the entries' data
+    being recompressed at all brings (the verdict in aqr-compress is where to decide it).
 
