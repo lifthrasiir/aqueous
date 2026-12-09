@@ -27,8 +27,9 @@ const BLOCKS: [&str; 8] = [
 ];
 
 /// The NBT of a chunk of `sections` sections from Y -4, of `seed`: its terrain's surface about
-/// Y 4 (section 8 or so), sections above it air (one palette entry, no data), and some sections
-/// without light.
+/// Y 4 (section 8 or so), sections above it air (one palette entry, no data), some sections
+/// without light, and its heightmaps (of a seed of 3 modulo 4, one of the world's surface's
+/// entries higher than its blocks).
 pub fn chunk(seed: u64, sections: usize) -> Vec<u8> {
     let mut r = Rng::new(seed);
     let mut d = Vec::new();
@@ -41,6 +42,8 @@ pub fn chunk(seed: u64, sections: usize) -> Vec<u8> {
     d.push(10);
     d.extend((sections as i32).to_be_bytes());
     let surface = 140 + r.below(8) as i32;
+    // of each column, its highest block not air, not air nor a torch, and not those nor water
+    let mut heights = [[0u64; 256]; 3];
     for s in 0..sections {
         let y0 = s as i32 * 16;
         // the blocks, and the palette of those used in order of first use
@@ -65,6 +68,14 @@ pub fn chunk(seed: u64, sections: usize) -> Vec<u8> {
             };
             if *b == 0 && r.below(300) == 0 {
                 *b = 7;
+            }
+        }
+        for (i, &b) in blocks.iter().enumerate() {
+            let v = (y0 + (i / 256) as i32 + 1) as u64;
+            for (k, h) in heights.iter_mut().enumerate() {
+                if b != 0 && (k == 0 || b != 7) && (k < 2 || b != 6) {
+                    h[i % 256] = v;
+                }
             }
         }
         let mut palette: Vec<usize> = Vec::new();
@@ -141,6 +152,19 @@ pub fn chunk(seed: u64, sections: usize) -> Vec<u8> {
         }
         d.push(0);
     }
+    if seed % 4 == 3 {
+        heights[0][17] += 1;
+    }
+    name(&mut d, 10, "Heightmaps");
+    for (n, k) in [("WORLD_SURFACE", 0), ("OCEAN_FLOOR", 2), ("MOTION_BLOCKING", 1), ("MOTION_BLOCKING_NO_LEAVES", 1)] {
+        // (9 bits an entry, 7 in a long)
+        name(&mut d, 12, n);
+        d.extend(37i32.to_be_bytes());
+        for l in heights[k].chunks(7) {
+            d.extend(l.iter().enumerate().fold(0u64, |w, (j, &v)| w | v << (9 * j)).to_be_bytes());
+        }
+    }
+    d.push(0);
     name(&mut d, 4, "LastUpdate");
     d.extend((r.u64() >> 20).to_be_bytes());
     d.push(0);

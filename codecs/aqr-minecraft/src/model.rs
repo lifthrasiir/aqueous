@@ -7,7 +7,7 @@
 
 use aqr_common::arith::{ArithDecoder, ArithEncoder};
 
-use crate::nbt::{self, BLOCK_LIGHT, BLOCKS, LIGHT, List, SKY_LIGHT, Section};
+use crate::nbt::{self, BLOCK_LIGHT, BLOCKS, COLUMNS, HEIGHTS, Heights, LIGHT, List, SKY_LIGHT, Section};
 use crate::{Result, corrupt};
 
 /// An adaptive bit: the probability of a 1 (of 65536), moved by 1/16 of the way to each bit.
@@ -103,6 +103,25 @@ fn slot_of(h: u64, bits: u32) -> usize {
 /// The key of the decisions of a row as the one below.
 const ROW: u64 = 0x2_0000_0000_0000;
 
+/// The key of a heightmap's bits.
+const HEIGHT: u64 = 0x3_0000_0000_0000;
+
+/// The heightmap (of [`nbt::MAPS`]) each is walked down from where the chunk has it: the world's
+/// surface from the top, its air skipped; motion blocking from the surface; the others from
+/// motion blocking.
+const PARENT: [Option<usize>; 4] = [None, Some(0), Some(1), Some(1)];
+
+/// The states remembered of each map's walks in a chunk: a table of 2^6 (a state's hash, whether
+/// its block is a map's entry), filled to 3/4 at most.
+const MEMO_BITS: u32 = 6;
+const MEMO: usize = 1 << MEMO_BITS;
+
+/// A walk of a heightmap's column: not started (waiting for its parent's, or of none), done, or
+/// skipping air from the top (else the Y it starts at).
+const WAIT: i32 = i32::MIN;
+const DONE: i32 = i32::MIN + 1;
+const SKIP: i32 = i32::MAX;
+
 /// Blocks of a section, and of a layer of it.
 const BLOCKS_N: usize = 4096;
 const LAYER: usize = 256;
@@ -136,7 +155,7 @@ const NEIGHBOURS: [(i8, i8, i8); 16] = [
 
 /// The adaptive bits of the model, kept over a file's chunks.
 pub struct Model {
-    flags: [Bit; 3],
+    flags: [Bit; 4],
     blocks: Vec<Bit>,
     literals: Vec<Bit>,
     light: Vec<Bit>,
@@ -151,7 +170,7 @@ impl Default for Model {
 impl Model {
     pub fn new() -> Model {
         Model {
-            flags: [Bit::default(); 3],
+            flags: [Bit::default(); 4],
             blocks: vec![Bit::of(HIT); 1 << BLOCK_BITS],
             literals: vec![Bit::default(); 1 << LITERAL_BITS],
             // (of each line, the first bit is of the light as guessed, the others of a tree)
@@ -186,6 +205,19 @@ pub struct Work {
     above: Vec<u8>,
     /// The box of the walk of block states.
     grid: Vec<u16>,
+    /// Of heightmaps: their entries, where each column's walk is, the states each map's walks
+    /// found, the columns walked, waiting and starting at each layer of a section, whether each
+    /// entry of a section's palette is air, and the sections of blocks by their Y from the top.
+    maps: Vec<u16>,
+    pos: Vec<i32>,
+    memo: Vec<u64>,
+    live: Vec<u16>,
+    wait: Vec<u16>,
+    starts: Vec<u16>,
+    air: Vec<bool>,
+    order: Vec<u16>,
+    /// The hashes of air's entries ([`air_hashes`]).
+    air_hashes: [u32; 9],
 }
 
 impl Default for Work {
@@ -205,15 +237,43 @@ impl Work {
             light: vec![0; BLOCKS_N],
             above: vec![DARK; LAYER],
             grid: vec![NONE; GRID],
+            maps: vec![0; 4 * COLUMNS],
+            pos: vec![WAIT; 4 * COLUMNS],
+            memo: vec![0; 4 * MEMO],
+            live: vec![0; 4 * COLUMNS],
+            wait: vec![0; 4 * COLUMNS],
+            starts: vec![0; 4 * COLUMNS],
+            air: Vec::with_capacity(PALETTE),
+            order: Vec::with_capacity(nbt::SECTIONS),
+            air_hashes: air_hashes(),
         }
     }
 }
 
 /// Bytes of the blocks of a [`Work`].
-pub fn work_memory() -> [u64; 8] {
+pub fn work_memory() -> [u64; 16] {
     let n = BLOCKS_N as u64;
     let p = 4 * (PALETTE as u64 + 1);
-    [2 * n, 2 * n, p, 4 * PALETTE as u64, 2 * LAYER as u64, n, LAYER as u64, 2 * GRID as u64]
+    let c = 4 * COLUMNS as u64;
+    [
+        2 * n,
+        2 * n,
+        p,
+        4 * PALETTE as u64,
+        2 * LAYER as u64,
+        n,
+        LAYER as u64,
+        2 * GRID as u64,
+        // (of heightmaps)
+        2 * c,
+        4 * c,
+        8 * 4 * MEMO as u64,
+        2 * c,
+        2 * c,
+        2 * c,
+        PALETTE as u64,
+        2 * nbt::SECTIONS as u64,
+    ]
 }
 
 #[inline]
@@ -228,11 +288,33 @@ fn slot(h: u64) -> usize {
 
 /// The hash of a palette's entry: of its payload's bytes (FNV-1a, its high 32 bits).
 fn hash(b: &[u8]) -> u32 {
-    let mut h = 0xcbf2_9ce4_8422_2325u64;
+    (fnv(0xcbf2_9ce4_8422_2325, b) >> 32) as u32
+}
+
+/// FNV-1a from `h` over `b`.
+fn fnv(mut h: u64, b: &[u8]) -> u64 {
     for &x in b {
         h = (h ^ x as u64).wrapping_mul(0x100_0000_01b3);
     }
-    (h >> 32) as u32
+    h
+}
+
+/// [`hash`] of the bytes of `parts`, one after another.
+fn hash_of(parts: &[&[u8]]) -> u32 {
+    (parts.iter().fold(0xcbf2_9ce4_8422_2325, |h, p| fnv(h, p)) >> 32) as u32
+}
+
+/// The hashes of the palette's entries that are air: `minecraft:air`, `cave_air` and `void_air`,
+/// each a string, or a compound of it alone, named `Name` or not named.
+fn air_hashes() -> [u32; 9] {
+    let names: [&[u8]; 3] = [b"\0\x0dminecraft:air", b"\0\x12minecraft:cave_air", b"\0\x12minecraft:void_air"];
+    let mut out = [0; 9];
+    for (o, s) in out.chunks_mut(3).zip(names) {
+        o[0] = hash_of(&[s]);
+        o[1] = hash_of(&[b"\x08\0\x04Name", s, &[0]]);
+        o[2] = hash_of(&[b"\x08\0\0", s, &[0]]);
+    }
+    out
 }
 
 /// The hashes of the entries of `list` in `d` into `out`.
@@ -605,15 +687,301 @@ fn tree<C: Coder>(c: &mut C, t: &mut [Bit], base: u64, v: u8) -> u8 {
     (node - 16) as u8
 }
 
-/// The holes of a chunk (its NBT `d`, parsed into `secs`) coded: the block states of each
-/// section in order, then the block light, then the sky light, of each section from the last;
-/// encoding, of the chunk's NBT `orig` (its holes zero in `d`, and filled as they are coded).
+/// The heightmaps of `hs` that are holes made (into `w.maps`, and packed into `d`): each column
+/// walked down from its start (the entry of its parent's, else the first block not air from the
+/// top), deciding at each block whether the entry is there (as the map decided its state before
+/// in the chunk, else by a bit of `code`, of a key and the bit encoded), else 0 past the lowest
+/// section of blocks. Encoding (`orig`, the chunk's NBT), whether each map is made again so;
+/// decoding, all of them or an error.
+#[inline(never)]
+fn heights(
+    code: &mut dyn FnMut(u64, bool) -> bool,
+    w: &mut Work,
+    d: &mut [u8],
+    secs: &[Section],
+    hs: &Heights,
+    orig: Option<&[u8]>,
+) -> Result<[bool; 4]> {
+    let hole = hs.maps.map(|a| a.is_some_and(|a| a.hole));
+    let mut ok = hole;
+    if !hole.contains(&true) {
+        return Ok(ok);
+    }
+    if hs.twice {
+        return Err(corrupt());
+    }
+    // the sections of blocks by their Y, from the top (the first of each Y)
+    w.order.clear();
+    for (s, sec) in secs.iter().enumerate() {
+        if let (Some(y), Some(_)) = (sec.y, sec.palette)
+            && !w.order.iter().any(|&t| secs[t as usize].y == Some(y))
+        {
+            w.order.push(s as u16);
+        }
+    }
+    w.order.sort_unstable_by_key(|&s| core::cmp::Reverse(secs[s as usize].y));
+    let (Some(&hi), Some(&lo)) = (w.order.first(), w.order.last()) else { return Err(corrupt()) };
+    let y_of = |s: u16| secs[s as usize].y.unwrap() as i32 * 16;
+    let (top, base) = (y_of(hi) + 15, y_of(lo));
+    // the entries known (of maps not holes, and encoding of all), and each walk's start
+    let mut most = [0u32; 4];
+    for (k, (a, most)) in hs.maps.iter().zip(&mut most).enumerate() {
+        let Some(a) = a else { continue };
+        let bits = nbt::height_bits(a.count).ok_or_else(corrupt)?;
+        *most = (1 << bits) - 1;
+        let at = a.at as usize;
+        let at = at..at + 8 * a.count as usize;
+        let maps = &mut w.maps[k * COLUMNS..][..COLUMNS];
+        match (a.hole, orig) {
+            (_, Some(o)) => unpack(o.get(at).ok_or_else(corrupt)?, 0, bits, maps),
+            (false, None) => unpack(d.get(at).ok_or_else(corrupt)?, 0, bits, maps),
+            (true, None) => maps.fill(0),
+        }
+    }
+    let start = |v: u16| if v == 0 { WAIT } else { base + v as i32 - 1 };
+    // of each map, the columns waiting for their walk (skipping air, or of a start below), and
+    // those walked (of a start at or above the layer)
+    let (mut wait, mut live) = ([0usize; 4], [0usize; 4]);
+    for k in (0..4).filter(|&k| hole[k]) {
+        for col in 0..COLUMNS {
+            let p = match PARENT[k].filter(|&p| hs.maps[p].is_some()) {
+                None => SKIP,
+                Some(p) if hole[p] => WAIT,
+                Some(p) => start(w.maps[p * COLUMNS + col]),
+            };
+            w.pos[k * COLUMNS + col] = p;
+            if p != WAIT {
+                w.wait[k * COLUMNS + wait[k]] = col as u16;
+                wait[k] += 1;
+            }
+        }
+    }
+    // of the section, the columns starting at each of its layers
+    let mut starts = [[0u16; 17]; 4];
+    // the states found (of each map: none yet)
+    w.memo.fill(0);
+    let mut seen = [0usize; 4];
+    let mut next = 0;
+    let mut has = None;
+    let mut y = top;
+    while y >= base {
+        let ly = y.rem_euclid(16) as usize;
+        // (done where no walk is left: walked, waiting, or starting at this layer or below)
+        if live.iter().chain(&wait).all(|&n| n == 0) && starts.iter().all(|s| s[ly + 1] == 0) {
+            break;
+        }
+        if ly == 15 {
+            let mut sec = None;
+            if next < w.order.len() && y_of(w.order[next]) == y - 15 {
+                sec = Some(w.order[next] as usize);
+                next += 1;
+            }
+            // a section of air alone (missing, or of a palette of air alone), where no walk but
+            // of air is in it: passed
+            let air = match sec.and_then(|s| secs[s].palette) {
+                None => true,
+                Some(p) if p.count == 1 => {
+                    palette(d, p, &mut w.other_hashes)?;
+                    w.air_hashes.contains(&w.other_hashes[0])
+                }
+                Some(_) => false,
+            };
+            let walked = |k: usize| {
+                live[k] > 0
+                    || w.wait[k * COLUMNS..][..wait[k]]
+                        .iter()
+                        .any(|&c| (y - 15..SKIP).contains(&w.pos[k * COLUMNS + c as usize]))
+            };
+            if air && !(0..4).any(walked) {
+                y -= 16;
+                continue;
+            }
+            // its blocks and which of its palette's entries are air (a section missing is of air,
+            // one without blocks of none)
+            has = None;
+            if let Some(s) = sec {
+                has = Some(blocks_of(d, &secs[s], w)?);
+                w.air.clear();
+                w.air.extend(w.other_hashes.iter().map(|&h| w.air_hashes.contains(&h)));
+            }
+            // the walks starting in it: of the first block not air of a column skipping air, or
+            // of their start (those above the section at its top layer), by their layer
+            for k in 0..4 {
+                let lo = y - 15;
+                let starting = |p: i32| p != SKIP && p >= lo;
+                let layer = |p: i32| (p - lo).min(15) as usize;
+                let mut n = [0u16; 16];
+                for e in 0..wait[k] {
+                    let col = w.wait[k * COLUMNS + e] as usize;
+                    let i = k * COLUMNS + col;
+                    if w.pos[i] == SKIP {
+                        let first = match has {
+                            Some(true) => {
+                                (0..16).rev().find(|&l| w.air.get(w.other[l * LAYER + col] as usize) != Some(&true))
+                            }
+                            Some(false) => Some(15),
+                            None => None,
+                        };
+                        if let Some(l) = first {
+                            w.pos[i] = lo + l as i32;
+                        }
+                    }
+                    if starting(w.pos[i]) {
+                        n[layer(w.pos[i])] += 1;
+                    }
+                }
+                // (counted, then put in order of their layers, the others kept waiting)
+                for l in 0..16 {
+                    starts[k][l + 1] = starts[k][l] + n[l];
+                }
+                let mut at = starts[k];
+                let mut kept = 0;
+                for e in 0..wait[k] {
+                    let col = w.wait[k * COLUMNS + e];
+                    let p = w.pos[k * COLUMNS + col as usize];
+                    match starting(p) {
+                        true => {
+                            w.starts[k * COLUMNS + at[layer(p)] as usize] = col;
+                            at[layer(p)] += 1;
+                        }
+                        false => {
+                            w.wait[k * COLUMNS + kept] = col;
+                            kept += 1;
+                        }
+                    }
+                }
+                wait[k] = kept;
+            }
+        }
+        for k in 0..4 {
+            for e in starts[k][ly]..starts[k][ly + 1] {
+                w.live[k * COLUMNS + live[k]] = w.starts[k * COLUMNS + e as usize];
+                live[k] += 1;
+            }
+            let mut kept = 0;
+            for e in 0..live[k] {
+                let col = w.live[k * COLUMNS + e] as usize;
+                let i = k * COLUMNS + col;
+                let p = w.pos[i];
+                let h = match has {
+                    Some(true) => {
+                        w.other_hashes.get(w.other[ly * LAYER + col] as usize).copied().unwrap_or(0x5555_5555)
+                    }
+                    Some(false) => 0x5555_5555,
+                    None => 0,
+                };
+                // a block of a state found in the chunk's walks of the map before is as it was (a
+                // heightmap is of its states' properties), else a bit, remembered
+                let v = (y - base + 1) as u32;
+                let memo = &mut w.memo[k * MEMO..][..MEMO];
+                let mut slot = (h.wrapping_mul(0x9e37_79b1) >> (32 - MEMO_BITS)) as usize;
+                while memo[slot] != 0 && (memo[slot] >> 2) as u32 != h {
+                    slot = (slot + 1) % MEMO;
+                }
+                let stop = match memo[slot] {
+                    0 => {
+                        let key = HEIGHT ^ k as u64 ^ ((p == y) as u64) << 2 ^ (h as u64) << 8;
+                        let stop = code(key, w.maps[i] as u32 == v);
+                        if seen[k] < MEMO * 3 / 4 {
+                            memo[slot] = (h as u64) << 2 | 1 | (stop as u64) << 1;
+                            seen[k] += 1;
+                        }
+                        stop
+                    }
+                    m => {
+                        // (encoding, a map not of its states' properties is not made so)
+                        let stop = m & 2 != 0;
+                        ok[k] &= orig.is_none() || stop == (w.maps[i] as u32 == v);
+                        stop
+                    }
+                };
+                if !stop {
+                    w.live[k * COLUMNS + kept] = col as u16;
+                    kept += 1;
+                    continue;
+                }
+                if v > most[k] {
+                    return Err(corrupt());
+                }
+                w.maps[i] = v as u16;
+                w.pos[i] = DONE;
+                for j in (k + 1..4).filter(|&j| hole[j] && PARENT[j] == Some(k)) {
+                    w.pos[j * COLUMNS + col] = y;
+                    w.live[j * COLUMNS + live[j]] = col as u16;
+                    live[j] += 1;
+                }
+            }
+            live[k] = kept;
+        }
+        y -= 1;
+    }
+    // the columns not found: 0 (encoding, a map of another there is not made so)
+    for k in (0..4).filter(|&k| hole[k]) {
+        for col in 0..COLUMNS {
+            let i = k * COLUMNS + col;
+            if w.pos[i] != DONE {
+                ok[k] &= w.maps[i] == 0;
+                w.maps[i] = 0;
+            }
+        }
+    }
+    for k in (0..4).filter(|&k| hole[k]) {
+        let a = hs.maps[k].unwrap();
+        pack(&w.maps[k * COLUMNS..][..COLUMNS], nbt::height_bits(a.count).unwrap(), d, a.at as usize);
+    }
+    Ok(ok)
+}
+
+/// Which of the heightmaps of the chunk's NBT `d` (parsed into `secs` and `hs`, none a hole) are
+/// holes that the model makes again: of an entry's bits as [`nbt::height_bits`] has them, packed
+/// so, and each column found by the walk of [`heights`] of the others that are.
+pub fn heights_holes(d: &[u8], secs: &[Section], hs: &Heights) -> [bool; 4] {
+    let mut hole = [false; 4];
+    if hs.twice {
+        return hole;
+    }
+    for (a, hole) in hs.maps.iter().zip(&mut hole) {
+        let Some(a) = a else { continue };
+        let Some(bits) = nbt::height_bits(a.count) else { continue };
+        let at = a.at as usize;
+        let mut v = [0u16; COLUMNS];
+        let mut again = vec![0; 8 * a.count as usize];
+        unpack(d, at, bits, &mut v);
+        pack(&v, bits, &mut again, 0);
+        *hole = again == d[at..at + again.len()];
+    }
+    let mut w = Work::new();
+    let mut z = d.to_vec();
+    loop {
+        let mut t = *hs;
+        for (m, h) in t.maps.iter_mut().zip(hole) {
+            if let Some(a) = m {
+                a.hole = h;
+            }
+        }
+        let Ok(ok) = heights(&mut |_, v| v, &mut w, &mut z, secs, &t, Some(d)) else { return [false; 4] };
+        if ok == hole {
+            return hole;
+        }
+        // those not made let go, but where their parent was not (they may be, walked from its)
+        let failed = [0, 1, 2, 3].map(|k| hole[k] && !ok[k]);
+        for k in 0..4 {
+            hole[k] &= !(failed[k] && !PARENT[k].is_some_and(|p| failed[p]));
+        }
+    }
+}
+
+/// The holes of a chunk (its NBT `d`, parsed into `secs` and `hs`) coded: the block states of
+/// each section in order, then the block light, then the sky light, of each section from the
+/// last, then its heightmaps; encoding, of the chunk's NBT `orig` (its holes zero in `d`, and
+/// filled as they are coded).
 pub fn chunk<C: Coder>(
     c: &mut C,
     m: &mut Model,
     w: &mut Work,
     d: &mut [u8],
     secs: &[Section],
+    hs: &Heights,
     orig: Option<&[u8]>,
 ) -> Result<()> {
     for s in 0..secs.len() {
@@ -628,8 +996,13 @@ pub fn chunk<C: Coder>(
             }
         }
     }
+    let blocks = &mut m.blocks;
+    let ok = heights(&mut |key, v| c.bit(&mut blocks[slot_of(mix(key), BLOCK_BITS)], v), w, d, secs, hs, orig)?;
+    if c.failed() || ok != hs.maps.map(|a| a.is_some_and(|a| a.hole)) {
+        return Err(corrupt());
+    }
     Ok(())
 }
 
 /// The kinds of holes, for [`crate::nbt::Candidate::kind`].
-pub const KINDS: [usize; 3] = [BLOCKS, BLOCK_LIGHT, SKY_LIGHT];
+pub const KINDS: [usize; 4] = [BLOCKS, BLOCK_LIGHT, SKY_LIGHT, HEIGHTS];

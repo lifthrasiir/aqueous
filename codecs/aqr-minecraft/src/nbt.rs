@@ -21,10 +21,24 @@ pub const INT_ARRAY: u8 = 11;
 pub const LONG_ARRAY: u8 = 12;
 
 /// The kinds of holes: a section's block states (the `data` of its `block_states`), its block
-/// light and its sky light (`BlockLight` and `SkyLight`, of 2048 bytes).
+/// light and its sky light (`BlockLight` and `SkyLight`, of 2048 bytes), and the chunk's
+/// heightmaps (the long arrays of [`MAPS`] in its `Heightmaps`).
 pub const BLOCKS: usize = 0;
 pub const BLOCK_LIGHT: usize = 1;
 pub const SKY_LIGHT: usize = 2;
+pub const HEIGHTS: usize = 3;
+
+/// The heightmaps that may be holes, by name, in the order the model makes them.
+pub const MAPS: [&[u8]; 4] = [b"WORLD_SURFACE", b"MOTION_BLOCKING", b"MOTION_BLOCKING_NO_LEAVES", b"OCEAN_FLOOR"];
+
+/// Columns of a chunk: an entry of a heightmap for each.
+pub const COLUMNS: usize = 256;
+
+/// Bits of an entry of a heightmap of `count` longs: the fewest (1 to 16) whose entries, as many
+/// in a long as fit, take `count` longs for the 256 columns.
+pub fn height_bits(count: u32) -> Option<u32> {
+    (1..=16).find(|&b| COLUMNS.div_ceil(64 / b as usize) == count as usize)
+}
 
 /// Bytes of a light array: a nibble for each of a section's 4096 blocks.
 pub const LIGHT: usize = 2048;
@@ -63,12 +77,19 @@ pub struct Section {
     pub twice: bool,
 }
 
-/// What a frame of the parse is in: a compound (its section, if one was made of it, and of a
-/// `block_states` compound the section of the compound holding it), or a list (its type and the
-/// elements left).
+/// The chunk's heightmaps of [`MAPS`] (where found), and whether any was found twice.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Heights {
+    pub maps: [Option<Array>; 4],
+    pub twice: bool,
+}
+
+/// What a frame of the parse is in: a compound (its section, if one was made of it, of a
+/// `block_states` compound the section of the compound holding it, and whether it is a
+/// `Heightmaps`), or a list (its type and the elements left).
 #[derive(Clone, Copy)]
 pub enum Frame {
-    Compound { section: Option<u16>, states: Option<u16>, palette: bool },
+    Compound { section: Option<u16>, states: Option<u16>, palette: bool, heights: bool },
     List { ty: u8, left: u32, palette: bool },
 }
 
@@ -87,7 +108,8 @@ impl Fill for There {
     }
 }
 
-/// A hole found: its kind, its section (an index of the sections) and where its payload is.
+/// A hole found: its kind, its section (an index of the sections; of a heightmap, its index of
+/// [`MAPS`]) and where its payload is.
 #[derive(Debug, Clone, Copy)]
 pub struct Candidate {
     pub kind: usize,
@@ -167,17 +189,19 @@ fn scalar(p: &mut Parse, ty: u8) -> Result<()> {
 }
 
 /// A chunk's NBT parsed into `d` (of its length), the skeleton's bytes given by `src`: the
-/// sections into `sections` (cleared first), and for each hole candidate, in order, `hole` told
-/// it and answering whether it is one (its payload then not filled). The NBT is one compound,
-/// named, and ends where `d` does.
+/// sections into `sections` (cleared first), the heightmaps into `heights`, and for each hole
+/// candidate, in order, `hole` told it and answering whether it is one (its payload then not
+/// filled). The NBT is one compound, named, and ends where `d` does.
 pub fn parse(
     d: &mut [u8],
     src: &mut dyn Fill,
     sections: &mut Vec<Section>,
+    heights: &mut Heights,
     frames: &mut Vec<Frame>,
     hole: &mut dyn FnMut(Candidate) -> Result<bool>,
 ) -> Result<()> {
     sections.clear();
+    *heights = Heights::default();
     frames.clear();
     let mut p = Parse { d, at: 0, src, sections };
     if p.u8()? != COMPOUND {
@@ -185,7 +209,7 @@ pub fn parse(
     }
     let n = p.u16()? as usize;
     p.take(n)?;
-    frames.push(Frame::Compound { section: None, states: None, palette: false });
+    frames.push(Frame::Compound { section: None, states: None, palette: false, heights: false });
     while let Some(top) = frames.last_mut() {
         let mut frame = *top;
         // the next tag of the frame: its type, and its name (in a compound)
@@ -216,10 +240,11 @@ pub fn parse(
         let in_compound = matches!(frame, Frame::Compound { .. });
         match ty {
             COMPOUND => {
-                let mut child = Frame::Compound { section: None, states: None, palette };
+                let maps = in_compound && !palette && named(&p, b"Heightmaps");
+                let mut child = Frame::Compound { section: None, states: None, palette, heights: maps };
                 if in_compound && !palette && named(&p, b"block_states") {
                     let s = p.section(&mut frame)?;
-                    child = Frame::Compound { section: None, states: Some(s), palette };
+                    child = Frame::Compound { section: None, states: Some(s), palette, heights: false };
                 }
                 *frames.last_mut().unwrap() = frame;
                 if frames.len() >= DEPTH {
@@ -259,6 +284,23 @@ pub fn parse(
                 let sec = &mut p.sections[s as usize];
                 sec.twice |= sec.data.is_some();
                 sec.data = Some(Array { at, count, hole: h });
+                match h {
+                    true => p.skip(len as usize)?,
+                    false => drop(p.take(len as usize)?),
+                }
+            }
+            LONG_ARRAY
+                if !palette
+                    && matches!(frame, Frame::Compound { heights: true, .. })
+                    && MAPS.iter().any(|m| named(&p, m)) =>
+            {
+                let k = MAPS.iter().position(|m| named(&p, m)).unwrap();
+                let count = p.len()?;
+                let at = p.at as u32;
+                let len = count.checked_mul(8).ok_or_else(corrupt)?;
+                let h = height_bits(count).is_some() && hole(Candidate { kind: HEIGHTS, section: k as u16, at, len })?;
+                heights.twice |= heights.maps[k].is_some();
+                heights.maps[k] = Some(Array { at, count, hole: h });
                 match h {
                     true => p.skip(len as usize)?,
                     false => drop(p.take(len as usize)?),

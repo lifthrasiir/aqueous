@@ -45,6 +45,8 @@ files without `mca-recons`:
 All 1,435,711 chunks of the world (4.9 GB of zlib streams, 40.5 GB of NBT) are made again by the
 emulation at level 6, memory level 8. On 149 of the Overworld's regions (414 MB) the model of
 block states and light is 42% smaller than storing the NBT whole (271.84 -> 156.62 MB).
+Version 3 makes the heightmaps of the blocks too: on 59 regions of the three dimensions (243
+MB) the streams under zstd -3 came to 72.43 -> 68.87 MB (-4.9%, the skeletons 16.30 -> 12.73 MB).
 
 Distant Horizons' databases, through `aqr` (default level, verified), against `zstd-frames` alone:
 

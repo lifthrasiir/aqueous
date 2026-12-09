@@ -9,14 +9,14 @@ use aqr_common::arith::ArithEncoder;
 
 use crate::layout::{self, CHUNK_HEADER, Chunks, How, Writer};
 use crate::model::{self, Coder, Model, Work};
-use crate::nbt::{self, BLOCKS, There};
+use crate::nbt::{self, BLOCKS, HEIGHTS, There};
 use crate::region::{self, Chunk, HEADER, NONE, ZLIB};
 use crate::{Result, corrupt};
 
 pub use crate::module::decode;
 
 /// A region file made of its chunks' data ([`decode`]), a part module.
-pub const MODULE: Module = Module::new("mca-recons", 2).with_plan(memory);
+pub const MODULE: Module = Module::new("mca-recons", 3).with_plan(memory);
 
 /// The memory of the module: its plan ([`crate::module::plan`]), of its header and layout.
 fn memory(u: &aqr_formula::Usage<'_>) -> Option<u64> {
@@ -62,15 +62,21 @@ struct Nbt {
 /// not an NBT (of [`nbt::parse`]) or has none.
 fn holes(d: &mut [u8], secs: &mut Vec<nbt::Section>, frames: &mut Vec<nbt::Frame>) -> Option<Nbt> {
     let mut found = Vec::new();
-    nbt::parse(d, &mut There, secs, frames, &mut |c| {
+    let mut hs = nbt::Heights::default();
+    nbt::parse(d, &mut There, secs, &mut hs, frames, &mut |c| {
         found.push(c);
         Ok(false)
     })
     .ok()?;
+    let maps = match found.iter().any(|c| c.kind == HEIGHTS) {
+        true => model::heights_holes(d, secs, &hs),
+        false => [false; 4],
+    };
     let holes: Vec<bool> = found
         .iter()
         .map(|c| match c.kind {
             BLOCKS => model::blocks_hole(d, &secs[c.section as usize]),
+            HEIGHTS => maps[c.section as usize],
             _ => !secs[c.section as usize].twice,
         })
         .collect();
@@ -93,6 +99,7 @@ fn holes(d: &mut [u8], secs: &mut Vec<nbt::Section>, frames: &mut Vec<nbt::Frame
 fn code(done: &[Done]) -> Option<Vec<Option<Vec<u8>>>> {
     let (mut m, mut w) = (Model::new(), Work::new());
     let (mut secs, mut frames) = (Vec::with_capacity(nbt::SECTIONS), nbt::frames());
+    let mut hs = nbt::Heights::default();
     let mut out = Vec::with_capacity(done.len());
     for d in done {
         let Some(n) = &d.nbt else {
@@ -106,13 +113,13 @@ fn code(done: &[Done]) -> Option<Vec<Option<Vec<u8>>>> {
         }
         let mut c = ArithEncoder::new(Vec::new());
         let mut j = 0;
-        nbt::parse(&mut z, &mut There, &mut secs, &mut frames, &mut |cand| {
+        nbt::parse(&mut z, &mut There, &mut secs, &mut hs, &mut frames, &mut |cand| {
             let h = n.holes[j];
             j += 1;
             Ok(c.bit(m.flag(cand.kind), h))
         })
         .ok()?;
-        model::chunk(&mut c, &mut m, &mut w, &mut z, &secs, Some(&d.data)).ok()?;
+        model::chunk(&mut c, &mut m, &mut w, &mut z, &secs, &hs, Some(&d.data)).ok()?;
         if z != d.data {
             debug_assert!(false, "holes not made again");
             return None;

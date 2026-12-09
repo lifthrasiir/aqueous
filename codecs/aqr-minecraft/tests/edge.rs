@@ -274,7 +274,8 @@ fn malformed_nbt() {
         // the parser alone
         let mut z = d.clone();
         let (mut secs, mut frames) = (Vec::new(), nbt::frames());
-        let _ = nbt::parse(&mut z, &mut There, &mut secs, &mut frames, &mut |_| Ok(false));
+        let mut hs = nbt::Heights::default();
+        let _ = nbt::parse(&mut z, &mut There, &mut secs, &mut hs, &mut frames, &mut |_| Ok(false));
         let _ = nbt::skip(&d, 0, nbt::COMPOUND, 64);
         // as a chunk's data
         let file = region_of(&[(0, ZLIB, zlib(&d)), (1, NONE, d.clone())]);

@@ -163,6 +163,7 @@ pub struct Holes {
     pub model: Model,
     pub work: Work,
     pub sections: Vec<nbt::Section>,
+    pub heights: nbt::Heights,
     pub frames: Vec<nbt::Frame>,
 }
 
@@ -178,6 +179,7 @@ impl Holes {
             model: Model::new(),
             work: Work::new(),
             sections: Vec::with_capacity(nbt::SECTIONS),
+            heights: nbt::Heights::default(),
             frames: nbt::frames(),
         }
     }
@@ -225,9 +227,9 @@ impl Source<'_> {
 /// The NBT `d` made again of its skeleton (of `src`) and its holes coded in `z`.
 pub fn decode_holes(h: &mut Holes, z: &[u8], d: &mut [u8], src: &mut dyn nbt::Fill) -> Result<()> {
     let mut c = ArithDecoder::new(z);
-    let Holes { model, work, sections, frames } = h;
-    nbt::parse(d, src, sections, frames, &mut |cand| Ok(c.bit(model.flag(cand.kind), false)))?;
-    model::chunk(&mut c, model, work, d, sections, None)?;
+    let Holes { model, work, sections, heights, frames } = h;
+    nbt::parse(d, src, sections, heights, frames, &mut |cand| Ok(c.bit(model.flag(cand.kind), false)))?;
+    model::chunk(&mut c, model, work, d, sections, heights, None)?;
     match c.failed() {
         false => Ok(()),
         true => Err(corrupt()),

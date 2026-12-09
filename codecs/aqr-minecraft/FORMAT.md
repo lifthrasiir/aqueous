@@ -6,8 +6,8 @@ and a *layout* telling where each chunk is and what of it is kept as it is. A ch
 stream is made again of its data by zlib's compressor (one `deflate(Z_FINISH)` call), as
 aqr-flate's `FORMAT.md` specifies it ("zlib emulation"), of the parameters of the
 application's params: the module stores no DEFLATE of its own. A chunk's data may be its NBT
-without the block states and light of its sections (its *skeleton*), those coded apart by a
-model (§4, §5). Sections marked *(encoder)*
+without the block states and light of its sections and its heightmaps (its *skeleton*), those
+coded apart by a model (§4, §5). Sections marked *(encoder)*
 describe the choices this implementation makes when it builds formulas; the module does not
 depend on them. §8 specifies `dh-lods`, of Distant Horizons' database.
 
@@ -46,7 +46,7 @@ Contents:
 
 ## 2. The module
 
-- **Module**: name `mca-recons`, version 2.
+- **Module**: name `mca-recons`, version 3.
 - **Params**: 4 bytes: zlib's level (1 to 9), strategy (0 default, 1 filtered, 2 Huffman only,
   3 RLE, 4 fixed), window bits (9 to 15) and memory level (1 to 9).
 - **Resources**: none.
@@ -109,10 +109,16 @@ section's palette (its entries' type and count, and where they are) and the long
 `data` its *block states*. Nothing in a palette's list, at any depth, counts. A section is
 *twice* where any of these is found twice.
 
+A long array named `WORLD_SURFACE`, `MOTION_BLOCKING`, `MOTION_BLOCKING_NO_LEAVES` or
+`OCEAN_FLOOR` (*maps* 0 to 3) directly in a compound named `Heightmaps` (not in a palette) is the
+chunk's *heightmap* of that map; the chunk's heightmaps are *twice* where any of them is found
+twice.
+
 Each candidate is told, in order of the parse, whether it is a hole, by a bit of the model's
-coder (§5; the flag of its kind): the `data` of a `block_states` compound (kind 0), and a
+coder (§5; the flag of its kind): the `data` of a `block_states` compound (kind 0), a
 `BlockLight` (kind 1) or `SkyLight` (kind 2) of 2048 bytes (one of another length is no
-candidate). A hole's payload (after its length) is not in the skeleton.
+candidate), and a heightmap (kind 3) of `ceil(256 / floor(64 / b))` longs for a `b` of 1 to 16
+(37 longs: `b` 9). A hole's payload (after its length) is not in the skeleton.
 
 ## 5. The model
 
@@ -122,7 +128,7 @@ four bytes past its end at most), its bits of a model kept over the file's chunk
 the file). An adaptive bit here starts at 32768 unless told otherwise and moves after each bit
 `v` by `p += (65535 - p) >> 4` (a 1) or `p -= p >> 4` (a 0).
 
-The model is the three flags (§4), and tables of adaptive bits indexed by the high bits of a
+The model is the four flags (§4), and tables of adaptive bits indexed by the high bits of a
 64-bit hash: `blocks` (2^18 bits, starting at 32768), `literals` (2^16) and `light` (2^20, the
 bit at an index a multiple of 16 starting at 32768, the others as usual). `mix(x) = (x xor (x
 >> 29)) * 0xbf58476d1ce4e5b9` (64 bits, wrapping); `slot_k(h)` is the high `k` bits of `h`. The
@@ -130,7 +136,7 @@ bit at an index a multiple of 16 starting at 32768, the others as usual). `mix(x
 
 After the parse, the holes are filled: the block states of each section that has them as a hole,
 in order of the sections; then the block light, then the sky light, of each section that has it
-as a hole, from the last section to the first.
+as a hole, from the last section to the first; then the heightmaps that are holes.
 
 ### Block states
 
@@ -193,6 +199,40 @@ rows (`y` from 15 down to 0, `z` from 0) are decoded:
 The tree at `h`: the nibble's 4 bits from the top, each at `slot_20(h)` rounded down to a
 multiple of 16, plus `node` (1, then `node * 2 + bit`), of `light`.
 
+### Heightmaps
+
+A heightmap of `b` bits an entry (the least `b` its longs are of, §4) is 256 entries, one of each
+column `c = x + 16 z`, `floor(64 / b)` in each long from its least significant bits, the rest of
+it zero. An entry `e` is the Y of the highest block of its column of a property of the map, less
+`base`, plus 1 (0 where none). Where any heightmap is a hole, the heightmaps must not be twice.
+
+The *sections of blocks*: of each `Y`, the first section that has that `Y` and a palette; there
+must be one. `base` is 16 times the least of their `Y`s, `top` 16 times the greatest plus 15. The
+block at column `c` and `y` is of the section of blocks of `Y = floor(y / 16)`: where there is
+none, *air*, of hash 0; where it has no blocks (as for the layer below), of hash 0x55555555;
+else of the hash of its index's entry (0x55555555 past its palette), air where that is one of the
+hashes of an entry `minecraft:air`, `minecraft:cave_air` or `minecraft:void_air` as a string, as a
+compound of one string named `Name`, or of one string not named.
+
+The *parent* of map 1 is map 0, of maps 2 and 3 map 1, where the chunk has that heightmap (map
+0 has none). Each column of a hole is found by a *walk* down its blocks from a *start*:
+
+- of no parent: the highest block of the column not air (none: the entry is 0);
+- of a parent not a hole, of entry `p`: `y = base + p - 1` (`p` 0: the entry is 0);
+- of a parent that is a hole: the `y` its column is found at (never found: the entry is 0).
+
+Each map keeps a list of its walks. For each `y` from `top` down to `base`, for each map from 0
+to 3, the walks of the map starting at `y` that are not of a parent hole are put at the end of
+its list in order of columns (a start above `top` is taken as `top`); a walk of a parent hole is
+put at the end of its list when the parent's column is found. Then each walk of the list, in
+order, decides whether the entry is at `y`: where the state's hash `h` of the block is in the
+map's *table* (of the chunk, 64 slots, from slot `(h * 0x9e3779b1 mod 2^32) >> 26` onwards,
+wrapping), as the table has it; else by a bit at `slot_18(mix(3 * 2^48 xor k xor (first << 2)
+xor (h << 8)))` of `blocks`, `k` the map, `first` whether `y` is the walk's start, and `h` put
+in the table with the bit where the map's table has fewer than 48. A walk deciding so is done:
+its entry `y - base + 1` (less than `2^b`), and it leaves the list. A walk not done past `base`
+gives 0. The entries are packed back as above.
+
 ## 6. Encoding (encoder)
 
 - A file is taken where its first 8192 bytes are a header of at least one chunk (§1), each of a
@@ -214,7 +254,12 @@ multiple of 16, plus `node` (1, then `node * 2 + bit`), of `light`.
 - A chunk made of its data whose data is an NBT (§4) of at least one hole is given as its
   skeleton and holes: a section's block states are a hole where they are of a palette of 2 to
   4096 entries and pack back as they are (each index in the palette, the bits past them zero);
-  light is a hole where its section is not twice. Each chunk's holes are coded by one
+  light is a hole where its section is not twice; a heightmap is a hole where it packs back as it
+  is and its walk (of the others that are holes) makes it again: a heightmap is of the blocks'
+  states (Minecraft's: the world's surface, blocks not air; motion blocking, blocks blocking
+  motion or of a fluid; and the others), so that a walk decides each state once in a chunk;
+  where one is not made so, the encoder tries again without it (but where its parent was not
+  made either). Each chunk's holes are coded by one
   `ArithEncoder` of aqr-common, of the model as it is after the file's chunks before it. The
   holes are `holes`'s, of kind compressed (they hardly compress further); the skeletons are of
   `data`.
@@ -230,7 +275,8 @@ A decoder fails where:
 - a tag's bits 0-1 are 3, a kept chunk's tag has `pad`, `nbt` or `n`, or `tail` is not 0 or 1;
 - a chunk of NBT does not parse (§4) to its `n` bytes, or a hole is not as §5 has it (a palette
   of fewer than 2 or more than 4096 entries, block states of another count of longs, a section
-  twice, an index past its palette), or its holes' coder reads past their `h` bytes;
+  twice, an index past its palette, heightmaps twice or of no section of blocks, an entry of `2^b`
+  or more), or its holes' coder reads past their `h` bytes;
 - a chunk's data does not fit its sectors (`n + 5 > 4096 c`, or `len(z) + 5 > 4096 c`);
 - the inputs end before the output is made, or any of them is not taken up exactly.
 
@@ -350,6 +396,16 @@ are taken.
   the chunks' data came to 13.89 MB under zstd -3, the skeletons 2.92 and the holes 3.93 MB. The
   model's time is half the decoding's (zlib's emulation the other half: 1.15 s against the
   model's 0.75 s, one thread).
+- **Heightmaps (version 3).** Every chunk has the four heightmaps (1,184 bytes of 9-bit entries),
+  a third of the skeletons under zstd -3 (8 regions of the three dimensions, 70 MB: 1.97 of 6.99
+  MB; the biomes' `data` was 0.024 MB, so not modelled). Made of the blocks, all 8,192 chunks'
+  are holes; the skeletons came to 7.25 -> 5.25 MB at zstd -3, the holes 13.585 -> 13.590 MB (all
+  streams 34.55 -> 32.54 MB, -5.8%; without the stale bytes kept, -9.6%). On 59 regions
+  of the three dimensions (113 sampled, 243 MB): 72.43 -> 68.87 MB of all streams (-4.9%;
+  -6.4% without the kept). One thread, both binaries run at once, 4 times: decoding 7.88 -> 7.70
+  MB/s (-2.2%), encoding 7.03 -> 6.63 MB/s (-5.7%; the encoder walks each chunk's heightmaps
+  once more to find the holes). A bit for each block walked was 1,360 bits a chunk and twice the
+  time; the walk's table of states decides most without one. The module's buffers grow by 20 KB.
 - **Model alternatives, measured and not kept**: bits counting their uses (4% smaller, 0.2 s
   slower), two coders taking halves of the rows (slower, 3.4% larger), ranks of the neighbours
   under zstd (7.0 MB against 3.67), static ranks in 33 contexts (4.5 MB).

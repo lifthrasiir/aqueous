@@ -280,3 +280,20 @@ fn plan_of_the_largest_chunk() {
     big.push((900, Kind::Zlib(L6), 1_500_000));
     assert!(plan(&big) > plan(&few) + 1_500_000);
 }
+
+/// Heightmaps are holes where the walk down their columns' blocks finds them: a map of an entry
+/// above its column's blocks is not one, and those walked from it start at its entries.
+#[test]
+fn heightmaps_found_of_the_blocks() {
+    use aqr_minecraft::{model, nbt};
+    for (seed, want) in [(0, [true; 4]), (3, [false, true, true, true]), (5, [true; 4])] {
+        let mut d = common::chunk(seed, 12);
+        let (mut secs, mut frames, mut hs) = (Vec::new(), nbt::frames(), nbt::Heights::default());
+        nbt::parse(&mut d, &mut nbt::There, &mut secs, &mut hs, &mut frames, &mut |_| Ok(false)).unwrap();
+        assert_eq!(model::heights_holes(&d, &secs, &hs), want, "seed {seed}");
+    }
+    // in a file, the skeletons without them (and the stale map's)
+    let chunks: Vec<(u16, Kind, usize)> = (0..8).map(|i| (i, Kind::Nbt, 12)).collect();
+    let file = region_of(5, &chunks, &[]);
+    round_trip("heightmaps", &file);
+}
