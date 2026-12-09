@@ -524,6 +524,14 @@ block, all reserved before the first block; and a table of rANS as a stream is d
 - Contexts for the residuals (bit length of the previous one): no gain over a model per kind
   and position.
 - rANS for the corner symbols and line ops: zstd wins (it sees the patterns).
+- The encoder chooses rANS for a stream when it is smaller than zstd -1 of the raw stream (the
+  archive's backend codes a stored stream; rANS output it cannot shrink), not smaller than the raw
+  size. The flag already says which; the format is unchanged. Zstd keeps the runs that order-0
+  rANS loses. 48 files of the corpus (753 MB, `aqr-obj bench -t 1`, zstd MID archive): 59.45 ->
+  55.01 MB (-7.5%); only `scale`, the dups and the `*-pred` streams (the report's claim): -1.9%,
+  the residual streams (`v0`..`vp3+`, `vn-unit`) giving the rest. Level 3 is the same size
+  (54.996 MB) and slower. Decode speed unchanged within noise (a stored stream skips the rANS
+  pass; zstd decodes it). `-Z obj:ans-zstd=0` is the old rule.
 - Larger move-to-front caches for corner indices (128 to 2,048): worse. An escape against "one
   more than the largest index": no gain.
 - Relative coding of the unit normal selector: slightly larger.

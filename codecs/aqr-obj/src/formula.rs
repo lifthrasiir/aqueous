@@ -20,7 +20,12 @@ fn memory(u: &aqr_formula::Usage<'_>) -> Option<u64> {
     Some(u.initial() + crate::module::plan(u.inputs, u.content(0)?, len)?)
 }
 
+aqr_common::zopt_namespace!("obj", "the OBJ recompressor (aqr-obj)");
+
 aqr_common::zopt! {
+    /// Level of the zstd trial that decides rANS against storing (0: against the raw size): the
+    /// archive codes a stored stream with zstd, which sees the runs that rANS order 0 loses.
+    static ANS_ZSTD: Opt<usize> = Opt::value("obj:ans-zstd", 1, "zstd level of the trial deciding rANS against storing (0: raw size)");
     /// Streams of this many bytes or fewer are not coded by rANS.
     static ANS_MIN: Opt<usize> = Opt::value("obj:ans-min", 64, "streams of this many bytes or fewer are not coded by rANS");
 }
@@ -268,6 +273,7 @@ fn encode_blocks(input: &[u8], opt: &Options) -> Option<Portion> {
 
     // Per stream of a coded block, its rANS coding where that is smaller than storing it.
     let ans_min = ANS_MIN.get();
+    let zlevel = ANS_ZSTD.get();
     let ans_of = |b: &Blk| -> Vec<Option<Vec<u8>>> {
         let Blk::Coded(_, streams) = b else { return Vec::new() };
         let mut ac = Vec::new();
@@ -276,8 +282,11 @@ fn encode_blocks(input: &[u8], opt: &Options) -> Option<Portion> {
             .enumerate()
             .map(|(i, s)| {
                 ac.clear();
-                (AC_STREAMS[i] && s.len() > ans_min && ans::encode(s, &mut ac).is_some() && ac.len() < s.len())
-                    .then(|| std::mem::take(&mut ac))
+                (AC_STREAMS[i]
+                    && s.len() > ans_min
+                    && ans::encode(s, &mut ac).is_some()
+                    && ac.len() < if zlevel > 0 { packed(s, zlevel as i32).min(s.len()) } else { s.len() })
+                .then(|| std::mem::take(&mut ac))
             })
             .collect()
     };
@@ -322,4 +331,9 @@ fn encode_blocks(input: &[u8], opt: &Options) -> Option<Portion> {
     let mut parts = vec![index, whole];
     parts.extend(slots);
     Some(Portion { len: input.len() as u64, parts })
+}
+
+/// The size of `s` as zstd at `level` codes it.
+fn packed(s: &[u8], level: i32) -> usize {
+    zstd::bulk::compress(s, level).map_or(s.len(), |c| c.len())
 }
