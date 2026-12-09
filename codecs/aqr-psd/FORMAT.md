@@ -1062,5 +1062,13 @@ copy-from-above runs; one rANS stream per color plane; ring-indexed rANS states;
 in turns (2-15% slower); forced inlining of the pixel code; unchecked indexing in the pair coder
 and PGO (instructions -6-10%, cycles the same); `target-cpu=native` (no change).
 
+Channel groups (46 RGB files of the three corpora, 649 MB, in `.aqr` bytes): plane order
+(G, R, B, A) instead of (R, G, B, A) (the format allows it as it is) gave 187297772 ->
+187746226 (+0.24%), and coded slower; the pair coder codes planes 1 and 2 jointly given the
+residual of plane 0, so only the choice of plane 0 matters, and R is the better base. Grouping
+the color planes and alpha of other modes (gray + alpha, CMYK, by the groups of other counts
+of planes) gave 682582 -> 684096 (+0.22%) on the 6 grayscale files of OpenGameArt (the corpora
+have no CMYK or Lab file); dropped.
+
 Profiling: `samply record --save-only`, `dsymutil` and `llvm-symbolizer --inlining`; A/B by
 cycles and instructions of `/usr/bin/time -l`, as wall-clock moved by 5% with load.
