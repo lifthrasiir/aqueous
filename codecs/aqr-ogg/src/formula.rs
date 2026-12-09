@@ -1,7 +1,7 @@
 //! aqr-ogg as a module of entry formulas (see aqr-formula): an Ogg file rebuilt from the layout
 //! record of its pages and its streams' packets (FORMAT.md). A Vorbis stream's audio packets
 //! are rebuilt in turn by aqr-vorbis's module, from the stream's setup header and the record of
-//! their values.
+//! their values; a FLAC stream's packets by aqr-flac's, as the FLAC stream they make.
 
 use std::collections::HashMap;
 
@@ -20,6 +20,8 @@ pub const MODULE: Module = Module::new("ogg-recons", 1).with_plan(plan);
 pub const LAYOUT: &str = "ogg/layout";
 pub const PACKETS: &str = "ogg/packets";
 pub const HEADERS: &str = "ogg/headers";
+/// The class of the framing's lengths of a FLAC stream's packets, with its first bytes.
+pub const FLAC_FRAMING: &str = "ogg/flac-framing";
 
 /// The memory of the module: its plan ([`crate::plan::decode`]).
 fn plan(u: &Usage<'_>) -> Option<u64> {
@@ -144,11 +146,60 @@ fn vorbis(f: &mut Formula, s: &Setup, p: &Packets, audio: &Audio, records: Vec<O
     Node::concat(parts)
 }
 
+/// Bytes of the first packet of a FLAC stream in Ogg before its `fLaC`: `\x7fFLAC`, the
+/// mapping's version (2 bytes) and the count of header packets (u16).
+const FLAC_HEAD: usize = 9;
+
+/// The node of the packets framed of a stream of FLAC in Ogg (its first packet `\x7fFLAC`, then
+/// after [`FLAC_HEAD`] bytes `fLaC` and STREAMINFO; each other packet a metadata block or a
+/// frame), or None where it is not one: the packets one after another from that `fLaC` on are
+/// a FLAC stream, made by aqr-flac's `flac-recons` and cut into the packets, between them the
+/// framing's lengths and the first [`FLAC_HEAD`] bytes (class `ogg/flac-framing`).
+fn flac(f: &mut Formula, p: &Packets, threads: usize) -> Option<Node> {
+    let first = if p.is_empty() { return None } else { p.get(0) };
+    if first.len() < FLAC_HEAD + 4 || &first[..5] != b"\x7fFLAC" || &first[FLAC_HEAD..FLAC_HEAD + 4] != b"fLaC" {
+        return None;
+    }
+    let stream = aqr_flac::formula::encode(&p.bytes[FLAC_HEAD..], threads)?;
+    // the packets framed as runs of the framing's bytes (false) and the FLAC stream's (true)
+    let (mut framing, mut runs) = (Vec::new(), Vec::<(bool, u64)>::new());
+    let mut run = |flac: bool, n: usize| match runs.last_mut() {
+        _ if n == 0 => {}
+        Some(r) if r.0 == flac => r.1 += n as u64,
+        _ => runs.push((flac, n as u64)),
+    };
+    for i in 0..p.len() {
+        let q = p.get(i);
+        let (chunks, rest) = q.as_chunks::<CHUNK>();
+        for (k, c) in chunks.iter().map(|c| &c[..]).chain([rest]).enumerate() {
+            framing.extend_from_slice(&(c.len() as u16).to_le_bytes());
+            run(false, 2);
+            let head = if i == 0 && k == 0 { FLAC_HEAD } else { 0 };
+            framing.extend_from_slice(&c[..head]);
+            run(false, head);
+            run(true, c.len() - head);
+        }
+    }
+    let Node::Slice { stream: heads, .. } = f.push(FLAC_FRAMING, framing) else { unreachable!() };
+    let Node::Apply(a) = f.embed(stream) else { unreachable!("flac-recons's formula is its application") };
+    let mut pieces = f.split(*a, runs.iter().filter(|r| r.0).map(|r| r.1).collect()).into_iter();
+    let mut at = 0;
+    let parts = runs.iter().map(|&(flac, n)| {
+        if flac {
+            pieces.next().expect("a piece a run")
+        } else {
+            at += n;
+            Node::slice(heads, at - n, n)
+        }
+    });
+    Some(Node::concat(parts.collect::<Vec<_>>()))
+}
+
 /// The formula of the Ogg file at the start of `input`, or None where it does not start with
-/// a page or none of its streams' packets are recompressed (aqr-vorbis takes none): the layout
-/// of the others' pages is no smaller than the pages' headers once compressed, and their
-/// packets framed are larger than as laced. What follows its last page is kept as it is. The
-/// same whatever `threads` is.
+/// a page or none of its streams' packets are recompressed (aqr-vorbis and aqr-flac take
+/// none): the layout of the others' pages is no smaller than the pages' headers once
+/// compressed, and their packets framed are larger than as laced. What follows its last page is
+/// kept as it is. The same whatever `threads` is.
 pub fn encode(input: &[u8], threads: usize) -> Option<Formula> {
     encode_any(input, threads).filter(|(_, taken)| *taken).map(|(f, _)| f)
 }
@@ -242,10 +293,16 @@ pub fn encode_any(input: &[u8], threads: usize) -> Option<(Formula, bool)> {
                 taken |= records.iter().any(Option::is_some);
                 vorbis(&mut f, s, p, a, records)
             }
-            _ => {
-                let kind = if predictors[i] == Predictor::None { Kind::Unknown } else { Kind::Compressed };
-                f.push_as(PACKETS, kind, p.framed())
-            }
+            _ => match flac(&mut f, p, threads) {
+                Some(node) => {
+                    taken = true;
+                    node
+                }
+                None => {
+                    let kind = if predictors[i] == Predictor::None { Kind::Unknown } else { Kind::Compressed };
+                    f.push_as(PACKETS, kind, p.framed())
+                }
+            },
         };
         let predictor = predictors[i];
         layout.streams.push(Stream { serial: serials[i], bytes: node.len(), open: opens[i], predictor });

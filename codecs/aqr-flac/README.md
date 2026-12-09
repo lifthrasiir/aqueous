@@ -35,8 +35,8 @@ assert_eq!(out, input);
 
 FLAC files (any encoder: libFLAC 1.1.0-1.5.0 at all levels, lax streams, FFmpeg's; 8-32 bit,
 1-8 channels, variable block sizes by header prediction). Frames that do not parse with a
-matching CRC, tags and junk are kept verbatim. Not taken: FLAC in Ogg (aqr-ogg keeps its
-layout only), more than 8 channels.
+matching CRC, tags and junk are kept verbatim; FLAC in Ogg through aqr-ogg, which joins
+its packets into a FLAC stream. Not taken: more than 8 channels.
 
 ## Results
 
@@ -75,8 +75,6 @@ Speed per MB falls with the bits per sample (about 30 cycles per sample each way
 - **Side information.** Warm-up samples and LPC coefficients are only byte streams (0.5% of
   the output on CD material); predicting warm-up from the previous frame needs samples, which
   the FLAC path never reconstructs.
-- **FLAC in Ogg.** The packets are FLAC's metadata blocks and frames, which aqr-flac would
-  take once aqr-ogg joins them into a FLAC stream.
 - **Variable block size streams** (flake, some FFmpeg settings) are handled by the header
   prediction but were not available for testing.
 - **Memory.** The encoder holds the whole input, plus 4 bytes per residual for the rANS

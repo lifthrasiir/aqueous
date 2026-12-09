@@ -1610,7 +1610,9 @@ name = "aqr-ogg"
 version = "0.1.0"
 dependencies = [
  "aqr-api",
+ "aqr-archive",
  "aqr-common",
+ "aqr-flac",
  "aqr-formula",
  "aqr-testkit",
  "aqr-vorbis",

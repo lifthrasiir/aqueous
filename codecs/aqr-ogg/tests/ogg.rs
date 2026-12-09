@@ -3,8 +3,9 @@
 
 use std::collections::HashMap;
 
+use aqr_archive::Evaluate;
 use aqr_common::rng::Rng;
-use aqr_formula::{Formula, Node};
+use aqr_formula::{Apply, Formula, Node};
 use aqr_ogg::layout::Layout;
 use aqr_ogg::{formula, page};
 
@@ -34,14 +35,27 @@ fn eval(f: &Formula, n: &Node) -> Vec<u8> {
     }
 }
 
-/// The modules applied in `n`, by name.
-fn applied(n: &Node, out: &mut HashMap<&'static str, usize>) {
-    if let Node::Apply(a) = n {
-        *out.entry(a.module.name).or_default() += 1;
-        a.inputs.iter().for_each(|n| applied(n, out));
-    } else if let Node::Concat(ns) = n {
-        ns.iter().for_each(|n| applied(n, out));
-    }
+/// What `f` evaluates to, by the evaluator of formula blocks (applications of several outputs
+/// among them), running aqr-ogg's, aqr-vorbis's and aqr-flac's modules.
+fn eval_all(f: &Formula) -> Vec<u8> {
+    f.eval(&|a: &Apply, inputs: &[&[u8]]| {
+        let res: Vec<&[u8]> = a.resources.iter().map(|r| &r[..]).collect();
+        let e = |e: String| aqr_formula::Error::new(e);
+        match a.module.name {
+            "ogg-recons" => formula::decode(&a.params, inputs, a.len).map_err(|x| e(format!("{x:?}"))),
+            "vorbis-recons" => aqr_vorbis::formula::decode(&a.params, inputs, a.len).map_err(|x| e(format!("{x:?}"))),
+            "flac-recons" => aqr_flac::formula::decode(&a.params, &res, inputs, a.len, 1).map_err(|x| e(x.0)),
+            m => panic!("{m}"),
+        }
+    })
+    .unwrap()
+}
+
+/// The modules applied in `f`, by name.
+fn applied(f: &Formula) -> HashMap<&'static str, usize> {
+    let mut out = HashMap::new();
+    f.applies().iter().for_each(|a| *out.entry(a.module.name).or_default() += 1);
+    out
 }
 
 #[test]
@@ -49,16 +63,16 @@ fn round_trip() {
     for name in FILES {
         let d = data(name);
         let f = formula::encode_any(&d, 1).unwrap_or_else(|| panic!("{name}")).0;
-        assert_eq!(eval(&f, &f.root), d, "{name}");
-        assert_eq!(formula::encode(&d, 1).is_some(), name.ends_with(".ogg"), "{name}");
-        let mut m = HashMap::new();
-        applied(&f.root, &mut m);
+        assert_eq!(eval_all(&f), d, "{name}");
+        assert_eq!(formula::encode(&d, 1).is_some(), !name.ends_with(".opus"), "{name}");
+        let m = applied(&f);
         let streams = match name {
             "chained.ogg" | "grouped.ogg" => 2,
             _ => 1,
         };
         let vorbis = if name.ends_with(".ogg") { streams } else { 0 };
         assert_eq!(m.get("vorbis-recons").copied().unwrap_or(0), vorbis, "{name}");
+        assert_eq!(m.get("flac-recons").copied().unwrap_or(0), name.ends_with(".oga") as usize, "{name}");
         // what is stored of the pages besides the packets: the layout record, a few bytes a page
         let Node::Apply(a) = &f.root else { panic!() };
         let layout = eval(&f, &a.inputs[0]);
@@ -198,5 +212,45 @@ fn corrupt() {
         if let Ok(out) = formula::decode(&[], &[&l, &packets], n) {
             assert_ne!(out, d);
         }
+    }
+}
+
+/// A stream of FLAC in Ogg with packets of every length (of none, of a chunk and more) among
+/// its frames, its first packet of a chunk and more: the FLAC stream cut back into its packets.
+#[test]
+fn flac_framing() {
+    let mut rng = Rng::new(11);
+    let d = data("flac.oga");
+    // the fixture's packets (no page of it ends in an unended packet)
+    let (mut packets, mut p) = (Vec::new(), Vec::new());
+    for g in page::pages(&d) {
+        let mut at = g.body.start;
+        for &v in &d[g.lacing.clone()] {
+            p.extend_from_slice(&d[at..at + v as usize]);
+            at += v as usize;
+            if v < 255 {
+                packets.push(std::mem::take(&mut p));
+            }
+        }
+    }
+    assert!(p.is_empty() && packets.len() > 4);
+    for round in 0..8 {
+        let mut q = packets.clone();
+        for _ in 0..1 + rng.below(6) {
+            let n = match rng.below(4) {
+                0 => 0,
+                1 => 65535 * (1 + rng.below(2) as usize) + rng.below(3) as usize - 1,
+                _ => rng.below(3000) as usize,
+            };
+            let at = 3 + rng.below(q.len() as u64 - 3) as usize;
+            q.insert(at, rng.bytes(n));
+        }
+        if round == 0 {
+            q[0].resize(65535 + 20, 0);
+        }
+        let d: Vec<u8> = mux(&mut rng, &q, false, 5, false).concat();
+        let f = formula::encode(&d, 1).unwrap_or_else(|| panic!("{round}"));
+        assert_eq!(applied(&f).get("flac-recons"), Some(&1), "{round}");
+        assert_eq!(eval_all(&f), d, "{round}");
     }
 }

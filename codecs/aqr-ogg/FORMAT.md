@@ -161,8 +161,12 @@ audio packets framed, in pieces: one starts at the first packet at or past each 
 MiB of them, so that the pieces are the same whatever the threads. Each piece is an application
 of aqr-vorbis's `vorbis-recons` as far as aqr-vorbis takes it, the rest as it is (class
 `ogg/packets`); so are packets from one of a chunk or more on. The packets of other streams are
-framed as they are (class `ogg/packets`). A file none of whose streams aqr-vorbis takes is not
-taken: its layout once compressed is no smaller than its pages' headers, and its packets framed
+framed as they are (class `ogg/packets`), but for a FLAC stream (its first packet starting
+with `\x7fFLAC` and, from its byte 9, `fLaC`): its packets one after another from that `fLaC`
+on are a FLAC stream, given to aqr-flac's `flac-recons` as one application of several outputs
+(`Formula::split`), cut where the framing's lengths (and the first packet's first 9 bytes, class
+`ogg/flac-framing`) come between. A file none of whose streams aqr-vorbis or aqr-flac takes is
+not taken: its layout once compressed is no smaller than its pages' headers, and its packets framed
 are larger than as laced.
 
 Measured on an M4 (`aqr`, 10 threads) on 12 Ogg Vorbis files of 0.45 to 9.0 MB made from the
@@ -185,8 +189,13 @@ Not normative.
   file as its layout and its streams' packets, a Vorbis stream's audio packets by aqr-vorbis's
   `vorbis-recons` in pieces of 2 MiB (on threads), its setup header one stream that the
   pieces and the packets share.
-- Only Vorbis files are taken: of other streams (Opus, FLAC, Theora), the layout and the
+- Only Vorbis and FLAC files are taken: of other streams (Opus, Theora), the layout and the
   packets framed are no smaller than the pages once compressed.
+- FLAC in Ogg needs no change to the module: the framed packets are the FLAC stream's output
+  cut into a piece a packet, the 2-byte lengths between, about 0.1% of the file over the FLAC
+  file it was muxed from (8 files of FLAC's and ffmpeg's muxers: 1.000 -> 0.972 archived;
+  README). Cut by `Formula::split_node` of the application instead, the verify ran
+  `flac-recons` once more.
 - Memory on WebAssembly (stack allocator, `aqr_api::stack`): the plan is exactly what the
   decoder reserves, in this order: the output, the CRC's tables, the layout's lists, the
   streams' packets (the bytes, ends, lacing values and durations of all streams in one vector

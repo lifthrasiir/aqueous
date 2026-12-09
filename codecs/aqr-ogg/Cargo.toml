@@ -2,21 +2,23 @@
 name = "aqr-ogg"
 version = "0.1.0"
 edition = "2024"
-description = "Ogg files rebuilt bit for bit from their streams' packets and the pages' layout, the lacing, flags, sequence numbers, granule positions and CRCs derived; Vorbis packets through aqr-vorbis"
+description = "Ogg files rebuilt bit for bit from their streams' packets and the pages' layout, the lacing, flags, sequence numbers, granule positions and CRCs derived; Vorbis packets through aqr-vorbis, FLAC frames through aqr-flac"
 publish = false
 
 [features]
 default = ["encode"]
 # The formulas (`formula`); without it, the code of the module alone (`module`).
-encode = ["dep:aqr-formula", "dep:aqr-vorbis"]
+encode = ["dep:aqr-formula", "dep:aqr-vorbis", "dep:aqr-flac"]
 
 [dependencies]
 aqr-api = { workspace = true, features = ["alloc"] }
 aqr-common.workspace = true
 aqr-formula = { workspace = true, optional = true }
 aqr-vorbis = { workspace = true, default-features = true, optional = true }
+aqr-flac = { workspace = true, default-features = true, optional = true }
 
 [dev-dependencies]
+aqr-archive.workspace = true
 aqr-formula.workspace = true
 aqr-testkit.workspace = true
 
