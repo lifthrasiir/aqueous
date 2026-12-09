@@ -12,7 +12,7 @@ use crate::stream;
 pub const CODED: &str = "ac3/frames";
 
 /// The module `ac3-recons`: no params; the input the coded stream.
-pub const MODULE: Module = Module::new("ac3-recons", 1).with_plan(memory);
+pub const MODULE: Module = Module::new("ac3-recons", 2).with_plan(memory);
 
 fn memory(u: &aqr_formula::Usage<'_>) -> Option<u64> {
     let &[_] = u.inputs else { return None };

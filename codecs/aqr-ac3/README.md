@@ -36,11 +36,16 @@ tag `0x2000`). Not taken: E-AC-3 and other `bsid`s, frames with `auxdatae` set o
 The audio of `mari.avi` (5.1, 384 kbps, 206,306,429 bytes of 103,584 chunks), 2026-11-11: 87.6%
 (87.4% in one chunk), rebuilt byte for byte; coding all of it on 4 threads took 7.7 s.
 
+Mantissas coded as levels under their exponents (`ac3-recons` 2), 2026-12-09, whole streams in
+chunks of 16 MiB: `mari.avi`'s 87.56% -> 87.12%, a 5.1 448 kbps film track 88.07% -> 87.67%, a
+stereo 448 kbps one 93.91% -> 92.65%; encoding and decoding within 3% of the speed before.
+
 ## Tests
 
 - `tests/edge.rs`: syncframes written by the test (silent blocks, valid checksums) of every
   channel layout and frame size and their round trips, the stream's records around damaged and
   false frames, dense false syncwords, damaged or lying coded streams.
+- `src/ac3.rs`: every code of every `bap`, unused ones too, through the mantissas' coding.
 - `tests/overread.rs`: a coded stream cut short must end in an error, a table of many small
   chunks costs what they hold, the checksum is the table's and fast.
 
@@ -50,6 +55,7 @@ The audio of `mari.avi` (5.1, 384 kbps, 206,306,429 bytes of 103,584 chunks), 20
   than AVI and bare `.ac3` (MKV, MP4, VOB) are not yet taken.
 - **Frames with `auxdatae`** set, or padding over 32 bits, are kept as they are.
 - **Contexts.** Side information and exponents are coded under contexts of the previous value
-  of the same field, the mantissas under the last mantissa of the same bit allocation pointer;
-  the same channel's neighbours (the previous block's exponents, the other channels' mantissas)
-  would gain more.
+  of the same field; the same channel's neighbours (the previous block's exponents) would gain
+  more. Mantissas are coded as levels (distance from the middle, then a flat sign) under their
+  exponent and its step from the bin before; the magnitudes of the bins before, and grouped
+  members under their own bins' exponents, were measured at 0.1% or less.

@@ -1,5 +1,6 @@
-//! Codes the audio of an AVI (the `01wb` chunks as one byte stream) and rebuilds it by the module's code, natively:
-//! `aqr-ac3-check FILE.avi [CHUNKS]`.
+//! Codes the audio of an AVI (the `01wb` chunks as one byte stream), or an `.ac3` file, and rebuilds it by the
+//! module's code, natively: `aqr-ac3-check FILE.avi|FILE.ac3 [CHUNKS [THREADS]]` (CHUNKS of an AVI's audio, or
+//! megabytes of an `.ac3`; THREADS 4 by default).
 use std::time::Instant;
 
 fn chunks(data: &[u8], limit: usize) -> Vec<u8> {
@@ -30,15 +31,19 @@ fn main() {
     let args: Vec<String> = std::env::args().collect();
     let data = std::fs::read(&args[1]).unwrap();
     let limit: usize = args.get(2).map_or(usize::MAX, |s| s.parse().unwrap());
-    let stream = chunks(&data, limit);
+    let threads: usize = args.get(3).map_or(4, |s| s.parse().unwrap());
+    let stream = match data.starts_with(b"RIFF") {
+        true => chunks(&data, limit),
+        false => data[..data.len().min(limit.saturating_mul(1 << 20))].to_vec(),
+    };
     let t = Instant::now();
-    let coded = aqr_ac3::formula::encode_with(&stream, 4).expect("compressible");
+    let coded = aqr_ac3::formula::encode_with(&stream, threads).expect("compressible");
     let te = t.elapsed();
     let t = Instant::now();
-    let back = aqr_ac3::formula::decode(&[], &[&coded], stream.len() as u64, 4).unwrap();
+    let back = aqr_ac3::formula::decode(&[], &[&coded], stream.len() as u64, threads).unwrap();
+    let td = t.elapsed();
     let serial = aqr_ac3::module::decode_serial(&[], &[&coded], stream.len() as u64, 1).unwrap();
     assert!(serial == stream, "serial decode differs");
-    let td = t.elapsed();
     println!(
         "{} -> {} bytes ({:.2}%), {}; encode {:.1}s decode {:.1}s",
         stream.len(),

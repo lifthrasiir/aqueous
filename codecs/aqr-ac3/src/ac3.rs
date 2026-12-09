@@ -12,6 +12,171 @@ use aqr_walk::rc::Coder;
 
 type R<T> = Result<T, FrameError>;
 
+/// What the walk needs besides [`Io`] for the mantissas, which are coded as symbols other than their bits: the bits
+/// taken (encoding, and the dry parse) or put (decoding) apart from the symbols coded of them.
+pub trait Sym {
+    /// The next `n` bits of the frame, where they are read (else none: decoding).
+    fn take(&mut self, n: u32) -> R<Option<u32>>;
+    /// `v` of `n` bits, where the frame is written.
+    fn put(&mut self, v: u32, n: u32);
+    /// The `n` bits of `v` (encoding) coded, the first 8 adaptively under `ctx` as a binary tree, the others flat: as
+    /// [`Io::field`] codes them, but of no bits of the frame.
+    fn sym(&mut self, n: u32, ctx: u32, v: u32) -> u32;
+    /// A bit `v` coded flat.
+    fn flat(&mut self, v: u32) -> u32;
+    /// Whether nothing is coded (the dry parse), so that a mantissa, any of its codes coded, is only skipped.
+    fn dry(&self) -> bool {
+        false
+    }
+}
+
+/// [`Sym::sym`] of a coder and a model, encoding `v` (decoding: `v` 0, the bits decoded).
+fn sym_of<C: Coder>(rc: &mut C, m: &mut Model, n: u32, ctx: u32, v: u32) -> u32 {
+    let k = n.min(8);
+    let (mut base, mut gn, mut got) = (0usize, 1u32, 0u32);
+    for i in 0..k {
+        if i & 3 == 0 {
+            base = m.line(ctx, i >> 2, got);
+            gn = 1;
+        }
+        let bit = rc.bit(m.at(base, gn), v >> (n - 1 - i) & 1);
+        gn = gn << 1 | bit;
+        got = got << 1 | bit;
+    }
+    got << (n - k) | rc.flat_bits(v, n - k)
+}
+
+impl<C: Coder> Sym for Enc<'_, '_, C> {
+    fn take(&mut self, n: u32) -> R<Option<u32>> {
+        self.r.get(n).ok_or(FrameError::Parse).map(Some)
+    }
+    fn put(&mut self, _: u32, _: u32) {}
+    fn sym(&mut self, n: u32, ctx: u32, v: u32) -> u32 {
+        sym_of(self.rc, self.m, n, ctx, v)
+    }
+    fn flat(&mut self, v: u32) -> u32 {
+        self.rc.flat(v)
+    }
+}
+
+impl<C: Coder> Sym for Dec<'_, C> {
+    fn take(&mut self, _: u32) -> R<Option<u32>> {
+        Ok(None)
+    }
+    fn put(&mut self, v: u32, n: u32) {
+        self.w.put(v, n);
+    }
+    fn sym(&mut self, n: u32, ctx: u32, _: u32) -> u32 {
+        sym_of(self.rc, self.m, n, ctx, 0)
+    }
+    fn flat(&mut self, _: u32) -> u32 {
+        self.rc.flat(0)
+    }
+}
+
+impl Sym for Check<'_> {
+    fn take(&mut self, n: u32) -> R<Option<u32>> {
+        self.r.get(n).ok_or(FrameError::Parse).map(Some)
+    }
+    fn put(&mut self, _: u32, _: u32) {}
+    fn sym(&mut self, _: u32, _: u32, v: u32) -> u32 {
+        v
+    }
+    fn flat(&mut self, v: u32) -> u32 {
+        v
+    }
+    fn dry(&self) -> bool {
+        true
+    }
+}
+
+/// The levels of the mantissas of `bap` 1, 2 and 4, and how many make a group.
+const GROUP: [(u32, usize); 5] = [(0, 0), (3, 3), (5, 3), (0, 0), (11, 2)];
+
+/// A mantissa of `bap` (not 0), or a group of them (`bap` 1, 2 and 4), coded under `ctx` (with its last two bits 0)
+/// as symbols of A/52's levels (7.3.3): of a level of `2c + 1` (`c` the middle), its distance from the middle and,
+/// where not 0, its side, flat; of a two's complement (`bap` 6 on), its magnitude and its sign, flat. A code that
+/// is no level (A/52 leaves them unused: a group past its levels, 7 of `bap` 3, 15 of `bap` 5) is a distance past the
+/// last (of a group's first) and, of a group, its bits flat.
+fn mantissa<I: Io + Sym>(io: &mut I, bap: usize, ctx: u32) -> R<()> {
+    let n = MANT_BITS[bap];
+    let v = io.take(n)?;
+    if io.dry() {
+        return Ok(());
+    }
+    let out = match bap {
+        1 | 2 | 4 => {
+            let (levels, count) = GROUP[bap];
+            let mid = levels / 2;
+            let bits = 32 - (mid + 1).leading_zeros();
+            // (the members of a group, the first first)
+            let mut d = [0u32; 3];
+            let valid = v.is_none_or(|v| v < levels.pow(count as u32));
+            if let Some(mut v) = v.filter(|_| valid) {
+                for k in (0..count).rev() {
+                    d[k] = v % levels;
+                    v /= levels;
+                }
+            }
+            let mut code = 0;
+            for (k, &dk) in d.iter().enumerate().take(count) {
+                let want = if valid { dk.abs_diff(mid) } else { mid + 1 };
+                let got = io.sym(bits, ctx + k as u32, want);
+                if got > mid + (k == 0) as u32 {
+                    return Err(FrameError::Parse);
+                }
+                if got == mid + 1 {
+                    code = u32::MAX;
+                    break;
+                }
+                let side = match got {
+                    0 => 0,
+                    _ => io.flat((dk < mid) as u32),
+                };
+                code = code * levels + if side != 0 { mid - got } else { mid + got };
+            }
+            match code {
+                u32::MAX => (0..n).fold(0, |a, i| a << 1 | io.flat(v.map_or(0, |v| v >> (n - 1 - i) & 1))),
+                c => c,
+            }
+        }
+        3 | 5 => {
+            let mid = (1 << (n - 1)) - 1;
+            let want = v.map_or(0, |v| if v > 2 * mid { mid + 1 } else { v.abs_diff(mid) });
+            let got = io.sym(n, ctx, want);
+            match got {
+                0 => mid,
+                g if g <= mid => match io.flat(v.is_some_and(|v| v < mid) as u32) {
+                    0 => mid + g,
+                    _ => mid - g,
+                },
+                g if g == mid + 1 => 2 * mid + 1,
+                _ => return Err(FrameError::Parse),
+            }
+        }
+        _ => {
+            let top = 1u32 << (n - 1);
+            let signed = |v: u32| v as i32 - if v >= top { 1 << n } else { 0 };
+            let want = v.map_or(0, |v| signed(v).unsigned_abs());
+            let got = io.sym(n, ctx, want);
+            if got > top {
+                return Err(FrameError::Parse);
+            }
+            let negative = got != 0 && io.flat(v.is_some_and(|v| v >= top) as u32) != 0;
+            match (negative, got) {
+                (false, g) if g == top => return Err(FrameError::Parse),
+                (false, g) => g,
+                (true, g) => (1 << n) - g,
+            }
+        }
+    };
+    if v.is_some_and(|v| v != out) {
+        return Err(FrameError::Parse);
+    }
+    io.put(out, n);
+    Ok(())
+}
+
 const NFCHANS: [usize; 8] = [2, 1, 2, 3, 3, 4, 4, 5];
 const MANT_BITS: [u32; 16] = [0, 5, 7, 3, 7, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14, 16];
 
@@ -391,18 +556,17 @@ fn read_exps<I: Io>(
     Ok(())
 }
 
-/// What the contexts of the coding remember: the previous value of each field, the last exponent groups of each channel,
-/// the last mantissa of each bap.
+/// What the contexts of the coding remember: the previous value of each field and the last exponent groups of each
+/// channel.
 #[derive(Clone)]
 pub struct Ctx {
     field: [u32; 192],
     grp: [[u8; 64]; 7],
-    mant: [u32; 16],
 }
 
 impl Default for Ctx {
     fn default() -> Self {
-        Ctx { field: [0; 192], grp: [[0; 64]; 7], mant: [0; 16] }
+        Ctx { field: [0; 192], grp: [[0; 64]; 7] }
     }
 }
 
@@ -497,7 +661,7 @@ impl Blk {
 /// decompressing, where the length comes from the header just coded.
 // (the channels and bins by index, as the syntax of A/52's Section 5.4 has them)
 #[allow(clippy::needless_range_loop)]
-pub fn walk<I: Io>(io: &mut I, last: &mut Ctx) -> R<usize> {
+pub fn walk<I: Io + Sym>(io: &mut I, last: &mut Ctx) -> R<usize> {
     io.expect(0x0B77, 16)?;
     io.derived(16)?;
     let fscod = fld(io, last, 0, 2, false)?;
@@ -796,43 +960,43 @@ pub fn walk<I: Io>(io: &mut I, last: &mut Ctx) -> R<usize> {
                 bit_alloc(&al, &st.lfeexp, 0, 7, FASTGAIN[st.lfefgaincod as usize], snr, 0, 0, &[], &mut lfebap);
             }
         }
-        // mantissas
+        // mantissas, each under its bap, its exponent and the step of its exponent from the bin before (of a group, its
+        // first's)
         let mut pend = [0u8; 5];
-        let mut mant = |io: &mut I, last: &mut Ctx, bap: u8| -> R<()> {
+        let mut mant = |io: &mut I, bap: u8, exps: &[u8; 256], bin: usize, lo: usize| -> R<()> {
             let bap = bap as usize;
-            match bap {
-                0 => {}
-                1 | 2 | 4 => {
-                    if pend[bap] == 0 {
-                        let ctx = 0x5000 + bap as u32 * 64 + (last.mant[bap] & 63);
-                        last.mant[bap] = io.field(MANT_BITS[bap], ctx)?;
-                        pend[bap] = [0, 2, 2, 0, 1][bap];
-                    } else {
-                        pend[bap] -= 1;
-                    }
-                }
-                _ => {
-                    let ctx = 0x5000 + bap as u32 * 64 + (last.mant[bap] >> MANT_BITS[bap].saturating_sub(3));
-                    last.mant[bap] = io.field(MANT_BITS[bap], ctx)?;
-                }
+            if bap == 0 {
+                return Ok(());
             }
-            Ok(())
+            if matches!(bap, 1 | 2 | 4) {
+                if pend[bap] != 0 {
+                    pend[bap] -= 1;
+                    return Ok(());
+                }
+                pend[bap] = [0, 2, 2, 0, 1][bap];
+            }
+            let step = match bin >= lo {
+                true => (exps[bin] as i32 - exps[bin - 1] as i32).clamp(-4, 4) + 4,
+                false => 9,
+            };
+            let ctx = 0x5000 + ((bap as u32 * 25 + exps[bin] as u32) * 10 + step as u32) * 4;
+            mantissa(io, bap, ctx)
         };
         let mut got = false;
         for ch in 0..nf {
             for bin in 0..endmant[ch] {
-                mant(io, last, baps[ch][bin])?;
+                mant(io, baps[ch][bin], &st.exps[ch], bin, 1)?;
             }
             if st.cplinu && st.chincpl[ch] && !got {
                 for bin in cplstrtmant..cplendmant {
-                    mant(io, last, cplbap[bin])?;
+                    mant(io, cplbap[bin], &st.cplexp, bin, cplstrtmant + 1)?;
                 }
                 got = true;
             }
         }
         if lfeon {
             for bin in 0..7 {
-                mant(io, last, lfebap[bin])?;
+                mant(io, lfebap[bin], &st.lfeexp, bin, 1)?;
             }
         }
     }
@@ -875,4 +1039,34 @@ pub fn decode<C: Coder>(rc: &mut C, m: &mut Model, last: &mut Ctx, out: Vec<u8>)
     }
     set_crcs(&mut v);
     Ok(v)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use aqr_walk::rc::{Decoder, Encoder, SliceSource};
+
+    /// Every code of every `bap`, the codes A/52 leaves unused too, comes back as it was.
+    #[test]
+    fn mantissas_of_every_code() {
+        for (bap, &n) in MANT_BITS.iter().enumerate().skip(1) {
+            let mut w = BitWriter::with_vec(Vec::new());
+            for v in 0..1u32 << n {
+                w.put(v, n);
+            }
+            let bits = w.finish();
+            let (mut rc, mut m) = (Encoder::new(), Model::new(12));
+            let mut e = Enc { r: BitReader::new(&bits), rc: &mut rc, m: &mut m };
+            for _ in 0..1u32 << n {
+                mantissa(&mut e, bap, 0x5000).unwrap();
+            }
+            let coded = rc.finish();
+            let (mut rc, mut m) = (Decoder::new(SliceSource::new(&coded)), Model::new(12));
+            let mut d = Dec { w: BitWriter::with_vec(Vec::new()), total: 0, rc: &mut rc, m: &mut m };
+            for _ in 0..1u32 << n {
+                mantissa(&mut d, bap, 0x5000).unwrap();
+            }
+            assert_eq!(d.w.finish(), bits, "bap {bap}");
+        }
+    }
 }

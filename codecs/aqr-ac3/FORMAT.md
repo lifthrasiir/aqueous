@@ -165,10 +165,10 @@ A/52 puts in the block:
 - Mantissas (5.4.3.61, 7.3): in channel order, for each `bin` below `endmant` of the channel the
   mantissa with the width of `bap`, and, after the first channel in coupling, the coupling
   channel's mantissas from `cplstrtmant` to `cplendmant`; then lfe's bins 0..7. A mantissa is
-  `field(MANT_BITS[bap])` with `MANT_BITS = [0, 5, 7, 3, 7, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14, 16]`.
-  `bap` 1, 2 and 4 are **grouped**: the first of a group of 3, 3 and 2 mantissas is the bits of
-  the whole group (5, 7, 7 bits); the others of the group (2, 2 and 1 more of that `bap`) cost
-  nothing. A group is shared across channels: it is counted per `bap` within the block, not per channel. `bap` 0 has no
+  `MANT_BITS[bap]` bits, `MANT_BITS = [0, 5, 7, 3, 7, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14, 16]`,
+  coded as §4.3 says. `bap` 1, 2 and 4 are **grouped**: the first of a group of 3, 3 and 2
+  mantissas is the bits of the whole group (5, 7, 7 bits); the others of the group (2, 2 and 1
+  more of that `bap`) cost nothing. A group is shared across channels: it is counted per `bap` within the block, not per channel. `bap` 0 has no
   bits.
 
 At the end: `used` is the bits consumed, `pad = n × 8 − used − 18`; `pad` must be between 0 and
@@ -192,9 +192,23 @@ of this channel in this exponent set (0 for the first); `above` the value that g
 
 ### 4.3 Mantissas
 
-Let `m[bap]` be the last mantissa value coded with that `bap` (initially 0; for a group, the
-group's bits). For `bap` 1, 2 and 4, `ctx = 0x5000 + bap × 64 + (m[bap] & 63)`; for the others,
-`ctx = 0x5000 + bap × 64 + (m[bap] >> max(MANT_BITS[bap] − 3, 0))`. Then `field(MANT_BITS[bap], ctx)`.
+A mantissa of `bap` in a bin of exponent `e` is coded under `ctx = 0x5000 + 4 × ((bap × 25 + e) ×
+10 + step)`, where `step` is `clamp(e − e', −4, 4) + 4` with `e'` the exponent of the bin before
+in the same channel (or lfe, or the coupling channel), and 9 where there is none (bin 0; of the
+coupling channel, `cplstrtmant`). A group is coded under the bin of its first mantissa. `sym(n, c, v)` is `v` coded as `field(n, c)` codes its `n` bits (the
+first 8 adaptively, the others flat), but as a value apart from the frame's bits. A mantissa is
+coded as follows, `v` its bits:
+
+- `bap` 3 and 5 (levels `0..2c+1`, `c` = 3 and 7): `d = |v − c|`, or `c + 1` for the unused code
+  `2c + 1`; `sym(MANT_BITS[bap], ctx, d)`; where `1 ≤ d ≤ c`, a flat bit, 1 if `v < c`.
+- `bap` 1, 2 and 4 (a group of `k` = 3, 3, 2 levels of `L` = 3, 5, 11, `c = ⌊L / 2⌋`, `v` = the
+  levels in base `L`, the first most significant): each level `x` in turn as `sym(b, ctx + i,
+  |x − c|)` with `b` the bits of `c + 1` and `i` its place in the group, then, where not 0, a flat
+  bit, 1 if `x < c`. A group of bits `v ≥ L^k` (unused) is instead `sym(b, ctx, c + 1)`, then its
+  `MANT_BITS[bap]` bits flat. `c + 1` elsewhere is a corrupt stream.
+- `bap` 6 on (two's complement of `n = MANT_BITS[bap]` bits): `sym(n, ctx, |v|)`; where `|v| ≠ 0`,
+  a flat bit, 1 if `v < 0` (`−2^(n−1)` is magnitude `2^(n−1)`, negative). Larger magnitudes, or
+  `2^(n−1)` positive, are a corrupt stream.
 
 (The state of §4.1–§4.3 is reset at the start of a chunk, §5.)
 
@@ -222,7 +236,7 @@ A run decodes in pieces of at most `RUN_PIECE` bytes; a run of length 0 is a cor
 
 ## 6. Formula module
 
-`ac3-recons` version 1: no params; one input, the coded stream (§5); the output length that of the
+`ac3-recons` version 2: no params; one input, the coded stream (§5); the output length that of the
 byte stream. A **part module**: the input and the output go through windows of 4 pages, and the
 working memory is constant: a record buffer, a 16 KiB input buffer, the model (8 MiB), and the
 state of a block (`aqr_ac3::BLK_BYTES`). The chunks are decoded one after the other in Wasm;
