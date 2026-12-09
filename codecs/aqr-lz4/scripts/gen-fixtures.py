@@ -4,11 +4,16 @@
 
 - `<name>-a<A>.mozlz4`: Firefox's container around `LZ4_compress_fast(.., A)`.
 - `<name>.lz4`: `LZ4F_compressFrame` with the preferences in the table below.
+- `<name>-l<L>.lz4hc`: the data cut into pieces, each `LZ4_compress_HC(.., L)` (levels 10-12, as
+  `lz4hc-recons` makes them): `le32` piece size, `le32` count, the blocks' `le32` sizes, the blocks.
+  Those in the repository were made by the `lz4` Python package (liblz4 1.9.4, whose optimal
+  parser and match finder are 1.10.0's): `--hc-only` writes them alone that way.
 
 The plaintexts are generated here, deterministically; the tests decode them back from the
 fixtures, so only the fixtures are in the repository.
 
     python3 codecs/aqr-lz4/scripts/gen-fixtures.py [LIBLZ4]
+    python3 codecs/aqr-lz4/scripts/gen-fixtures.py --hc-only    # the .lz4hc alone, by the lz4 package
 """
 
 import ctypes, ctypes.util, random, struct, sys
@@ -16,18 +21,35 @@ from pathlib import Path
 
 OUT = Path(__file__).resolve().parent.parent / 'tests' / 'data'
 
-lib = ctypes.CDLL(sys.argv[1] if len(sys.argv) > 1 else
-                  ctypes.util.find_library('lz4') or '/opt/homebrew/lib/liblz4.dylib')
-lib.LZ4_versionString.restype = ctypes.c_char_p
-if lib.LZ4_versionString() != b'1.10.0':
-    sys.exit(f'liblz4 1.10.0 wanted, not {lib.LZ4_versionString().decode()}')
 c_int, c_size_t, c_char_p, c_void_p = ctypes.c_int, ctypes.c_size_t, ctypes.c_char_p, ctypes.c_void_p
-lib.LZ4_compress_fast.argtypes = [c_char_p, c_char_p, c_int, c_int, c_int]
-lib.LZ4_compressBound.argtypes = [c_int]
-lib.LZ4F_compressFrameBound.argtypes, lib.LZ4F_compressFrameBound.restype = [c_size_t, c_void_p], c_size_t
-lib.LZ4F_compressFrame.argtypes = [c_char_p, c_size_t, c_char_p, c_size_t, c_void_p]
-lib.LZ4F_compressFrame.restype = c_size_t
-lib.LZ4F_isError.argtypes = [c_size_t]
+HC_ONLY = '--hc-only' in sys.argv
+args = [a for a in sys.argv[1:] if a != '--hc-only']
+
+def load():
+    lib = ctypes.CDLL(args[0] if args else ctypes.util.find_library('lz4') or '/opt/homebrew/lib/liblz4.dylib')
+    lib.LZ4_versionString.restype = ctypes.c_char_p
+    if lib.LZ4_versionString() != b'1.10.0':
+        sys.exit(f'liblz4 1.10.0 wanted, not {lib.LZ4_versionString().decode()}')
+    lib.LZ4_compress_fast.argtypes = [c_char_p, c_char_p, c_int, c_int, c_int]
+    lib.LZ4_compress_HC.argtypes = [c_char_p, c_char_p, c_int, c_int, c_int]
+    lib.LZ4_compressBound.argtypes = [c_int]
+    lib.LZ4F_compressFrameBound.argtypes, lib.LZ4F_compressFrameBound.restype = [c_size_t, c_void_p], c_size_t
+    lib.LZ4F_compressFrame.argtypes = [c_char_p, c_size_t, c_char_p, c_size_t, c_void_p]
+    lib.LZ4F_compressFrame.restype = c_size_t
+    lib.LZ4F_isError.argtypes = [c_size_t]
+    return lib
+
+lib = None if HC_ONLY else load()
+
+def hc(d, level):
+    if lib is None:
+        import lz4.block
+        return lz4.block.compress(d, mode='high_compression', compression=level, store_size=False)
+    cap = lib.LZ4_compressBound(len(d))
+    dst = ctypes.create_string_buffer(cap)
+    n = lib.LZ4_compress_HC(d, dst, len(d), cap, level)
+    assert n > 0
+    return dst.raw[:n]
 
 class Prefs(ctypes.Structure):
     _fields_ = [('blockSizeID', c_int), ('blockMode', c_int), ('contentChecksumFlag', c_int),
@@ -74,6 +96,33 @@ def runs(n):
         out += bytes([rnd.randrange(4)]) * rnd.randrange(1, 3000)
     return bytes(out[:n])
 
+def hc_fixture(name, d, size, level):
+    blocks = [hc(d[i:i + size], level) for i in range(0, len(d), size)]
+    (OUT / f'{name}-l{level}.lz4hc').write_bytes(
+        struct.pack('<II', size, len(blocks)) + b''.join(struct.pack('<I', len(b)) for b in blocks) + b''.join(blocks))
+
+def hc_fixtures():
+    """Pieces of liblz4's HC compressor at its optimal levels (`lz4hc-recons`), of data of their own
+    seed (so that they are the same written alone)."""
+    global rnd
+    rnd = random.Random(20261209)
+    for f in OUT.glob('*.lz4hc'):
+        f.unlink()
+    rec = records(150000)
+    for level in (10, 11, 12):
+        hc_fixture('records', rec, 65536, level)
+    # runs of a byte, of two and of four (the match finder's pattern analysis), noise between
+    pat = bytearray()
+    while len(pat) < 120000:
+        unit = rnd.choice([b'\0', b'ab', b'abcd', b'xyz', bytes([rnd.randrange(256)])])
+        pat += unit * rnd.randrange(1, 2000) + noise(rnd.randrange(0, 40))
+    hc_fixture('patterns', bytes(pat), 131072, 12)
+    hc_fixture('mixed', records(20000) + noise(3000) + records(20000), 16384, 12)
+    hc_fixture('tiny', small_cases(), 13, 12)
+
+def small_cases():
+    return records(13 * 3 + 5)
+
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
     for f in OUT.iterdir():
@@ -107,7 +156,11 @@ def main():
     }
     for name, d in frames.items():
         (OUT / f'{name}.lz4').write_bytes(d)
+    hc_fixtures()
     total = sum(f.stat().st_size for f in OUT.iterdir())
     print(f'{len(list(OUT.iterdir()))} fixtures, {total} bytes')
 
-main()
+if HC_ONLY:
+    hc_fixtures()
+else:
+    main()

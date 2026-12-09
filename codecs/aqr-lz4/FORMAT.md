@@ -19,6 +19,8 @@ Contents:
 4. [Frames](#4-frames)
 5. [Encoding](#5-encoding-encoder) *(encoder)*
 6. [Validation](#6-validation)
+7. [Version 2: a part module](#7-version-2-a-part-module)
+8. [The module `lz4hc-recons`](#8-the-module-lz4hc-recons)
 
 ## 1. Conventions
 
@@ -236,3 +238,91 @@ order, and the memory it takes does not depend on their lengths.
   8 MB of text does). The module fails there, and the formula's encoder does not use it for
   such a stream, which is then stored as it is. The match that follows is measured and its
   sequence written once the literals have been copied out of the view.
+
+## 8. The module `lz4hc-recons`
+
+A module of its own: the blocks that liblz4's HC compressor gives at its optimal levels (10 to 12,
+`LZ4HC_compress_optimal`), each compressed alone (`LZ4_compress_HC` with room for any output). The
+output matches liblz4 1.9.x and 1.10.0 to the byte. Unity's bundles are made of such blocks.
+
+- **Module**: name `lz4hc-recons`, version 1, a part module (windows of four pages).
+- **Params**: `u8 L`, the level (10, 11 or 12), then `varint S`, the size of the pieces,
+  `1 ≤ S ≤ 0x7E000000`. Nothing else may follow.
+- **Inputs**: exactly one, the data `D`.
+- **Output**: `D` cut into pieces of `S` bytes from the start (the last shorter; none if `D` is
+  empty), each made a block by §8.2 at level `L`, the blocks one after another with nothing
+  between them (the container tells their lengths). Its length must be the `len` declared.
+- **Memory**: the tables (128 KiB and 128 KiB), the parser's array (16 bytes × 4099), a piece and a
+  block of `bound(min(S, |D|))` (`n + n/255 + 16`), whatever `|D|`.
+
+### 8.1 Match finder
+
+The level gives `N` searches, the length `T` taken at once, and whether every position is
+searched (*full*): level 10 is `N = 96, T = 64`, 11 is `N = 512, T = 128`, 12 is `N = 16384,
+T = 4095`, full.
+
+Positions of a piece `P` of `n` bytes are *indexes* `i = 65536 + p`. The state, fresh for each
+piece: `head`, 2^15 `u32` all 0; `delta`, 2^16 `u16` all 65535, indexed by the low 16 bits of an
+index; `next = 65536`. `hash(i) = (rd32(p) × 2654435761 wrapping in u32) >> 17`. To *insert up to*
+`t`: for each `i` from `next` to `t − 1`, `delta[i] = min(i − head[hash(i)], 65535)` and
+`head[hash(i)] = i`; then `next = t`.
+
+`longer(p, m₀)` finds a match at `p` longer than `m₀`, reaching up to `H = n − 5`. With `i = 65536 +
+p`, `low = 65536` if `i < 131072`, else `i − 65535`; `pat = rd32(p)`; `best = m₀`; `cp = 0`; no
+repeat tested; `A = N`. Insert up to `i`, then `j = head[hash(i)]`, and while `j ≥ low` and `A > 0`:
+
+1. `A −= 1`, `ml = 0`, `q = j − 65536`. If `rd16(p + best − 1) = rd16(q + best − 1)` and `rd32(q) =
+   pat`, `ml = 4 +` the bytes equal from `p + 4` and `q + 4`, `p + 4 + k ≤ H`. If `ml > best`, then
+   `best = ml` at `q`.
+2. **Chain swap.** If `ml = best` and `j + best ≤ i`: with `d = 1`, `step`, `acc = 16`, for `k` from 0
+   while `k < best − 3`, by `step`: `c = delta[j + k]`, `step = acc >> 4`, `acc += 1`; if `c > d`,
+   `d = c`, `cp = k`, `acc = 16`. If then `d > 1`: stop if `d > j`, else `j −= d` and go on at 1.
+3. **Patterns.** If `delta[j] = 1` and `cp = 0`, with `c = j − 1`: the first time, `pat` is tested
+   a repeat if its bytes 0 and 1 equal bytes 2 and 3 and byte 0 equals byte 3; if it is, `R = 4 +
+   count(p + 4)`, where `count(x)` is the bytes from `x` (up to `H`) that continue `pat` from its byte
+   0 (`pat` read as 8 bytes `pat | pat << 32`, then byte by byte). If `pat` is a repeat, `c ≥ low` and
+   `rd32(c − 65536) = pat`:
+   - `f = 4 + count(c − 65536 + 4)`; `b` the bytes before `c − 65536` (down to 0) continuing the
+     pattern backwards (by 4 bytes while `rd32` is `pat`, then byte by byte against bytes 3, 2, 1, 0
+     of `pat`), at most `c − low`; `s = b + f`.
+   - if `s ≥ R` and `f ≤ R`: `j = c + f − R`;
+   - else `j = c − b`; if `best < min(s, R)`: stop if `i − j > 65535`, else `best = min(s, R)` at
+     `j − 65536`; then stop if `delta[j] > j`, else `j −= delta[j]`.
+   - go on at 1.
+4. `j −= delta[j + cp]`.
+
+The result is `best` and its offset `p − q` where `best > m₀`, else none.
+
+### 8.2 The block
+
+Prices count bytes: `lit(l) = l`, plus `1 + (l − 15)/255` if `l ≥ 15`; `seq(l, m) = 3 + lit(l)`, plus
+`1 + (m − 19)/255` if `m ≥ 19`. A parser's array `opt` holds 4099 entries `(price, mlen, off, ll)`.
+With `ip = anchor = 0` and, if `n ≥ 12`, `E = n − 12`, while `ip ≤ E`:
+
+1. `(m, o) = longer(ip, 3)`; none: `ip += 1`, again. `ll = ip − anchor`. If `m > T`: a sequence of the
+   literals `[anchor, ip)` and the match `(m, o)`; `ip += m`, `anchor = ip`; again.
+2. `opt[r] = (lit(ll + r), 1, 0, ll + r)` for `r < 4`; `opt[k] = (seq(ll, k), k, o, ll)` for `4 ≤ k ≤ m`;
+   `last = m`; then *trail*: `opt[last + a] = (opt[last].price + lit(a), 1, 0, a)` for `a = 1..3`.
+3. For `c = 1, 2, …` while `c < last` (which may grow) and `ip + c ≤ E`:
+   - skip `c` if `opt[c+1].price ≤ opt[c].price`, and (full only) `opt[c+4].price < opt[c].price + 3`;
+   - `(m, o) = longer(ip + c, full ? 3 : last − c)`; none: next `c`;
+   - if `m > T` or `m + c ≥ 4096`: the end is that match at `c`, `last = c + 1`; go to 4;
+   - for `l = 1..3`: `x = opt[c].price − lit(opt[c].ll) + lit(opt[c].ll + l)`; if `x < opt[c+l].price`,
+     `opt[c + l] = (x, 1, 0, opt[c].ll + l)`;
+   - for `k = 4..m`: if `opt[c].mlen = 1`, `l = opt[c].ll` and `x = (c > l ? opt[c − l].price : 0) +
+     seq(l, k)`, else `l = 0` and `x = opt[c].price + seq(0, k)`; if `c + k > last + 3` or `x ≤
+     opt[c+k].price`: if `k = m` and `last < c + k`, `last = c + k`; `opt[c+k] = (x, k, o, l)`;
+   - trail.
+
+   Without an end found, the end is the match `(opt[last].mlen, opt[last].off)` at `c = last −
+   opt[last].mlen`.
+4. From the end back: with `(m, o)` the end's match at `c`, repeatedly swap `(m, o)` with
+   `(opt[c].mlen, opt[c].off)`, stopping once the value taken out exceeds `c`, else `c −=` it.
+5. For `r` from 0 while `r < last`: `opt[r].mlen = 1` is a literal (`ip += 1`, `r += 1`); else a
+   sequence of `[anchor, ip)` and the match `(opt[r].mlen, opt[r].off)`, `ip += mlen`, `anchor = ip`,
+   `r += mlen`.
+
+The last literals `[anchor, n)` close the block.
+
+*(encoder)* `formula::hc_params` finds the level whose blocks are those of a container; the
+container gives the cut. It is not wired into any container yet (FORMAT.md of aqr-bundle).

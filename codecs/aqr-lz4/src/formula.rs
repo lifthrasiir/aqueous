@@ -9,6 +9,7 @@ use crate::block::{self, MAX_ACCELERATION};
 use crate::frame;
 use crate::module::{BLOCK, FRAME};
 
+pub use crate::hc::decode as decode_hc;
 pub use crate::module::decode;
 
 pub const MODULE: Module = Module::new("lz4-recons", 2).with_plan(memory).with_contents(&[0]);
@@ -17,6 +18,34 @@ pub const MODULE: Module = Module::new("lz4-recons", 2).with_plan(memory).with_c
 fn memory(u: &aqr_formula::Usage<'_>) -> Option<u64> {
     let &[data] = u.inputs else { return None };
     crate::part::plan(u.initial(), u.params, data)
+}
+
+/// The module `lz4hc-recons` (FORMAT.md §8): data cut into pieces, each a block of liblz4's HC
+/// compressor at an optimal level (10 to 12), the blocks one after another. Unity's bundles are
+/// made of such blocks (level 12, pieces of 128 KiB).
+pub const HC_MODULE: Module = Module::new("lz4hc-recons", 1).with_plan(hc_memory).with_contents(&[0]);
+
+fn hc_memory(u: &aqr_formula::Usage<'_>) -> Option<u64> {
+    let &[data] = u.inputs else { return None };
+    crate::hc::plan(u.initial(), u.params, data)
+}
+
+/// The params of `lz4hc-recons` whose output for `data` is the blocks `blocks` (in order, of the
+/// pieces of `data` cut into `size` bytes), of the first level of `levels` that gives them; None
+/// where none does. Each block is compared as soon as it is made.
+pub fn hc_params(data: &[u8], size: usize, blocks: &[&[u8]], levels: &[u8]) -> Option<Vec<u8>> {
+    if size == 0 || data.len().div_ceil(size) != blocks.len() {
+        return None;
+    }
+    let mut hc = crate::hc::Hc::new();
+    let mut out = Vec::new();
+    let level = *levels.iter().find(|&&l| {
+        data.chunks(size).zip(blocks).all(|(piece, &b)| {
+            out.clear();
+            hc.compress_into(piece, l, &mut out).is_ok() && out == b
+        })
+    })?;
+    Some(crate::hc::put_params(level, size))
 }
 
 /// Firefox's container: this, the data's length (u32, little endian), then a block.

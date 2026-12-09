@@ -4,7 +4,8 @@
 //! module, which `FORMAT.md` specifies.
 //!
 //! Two containers are taken: Firefox's `mozlz4` (one block) and LZ4 frames with independent
-//! blocks.
+//! blocks. `hc` is liblz4's HC compressor at its optimal levels, the module `lz4hc-recons` (blocks
+//! one after another, as Unity's bundles hold them), not wired into a container yet.
 
 aqr_common::zopt_namespace!("lz4", "LZ4 blocks and frames (aqr-lz4)");
 
@@ -12,6 +13,7 @@ pub mod block;
 #[cfg(feature = "encode")]
 pub mod formula;
 pub mod frame;
+pub mod hc;
 pub mod module;
 pub mod part;
 
