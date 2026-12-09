@@ -89,3 +89,8 @@ before aqr-bundle:
 - **Archives.** Members are copied, not sliced from the archive's bytes (the memory of a `.tar.gz`); COFF
   objects of ar archives (aqr-exe) and old GNU sparse files are not taken; tar archives in other data are
   not found.
+- **Tried, rejected (2026-12-09): sorting members by extension.** Members below `own` (1 KiB) already
+  join the slice of the neighbour of their kind, so no tiny `Text` or `.o` piece exists; and members in
+  the order of the archive beat those by (extension, name): a tar of this repository's sources (2706
+  files, 40.05 MB) `aqr`'d as it is (names sorted) 15.18 MB, with the members sorted by extension
+  15.37 MB (+1.3%). (Measured on the tar as made in that order, as a bound on the slices' cost.)
