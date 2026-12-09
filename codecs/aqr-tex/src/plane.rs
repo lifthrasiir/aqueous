@@ -101,6 +101,18 @@ impl<T: Px, const C: usize> Plane<T, C> {
         self.px
     }
 
+    /// The pixels of block (`bx`, `by`) (of 4 × 4) made those of the block to its left
+    /// (`left`) or above.
+    #[inline(always)]
+    pub fn copy_block(&mut self, bx: usize, by: usize, left: bool) {
+        let (x, y) = (bx * 4, by * 4);
+        let from = if left { y * self.w + x - 4 } else { (y - 4) * self.w + x };
+        let to = y * self.w + x;
+        for r in 0..4 {
+            self.px.copy_within(from + r * self.w..from + r * self.w + 4, to + r * self.w);
+        }
+    }
+
     /// The plane grown by `h` rows below it (within its room); the first of them.
     pub fn grow(&mut self, h: usize) -> usize {
         let y0 = self.h;

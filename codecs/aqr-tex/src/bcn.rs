@@ -175,6 +175,7 @@ impl Family for Bcn {
         work: &mut Work,
     ) -> Result<Planes> {
         let (c, a, pb) = (up.c.as_ref(), up.a.as_ref(), up.b.as_ref());
+        work.no_other();
         Ok(match f {
             Format::Bc1 => Planes {
                 c: Some(m.colour.surface(s, b, 8, size, c, &mut m.r0, (take(&mut bufs.c), work))?),
@@ -187,6 +188,7 @@ impl Family for Bcn {
             }
             Format::Bc3 => {
                 let a = m.v0.surface(s, b, 16, size, a, &mut m.r1, (take(&mut bufs.a), &mut *work))?;
+                work.keep_other();
                 let c = m.colour.surface(s, &mut b[8..], 16, size, c, &mut m.r0, (take(&mut bufs.c), work))?;
                 Planes { c: Some(c), a: Some(a), b: None }
             }
@@ -196,6 +198,7 @@ impl Family for Bcn {
             },
             Format::Bc5 => {
                 let a = m.v0.surface(s, b, 16, size, a, &mut m.r0, (take(&mut bufs.a), &mut *work))?;
+                work.keep_other();
                 let pb = m.v1.surface(s, &mut b[8..], 16, size, pb, &mut m.r1, (take(&mut bufs.b), work))?;
                 Planes { a: Some(a), b: Some(pb), c: None }
             }

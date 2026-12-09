@@ -195,16 +195,25 @@ mipmap is those of its stripes, one above another.
 ## 7. Endpoints
 
 The *choice* of a block is where its endpoints come from: 0 (the block to its left), 1 (the
-block above), 2 (the cache) or 3 (new); `lc` and `uc` are the choices of the blocks to its left
-and above, 4 where there is none. With `k = lc · 5 + uc`, let `left` be the key of the block to
-the left, if any, and `up` that of the block above, if any and other than `left`:
+block above), 2 (the cache) or 3 (new); a block of choice 0 or 1 may also be *whole* (below).
+`lc` and `uc` are the choices of the blocks to its left and above, 4 where there is none; `lw`
+and `uw` 1 where those blocks are whole. `oc` is the choice of the same block's part coded
+before it in the stripe (BC3's colours after their alpha, BC5's second values after the first),
+5 where that part is whole, and 4 where there is no such part. With
+`k = oc · 25 + lc · 5 + uc`, let `left` be the key of the block to the left, if any, and `up`
+that of the block above, if any and other than `left`:
 
-1. if `left`: the adaptive bit `left[k · 2 + (1 if up else 0)]` (50 bits); 1: the key is
+1. if `left`: the adaptive bit `left[k · 2 + (1 if up else 0)]` (300 bits); 1: the key is
    `left`, choice 0;
-2. if `up`: the adaptive bit `up[k]` (25); 1: the key is `up`, choice 1;
-3. the adaptive bit `hit[lc]` (5); 1: r by `token(rank, rank_next)`, and the key is the one of
-   rank r in the cache, choice 2. It is an error if r ≥ 4096 or there is no key of rank r;
+2. if `up`: the adaptive bit `up[k]` (150); 1: the key is `up`, choice 1;
+3. the adaptive bit `hit[oc · 5 + lc]` (30); 1: r by `token(rank, rank_next)`, and the key is
+   the one of rank r in the cache, choice 2. It is an error if r ≥ 4096 or there is no key of
+   rank r;
 4. else the key is new, choice 3, by its endpoints' residuals (below).
+
+Of choice c = 0 or 1, the adaptive bit `whole[oc · 8 + c · 4 + lw · 2 + uw]` (48 bits) follows;
+1: the block's part is the one of that block (left or above) whole, its indices too, and none
+are coded (§8).
 
 After a block's key is known, it is *used*: the cache of the part is the keys used before, by
 the order of their last use, the most recent of rank 0 (a key used again moves to rank 0).
@@ -230,7 +239,12 @@ mod 2^n_j`.
 for e = 0 and `a1 − a0` for e = 1, of 8 bits:
 
 ```text
-pred = MED(L, U, UL), else L, else U, else 128 for e = 0 and 0 for e = 1;  for e = 1, pred += the decoded a0
+pred = MED(L, U, UL), else L, else U, else 128 for e = 0 and 0 for e = 1
+       where there is a coarse prediction (§6), instead, with lo and hi the least and greatest of
+       it at the block's 16 pixels, w = (hi − lo) / 4, lo' = max(lo − w, 0), hi' = min(hi + w, 255):
+       if the block to the left (else above) has a0 ≤ a1: lo' for e = 0, hi' − lo' for e = 1;
+       else (or there is neither):                       hi' for e = 0, lo' − hi' for e = 1
+for e = 1, pred += the decoded a0
 act  = min(bitlen(|L − U|), 6) if both are there, else 7
 rc   = 0 for e = 0, min(bitlen(v_0), 15) for e = 1, v_0 the v of a0
 v    = token(res[ctx], res_next[ctx]),  ctx = ((e · 8 + act) · 16 + rc)    (256 pairs)
@@ -240,7 +254,8 @@ It is an error if `v ≥ 256`; the endpoint is `(pred + unzz(v)) mod 256`.
 
 ## 8. Indices
 
-The indices of a block's part, pixel p = 0 … 15 at (x, y) = (4·bx + p mod 4, 4·by + p / 4) of
+The indices of a block's part that is not whole (§7; a whole one's pixels are those of the
+block it is), pixel p = 0 … 15 at (x, y) = (4·bx + p mod 4, 4·by + p / 4) of
 the plane, each set in the plane as it is decoded (its colour, or value, of §3).
 
 **Colours.** Let `D = P1 − P0` (by channel) and `l2 = |D|²`.
@@ -976,6 +991,22 @@ written (bits of BC1 unless said):
   a time and counts of groups of 1,024 times, so that a use flips two bits and two counts
   (rather than a Fenwick tree, whose loops of varying length were mispredicted: 10% of the
   time). Whole blocks recurring further than the neighbours are about 2% of blocks.
+- **Whole blocks, the other part, values from the smaller mipmap** (2026-12-09, all of The
+  Crew, bytes per byte 0.3249 -> 0.3241: BC1 0.4722 -> 0.4720, BC2 0.2209 -> 0.2196, BC3
+  0.1238 -> 0.1228, BC5 0.3461 -> 0.3431; on 16 threads 12.1 / 12.9 -> 14.4 / 15.3 MB/s a
+  thread, BC3 twice as fast). A block of the left or upper one's endpoints is that block whole
+  by a bit (BC3 0.1256 -> 0.1248 and BC5 0.3351 -> 0.3340 of 1/40 of the files); the choice of
+  the block's part before is a context of the choice (BC5 -> 0.3328); new values are predicted
+  by the range of the smaller mipmap's pixels widened by a quarter (BC5 -> 0.3316; the range
+  itself 0.3320, its mean with MED 0.3317). Tried and not kept, on the same 1/40: whole blocks
+  of the cache too (their indices kept with the key: 0.3205 -> 0.3201, for 256 KB more of each
+  copy of the models, a quarter of them); a bit of the rank of the part before as the rank
+  (0.3203 unchanged: pairs of parts do not recur together); a bit of all 16 indices alike
+  (0.3205 unchanged, BC3 worse); indices coded as residuals from the level the causal
+  prediction gives, under the difference of the two buckets and where that level is (480
+  contexts against 3,200, BC4's): BC5 0.3340 -> 0.3521, BC3 0.1248 -> 0.1294, and with a
+  wider difference still 0.3485 (the joint buckets learn the ends of the line and the
+  mipmap's disagreement, which a shift loses).
 - **Stripes.** A surface of 32,768 blocks or more is coded in stripes of rows, one per 16,384
   blocks and 16 at most (natively on the pool's workers, as tasks in Wasm). Only a surface's
   stripes are apart: its mipmap waits for the one before. The first stripe goes on with the

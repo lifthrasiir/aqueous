@@ -24,6 +24,8 @@ pub type Plane<const C: usize> = crate::plane::Plane<u8, C>;
 pub struct Work {
     keys: Vec<u32>,
     choices: Vec<u8>,
+    /// The choices of the block's other part before (BC3's alpha, BC5's red), else empty.
+    other: Vec<u8>,
     pub up: Up<u16>,
 }
 
@@ -33,6 +35,7 @@ impl Work {
         Work {
             keys: Vec::with_capacity(blocks),
             choices: Vec::with_capacity(blocks),
+            other: Vec::with_capacity(blocks),
             up: Up::with_capacity(cols, across),
         }
     }
@@ -40,16 +43,26 @@ impl Work {
     /// Bytes that [`Work::with_capacity`] takes of [`aqr_api::stack`].
     pub fn plan(blocks: usize, cols: usize, across: usize) -> u64 {
         use aqr_api::stack::block;
-        block(4 * blocks as u64) + block(blocks as u64) + Up::<u16>::plan(cols, across)
+        block(4 * blocks as u64) + 2 * block(blocks as u64) + Up::<u16>::plan(cols, across)
     }
 
     /// The keys and choices of a surface of `n` blocks (none read before it is written).
-    fn blocks(&mut self, n: usize) -> (&mut [u32], &mut [u8]) {
+    fn blocks(&mut self, n: usize) -> (&mut [u32], &mut [u8], &[u8]) {
         self.keys.clear();
         self.keys.resize(n, 0);
         self.choices.clear();
         self.choices.resize(n, NONE);
-        (&mut self.keys, &mut self.choices)
+        (&mut self.keys, &mut self.choices, &self.other)
+    }
+
+    /// No part before the next one of the block (of a stripe's first part).
+    pub fn no_other(&mut self) {
+        self.other.clear();
+    }
+
+    /// The choices of the part just coded kept as those of the part before the next one.
+    pub fn keep_other(&mut self) {
+        std::mem::swap(&mut self.choices, &mut self.other);
     }
 }
 
@@ -295,6 +308,8 @@ const UP: u8 = 1;
 const CACHED: u8 = 2;
 const NEW: u8 = 3;
 const NONE: u8 = 4;
+/// A block that is the left or upper one whole: its choice (`LEFT` or `UP`) with this.
+const WHOLE: u8 = 8;
 
 /// Bits of the choice of a block's endpoints (FORMAT.md, "Endpoints").
 #[derive(Clone)]
@@ -304,6 +319,8 @@ struct Choice {
     hit: Vec<Bit>,
     rank: Vec<Bit>,
     rank_next: Vec<Bit>,
+    /// Whether a block whose endpoints are the left or upper block's is that block whole.
+    whole: Vec<Bit>,
 }
 
 /// Bytes of [`aqr_api::stack`] of a vector of `n` adaptive bits.
@@ -312,12 +329,12 @@ fn bits(n: usize) -> u64 {
 }
 
 impl Choice {
-    const SIZES: [usize; 5] = [25 * 2, 25, 5, 16, 16];
+    const SIZES: [usize; 6] = [6 * 25 * 2, 6 * 25, 6 * 5, 16, 16, 6 * 8];
 
     fn new() -> Choice {
         let v = |n| vec![Bit::default(); n];
-        let [l, u, h, r, n] = Self::SIZES;
-        Choice { left: v(l), up: v(u), hit: v(h), rank: v(r), rank_next: v(n) }
+        let [l, u, h, r, n, w] = Self::SIZES;
+        Choice { left: v(l), up: v(u), hit: v(h), rank: v(r), rank_next: v(n), whole: v(w) }
     }
 
     fn plan() -> u64 {
@@ -330,6 +347,16 @@ impl Choice {
         self.hit.clone_from(&o.hit);
         self.rank.clone_from(&o.rank);
         self.rank_next.clone_from(&o.rank_next);
+        self.whole.clone_from(&o.whole);
+    }
+
+    /// Whether a block of choice `choice` (the left or upper block's endpoints) is that block
+    /// whole (`same`, when encoding), the blocks to its left and above being whole copies
+    /// (`lw`, `uw`).
+    #[inline(always)]
+    fn whole<S: Side>(&mut self, s: &mut S, choice: u8, lw: bool, uw: bool, oc: usize, same: bool) -> bool {
+        let ctx = oc * 8 + choice as usize * 4 + lw as usize * 2 + uw as usize;
+        s.bit(&mut self.whole[ctx], same, Cat::Choice)
     }
 
     /// The choice of a block whose endpoints are `key` (when encoding), between `left`, `up`
@@ -345,9 +372,10 @@ impl Choice {
         up: Option<u32>,
         lc: u8,
         uc: u8,
+        oc: usize,
         recent: &Recent,
     ) -> Result<(u8, Option<u32>)> {
-        let ctx = lc as usize * 5 + uc as usize;
+        let ctx = oc * 25 + lc as usize * 5 + uc as usize;
         let up = up.filter(|&u| Some(u) != left);
         if let Some(l) = left
             && s.bit(&mut self.left[ctx * 2 + up.is_some() as usize], key == l, Cat::Choice)
@@ -360,7 +388,7 @@ impl Choice {
             return Ok((UP, Some(u)));
         }
         let rank = if S::ENCODING { recent.rank(key).filter(|&r| r < RECENT) } else { None };
-        if s.bit(&mut self.hit[lc as usize], rank.is_some(), Cat::Choice) {
+        if s.bit(&mut self.hit[oc * 5 + lc as usize], rank.is_some(), Cat::Choice) {
             let r = s.token(&mut self.rank, &mut self.rank_next, rank.unwrap_or(0), Cat::Cache);
             let k = recent.at(r).filter(|_| r < RECENT).ok_or_else(corrupt)?;
             return Ok((CACHED, Some(k)));
@@ -471,9 +499,9 @@ impl Colour {
     /// start of each `stride` of `blocks` (given when encoding, filled in when decoding), the
     /// surface before being `prev`; gives its plane (in `px`, with `work`).
     #[allow(clippy::too_many_arguments)]
-    pub fn surface(
+    pub fn surface<S: Side>(
         &mut self,
-        s: &mut impl Side,
+        s: &mut S,
         blocks: &mut [u8],
         stride: usize,
         (bw, bh): (usize, usize),
@@ -482,17 +510,30 @@ impl Colour {
         (px, work): (Vec<[u8; 3]>, &mut Work),
     ) -> Result<Plane<3>> {
         let mut plane = Plane::<3>::new_in(px, bw * 4, bh * 4);
-        let (keys, choices) = work.blocks(bw * bh);
+        let (keys, choices, other) = work.blocks(bw * bh);
         for by in 0..bh {
             for bx in 0..bw {
                 let i = by * bw + bx;
-                let b: &mut [u8; 8] = (&mut blocks[i * stride..][..8]).try_into().unwrap();
-                let key = u32::from_le_bytes(b[..4].try_into().unwrap());
+                let key = u32::from_le_bytes(blocks[i * stride..][..4].try_into().unwrap());
                 let left = (bx > 0).then(|| keys[i - 1]);
                 let up = (by > 0).then(|| keys[i - bw]);
                 let lc = if bx > 0 { choices[i - 1] } else { NONE };
                 let uc = if by > 0 { choices[i - bw] } else { NONE };
-                let (choice, known) = self.choice.code(s, key, left, up, lc, uc, recent)?;
+                let oc = other.get(i).map_or(4, |&o| if o & WHOLE != 0 { 5 } else { o as usize });
+                let (choice, known) = self.choice.code(s, key, left, up, lc & 7, uc & 7, oc, recent)?;
+                if choice <= UP {
+                    let n = if choice == LEFT { i - 1 } else { i - bw };
+                    let same = S::ENCODING && blocks[i * stride + 4..][..4] == blocks[n * stride + 4..][..4];
+                    if self.choice.whole(s, choice, lc & WHOLE != 0, uc & WHOLE != 0, oc, same) {
+                        keys[i] = keys[n];
+                        choices[i] = choice | WHOLE;
+                        recent.touch(keys[n]);
+                        blocks.copy_within(n * stride..n * stride + 8, i * stride);
+                        plane.copy_block(bx, by, choice == LEFT);
+                        continue;
+                    }
+                }
+                let b: &mut [u8; 8] = (&mut blocks[i * stride..][..8]).try_into().unwrap();
                 let key = match known {
                     Some(k) => k,
                     None => {
@@ -667,9 +708,9 @@ impl Value {
 
     /// As [`Colour::surface`], of the BC4 blocks at the start of each `stride` of `blocks`.
     #[allow(clippy::too_many_arguments)]
-    pub fn surface(
+    pub fn surface<S: Side>(
         &mut self,
-        s: &mut impl Side,
+        s: &mut S,
         blocks: &mut [u8],
         stride: usize,
         (bw, bh): (usize, usize),
@@ -678,22 +719,44 @@ impl Value {
         (px, work): (Vec<[u8; 1]>, &mut Work),
     ) -> Result<Plane<1>> {
         let mut plane = Plane::<1>::new_in(px, bw * 4, bh * 4);
-        let (keys, choices) = work.blocks(bw * bh);
+        let (keys, choices, other) = work.blocks(bw * bh);
         for by in 0..bh {
             for bx in 0..bw {
                 let i = by * bw + bx;
-                let b: &mut [u8; 8] = (&mut blocks[i * stride..][..8]).try_into().unwrap();
-                let key = u16::from_le_bytes([b[0], b[1]]) as u32;
+                let key = u16::from_le_bytes([blocks[i * stride], blocks[i * stride + 1]]) as u32;
                 let left = (bx > 0).then(|| keys[i - 1]);
                 let up = (by > 0).then(|| keys[i - bw]);
                 let lc = if bx > 0 { choices[i - 1] } else { NONE };
                 let uc = if by > 0 { choices[i - bw] } else { NONE };
-                let (choice, known) = self.choice.code(s, key, left, up, lc, uc, recent)?;
+                let oc = other.get(i).map_or(4, |&o| if o & WHOLE != 0 { 5 } else { o as usize });
+                let (choice, known) = self.choice.code(s, key, left, up, lc & 7, uc & 7, oc, recent)?;
+                if choice <= UP {
+                    let n = if choice == LEFT { i - 1 } else { i - bw };
+                    let same = S::ENCODING && blocks[i * stride + 2..][..6] == blocks[n * stride + 2..][..6];
+                    if self.choice.whole(s, choice, lc & WHOLE != 0, uc & WHOLE != 0, oc, same) {
+                        keys[i] = keys[n];
+                        choices[i] = choice | WHOLE;
+                        recent.touch(keys[n]);
+                        blocks.copy_within(n * stride..n * stride + 8, i * stride);
+                        plane.copy_block(bx, by, choice == LEFT);
+                        continue;
+                    }
+                }
+                let b: &mut [u8; 8] = (&mut blocks[i * stride..][..8]).try_into().unwrap();
                 let key = match known {
                     Some(k) => k,
                     None => {
                         let ul = (bx > 0 && by > 0).then(|| keys[i - bw - 1]);
-                        self.endpoints(s, key, left, up, ul)?
+                        let coarse = prev.map(|c| {
+                            let (mut lo, mut hi) = (255, 0);
+                            for p in 0..16 {
+                                let v = c.at(bx * 4 + p % 4, by * 4 + p / 4)[0] as i32;
+                                lo = lo.min(v);
+                                hi = hi.max(v);
+                            }
+                            (lo, hi)
+                        });
+                        self.endpoints(s, key, left, up, ul, coarse)?
                     }
                 };
                 keys[i] = key;
@@ -719,8 +782,17 @@ impl Value {
         left: Option<u32>,
         up: Option<u32>,
         ul: Option<u32>,
+        coarse: Option<(i32, i32)>,
     ) -> Result<u32> {
         let split = |k: u32| [(k & 255) as i32, (k >> 8) as i32];
+        // (of the smaller mipmap, the range of the block's pixels upsampled, widened by a
+        // quarter on each side, in the order of the endpoints of the block to the left or above)
+        let desc = left.or(up).is_none_or(|k| split(k)[0] > split(k)[1]);
+        let cp = coarse.map(|(lo, hi)| {
+            let w = (hi - lo) / 4;
+            let (lo, hi) = ((lo - w).max(0), (hi + w).min(255));
+            if desc { [hi, lo - hi] } else { [lo, hi - lo] }
+        });
         let want = split(key);
         let (l, u, ul) = (left.map(split), up.map(split), ul.map(split));
         let mut cur = [0i32; 2];
@@ -733,7 +805,8 @@ impl Value {
                 (Some(a), _, _) | (None, Some(a), _) => a,
                 _ if e == 1 => 0,
                 _ => 128,
-            } + if e == 1 { cur[0] } else { 0 };
+            };
+            let pred = cp.map_or(pred, |c| c[e]) + if e == 1 { cur[0] } else { 0 };
             let act = match (pl, pu) {
                 (Some(a), Some(b)) => len((a - b).unsigned_abs()).min(6),
                 _ => 7,

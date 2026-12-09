@@ -47,17 +47,17 @@ let node = formula::apply(&mut its_formula, blocks, &layout, threads);
 ## Results
 
 Ryzen 7 9700X (8 cores, 16 threads), Windows, 2026-10-28, on the textures of The Crew (52,448
-DDS files, 16.4 GB; `F:\Data\crew-tex`) by `aqr-tex-bench` (every file encoded, decoded and
+DDS files, 16.4 GB; `F:\Data\crew-tex`; ratios of 2026-12-09) by `aqr-tex-bench` (every file encoded, decoded and
 compared; the ratio is the coded blocks and the rest of the file; zstd -19 is of each whole
 file):
 
 | format | files | MB | ratio | zstd -19 |
 |---|---|---|---|---|
-| BC1 | 25,790 | 8,194.9 | 0.4722 | 0.5773 |
-| BC2 | 645 | 118.4 | 0.2209 | 0.3084 |
-| BC3 | 12,701 | 6,138.9 | 0.1238 | 0.1631 |
-| BC5 | 13,045 | 1,906.7 | 0.3461 | 0.4351 |
-| all | 52,181 | 16,359.0 | 0.3249 | 0.4034 |
+| BC1 | 25,790 | 8,194.9 | 0.4720 | 0.5773 |
+| BC2 | 645 | 118.4 | 0.2196 | 0.3084 |
+| BC3 | 12,701 | 6,138.9 | 0.1228 | 0.1631 |
+| BC5 | 13,045 | 1,906.7 | 0.3431 | 0.4351 |
+| all | 52,181 | 16,359.0 | 0.3241 | 0.4034 |
 
 Of the rest, 230 files of uncompressed pixels go to aqr-raw, and 37 of half floats are not
 taken. Through `aqr` (16 threads) the `gui` directory (380.7 MB, 3,420 files) archives to 61.1
