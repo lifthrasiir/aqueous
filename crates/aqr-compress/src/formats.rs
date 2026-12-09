@@ -417,7 +417,8 @@ formats! {
     /// data only.
     Fsb5 = "fsb5" {
         recompressor: Pure(aqr_fsb::formula::encode),
-        heap: 7.0,
+        // (as aqr-raw's, which its PCM samples go through)
+        heap: 12.0,
         exts: &["fsb"],
         extent: aqr_fsb::fsb5::extent,
     }
@@ -429,8 +430,8 @@ formats! {
         exts: &["wem"],
         extent: aqr_wwise::wem::extent,
     }
-    /// Ogg file of Vorbis streams (aqr-ogg, and aqr-vorbis on their audio packets), known by its
-    /// first page's CRC.
+    /// Ogg file of Vorbis or FLAC streams (aqr-ogg, and aqr-vorbis or aqr-flac on their audio
+    /// packets), known by its first page's CRC.
     Ogg = "ogg" {
         recompressor: Pure(aqr_ogg::formula::encode),
         heap: 7.0,

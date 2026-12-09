@@ -187,7 +187,7 @@ pub fn decode_plan(l: Layout, len: u64) -> u64 {
 /// Whether channel `c` of block `s` is channel `c - 1`: its header fields and each nibble.
 fn same_as_before(l: Layout, s: &[u8], c: usize) -> bool {
     let ch = l.channels;
-    let nib = |j: usize| if j % 2 == 0 { s[7 * ch + j / 2] >> 4 } else { s[7 * ch + j / 2] & 15 };
+    let nib = |j: usize| if j.is_multiple_of(2) { s[7 * ch + j / 2] >> 4 } else { s[7 * ch + j / 2] & 15 };
     s[c] == s[c - 1]
         && [ch, 3 * ch, 5 * ch].iter().all(|&f| s[f + 2 * c..f + 2 * c + 2] == s[f + 2 * (c - 1)..f + 2 * c])
         && (c..l.nibbles()).step_by(ch).all(|j| nib(j) == nib(j - 1))

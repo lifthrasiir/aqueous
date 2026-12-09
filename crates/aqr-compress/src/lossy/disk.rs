@@ -12,7 +12,7 @@
 
 use std::ops::Range;
 
-use aqr_disk::{FileSystem, Plain, Sub};
+use aqr_disk::{Plain, Sub};
 
 use crate::Options;
 
@@ -34,7 +34,7 @@ mod ole;
 /// volume, in order, apart; why it is not read where it is not one that can be trusted.
 type Free = fn(&[u8]) -> Result<Vec<Range<usize>>, String>;
 
-/// The file systems whose free bytes are told, by their [`FileSystem::name`].
+/// The file systems whose free bytes are told, by their [`aqr_disk::FileSystem::name`].
 const FREE: &[(&str, Free)] = &[
     ("ole", ole::free),
     ("fat", fat::free),
@@ -98,7 +98,8 @@ pub(super) fn live_files(d: &[u8]) -> Vec<aqr_disk::File> {
     files
 }
 
-/// The file systems of aqr-compress, for the check.
-pub(super) fn file_systems() -> &'static [FileSystem] {
+/// The file systems of aqr-compress, for the tests.
+#[cfg(test)]
+pub(super) fn file_systems() -> &'static [aqr_disk::FileSystem] {
     crate::bundle::FILE_SYSTEMS
 }
