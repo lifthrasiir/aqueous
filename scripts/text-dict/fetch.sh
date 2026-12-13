@@ -4,11 +4,12 @@
 # Measurement only: nothing here goes into the repository but counts and the strings that pass
 # the document-frequency threshold (and bytes from pd/, whose sources are public domain or CC0).
 #
-#   cc/     Common Crawl WET (plain text of pages): counting only, any license.
+#   cc/     Common Crawl WET (plain text of pages) and a WARC of each crawl (raw HTML): counting
+#           only, any license.
 #   pd/     public domain / CC0 text whose bytes may be taken.
 #   eval/   small text files as aqr meets them, for measuring; eval/held/ is the final check only.
 #
-# Usage: scripts/text-dict/fetch.sh cc|pd|evalset (PYTHON: the venv's, for pd)
+# Usage: scripts/text-dict/fetch.sh cc|ccwarc|pd|evalset (PYTHON: the venv's, for pd)
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 mkdir -p "${CORPUS:=F:/Data/aqr-corpus/text-dict}"
@@ -28,6 +29,19 @@ cc() {
                     mv "$f.part" "$f"
                 fi
             done
+    done
+}
+
+ccwarc() {  # one WARC (raw HTML) of each crawl of cc/, for counting markup, which WET lacks
+    for crawl in CC-MAIN-2024-46 CC-MAIN-2025-47 CC-MAIN-2026-47; do
+        [ -f cc/$crawl.warc.paths.gz ] ||
+            curl -sSf -o cc/$crawl.warc.paths.gz https://data.commoncrawl.org/crawl-data/$crawl/warc.paths.gz
+        local p=$(zcat cc/$crawl.warc.paths.gz | awk 'BEGIN { srand(20261213) } { print rand() "\t" $0 }' | sort -k1,1 | head -1 | cut -f2)
+        local f=cc/$crawl-$(basename "$p")
+        if [ ! -f "$f" ]; then
+            curl -sSf --retry 20 --retry-delay 10 --retry-all-errors -o "$f.part" "https://data.commoncrawl.org/$p"
+            mv "$f.part" "$f"
+        fi
     done
 }
 

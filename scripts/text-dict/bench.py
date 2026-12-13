@@ -13,6 +13,7 @@ build_eval.py) alone with zstd at level 3, without a dictionary and with each of
 
 web+code against pd tells what text that may only be counted would be worth; trained
 dictionaries are bounds, not candidates (their content is copied from the samples).
+Each cand-NAME.bin in the cache (select.py's output) is measured too, as raw content.
 CORPUS is F:/Data/aqr-corpus/text-dict unless given. Results are cached in
 crates/aqr-compress/cache/text-dict/.
 Usage: .venv/Scripts/python scripts/text-dict/bench.py [CORPUS]
@@ -134,6 +135,8 @@ def dictionaries():
         d = p.read_bytes()
         out[name] = zs.ZstdCompressionDict(d)
         out[f"{name}-raw"] = zs.ZstdCompressionDict(d[-(SIZE - 4096) :], dict_type=zs.DICT_TYPE_RAWCONTENT)
+    for p in sorted(CACHE.glob("cand-*.bin")):  # candidates of select.py, raw content
+        out[p.stem] = zs.ZstdCompressionDict(p.read_bytes(), dict_type=zs.DICT_TYPE_RAWCONTENT)
     return out
 
 

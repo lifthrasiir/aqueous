@@ -109,7 +109,7 @@ def warc_pages():
                     continue
                 http, _, payload = body.partition(b"\r\n\r\n")
                 h = http.lower()
-                if b"content-type: text/html" not in h or b"content-encoding:" in h:
+                if b"content-type: text/html" not in h or b"\r\ncontent-encoding:" in h:
                     continue
                 yield headers.get("warc-target-uri", ""), payload
 

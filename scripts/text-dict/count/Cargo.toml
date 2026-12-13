@@ -1,0 +1,12 @@
+[package]
+name = "text-dict-count"
+version = "0.0.0"
+edition = "2024"
+description = "Document frequencies of short strings, for the registered dictionary \"text\" (scripts/text-dict)"
+publish = false
+
+# Its own workspace: a tool of scripts/text-dict, out of the main one's builds and tests.
+[workspace]
+
+[profile.release]
+debug = "line-tables-only"
