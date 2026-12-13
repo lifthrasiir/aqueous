@@ -3,8 +3,9 @@
 //! `[...]` (one of those: ranges `a-z`, `!` or `^` first for any but those; `]` first is
 //! itself), and `**` as a whole name for any number of names, none too. A character of those
 //! is itself in brackets (`[*]`), and a `[` without its `]` is itself; there is no escape by
-//! `\`, which is `/` on Windows. Names are matched as they are (case too), a character a code
-//! point; `*` and `?` match a `.` at the start too.
+//! `\`, which is `/` on Windows. Names are matched composed ([`key`]: as typed, macOS's
+//! terminal composes them, where HFS+ kept them decomposed), case as it is, a character a code
+//! point of that; `*` and `?` match a `.` at the start too.
 //!
 //! A path is matched name by name from the root ([`Pattern::step`]), so that a tree is matched
 //! as it is walked, each entry from the state of its parent.
@@ -14,6 +15,7 @@ use std::ffi::{OsStr, OsString};
 use aqr_archive::{name_bytes, name_from};
 
 use crate::meta::os_bytes;
+use crate::names;
 
 /// A pattern of a path in an archive ([module](self)).
 #[derive(Clone, PartialEq, Debug)]
@@ -25,8 +27,8 @@ pub(crate) struct Pattern {
 
 #[derive(Clone, PartialEq, Debug)]
 enum Part {
-    /// A name as it is (encoded as the tree's).
-    Name(Vec<u8>),
+    /// A name as it is (encoded as the tree's), and what it is matched by ([`key`]).
+    Name(Vec<u8>, Vec<u8>),
     Glob(Vec<Tok>),
     /// `**`.
     Any,
@@ -54,10 +56,14 @@ impl Pattern {
             .iter()
             .map(|n| match *n {
                 b"**" => Part::Any,
-                n => match glob(n) {
-                    Some(g) => Part::Glob(g),
-                    None => Part::Name(name_from(n)),
-                },
+                n => {
+                    let n = name_from(n);
+                    let k = key(&n).unwrap_or_else(|| n.clone());
+                    match glob(name_bytes(&k).0) {
+                        Some(g) => Part::Glob(g),
+                        None => Part::Name(n, k),
+                    }
+                }
             })
             .collect();
         Pattern { parts, shown }
@@ -65,13 +71,20 @@ impl Pattern {
 
     /// Whether it has no wildcard: a path as it is.
     pub(crate) fn is_path(&self) -> bool {
-        self.parts.iter().all(|p| matches!(p, Part::Name(_)))
+        self.parts.iter().all(|p| matches!(p, Part::Name(..)))
     }
 
     /// Its names before the first wildcard (encoded as the tree's): what is matched is at or
     /// under that path.
     pub(crate) fn prefix(&self) -> Vec<Vec<u8>> {
-        self.parts.iter().map_while(|p| if let Part::Name(n) = p { Some(n.clone()) } else { None }).collect()
+        self.parts.iter().map_while(|p| if let Part::Name(n, _) = p { Some(n.clone()) } else { None }).collect()
+    }
+
+    /// Of a path as it is, what its names are matched by ([`key`]): two paths of the same keys
+    /// match the same entries.
+    pub(crate) fn keys(&self) -> Option<Vec<Vec<u8>>> {
+        let keys = self.parts.iter().map_while(|p| if let Part::Name(_, k) = p { Some(k.clone()) } else { None });
+        self.is_path().then(|| keys.collect())
     }
 
     /// Of a path as it is ([`Pattern::is_path`]), its names (encoded as the tree's).
@@ -91,11 +104,13 @@ impl Pattern {
     /// The state after `name` (encoded as the tree's), from `s`.
     pub(crate) fn step(&self, s: &State, name: &[u8]) -> State {
         let mut out = Vec::new();
+        let k = key(name);
+        let k = k.as_deref().unwrap_or(name);
         for &j in s {
             match self.parts.get(j as usize) {
                 Some(Part::Any) => out.push(j),
-                Some(Part::Name(n)) if n[..] == *name => out.push(j + 1),
-                Some(Part::Glob(g)) if glob_matches(g, &chars(name_bytes(name).0)) => out.push(j + 1),
+                Some(Part::Name(_, n)) if n[..] == *k => out.push(j + 1),
+                Some(Part::Glob(g)) if glob_matches(g, &chars(name_bytes(k).0)) => out.push(j + 1),
                 _ => {}
             }
         }
@@ -133,6 +148,15 @@ impl Pattern {
         s.sort_unstable();
         s
     }
+}
+
+/// What name `name` (encoded as the tree's) is matched by, where other names may be too: of
+/// Unicode, it composed ([`names::compose`], as `--normalize auto` composes names: names
+/// canonically equivalent match, but of CJK compatibility ideographs and the like, which keep
+/// their own). `None` where it is matched by itself alone (ASCII, or bytes of no declared
+/// encoding), as [`aqr_archive::NameKey`] has it.
+pub(crate) fn key(name: &[u8]) -> Option<Vec<u8>> {
+    (!name.is_ascii() && !name_bytes(name).1).then(|| names::composed(name))
 }
 
 /// The code points of `b` (WTF-8 as it may be), a byte not of it as one of its own (above
@@ -350,6 +374,18 @@ mod tests {
         let s = p.step(&p.start(), b"a");
         assert!(p.deeper(&s) && !p.matched(&s));
         assert!(p.step(&s, b"..").len() == 1 && p.step(&p.start(), b"b").is_empty());
+    }
+
+    #[test]
+    fn normalized() {
+        // (composed and decomposed alike, `?` a character composed; not a compatibility ideograph)
+        assert!(m("한글/파일", "\u{1112}\u{1161}\u{11ab}\u{1100}\u{1173}\u{11af}/파일"));
+        assert!(m("e\u{301}", "\u{e9}") && m("\u{e9}", "e\u{301}") && m("?", "e\u{301}") && m("[\u{e9}]", "e\u{301}"));
+        assert!(m("*\u{e9}", "xe\u{301}") && !m("\u{f900}", "\u{8c48}") && !m("e", "e\u{301}"));
+        assert_eq!(key(b"abc"), None);
+        assert_eq!(key(&name_from(b"\xe9")), None);
+        assert_eq!(pat("e\u{301}").keys(), pat("\u{e9}").keys());
+        assert_eq!(pat("e\u{301}").names().unwrap(), ["e\u{301}".as_bytes()]);
     }
 
     #[test]

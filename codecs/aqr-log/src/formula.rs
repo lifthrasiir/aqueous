@@ -915,7 +915,14 @@ fn segment(seg: &[u8], last: bool, s: &mut Streams, max_raw: Option<usize>, prob
 
 /// [`segment`] with the separators `wide` or not. Returns `None` early if `max_raw` is reached
 /// during pass 2 (which is a strict lower bound on pass 3's raw bytes).
-fn segment_with(seg: &[u8], last: bool, s: &mut Streams, wide: bool, max_raw: Option<usize>, probe: bool) -> Option<(Params, usize)> {
+fn segment_with(
+    seg: &[u8],
+    last: bool,
+    s: &mut Streams,
+    wide: bool,
+    max_raw: Option<usize>,
+    probe: bool,
+) -> Option<(Params, usize)> {
     let mut cl = Classifier::new(seg, wide);
     // the second pass: templates, and the samples of the numbers' styles
     let mut samples: Vec<Sample> = Vec::new();

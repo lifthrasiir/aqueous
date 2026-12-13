@@ -204,12 +204,27 @@ impl Selection {
     /// `left_out` (what was told of the entries of a path left out of the tree, or nothing), or
     /// not there.
     pub fn check(&self, t: &Tree, left_out: &dyn Fn(usize) -> Vec<String>) -> Result<(), String> {
-        let Some(k) = self.walk(t).found.iter().position(|f| !f) else { return Ok(()) };
+        let w = self.walk(t);
+        let mut roots = vec![0; self.paths.len()];
+        w.roots.iter().flatten().for_each(|&k| roots[k] += 1);
+        self.renamed_once(&roots)?;
+        let Some(k) = w.found.iter().position(|f| !f) else { return Ok(()) };
         match &left_out(k)[..] {
             [] if self.paths[k].0.is_path() => Err(format!("{}: not in the archive", self.shown(k))),
             [] => Err(format!("{}: nothing in the archive matches it", self.shown(k))),
             [why] => Err(why.clone()),
             [why, more @ ..] => Err(format!("{why} (and {} more under {})", more.len(), self.shown(k))),
+        }
+    }
+
+    /// An error of the first path renamed that more than one entry matches (by path, how many
+    /// do, `found`): of names normalized alike ([`pattern::key`]).
+    pub fn renamed_once(&self, found: &[usize]) -> Result<(), String> {
+        match self.paths.iter().zip(found).position(|(p, &n)| p.1.is_some() && n > 1) {
+            Some(k) => {
+                Err(format!("{}: {} entries of names normalized alike, --rename takes one", self.shown(k), found[k]))
+            }
+            None => Ok(()),
         }
     }
 

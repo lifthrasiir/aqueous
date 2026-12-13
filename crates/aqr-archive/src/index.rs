@@ -11,6 +11,7 @@
 //! as [`super::open`] reads them ([`Index::parsed`]), and checked to be those its metadata tells.
 
 use crate::Runner;
+use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::OnceLock;
 
@@ -90,51 +91,55 @@ pub(super) fn frame_at(p: Payload<'_>, at: usize, end: usize) -> Decoded<(u64, s
     Ok((head.ty, at + data.start..at + data.end, at + next))
 }
 
-/// Path `names` (its names in turn) in a segment of `entries` (`by`: their numbers by their
-/// directory's number and name): the entry at it, where one is; and whether it is settled, the
-/// segments looked up from the last back (spec, "Partial access"): it, or an entry above it, is
-/// there as other than a directory (a tombstone too), so that the segments before it do not
-/// change what is at it.
-fn look_up(entries: &tree::Entries, by: &HashMap<(usize, &[u8]), usize>, names: &[Vec<u8>]) -> (Option<usize>, bool) {
-    let mut dir = 0;
-    for (d, name) in names.iter().enumerate() {
-        let Some(&k) = by.get(&(dir, &name[..])) else { return (None, false) };
-        match entries[k - 1].2 {
-            _ if d + 1 == names.len() => return (Some(k), !matches!(entries[k - 1].2, Read::Dir)),
-            Read::Dir => dir = k,
-            _ => return (None, true),
-        }
-    }
-    (None, false)
-}
-
-/// Of a segment of `entries`, the paths `open` (each its names in turn) looked up ([`look_up`]):
-/// those it settles taken out of `open`; and by entry (by number from the root), whether it is at
-/// one of those or under one, whose extras are to be read; and whether it is of the segment's tree
+/// Of a segment of `entries`, the paths `open` (each its names in turn) looked up, their names
+/// matching those of entries of their keys where `key` is given ([`super::NameKey`]): those it
+/// settles taken out of `open`; and by entry (by number from the root), whether it is at one of
+/// those or under one, whose extras are to be read; and whether it is of the segment's tree
 /// ([`super::tree_of`]): those, and those on the way to each path (the directories above it, or
 /// the entry other than a directory that settles it), which tell what the segments merged have
 /// at the paths.
-fn wanted(entries: &tree::Entries, open: &mut Vec<&[Vec<u8>]>) -> (Vec<bool>, Vec<bool>) {
-    let by: HashMap<(usize, &[u8]), usize> =
-        entries.iter().enumerate().map(|(k, (dir, name, _))| ((*dir, &name[..]), k + 1)).collect();
+///
+/// A path is settled, the segments looked up from the last back (spec, "Partial access"), where
+/// it, or an entry above it, is there as other than a directory (a tombstone too), so that the
+/// segments before it do not change what is at it; of names not their keys alone, never (the
+/// segments before it may have other names of those keys).
+fn wanted(entries: &tree::Entries, open: &mut Vec<&[Vec<u8>]>, key: Option<&super::NameKey>) -> (Vec<bool>, Vec<bool>) {
+    let keyed = |n: &[u8]| -> Option<Vec<u8>> { key.and_then(|k| k(n)) };
+    let mut by: HashMap<(usize, Cow<[u8]>), Vec<usize>> = HashMap::new();
+    for (k, (dir, name, _)) in entries.iter().enumerate() {
+        let n = keyed(name).map_or(Cow::Borrowed(&name[..]), Cow::Owned);
+        by.entry((*dir, n)).or_default().push(k + 1);
+    }
     let mut wanted = vec![false; entries.len() + 1];
     let mut kept = vec![false; entries.len() + 1];
     kept[0] = true;
     open.retain(|names| {
-        let mut dir = 0;
-        for name in names.iter() {
-            let Some(&k) = by.get(&(dir, &name[..])) else { break };
-            kept[k] = true;
-            match entries[k - 1].2 {
-                Read::Dir => dir = k,
-                _ => break,
+        let (mut dirs, mut settled, mut alone) = (vec![0], false, true);
+        for (d, name) in names.iter().enumerate() {
+            let n = match keyed(name) {
+                Some(n) => {
+                    alone = false;
+                    Cow::Owned(n)
+                }
+                None => Cow::Borrowed(&name[..]),
+            };
+            let mut next = Vec::new();
+            for dir in dirs {
+                for &k in by.get(&(dir, n.clone())).into_iter().flatten() {
+                    kept[k] = true;
+                    let is_dir = matches!(entries[k - 1].2, Read::Dir);
+                    if d + 1 == names.len() {
+                        wanted[k] = true;
+                    }
+                    match is_dir {
+                        true => next.push(k),
+                        false => settled = true,
+                    }
+                }
             }
+            dirs = next;
         }
-        let (at, settled) = look_up(entries, &by, names);
-        if let Some(k) = at {
-            wanted[k] = true;
-        }
-        !settled
+        !(settled && alone)
     });
     // (each entry after its parent)
     for (k, (dir, ..)) in entries.iter().enumerate() {
@@ -146,16 +151,18 @@ fn wanted(entries: &tree::Entries, open: &mut Vec<&[Vec<u8>]>) -> (Vec<bool>, Ve
 
 /// Archive `p` (of the footer's fields from `fields_start`, and `size_hint`) indexed by its
 /// metadata blocks, the last at `metadata` (the footer's backward offset, not 0). Of `paths`
-/// (each its names in turn), only the segments back from the last as far as each of them is
-/// settled ([`settles`]): its tree of those paths as the archive's has them, of other entries
-/// maybe not.
+/// (each its names in turn, matched by their keys where one is given), only the segments back
+/// from the last as far as each of them is settled ([`wanted`]): its tree of those paths as the
+/// archive's has them, of other entries maybe not.
 pub(super) fn open<'c>(
     p: Payload<'c>,
     threads: usize,
     footer: (usize, usize, Option<u64>, u64),
-    paths: Option<&[Vec<Vec<u8>>]>,
+    paths: Option<super::Lookup<'_>>,
     ends: super::Ends,
 ) -> Decoded<Indexed<'c>> {
+    let (paths, key) = paths.unzip();
+    let key = key.flatten();
     let (fields_start, archive_end, size_hint, metadata) = footer;
     let upto = match ends {
         super::Ends::Upto(u) | super::Ends::PrefixUpto(_, u) => Some(u),
@@ -206,7 +213,7 @@ pub(super) fn open<'c>(
         let mut kept = None;
         let m = tree::read_with(&decoded(data, ty & 0x04 != 0, true)?, &mut |entries| {
             paths.map(|_| {
-                let (w, k) = wanted(entries, &mut open);
+                let (w, k) = wanted(entries, &mut open, key);
                 kept = Some(k);
                 w
             })

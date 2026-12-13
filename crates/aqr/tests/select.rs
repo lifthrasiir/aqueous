@@ -319,3 +319,80 @@ fn patterns() {
     assert!(!ok && err.contains("*.zip: nothing in the archive matches it"), "{err}");
     fs::remove_dir_all(&d).unwrap();
 }
+
+/// Paths given as they are typed (macOS's terminal and others type names composed) match names
+/// of the archive normalized otherwise: decomposed (as HFS+ keeps them), in paths as they are and
+/// patterns, read by the index or whole, of a segment before the last too; `?` takes a character
+/// composed as one. A path renamed matching two entries normalized alike is an error.
+#[test]
+fn normalization() {
+    use aqr_archive::{Entry, EntryNode, Extra, Tree};
+    use aqr_compress::{Input, Options, compress_tree};
+    use unicode_normalization::UnicodeNormalization;
+
+    let d = scratch("normalization");
+    let nfd = |s: &str| s.nfd().collect::<String>();
+    let entry = |parent: Option<usize>, name: &str, node: EntryNode| Entry {
+        parent,
+        name: name.as_bytes().to_vec(),
+        node,
+        extra: Extra::default(),
+    };
+    let tree = Tree {
+        entries: vec![
+            entry(None, &nfd("한글"), EntryNode::Dir),
+            entry(Some(0), &nfd("파일.txt"), EntryNode::File(0)),
+            entry(None, "a.txt", EntryNode::File(1)),
+            entry(None, "\u{e9}", EntryNode::File(2)),
+            entry(None, "e\u{301}", EntryNode::File(3)),
+        ],
+        ..Tree::default()
+    };
+    let contents: Vec<Vec<u8>> = (0..4).map(|i| format!("content {i}").into_bytes()).collect();
+    let inputs: Vec<Input> = contents.iter().map(|c| Input { name: b"c", data: c }).collect();
+    fs::write(d.join("a.aqr"), compress_tree(&tree, &inputs, &Options::default()).archive).unwrap();
+    // (a segment after it, that does not settle the path)
+    fs::write(d.join("z.txt"), b"z").unwrap();
+    let (ok, err) = aqr_in(&d, &["-q", "-a", "a.aqr", "z.txt"]);
+    assert!(ok, "{err}");
+    let fresh = |name: &str| {
+        let w = d.join(name);
+        fs::create_dir(&w).unwrap();
+        w
+    };
+    for (k, path) in ["한글/파일.txt", "한글", "한*/?일.txt", "**/파일.*"].into_iter().enumerate() {
+        let w = fresh(&format!("x{k}"));
+        let (ok, err) = aqr_in(&w, &["-q", "-d", "../a.aqr", path, "-o", "o"]);
+        assert!(ok, "{path}: {err}");
+        assert_eq!(read(w.join("o/한글/파일.txt")), b"content 0", "{path}");
+        assert!(!w.join("o/a.txt").exists() && !w.join("o/z.txt").exists(), "{path}");
+    }
+    let listed = |args: &[&str]| {
+        let o = Command::new(env!("CARGO_BIN_EXE_aqr")).current_dir(&d).args(args).output().unwrap();
+        assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+        let mut l: Vec<String> = String::from_utf8_lossy(&o.stdout).lines().map(|l| l.nfc().collect()).collect();
+        l.sort();
+        l
+    };
+    assert_eq!(listed(&["-tq", "a.aqr", "한글/파일.txt"]), ["한글/파일.txt"]);
+    assert_eq!(listed(&["-tq", "a.aqr", "한글"]), ["한글/", "한글/파일.txt"]);
+    assert_eq!(listed(&["-tq", "a.aqr", "-x", "파일.txt"]), ["a.txt", "z.txt", "é", "é", "한글/"]);
+    // (both of the names normalized alike, but not where one is to be renamed)
+    assert_eq!(listed(&["-tq", "a.aqr", "e\u{301}"]), ["é", "é"]);
+    let w = fresh("renamed");
+    let (ok, err) = aqr_in(&w, &["-q", "-d", "../a.aqr", "\u{e9}", "--rename", "r"]);
+    assert!(!ok && err.contains("2 entries"), "{err}");
+    let (ok, err) = aqr_in(&w, &["-q", "-d", "../a.aqr", "한글/파일.txt", "--rename", "r"]);
+    assert!(ok, "{err}");
+    assert_eq!(read(w.join("r")), b"content 0");
+    // (a segment after it of a file named as the directory, composed: another entry, settling
+    // the path of its own name, not that of the directory's)
+    fs::write(d.join("한글"), b"file").unwrap();
+    let (ok, err) = aqr_in(&d, &["-q", "-a", "a.aqr", "한글"]);
+    assert!(ok, "{err}");
+    let w = fresh("later");
+    let (ok, err) = aqr_in(&w, &["-q", "-d", "../a.aqr", "한글/파일.txt", "-o", "o"]);
+    assert!(ok, "{err}");
+    assert_eq!(read(w.join("o/한글/파일.txt")), b"content 0");
+    fs::remove_dir_all(&d).unwrap();
+}

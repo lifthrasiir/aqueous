@@ -303,7 +303,7 @@ impl Repair {
 }
 
 /// Archive `p` opened by its index ([`aqr_archive::open_indexed`]), of `paths` alone where they are given
-/// ([`aqr_archive::open_indexed_at`]).
+/// ([`aqr_archive::open_indexed_matching`], their names matching as patterns' do: [`crate::pattern::key`]).
 pub(crate) fn by_index<'c, 'n>(
     p: aqr_archive::Payload<'c>,
     runner: &'n dyn aqr_archive::Runner,
@@ -314,7 +314,7 @@ pub(crate) fn by_index<'c, 'n>(
     match (upto, paths) {
         // (the archive ended at the point: all of what is before it read)
         (Some(m), _) => aqr_archive::open_indexed_upto(p, runner, threads, m),
-        (None, Some(paths)) => aqr_archive::open_indexed_at(p, runner, threads, paths),
+        (None, Some(paths)) => aqr_archive::open_indexed_matching(p, runner, threads, paths, &crate::pattern::key),
         (None, None) => aqr_archive::open_indexed(p, runner, threads),
     }
 }

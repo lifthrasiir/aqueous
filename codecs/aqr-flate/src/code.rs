@@ -492,7 +492,8 @@ impl<'a> Reader<'a> {
         while unsafe { *m.cum.get_unchecked(s + 1) } <= slot {
             s += 1;
         }
-        let mut x = unsafe { *m.freq.get_unchecked(s) } * (self.x >> PROB_BITS) + slot - unsafe { *m.cum.get_unchecked(s) };
+        let mut x =
+            unsafe { *m.freq.get_unchecked(s) } * (self.x >> PROB_BITS) + slot - unsafe { *m.cum.get_unchecked(s) };
         while x < RANS_L {
             if self.at >= self.rans.len() {
                 return Err(Error::Corrupt);

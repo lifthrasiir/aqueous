@@ -135,6 +135,12 @@ Such a path matches every entry whose path it fits, case and all, a leading
 .Ql \&.
 too; a character of those is itself in brackets
 .Pq Ql [*] .
+Names match composed, as typed: a name of decomposed characters (as HFS+ keeps them) matches
+one of the same characters composed, and the other way round, a character composed of others
+one character; but compatibility ideographs and the like only themselves.
+A path given as it is matches each entry of its names so, but where it is renamed
+.Pq Fl -rename ,
+one at most.
 .Ss Modes
 .Bl -tag -width Ds
 .It Fl c , Fl -compress

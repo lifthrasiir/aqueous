@@ -90,6 +90,8 @@ fn edit_in(a: &Args, path: &PathBuf) -> Result<(), String> {
             if let Some(k) = at.iter().position(Vec::is_empty) {
                 return Err(format!("{}: no {} in it", path.display(), sel.shown(k)));
             }
+            let found: Vec<usize> = at.iter().map(Vec::len).collect();
+            sel.renamed_once(&found).map_err(|e| format!("{}: {e}", path.display()))?;
             at.concat()
         }
         None => Vec::new(),

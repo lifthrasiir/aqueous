@@ -589,7 +589,10 @@ mod tests {
                                 from,
                                 &|at| got.contains_key(&at),
                                 &|at| Ok(got[&at].clone()),
-                                &mut |d| Ok(out.extend_from_slice(d)),
+                                &mut |d| {
+                                    out.extend_from_slice(d);
+                                    Ok(())
+                                },
                             )
                             .unwrap();
                         assert_eq!((n as usize, &out[..]), (file.len() - skip, &file[skip..]), "pieces of {piece}");
@@ -613,7 +616,7 @@ mod tests {
     /// length, as the archive whole has it, stored or Zstandard data; damaged or cut short, not.
     #[test]
     fn leaf_streamed() {
-        let data: Vec<u8> = (0..1_500_000u32).map(|i| (i % 251 ^ i / 1000) as u8).collect();
+        let data: Vec<u8> = (0..1_500_000u32).map(|i| ((i % 251) ^ (i / 1000)) as u8).collect();
         for level in [Level::Zstd(3), Level::STORED] {
             let a = crate::encode(&Formula::raw("x", data.clone()), None, level).unwrap();
             // (told while its data comes)
@@ -635,7 +638,11 @@ mod tests {
                 let mut s = LeafStream::new(r.ty, d.len()).unwrap();
                 let mut out = Vec::new();
                 for c in d.chunks(piece) {
-                    s.take(c, &mut |o| Ok(out.extend_from_slice(o))).unwrap();
+                    s.take(c, &mut |o| {
+                        out.extend_from_slice(o);
+                        Ok(())
+                    })
+                    .unwrap();
                 }
                 assert_eq!(s.finish().unwrap(), data.len() as u64, "{level:?}, pieces of {piece}");
                 assert!(out == data, "{level:?}, pieces of {piece}");

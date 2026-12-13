@@ -85,7 +85,14 @@ fn main() {
                 }
                 let back = back.unwrap_or_else(|| Ok(s.to_vec()));
                 let ok = back.is_ok_and(|b| b == s);
-                (ch.iter().map(|&a| size(a)).sum(), e.coded.len() + e.side.len(), te, td, ok, zstd::bulk::compress(&e.side, 1).map_or(0, |z| z.len().min(e.side.len())))
+                (
+                    ch.iter().map(|&a| size(a)).sum(),
+                    e.coded.len() + e.side.len(),
+                    te,
+                    td,
+                    ok,
+                    zstd::bulk::compress(&e.side, 1).map_or(0, |z| z.len().min(e.side.len())),
+                )
             })
             .collect();
         let (i, o): (usize, usize) = (res.iter().map(|r| r.0).sum(), res.iter().map(|r| r.1).sum());

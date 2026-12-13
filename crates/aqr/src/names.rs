@@ -346,6 +346,11 @@ fn normalized(w: &[u8], form: Option<Form>) -> Vec<u8> {
     out
 }
 
+/// WTF-8 name `w` composed ([`compose`]), its lone surrogates as they are.
+pub fn composed(w: &[u8]) -> Vec<u8> {
+    normalized(w, Some(Form::Composed))
+}
+
 /// `s` composed: NFC, but a character that NFC changes alone kept as it is (between runs of
 /// the others, each composed).
 pub fn compose(s: &str) -> String {

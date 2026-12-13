@@ -306,14 +306,36 @@ pub fn open_indexed_at<'c, 'n>(
     threads: usize,
     paths: &[Vec<Vec<u8>>],
 ) -> Decoded<Archive<'c, 'n>> {
-    open_indexed_with(p, runner, threads, Some(paths), Ends::Footer)
+    open_indexed_with(p, runner, threads, Some((paths, None)), Ends::Footer)
 }
+
+/// How names are matched by [`open_indexed_matching`]: of a name (as the tree's), the key it is
+/// matched by, where other names may have it too; `None` where the name alone has it, its key
+/// itself (as of ASCII names, where names of others are not ASCII), which is what lets a path
+/// be settled.
+pub type NameKey = dyn Fn(&[u8]) -> Option<Vec<u8>> + Sync;
+
+/// [`open_indexed_at`], the names of `paths` matching those of entries of their keys (`key`):
+/// a path whose names are not their keys alone ([`NameKey`]) looked up in every segment, as
+/// one segment cannot settle the entries of other names of its keys that those before it have.
+pub fn open_indexed_matching<'c, 'n>(
+    p: Payload<'c>,
+    runner: &'n dyn Runner,
+    threads: usize,
+    paths: &[Vec<Vec<u8>>],
+    key: &NameKey,
+) -> Decoded<Archive<'c, 'n>> {
+    open_indexed_with(p, runner, threads, Some((paths, Some(key))), Ends::Footer)
+}
+
+/// Paths looked up, and how their names are matched ([`open_indexed_matching`]).
+pub(crate) type Lookup<'a> = (&'a [Vec<Vec<u8>>], Option<&'a NameKey>);
 
 fn open_indexed_with<'c, 'n>(
     p: Payload<'c>,
     runner: &'n dyn Runner,
     threads: usize,
-    paths: Option<&[Vec<Vec<u8>>]>,
+    paths: Option<Lookup<'_>>,
     ends: Ends,
 ) -> Decoded<Archive<'c, 'n>> {
     let footer = fields_to(p, false, ends)?;
@@ -1585,7 +1607,7 @@ impl<'a, 'c, 'n> Imports<'a, 'c, 'n> {
             paths.sort();
             let a = self.archive;
             let ends = a.prefix.map_or(Ends::Upto(prior), |m| Ends::PrefixUpto(m, prior));
-            let archive = open_indexed_with(a.payload, a.runner, self.threads, Some(&paths), ends)?;
+            let archive = open_indexed_with(a.payload, a.runner, self.threads, Some((&paths, None)), ends)?;
             let t = archive.tree().expect("an archive of a tree");
             // (each entry by its directory and name)
             let by: HashMap<(Option<usize>, &[u8]), usize> =

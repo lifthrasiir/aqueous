@@ -155,8 +155,9 @@ mac.aqr: 1204 names composed (NFC)
 
 (제어 문자와 bidi override의 이스케이프는 끝났다: `crates/aqr/src/term.rs`.)
 
-- 명령줄로 고른 경로와 `--rename`은 아직 저장된 이름과 비교한다. ①③을 거친 이름과 비교하고,
-  정규화를 무시하고 맞춰야 한다(macOS 터미널은 NFC로 입력하는데 아카이브의 이름은 NFD일 때).
+- 명령줄로 고른 경로(`-x`, 패턴도)는 이름을 조합해서(`--normalize auto`의 조합, `pattern::key`)
+  비교하므로 정규화가 달라도 맞는다. 인코딩(①)은 아직이다: 선언 없는 이름은 저장된 바이트와
+  비교한다.
 - 이름이 아닌 텍스트: ZIP 주석, tar의 uname/gname, 확장 속성의 이름.
 - 압축 쪽(aqr-pack): lone surrogate나 `raw` 이름을 ZIP과 tar에 쓰기, 옛 도구를 위한 cp932 ZIP
   (`--format zip -E shift_jis`).

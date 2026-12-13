@@ -1272,10 +1272,10 @@ fn selection(paths: Vec<PathBuf>, renames: Vec<(usize, PathBuf)>) -> Result<extr
     }
     // (of paths as they are: patterns may match the same entries, which are taken once)
     for (i, a) in out.iter().enumerate() {
-        let Some(a) = a.0.names() else { continue };
-        let under = |b: &(Pattern, Option<PathBuf>)| b.0.names().is_some_and(|b| a.starts_with(&b));
+        let Some(a) = a.0.keys() else { continue };
+        let under = |b: &(Pattern, Option<PathBuf>)| b.0.keys().is_some_and(|b| a.starts_with(&b));
         if let Some(j) = out.iter().enumerate().position(|(j, b)| j != i && under(b)) {
-            return Err(match out[j].0.names() == Some(a) {
+            return Err(match out[j].0.keys() == Some(a) {
                 true => format!("{}: given twice", paths[i].display()),
                 false => format!("{}: under {}, given too", paths[i].display(), paths[j].display()),
             });
