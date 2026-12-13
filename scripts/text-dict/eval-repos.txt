@@ -1,30 +1,30 @@
-# repository              what it stands for
-curl/curl                 C
-redis/redis               C
-nlohmann/json             C++
-fmtlib/fmt                C++
-spf13/cobra               Go
-gin-gonic/gin             Go
-prometheus/prometheus     Go
-google/gson               Java
-square/okhttp             Kotlin
-spring-projects/spring-petclinic Java, XML, web
-JamesNK/Newtonsoft.Json   C#
-lodash/lodash             JavaScript
-expressjs/express         JavaScript
-vuejs/core                TypeScript
-psf/requests              Python
-pallets/flask             Python
-django/django             Python, HTML templates
-BurntSushi/ripgrep        Rust
-tokio-rs/tokio            Rust
-rails/rails               Ruby
-jekyll/jekyll             Ruby, Markdown
-laravel/framework         PHP
-Alamofire/Alamofire       Swift
-ohmyzsh/ohmyzsh           shell
-rust-lang/book            Markdown prose
-mdn/content               Markdown prose, HTML snippets
-kubernetes/examples       YAML
-ansible/ansible           Python, YAML
-logpai/loghub             logs
+# repository                      commit                                    what it stands for
+curl/curl                         cd29c5322a3f0f8367a686296edc5386f771c194  C
+redis/redis                       666220065b7cd5073fde6d176dbd278b510c263c  C
+nlohmann/json                     d846783474e06a101710339130f89613a4fa933d  C++
+fmtlib/fmt                        33e7f2f3dcba88d971455a389520b37ff8784e6f  C++
+spf13/cobra                       27be41434d8149d6d08273b751ec070ad9bf6479  Go
+gin-gonic/gin                     ef44f50a32ee2c0a13d71281657147c0ae3bb4dd  Go
+prometheus/prometheus             d1b193ef81573662daefb7d03f52f08eb9f25d11  Go
+google/gson                       b222bd63834fe33649c621ecf25b8b1d1f9b0640  Java
+square/okhttp                     86886b5856552ad9f2a1276521b39ca8d767da8a  Kotlin
+spring-projects/spring-petclinic  1a87d2987d2cb7bd4247859db286b068cad1c40c  Java, XML, web
+JamesNK/Newtonsoft.Json           52fa3aef1f2cadcd3a3f874251eddc98d3efbbaa  C#
+lodash/lodash                     2b5e6f7399a7b48005140b5d5c6bc6c0e62919a8  JavaScript
+expressjs/express                 43fca52d28a422c8be48fd489cbd4f2d6152bab6  JavaScript
+vuejs/core                        c38f697f17840716c2ce6cdaba26ed7853b1c1e3  TypeScript
+psf/requests                      76dfda3dbbe33933fa68700320ad889a3b97aa6a  Python
+pallets/flask                     49943b5a94413a530761350f04e896f76e8d620e  Python
+django/django                     56b3b1bf02099ec86c6a4ef7ed17dd674689cedd  Python, HTML templates
+BurntSushi/ripgrep                3e85c6c148fdce38a99ceeb9d2780dc7b03b4a4f  Rust
+tokio-rs/tokio                    33148bdf2273618f39f051b86594318b86b8965d  Rust
+rails/rails                       86f940161bd36da69ec5bde18943d25485e7a329  Ruby
+jekyll/jekyll                     97c3bdc822df9d5bea4c269b29a28de5a5e29d70  Ruby, Markdown
+laravel/framework                 a88bd96f84806f635c9838da4237c4e5550d6d53  PHP
+Alamofire/Alamofire               e2b7fd322870326a017e5612c99d66862e4256d2  Swift
+ohmyzsh/ohmyzsh                   8e3f188f0163b652e8c899bc47aae5ba66cfce45  shell
+rust-lang/book                    c976903459e37407cfa6964530ea3469957b3549  Markdown prose
+mdn/content                       4c2dd661f375a02207fb78c49b876193224b400b  Markdown prose, HTML snippets
+kubernetes/examples               22934a040acbb0c0aa103023ccbd871507bf17f6  YAML
+ansible/ansible                   22fb71e0379977604b7dc213709242c87623c294  Python, YAML
+logpai/loghub                     dd61d0952749ee7963bde24220d1be5ede023033  logs

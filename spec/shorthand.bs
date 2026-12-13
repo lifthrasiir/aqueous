@@ -184,18 +184,19 @@ even when both have the same data.</p>
   </thead>
   <tbody>
     <tr>
-      <td><var>TBD</var>
+      <td><code>a33525a725ad246420bd683554dc73745c5507a580cd4385db39aea3c66ce38b</code>
       <td>text-latin
-      <td><var>TBD</var>
+      <td>No
       <td>This document
   </tbody>
 </table>
 
 <p>The dictionary "text-latin" is intended for general text in languages written in the Latin script,
 including source code: their words, punctuation and fragments of code.
-Text in other scripts is left to dictionaries of their own.</p>
-
-Issue: The data and the hash of the initial dictionary are yet to be made.
+Text in other scripts is left to dictionaries of their own.
+Its data, 65,536 bytes of content alone, is <a href="../dictionaries/text-latin.bin">text-latin.bin</a>,
+made of strings found each in at least 50 independent sources;
+<a href="../dictionaries/text-latin.tsv">text-latin.tsv</a> lists them with their sources' counts.</p>
 
 <h3 id=modules-registry>
 Aqueous Modules Registry</h3>

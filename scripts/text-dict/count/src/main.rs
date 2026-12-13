@@ -22,7 +22,7 @@ use std::hash::{BuildHasherDefault, Hasher};
 use std::io::{BufWriter, Write};
 use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
 
-/// A hasher passing on the u64 it is given: the keys are hashes already.
+/// A hasher passing on (the low half of) the u128 it is given: the keys are hashes already.
 #[derive(Default)]
 struct Id(u64);
 
@@ -33,25 +33,19 @@ impl Hasher for Id {
     fn write(&mut self, _: &[u8]) {
         unreachable!()
     }
-    fn write_u64(&mut self, v: u64) {
-        self.0 = v;
+    fn write_u128(&mut self, v: u128) {
+        self.0 = v as u64;
     }
 }
 
-type Map<V> = HashMap<u64, V, BuildHasherDefault<Id>>;
-type Set = HashSet<u64, BuildHasherDefault<Id>>;
+type Map<V> = HashMap<u128, V, BuildHasherDefault<Id>>;
+type Set = HashSet<u128, BuildHasherDefault<Id>>;
 
-fn hash(b: &[u8]) -> u64 {
-    const K: u64 = 0x9E37_79B9_7F4A_7C15;
-    let mut h = (b.len() as u64).wrapping_mul(K);
-    let mut chunks = b.chunks_exact(8);
-    for c in &mut chunks {
-        h = (h.rotate_left(23) ^ u64::from_le_bytes(c.try_into().unwrap())).wrapping_mul(K);
-    }
-    let mut last = [0u8; 8];
-    last[..chunks.remainder().len()].copy_from_slice(chunks.remainder());
-    h = (h.rotate_left(23) ^ u64::from_le_bytes(last)).wrapping_mul(K);
-    h ^ (h >> 29)
+/// Strings are known by this hash alone: 128 bits of XXH3, since a level has billions of
+/// candidates. (A 64-bit hash of its own merged some, and kept the bytes of whichever thread met
+/// them first: the output changed from run to run.)
+fn hash(b: &[u8]) -> u128 {
+    xxhash_rust::xxh3::xxh3_128(b)
 }
 
 fn word(b: u8) -> bool {
@@ -123,7 +117,7 @@ struct Params {
 
 /// A frequent string: its document frequency in each group, and where one of it is in `Docs::data`.
 struct Found {
-    hash: u64,
+    hash: u128,
     df: [u32; GROUPS],
     at: usize,
     len: usize,
@@ -134,9 +128,9 @@ struct Found {
 fn level(docs: &Docs, k: usize, prev: &Set, p: &Params, threads: usize) -> Vec<Found> {
     const BITS: u32 = 28;
     let sketch: Vec<AtomicU32> = (0..1usize << BITS).map(|_| AtomicU32::new(0)).collect();
-    let slot = |h: u64| (h >> (64 - BITS)) as usize;
+    let slot = |h: u128| (h >> (128 - BITS)) as usize;
     // Calls `g(hash, start, end)` once for each distinct candidate of k atoms of document `d`.
-    let walk = |d: usize, bounds: &mut Vec<u32>, seen: &mut Set, g: &mut dyn FnMut(u64, usize, usize)| {
+    let walk = |d: usize, bounds: &mut Vec<u32>, seen: &mut Set, g: &mut dyn FnMut(u128, usize, usize)| {
         let doc = docs.get(d);
         atoms(doc, bounds);
         seen.clear();
@@ -208,10 +202,12 @@ fn level(docs: &Docs, k: usize, prev: &Set, p: &Params, threads: usize) -> Vec<F
     let mut all = Map::<([u32; GROUPS], usize, usize)>::default();
     for m in maps {
         for (h, (n, at, len)) in m {
-            let e = &mut all.entry(h).or_insert(([0; GROUPS], at, len)).0;
+            let e = all.entry(h).or_insert(([0; GROUPS], at, len));
             for g in 0..GROUPS {
-                e[g] += n[g];
+                e.0[g] += n[g];
             }
+            // (the first of it in the input, whichever thread met it)
+            e.1 = e.1.min(at);
         }
     }
     all.into_iter()

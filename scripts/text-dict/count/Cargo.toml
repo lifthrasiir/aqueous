@@ -2,8 +2,11 @@
 name = "text-dict-count"
 version = "0.0.0"
 edition = "2024"
-description = "Document frequencies of short strings, for the registered dictionary \"text\" (scripts/text-dict)"
+description = "Document frequencies of short strings, for the registered dictionary \"text-latin\" (scripts/text-dict)"
 publish = false
+
+[dependencies]
+xxhash-rust = { version = "0.8.21", features = ["xxh3"] }
 
 # Its own workspace: a tool of scripts/text-dict, out of the main one's builds and tests.
 [workspace]

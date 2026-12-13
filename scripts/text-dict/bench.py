@@ -16,7 +16,7 @@ dictionaries are bounds, not candidates (their content is copied from the sample
 Each cand-NAME.bin in the cache (select.py's output) is measured too, as raw content.
 CORPUS is F:/Data/aqr-corpus/text-dict unless given. Results are cached in
 crates/aqr-compress/cache/text-dict/.
-Usage: .venv/Scripts/python scripts/text-dict/bench.py [CORPUS] [--level=3]
+Usage: .venv/Scripts/python scripts/text-dict/bench.py [CORPUS] [--level=3] [--part=dev]
 """
 
 import gzip
@@ -30,11 +30,13 @@ import zstandard as zs
 
 ROOT = Path(__file__).resolve().parents[2]
 CACHE = ROOT / "crates/aqr-compress/cache/text-dict"
-ARGS = [a for a in sys.argv[1:] if not a.startswith("--level")]
+ARGS = [a for a in sys.argv[1:] if not a.startswith("--")]
 CORPUS = Path(ARGS[0] if ARGS else "F:/Data/aqr-corpus/text-dict")
 # the level files are coded at (--level=N); dictionaries are trained at 3 whatever it is
 LEVEL = next((int(a.split("=")[1]) for a in sys.argv[1:] if a.startswith("--level=")), 3)
 TRAIN_LEVEL = 3
+# the part of the evaluation set (--part=held: the final check, once)
+PART = "eval/" + next((a.split("=")[1] for a in sys.argv[1:] if a.startswith("--part=")), "dev")
 SIZE = 65536
 SAMPLE_BYTES = 48 << 20  # of each training set
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -145,22 +147,22 @@ def dictionaries():
 
 def main():
     dicts = {"none": None, **dictionaries()}
-    cats = sorted(p.name for p in (CORPUS / "eval/dev").iterdir())
+    cats = sorted(p.name for p in (CORPUS / PART).iterdir())
     files, gone = {}, 0
     for c in cats:
         files[c] = []
-        for p in sorted((CORPUS / "eval/dev" / c).iterdir()):
+        for p in sorted((CORPUS / PART / c).iterdir()):
             try:
                 files[c].append(p.read_bytes())
             except OSError:  # (Defender takes some web pages away as they are written)
                 gone += 1
     if gone:
-        print(f"{gone} files of eval/dev not readable, skipped", file=sys.stderr)
+        print(f"{gone} files of {PART} not readable, skipped", file=sys.stderr)
     rows = {}
     for name, d in dicts.items():
         c = zs.ZstdCompressor(level=LEVEL, dict_data=d, write_checksum=False, write_dict_id=False, write_content_size=False)
         rows[name] = {cat: sum(len(c.compress(x)) for x in xs) for cat, xs in files.items()}
-    print(f"eval/dev, each file alone, zstd -{LEVEL}: bytes without a dictionary, then the change with each.")
+    print(f"{PART}, each file alone, zstd -{LEVEL}: bytes without a dictionary, then the change with each.")
     print()
     print("| dictionary | " + " | ".join(f"{c} ({len(files[c])})" for c in cats) + " | all |")
     print("|---|" + "--:|" * (len(cats) + 1))

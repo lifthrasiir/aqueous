@@ -1,0 +1,2 @@
+# The data of registered dictionaries: bytes known by their hash, never converted.
+spec/dictionaries/*.bin binary

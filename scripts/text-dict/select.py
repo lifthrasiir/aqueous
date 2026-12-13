@@ -145,7 +145,7 @@ def main():
     print(f"scale {hi:.3f}: {len(text):,} B before the cut", file=sys.stderr)
     text = text[len(text) - args.size :]
     Path(args.out).write_bytes(text)
-    with open(args.out + ".tsv", "w", encoding="utf-8") as f:
+    with open(args.out + ".tsv", "w", encoding="utf-8", newline="\n") as f:
         f.write("df\tgroup\tscore\tstring\n")
         for _, score, df, g, b in reversed(picks):
             f.write(f"{df}\t{g}\t{score:.6f}\t{b.decode('utf-8', 'backslashreplace').encode('unicode_escape').decode()}\n")

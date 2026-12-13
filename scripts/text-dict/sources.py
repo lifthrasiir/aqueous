@@ -112,8 +112,6 @@ def main():
         print(f"{name}.bin: {out.n} documents, {out.bytes:,} B", file=sys.stderr)
         out.f.close()
 
-    if (d / "pd.bin").exists():
-        return
     out = Out(d / "pd.bin")
     stack(out, [CORPUS / "pd/stack-edu.jsonl", CORPUS / "pd/stack-html.jsonl"])
     with open(CORPUS / "pd/peps.jsonl", encoding="utf-8") as f:
