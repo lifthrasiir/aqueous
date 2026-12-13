@@ -1,7 +1,7 @@
 """Baselines for the registered dictionary "text" (docs/shorthand-dictionaries.md).
 
 Codes each file of the evaluation set's dev part (CORPUS/eval/dev/CATEGORY/, made by
-build_eval.py) alone with zstd at level 3, without a dictionary and with each of:
+build_eval.py) alone with zstd at level 3 (or --level), without a dictionary and with each of:
 
 - brotli: RFC 7932's dictionary as raw content (fetched into the cache: measurement only);
 - web, web+code, pd: 64 KiB dictionaries trained by zstd on samples of 1-64 KiB from the
@@ -16,7 +16,7 @@ dictionaries are bounds, not candidates (their content is copied from the sample
 Each cand-NAME.bin in the cache (select.py's output) is measured too, as raw content.
 CORPUS is F:/Data/aqr-corpus/text-dict unless given. Results are cached in
 crates/aqr-compress/cache/text-dict/.
-Usage: .venv/Scripts/python scripts/text-dict/bench.py [CORPUS]
+Usage: .venv/Scripts/python scripts/text-dict/bench.py [CORPUS] [--level=3]
 """
 
 import gzip
@@ -30,8 +30,11 @@ import zstandard as zs
 
 ROOT = Path(__file__).resolve().parents[2]
 CACHE = ROOT / "crates/aqr-compress/cache/text-dict"
-CORPUS = Path(sys.argv[1] if len(sys.argv) > 1 else "F:/Data/aqr-corpus/text-dict")
-LEVEL = 3
+ARGS = [a for a in sys.argv[1:] if not a.startswith("--level")]
+CORPUS = Path(ARGS[0] if ARGS else "F:/Data/aqr-corpus/text-dict")
+# the level files are coded at (--level=N); dictionaries are trained at 3 whatever it is
+LEVEL = next((int(a.split("=")[1]) for a in sys.argv[1:] if a.startswith("--level=")), 3)
+TRAIN_LEVEL = 3
 SIZE = 65536
 SAMPLE_BYTES = 48 << 20  # of each training set
 # main languages of pages taken: English and related languages of Latin script (ISO 639-3)
@@ -131,7 +134,7 @@ def dictionaries():
         if not p.exists():
             s = samples()
             print(f"training {name}: {len(s)} samples, {sum(map(len, s)):,} B", file=sys.stderr)
-            p.write_bytes(zs.train_dictionary(SIZE, s, level=LEVEL, threads=-1).as_bytes())
+            p.write_bytes(zs.train_dictionary(SIZE, s, level=TRAIN_LEVEL, threads=-1).as_bytes())
         d = p.read_bytes()
         out[name] = zs.ZstdCompressionDict(d)
         out[f"{name}-raw"] = zs.ZstdCompressionDict(d[-(SIZE - 4096) :], dict_type=zs.DICT_TYPE_RAWCONTENT)

@@ -10,8 +10,8 @@ data (zstd codes offsets from the end of the dictionary), each overlapping those
 can. Writes the dictionary (raw content) to OUT, and beside it OUT.tsv, the strings taken with
 their document frequencies and groups: the dictionary's provenance.
 
-Usage: .venv/Scripts/python scripts/text-dict/select.py OUT [--size 65536] [--gain 0.7] [--cost 3]
-    [--weights 0.33,0.33,0.34] [--min-len 4]
+Usage: .venv/Scripts/python scripts/text-dict/select.py OUT [--size 65536] [--gain 1] [--cost 1]
+    [--weights 0.25,0.25,0.5] [--min-len 4]
 """
 
 import argparse
@@ -69,10 +69,11 @@ def main():
     a = argparse.ArgumentParser()
     a.add_argument("out")
     a.add_argument("--size", type=int, default=65536)
-    a.add_argument("--gain", type=float, default=0.7)
-    a.add_argument("--cost", type=float, default=3.0)
+    # (cost / gain from 0.5 to 2 alike at level 3, 0.5 to 1 the best at 22; 4.3 and above worse)
+    a.add_argument("--gain", type=float, default=1.0)
+    a.add_argument("--cost", type=float, default=1.0)
     a.add_argument("--min-len", type=int, default=4)
-    a.add_argument("--weights", default="0.33,0.33,0.34", help="shares of the dictionary of the groups " + ",".join(GROUPS))
+    a.add_argument("--weights", default="0.25,0.25,0.5", help="shares of the dictionary of the groups " + ",".join(GROUPS))
     args = a.parse_args()
     weights = [float(w) for w in args.weights.split(",")]
     cands = candidates(args.min_len)
