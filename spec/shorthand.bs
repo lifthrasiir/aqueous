@@ -185,14 +185,15 @@ even when both have the same data.</p>
   <tbody>
     <tr>
       <td><var>TBD</var>
-      <td>text
+      <td>text-latin
       <td><var>TBD</var>
       <td>This document
   </tbody>
 </table>
 
-<p>The dictionary "text" is intended for general text: words of English and related languages,
-punctuation and fragments of source code.</p>
+<p>The dictionary "text-latin" is intended for general text in languages written in the Latin script,
+including source code: their words, punctuation and fragments of code.
+Text in other scripts is left to dictionaries of their own.</p>
 
 Issue: The data and the hash of the initial dictionary are yet to be made.
 

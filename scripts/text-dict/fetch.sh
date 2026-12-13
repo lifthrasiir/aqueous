@@ -1,5 +1,5 @@
 #!/bin/bash
-# Corpora for the registered dictionary "text" (docs/shorthand-dictionaries.md), into CORPUS
+# Corpora for the registered dictionary "text-latin" (docs/shorthand-dictionaries.md), into CORPUS
 # (F:/Data/aqr-corpus/text-dict unless set).
 # Measurement only: nothing here goes into the repository but counts and the strings that pass
 # the document-frequency threshold (and bytes from pd/, whose sources are public domain or CC0).
@@ -32,16 +32,28 @@ cc() {
     done
 }
 
+get() {  # PATH FILE: a file of Common Crawl, retried as it throttles
+    if [ ! -f "$2" ]; then
+        curl -sSf --retry 20 --retry-delay 10 --retry-all-errors -o "$2.part" "https://data.commoncrawl.org/$1"
+        mv "$2.part" "$2"
+    fi
+}
+
+warc() {  # CRAWL DIR: one WARC of CRAWL picked by a fixed seed into DIR, and the WET of the same
+    # segment into DIR/lang/ (the languages of its pages, which a WARC does not tell)
+    local crawl=$1 dir=$2
+    mkdir -p "$dir/lang"
+    [ -f "$dir/$crawl.warc.paths.gz" ] ||
+        curl -sSf -o "$dir/$crawl.warc.paths.gz" https://data.commoncrawl.org/crawl-data/$crawl/warc.paths.gz
+    local p=$(zcat "$dir/$crawl.warc.paths.gz" | awk 'BEGIN { srand(20261213) } { print rand() "\t" $0 }' | sort -k1,1 | head -1 | cut -f2)
+    get "$p" "$dir/$crawl-$(basename "$p")"
+    local w=${p/\/warc\//\/wet\/}
+    get "${w%.warc.gz}.warc.wet.gz" "$dir/lang/$crawl-$(basename "${p%.warc.gz}").warc.wet.gz"
+}
+
 ccwarc() {  # one WARC (raw HTML) of each crawl of cc/, for counting markup, which WET lacks
     for crawl in CC-MAIN-2024-46 CC-MAIN-2025-47 CC-MAIN-2026-47; do
-        [ -f cc/$crawl.warc.paths.gz ] ||
-            curl -sSf -o cc/$crawl.warc.paths.gz https://data.commoncrawl.org/crawl-data/$crawl/warc.paths.gz
-        local p=$(zcat cc/$crawl.warc.paths.gz | awk 'BEGIN { srand(20261213) } { print rand() "\t" $0 }' | sort -k1,1 | head -1 | cut -f2)
-        local f=cc/$crawl-$(basename "$p")
-        if [ ! -f "$f" ]; then
-            curl -sSf --retry 20 --retry-delay 10 --retry-all-errors -o "$f.part" "https://data.commoncrawl.org/$p"
-            mv "$f.part" "$f"
-        fi
+        warc $crawl cc
     done
 }
 
@@ -76,15 +88,7 @@ evalset() {  # shallow clones of eval-repos.txt, one WARC of a crawl cc/ does no
         local d=eval/raw/repos/${repo/\//_}
         [ -d "$d" ] || git clone -q --depth 1 --single-branch "https://github.com/$repo" "$d"
     done
-    local crawl=CC-MAIN-2026-43
-    [ -f eval/raw/warc/$crawl.warc.paths.gz ] ||
-        curl -sSf -o eval/raw/warc/$crawl.warc.paths.gz https://data.commoncrawl.org/crawl-data/$crawl/warc.paths.gz
-    local p=$(zcat eval/raw/warc/$crawl.warc.paths.gz | awk 'BEGIN { srand(20261213) } { print rand() "\t" $0 }' | sort -k1,1 | head -1 | cut -f2)
-    local f=eval/raw/warc/$crawl-$(basename "$p")
-    if [ ! -f "$f" ]; then
-        curl -sSf --retry 20 --retry-delay 10 --retry-all-errors -o "$f.part" "https://data.commoncrawl.org/$p"
-        mv "$f.part" "$f"
-    fi
+    warc CC-MAIN-2026-43 eval/raw/warc
 }
 
 "$@"

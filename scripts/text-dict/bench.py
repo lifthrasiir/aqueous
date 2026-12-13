@@ -1,4 +1,4 @@
-"""Baselines for the registered dictionary "text" (docs/shorthand-dictionaries.md).
+"""Baselines for the registered dictionary "text-latin" (docs/shorthand-dictionaries.md).
 
 Codes each file of the evaluation set's dev part (CORPUS/eval/dev/CATEGORY/, made by
 build_eval.py) alone with zstd at level 3 (or --level), without a dictionary and with each of:
@@ -37,8 +37,8 @@ LEVEL = next((int(a.split("=")[1]) for a in sys.argv[1:] if a.startswith("--leve
 TRAIN_LEVEL = 3
 SIZE = 65536
 SAMPLE_BYTES = 48 << 20  # of each training set
-# main languages of pages taken: English and related languages of Latin script (ISO 639-3)
-LANGS = {"eng", "fra", "deu", "spa", "ita", "por", "nld"}
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from wet import LANGS  # noqa: E402  (the main languages of pages taken)
 BROTLI = "https://raw.githubusercontent.com/google/brotli/master/c/common/dictionary.bin"
 
 

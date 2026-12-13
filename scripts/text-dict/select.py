@@ -1,4 +1,4 @@
-"""Assembles a candidate of the dictionary "text" from the strings the counting tool found frequent
+"""Assembles a candidate of the dictionary "text-latin" from the strings the counting tool found frequent
 (CORPUS/count/counted.tsv: in at least 50 independent sources, at most 48 bytes; its groups
 web, html, code as sources.py writes them).
 
@@ -69,7 +69,7 @@ def main():
     a = argparse.ArgumentParser()
     a.add_argument("out")
     a.add_argument("--size", type=int, default=65536)
-    # (cost / gain from 0.5 to 2 alike at level 3, 0.5 to 1 the best at 22; 4.3 and above worse)
+    # (cost / gain 0.5, 1, 2 alike: lower favours short words and web, higher long phrases and licenses)
     a.add_argument("--gain", type=float, default=1.0)
     a.add_argument("--cost", type=float, default=1.0)
     a.add_argument("--min-len", type=int, default=4)
@@ -113,14 +113,21 @@ def main():
             text = b[: len(b) - k] + text
         return picks, text
 
-    # (shares count strings in full, overlaps make the dictionary shorter: scaled until it fills)
-    scale = 1.0
-    for _ in range(6):
-        picks, text = assemble(scale)
-        if len(text) >= args.size:
-            break
-        scale *= args.size / len(text) * 1.02
-    text = text[len(text) - args.size :] if len(text) > args.size else text
+    # (shares count strings in full, overlaps make the dictionary shorter: the scale of the shares
+    # is searched for the least that fills it, so that the cut of what goes past its size, the
+    # strings of the lowest scores whatever their group, is small)
+    lo, hi = 0.0, 1.0
+    while len(assemble(hi)[1]) < args.size:
+        lo, hi = hi, hi * 2
+    for _ in range(12):
+        mid = (lo + hi) / 2
+        if len(assemble(mid)[1]) < args.size:
+            lo = mid
+        else:
+            hi = mid
+    picks, text = assemble(hi)
+    print(f"scale {hi:.3f}: {len(text):,} B before the cut", file=sys.stderr)
+    text = text[len(text) - args.size :]
     Path(args.out).write_bytes(text)
     with open(args.out + ".tsv", "w", encoding="utf-8") as f:
         f.write("df\tgroup\tscore\tstring\n")

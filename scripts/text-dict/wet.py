@@ -9,6 +9,27 @@ import os
 from pathlib import Path
 
 
+# The languages the dictionary "text-latin" is for, as the main language of a page (ISO 639-3,
+# as Common Crawl's language detection tells them): those written in the Latin script.
+LANGS = set("""
+eng deu fra spa ita por nld pol tur ces ind vie swe ron hun dan slk fin nor nno nob hrv slv lit
+lav est cat glg eus msa zlm tgl fil swa afr isl gle gla cym bre mlt ltz fao fry roh oci cos
+sqi aze uzb tuk hau yor ibo som zul xho sot tsn nya kin run lug mlg sna wol jav sun ceb war ilo
+hat mri smo ton haw fij epo lat ina vol ido bos kur kmr que aym grn nds lim wln sco
+""".split())
+
+
+def languages(directory):
+    """URL -> main language of the pages of the WET files in DIRECTORY/lang/, those fetch.sh takes
+    beside a WARC (of the same segment), which tell the languages of its pages."""
+    out = {}
+    for p in sorted((Path(directory) / "lang").glob("*.wet.gz")):
+        for url, langs, _ in records(p):
+            if langs:
+                out[url] = langs[0]
+    return out
+
+
 def records(path):
     with gzip.open(path, "rb") as f:
         while line := f.readline():

@@ -1,4 +1,4 @@
-//! Document frequencies of short strings, for the registered dictionary "text"
+//! Document frequencies of short strings, for the registered dictionary "text-latin"
 //! (docs/shorthand-dictionaries.md, scripts/text-dict/).
 //!
 //! Reads documents (records of a u32 LE length and the bytes, from `sources.py`), each standing

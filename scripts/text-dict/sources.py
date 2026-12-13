@@ -4,8 +4,9 @@ text that may only be counted, one input each:
 
 - CORPUS/count/web.bin: Common Crawl pages as text (cc/*.wet.gz) whose main language is English
   or a related one, at most one per host, 250,000 at most (an equal share of each WET file);
-- CORPUS/count/html.bin: Common Crawl pages as HTML (cc/*.warc.gz, which WET strips), at most one
-  per host and none whose text is more than 5% CJK and the like, and Stack v2 HTML files of any
+- CORPUS/count/html.bin: Common Crawl pages as HTML (cc/*.warc.gz, which WET strips) whose main
+  language is one of those (as cc/lang/, the WET of the same segments, tells), at most one per
+  host, and Stack v2 HTML files of any
   license (pd/raw/), at most one per repository, 25,000 at most;
 - CORPUS/count/code.bin: Stack-Edu files of any license (pd/raw/), Markdown among them, at most
   one per repository and language, 25,000 per shard at most.
@@ -28,10 +29,9 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from wet import records, warc_html  # noqa: E402
+from wet import LANGS, languages, records, warc_html  # noqa: E402
 
 CORPUS = Path(os.environ.get("CORPUS", "F:/Data/aqr-corpus/text-dict"))
-LANGS = {"eng", "fra", "deu", "spa", "ita", "por", "nld"}
 MAX = 65536
 
 
@@ -87,12 +87,13 @@ def stack(out, paths, cap=None, keep=lambda r: True):
 
 def html(out):
     hosts = set()
+    lang = languages(CORPUS / "cc")
     for p in sorted((CORPUS / "cc").glob("*.warc.gz")):
         for url, body in warc_html(p):
             host = re.sub(r"^https?://([^/:]+).*", r"\1", url).lower().removeprefix("www.")
-            body = body[:MAX]
-            if host in hosts or sum(1 for x in body if x >= 0xE0) * 3 > len(body) * 0.05:
+            if host in hosts or lang.get(url) not in LANGS:
                 continue
+            body = body[:MAX]
             hosts.add(host)
             out.put(body)
     stack(out, sorted((CORPUS / "pd/raw").glob("stackv2_html_filtered-*.json.gz")), cap=25_000)

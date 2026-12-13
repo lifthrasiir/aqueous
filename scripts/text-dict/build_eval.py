@@ -3,8 +3,9 @@ aqr meets them alone or in small archives, by category, into eval/dev/CAT/ and e
 (the final check only: the repositories of HELD_REPOS, and about a fifth of the logs and hosts
 by a hash), with eval/manifest.tsv.
 
-Not taken: binaries (a NUL byte, or invalid UTF-8), minified or generated files, text where
-bytes of 3- and 4-byte UTF-8 sequences (CJK and the like) are over 5%, duplicates.
+Web pages are those whose main language is one the dictionary is for (wet.LANGS, the Latin
+script). Not taken: binaries (a NUL byte, or invalid UTF-8), minified or generated files, other
+text where bytes of 3- and 4-byte UTF-8 sequences (CJK and the like) are over 5%, duplicates.
 Usage: .venv/Scripts/python scripts/text-dict/build_eval.py (CORPUS as fetch.sh)"""
 
 import gzip
@@ -13,8 +14,12 @@ import os
 import random
 import re
 import shutil
+import sys
 from collections import defaultdict
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from wet import LANGS, languages, warc_html  # noqa: E402
 
 HERE = Path(os.environ.get("CORPUS", "F:/Data/aqr-corpus/text-dict"))
 RAW = HERE / "eval/raw"
@@ -55,7 +60,7 @@ def category(rel):
     return None
 
 
-def acceptable(b):
+def acceptable(b, any_script=False):
     if not MIN <= len(b) <= MAX or b"\0" in b:
         return False
     try:
@@ -63,7 +68,7 @@ def acceptable(b):
     except UnicodeDecodeError:
         return False
     leads = sum(1 for x in b if x >= 0xE0)  # lead bytes of 3- and 4-byte sequences
-    return leads * 3 <= len(b) * 0.05
+    return any_script or leads * 3 <= len(b) * 0.05
 
 
 def repo_files():
@@ -91,27 +96,13 @@ def repo_files():
 
 
 def warc_pages():
-    """(url, body) of the HTML responses of the WARCs in eval/raw/warc."""
+    """(url, body) of the HTML responses of the WARCs in eval/raw/warc whose main language is one
+    of LANGS (as the WET of the same segment, eval/raw/warc/lang/, tells)."""
+    lang = languages(RAW / "warc")
     for w in sorted((RAW / "warc").glob("*.warc.gz")):
-        with gzip.open(w, "rb") as f:
-            while True:
-                line = f.readline()
-                if not line:
-                    break
-                if not line.startswith(b"WARC/"):
-                    continue
-                headers = {}
-                while (line := f.readline()) not in (b"\r\n", b""):
-                    k, _, v = line.decode("latin-1").partition(":")
-                    headers[k.strip().lower()] = v.strip()
-                body = f.read(int(headers.get("content-length", 0)))
-                if headers.get("warc-type") != "response":
-                    continue
-                http, _, payload = body.partition(b"\r\n\r\n")
-                h = http.lower()
-                if b"content-type: text/html" not in h or b"\r\ncontent-encoding:" in h:
-                    continue
-                yield headers.get("warc-target-uri", ""), payload
+        for url, body in warc_html(w):
+            if lang.get(url) in LANGS:
+                yield url, body
 
 
 def main():
@@ -139,7 +130,8 @@ def main():
                     break
                 b = x if isinstance(x, bytes) else x.read_bytes()
                 h = hashlib.sha256(b).digest()
-                if h in seen or not acceptable(b):
+                # (a page's language decides; others have none but their bytes)
+                if h in seen or not acceptable(b, cat == "web"):
                     continue
                 seen.add(h)
                 picked.append((src, name, b))
