@@ -9,6 +9,11 @@
 //! smaller), at the level the block was compressed at alone. A block takes whichever of those
 //! and of no dictionary is smallest, and the dictionary is kept only where the blocks taking it
 //! save more than its block takes.
+//!
+//! Small blocks of text are also compressed with the registered dictionary "text-latin"
+//! ([`crate::registered`]), which costs a shorthand block of 34 bytes alone: those it makes
+//! smaller than any other way take it (docs/shorthand-dictionaries.md: -5% of small text files at
+//! level 3, -10% at 22).
 
 use std::collections::HashMap;
 use std::ffi::c_void;
@@ -17,6 +22,7 @@ use zstd::zstd_safe::zstd_sys;
 use zstd::zstd_safe::{CCtx, CDict, DDict};
 
 use super::{Decoded, Encoder, How, StreamKey, external_with, invalid, key_how};
+use crate::registered::{RegisteredDictionary, TEXT_LATIN};
 use aqr_formula::{Error, Result};
 
 aqr_common::zopt_namespace!("dict", "Zstandard dictionaries trained for blocks alike (aqr-formula)");
@@ -46,6 +52,12 @@ aqr_common::zopt! {
     /// k was 530-1874 and d 6 or 8.
     static K: Opt<u32> = Opt::value("dict:k", 1024, "fastCover's segment size");
     static D: Opt<u32> = Opt::value("dict:d", 8, "fastCover's d-mer size");
+
+    /// Small blocks of text are compressed with the registered dictionary "text-latin" too, and
+    /// take it where it is smaller.
+    pub static REGISTERED: Opt<bool> = Opt::flag("dict:registered", true, "compress small text with the registered dictionary text-latin");
+    /// Blocks longer than this do not try it (aqr-wrt takes text from 256 KiB).
+    pub static REGISTERED_MAX: Opt<usize> = Opt::size("dict:registered-max", 256 << 10, "blocks longer do not try the registered dictionary");
 }
 
 /// The magic number and the ID of a Zstandard dictionary (RFC 8878 §5) put in front of the
@@ -61,11 +73,19 @@ pub struct Candidate<'a> {
     pub how: How,
 }
 
+/// A dictionary block a batch writes.
+pub enum Block {
+    /// A dictionary block's data (with entropy tables), compressed.
+    Data(Vec<u8>),
+    /// A shorthand dictionary block of a registered dictionary.
+    Registered(&'static RegisteredDictionary),
+}
+
 /// The dictionaries of a batch and the blocks compressed with them.
 #[derive(Default)]
 pub struct Planned {
-    /// The data of each dictionary block (with entropy tables), compressed.
-    pub blocks: Vec<Vec<u8>>,
+    /// Each dictionary block.
+    pub blocks: Vec<Block>,
     /// By the key of a block ([`key_how`]): its dictionary (among `blocks`) and its
     /// compressed data.
     pub used: HashMap<StreamKey, (usize, Vec<u8>)>,
@@ -81,13 +101,18 @@ impl Encoder {
     /// The dictionaries for `blocks` (each compressed already, [`Encoder::precompress`]):
     /// those of each class of `dict:min-blocks` or more of at most `dict:block-max` bytes, where it
     /// saves more than its block takes.
-    pub(super) fn dictionaries(&self, blocks: &[Candidate]) -> Result<Planned> {
+    /// `first` is what the first dictionary of the batch costs besides its block: where the
+    /// segment has none yet, the field each of its files gets in the metadata block
+    /// (`file_dictionary`, present once a segment has a dictionary).
+    pub(super) fn dictionaries(&self, blocks: &[Candidate], first: usize) -> Result<Planned> {
         let mut out = Planned::default();
-        if !self.trains {
+        let registered = REGISTERED.get();
+        if !self.trains && !registered {
             return Ok(out);
         }
         let (block_max, min_blocks) = (BLOCK_MAX.get(), MIN_BLOCKS.get());
         let mut classes: Vec<(Class, Vec<&[u8]>)> = Vec::new();
+        let mut texts: Vec<(&[u8], How)> = Vec::new();
         let mut seen = std::collections::HashSet::new();
         for c in blocks {
             if matches!(c.how, How::Light | How::Stored) || c.data.is_empty() || c.data.len() > block_max {
@@ -96,14 +121,20 @@ impl Encoder {
             if !seen.insert(key_how(&[c.data], c.how)) {
                 continue;
             }
+            if registered && c.data.len() <= REGISTERED_MAX.get() && textual(c.data) {
+                texts.push((c.data, c.how));
+            }
             let class = (c.class.0, c.class.1, c.how);
             match classes.iter_mut().find(|g| g.0 == class) {
                 Some(g) => g.1.push(c.data),
                 None => classes.push((class, vec![c.data])),
             }
         }
+        // each text's size alone and its data with "text-latin", where that is smaller
+        let mut with_registered: HashMap<StreamKey, (usize, Vec<u8>)> = self.with_registered(&texts)?;
+
         for ((_, _, how), data) in classes {
-            if data.len() < min_blocks {
+            if !self.trains || data.len() < min_blocks {
                 continue;
             }
             let Some(trained) = self.trained(&data, how)? else { continue };
@@ -112,18 +143,43 @@ impl Encoder {
             let mut saved = 0usize;
             for (d, c) in data.iter().zip(trained.compressed) {
                 if let Some((alone, with)) = c {
+                    let k = key_how(&[d], how);
+                    // (against the registered dictionary where it does better than alone)
+                    let other = with_registered.get(&k).map_or(alone, |r| r.1.len() + 1);
                     // (the block's dictionary index as well)
                     let with_len = with.len() + aqr_common::varint::len(index as u64);
-                    if with_len < alone {
-                        saved += alone - with_len;
-                        used.push((key_how(&[d], how), with));
+                    if with_len < other {
+                        saved += other - with_len;
+                        used.push((k, with));
                     }
                 }
             }
-            if saved > trained.block.len() + 8 {
-                out.blocks.push(trained.block);
+            let more = if out.blocks.is_empty() { first } else { 0 };
+            if saved > trained.block.len() + 8 + more {
+                for (k, _) in &used {
+                    with_registered.remove(k);
+                }
+                out.blocks.push(Block::Data(trained.block));
                 out.used.extend(used.into_iter().map(|(k, c)| (k, (index, c))));
             }
+        }
+
+        // "text-latin" where the blocks taking it save more than its shorthand block takes
+        let index = out.blocks.len();
+        let n = aqr_common::varint::len(index as u64);
+        let mut saved = 0;
+        let mut used = Vec::new();
+        for (k, (alone, with)) in with_registered {
+            if with.len() + n < alone {
+                saved += alone - with.len() - n;
+                used.push((k, with));
+            }
+        }
+        // (the shorthand block: its type, a 1-byte size and the hash)
+        let more = if out.blocks.is_empty() { first } else { 0 };
+        if saved > 34 + more {
+            out.blocks.push(Block::Registered(&TEXT_LATIN));
+            out.used.extend(used.into_iter().map(|(k, c)| (k, (index, c))));
         }
         Ok(out)
     }
@@ -187,6 +243,64 @@ impl Encoder {
     }
 }
 
+impl Encoder {
+    /// Of each of `texts` (blocks compressed already, as `how` tells) compressed alone: its size
+    /// alone, and its data compressed with "text-latin" (raw content, at the level it was
+    /// compressed at alone) where that is smaller, by its key.
+    fn with_registered(&self, texts: &[(&[u8], How)]) -> Result<HashMap<StreamKey, (usize, Vec<u8>)>> {
+        let alone: Vec<Option<(i32, usize)>> = {
+            let (streams, levels) = (self.streams.borrow(), self.levels.borrow());
+            texts
+                .iter()
+                .map(|&(d, how)| {
+                    let k = key_how(&[d], how);
+                    match (streams.get(&k), levels.get(&k)) {
+                        (Some(Some(c)), Some(&l)) => Some((l, c.len())),
+                        _ => None,
+                    }
+                })
+                .collect()
+        };
+        // (one CDict of its content for each level: no Magic_Number, so loaded as raw content)
+        let mut cdicts: HashMap<i32, CDict<'static>> = HashMap::new();
+        for &(l, _) in alone.iter().flatten() {
+            if let std::collections::hash_map::Entry::Vacant(e) = cdicts.entry(l) {
+                let c =
+                    CDict::try_create(TEXT_LATIN.data, l).ok_or_else(|| Error::new("zstd: a dictionary not taken"))?;
+                e.insert(c);
+            }
+        }
+        let chunks = (self.threads * 4).min(texts.len()).max(1);
+        let per = texts.len().div_ceil(chunks).max(1);
+        let made: Vec<Result<Vec<_>>> = aqr_common::pool::par_map(texts.len().div_ceil(per), self.threads, |j| {
+            let mut c = CCtx::create();
+            let mut out = Vec::new();
+            for i in j * per..((j + 1) * per).min(texts.len()) {
+                let Some((l, alone)) = alone[i] else { continue };
+                let (d, how) = texts[i];
+                let with = external_with(&mut c, &[d], l, 1, alone, With::Tables(&cdicts[&l]))?.0;
+                if with.len() < alone {
+                    out.push((key_how(&[d], how), (alone, with)));
+                }
+            }
+            Ok(out)
+        });
+        let mut out = HashMap::new();
+        for m in made {
+            out.extend(m?);
+        }
+        Ok(out)
+    }
+}
+
+/// Whether `d` looks like text, as a block "text-latin" may suit: of its first 4 KiB, no NUL
+/// and at least 90% printable ASCII and whitespace.
+fn textual(d: &[u8]) -> bool {
+    let head = &d[..d.len().min(4096)];
+    !head.contains(&0)
+        && head.iter().filter(|&&b| matches!(b, b'\t' | b'\n' | b'\r' | 0x20..=0x7e)).count() * 10 >= head.len() * 9
+}
+
 /// What blocks are alike by: their stream's class and kind, and how they are compressed.
 type Class<'a> = (&'a str, aqr_formula::Kind, How);
 
@@ -205,6 +319,7 @@ struct Trained {
 #[derive(Clone, Copy)]
 pub enum With<'a> {
     None,
+    /// A dictionary prepared: with entropy tables, or raw content (of no `Magic_Number`).
     Tables(&'a CDict<'static>),
     Raw(&'a [u8]),
 }

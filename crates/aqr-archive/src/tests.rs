@@ -1879,6 +1879,47 @@ fn shorthand_types() {
     assert!(matches!(decode(&shorthand(0x50), &natives()), Err(Failure::Unsupported(_))));
 }
 
+/// A shorthand dictionary block of a registered dictionary is known to every runner by default:
+/// a block compressed with it decodes.
+#[test]
+fn shorthand_registered_dictionary() {
+    use crate::registered::TEXT_LATIN;
+    let text = b"<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n".repeat(3);
+    let mut c = CCtx::create();
+    let data = external_with(&mut c, &[&text], 3, 1, text.len(), dict::With::Raw(TEXT_LATIN.data)).unwrap().0;
+    let a = archive(|out| {
+        shorthand_block(out, DICTIONARY_RAW, &TEXT_LATIN.hash);
+        block(out, LEAF_ZSTD_DICT, &[&[0][..], &data].concat());
+    });
+    assert_eq!(decode(&a, &natives()).unwrap(), text);
+    assert_eq!(decode(&a, &NoModules).unwrap(), text);
+}
+
+/// An archive of one small text file is its leaf data block with the registered dictionary
+/// "text-latin" (a shorthand dictionary block before it), smaller than without it; text it
+/// does not suit, and `dict:registered` off, take none.
+#[test]
+fn registered_dictionary_alone() {
+    let text = b"<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" \
+        content=\"width=device-width, initial-scale=1\">\n<title>About</title>\n</head>\n<body>\n<p>This page \
+        is provided for information only, and the following should be noted.</p>\n</body>\n</html>\n";
+    let archived = |d: &[u8]| {
+        let mut f = Formula::default();
+        f.root = f.push("t", d.to_vec());
+        let c = Encoder::new(Level::Zstd(3)).encode(&f, Some(checksum(d))).unwrap();
+        assert_eq!(decode(&c, &natives()).unwrap(), d);
+        c
+    };
+    let with = archived(text);
+    assert_eq!(types(&with).iter().map(|t| t & !3).collect::<Vec<_>>(), [DICTIONARY_RAW, LEAF_ZSTD_DICT]);
+    let noise: Vec<u8> = (0..3000u32).map(|i| (i.wrapping_mul(2654435761) >> 24) as u8).collect();
+    assert!(!types(&archived(&noise)).contains(&DICTIONARY_RAW));
+    let _off = crate::dict::REGISTERED.set_here(false);
+    let without = archived(text);
+    assert_eq!(types(&without).len(), 1);
+    assert!(with.len() < without.len(), "{} against {}", with.len(), without.len());
+}
+
 /// ModuleBytes and ResourceBytes instructions push the data of the blocks as stored, of the
 /// size they tell.
 #[test]

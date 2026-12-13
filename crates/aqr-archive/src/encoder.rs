@@ -668,7 +668,16 @@ impl Encoder {
             if checksum.is_some_and(|c| c != checksum_of(&leaf)) {
                 return Err(Error::new("output checksum not that of the leaf"));
             }
-            self.content_block(out, true, &leaf, self.how(&f.streams[stream]), None)?;
+            let s = &f.streams[stream];
+            let how = self.how(s);
+            // (a registered dictionary before it where it takes one: small text)
+            let planned = self.leaf_dictionaries(&leaf, (&s.class, s.kind), how)?;
+            for d in &planned.blocks {
+                if let dict::Block::Registered(r) = d {
+                    shorthand_block(out, DICTIONARY_RAW, &r.hash);
+                }
+            }
+            self.content_block(out, true, &leaf, how, (!planned.is_empty()).then_some((&planned, 0)))?;
         } else {
             // the non-leaf blocks sliced, of each stream in order, by their ordinals
             let mut nodes: Vec<&Node> = f.shared.iter().flat_map(|s| s.inputs()).collect();
@@ -709,6 +718,27 @@ impl Encoder {
 
         footer(out, out.len() - blocks);
         Ok(())
+    }
+
+    /// The dictionaries of an archive of one leaf data block of `leaf` (a stream of `class`,
+    /// compressed as `how` tells): the registered dictionary where it is small text that takes
+    /// it ([`Encoder::dictionaries`]), else none.
+    fn leaf_dictionaries(&self, leaf: &[&[u8]], class: (&str, aqr_formula::Kind), how: How) -> Result<dict::Planned> {
+        let n = total(leaf);
+        if !dict::REGISTERED.get()
+            || n == 0
+            || n > dict::REGISTERED_MAX.get()
+            || matches!(how, How::Light | How::Stored)
+        {
+            return Ok(dict::Planned::default());
+        }
+        let data = leaf.concat();
+        self.precompress_blocks(vec![(vec![&data[..]], how)], true)?;
+        // (an archive of one block has no metadata block)
+        let planned = self.dictionaries(&[dict::Candidate { class, data: &data, how }], 0)?;
+        // (none trained for one block: a registered dictionary alone)
+        debug_assert!(planned.blocks.iter().all(|b| matches!(b, dict::Block::Registered(_))));
+        Ok(planned)
     }
 
     /// The formula data of `f` (not compressed), its slices of the blocks listed at `ordinals`

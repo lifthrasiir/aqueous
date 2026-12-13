@@ -26,8 +26,9 @@ use aqr_common::varint;
 use super::dict::Candidate;
 use super::tree::{self, ArchiveExtra, FileParam, Status, Tree};
 use super::{
-    CHECKSUM, Emit, Encoder, FOOTER_MAGIC, HEADER_MAGIC, How, Out, STORED, SWAP, always_compressed, block, block_of,
-    block_ranges, checksum_of, dictionary_block, dictionary_stand_in, footer, footer_with, formula_block, key_how,
+    CHECKSUM, DICTIONARY_RAW, Emit, Encoder, FOOTER_MAGIC, HEADER_MAGIC, How, Out, STORED, SWAP, always_compressed,
+    block, block_of, block_ranges, checksum_of, dictionary_block, dictionary_stand_in, footer, footer_with,
+    formula_block, key_how, shorthand_block,
 };
 use aqr_formula::{Bytes, Error, Formula, Module, Node, Resource, Result};
 
@@ -914,12 +915,18 @@ impl SegmentWriter {
                 }
             }
         }
-        let planned = enc.dictionaries(&candidates)?;
-        drop(candidates);
         let first_dictionary = self.cur.dictionary_at.len();
+        // (a segment's first dictionary gives each of its files a field in its metadata block:
+        // about 0.3 bytes a file once compressed, those of the batch counted)
+        let first = if first_dictionary == 0 { leaves.len() / 2 } else { 0 };
+        let planned = enc.dictionaries(&candidates, first)?;
+        drop(candidates);
         for d in &planned.blocks {
             let at = out.len();
-            dictionary_block(out, d);
+            match d {
+                crate::dict::Block::Data(d) => dictionary_block(out, d),
+                crate::dict::Block::Registered(r) => shorthand_block(out, DICTIONARY_RAW, &r.hash),
+            }
             b.layout.push((Placed::Dictionary, out.len() - at));
             b.dictionaries.push(at);
         }
@@ -1889,6 +1896,39 @@ mod tests {
         let (without, again, none) = alike(&Encoder::new(Level::Zstd(3)).with_dictionaries(false));
         assert!(again == want && none == [0, 0]);
         assert!(c.len() * 10 < without.len() * 9, "{} against {}", c.len(), without.len());
+    }
+
+    /// A few small streams of text, too few to train a dictionary for, take the registered
+    /// dictionary "text-latin": a shorthand dictionary block (0x50 of a 1-byte size) before
+    /// them, and the batch smaller than without it (`dict:registered` off).
+    #[test]
+    fn registered_dictionary() {
+        let page = |i: usize| {
+            format!(
+                "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" \
+                 content=\"width=device-width, initial-scale=1\">\n<title>Page {i}</title>\n</head>\n<body>\n<p>The \
+                 information on this page is provided for the purpose of the following, and it should be \
+                 noted that the number {i} is not included in the list of those available.</p>\n</body>\n</html>\n"
+            )
+            .into_bytes()
+        };
+        let batch = |enc: &Encoder| {
+            let mut f = Formula::default();
+            let want: Vec<Vec<u8>> = (0..3).map(page).collect();
+            let leaves: Vec<Leaf> =
+                want.iter().map(|d| Leaf { outputs: vec![f.push("t", d.clone())], sums: vec![None] }).collect();
+            let b = SegmentWriter::new().batch(enc, &f, &leaves).unwrap();
+            assert_eq!(decode(b.standalone(), &natives()).unwrap(), want.concat());
+            (b.blocks().to_vec(), b.layout.iter().filter(|p| p.0 == Placed::Dictionary).count())
+        };
+        let enc = Encoder::new(Level::Zstd(3)).with_dictionaries(false);
+        let (with, n) = batch(&enc);
+        assert_eq!(n, 1);
+        assert_eq!(&with[..2], &[super::super::DICTIONARY_RAW as u8, 32]);
+        let _off = crate::dict::REGISTERED.set_here(false);
+        let (without, none) = batch(&enc);
+        assert_eq!(none, 0);
+        assert!(with.len() < without.len(), "{} against {}", with.len(), without.len());
     }
 
     /// Files of leaves of every kind: of a stream of their own (a leaf data block), solid in a

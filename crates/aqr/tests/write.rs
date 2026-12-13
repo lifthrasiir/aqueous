@@ -789,7 +789,8 @@ fn damaged_files_named() {
         fs::write(src.join(format!("t{i}.txt")), text(10 + i, 3000 + 500 * i as usize)).unwrap();
     }
     let all = files(&src);
-    ok(&d, &["-q", "-b", "2K", "-o", "a.aqr", "src"]);
+    // (no registered dictionary, which small text takes, so that the blocks are as told below)
+    ok(&d, &["-q", "-b", "2K", "-Z", "dict:registered=false", "-o", "a.aqr", "src"]);
     let a = fs::read(d.join("a.aqr")).unwrap();
     // (the blocks: two modules, formulas, big.txt.gz's data, then the data of t0 to t4)
     let types: Vec<u64> = blocks(&a).iter().map(|b| b.1).collect();

@@ -383,8 +383,9 @@ pub fn rewrite_payload(
                 non_leaf += n;
                 Kind::NonLeaf(non_leaf - n)
             }
-            0x51..=0x57 => Kind::Aux(Copied::Dictionary),
-            0x61..=0x63 => Kind::Aux(Copied::Module),
+            // (shorthand blocks, 0x50 and 0x60, copied as they are: their hashes)
+            0x50..=0x57 => Kind::Aux(Copied::Dictionary),
+            0x60..=0x63 => Kind::Aux(Copied::Module),
             0x64..=0x67 => Kind::Aux(Copied::Resource),
             _ if super::mirror::is_mirror(ty) => Kind::Dropped,
             0x00..=0x04 => Kind::Dropped,
