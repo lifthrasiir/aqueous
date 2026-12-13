@@ -103,6 +103,5 @@ again only when a rebuild takes one of those modules out of `known.rs`.
 
 Module bytes are a per-archive cost that dominates small archives. Planned: built-in dictionaries
 in the spec (u8-sized module blocks as hash references, dictionary blocks as references to a
-built-in dictionary; two 64 KiB dictionaries, module and text, about 60 KB in all). A text
-dictionary needs natural language as well as code; a trained dictionary's entropy tables hurt
-CJK, so the compressor must be able to use it as raw content too.
+built-in dictionary; two 64 KiB dictionaries, module and text, about 60 KB in all). How their
+contents are to be chosen, and the licenses of what they may hold: `shorthand-dictionaries.md`.
