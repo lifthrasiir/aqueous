@@ -87,7 +87,7 @@ fn list(a: &Args, input: &Path) -> Result<String, String> {
     // the paths alone, or those of paths given but of their blocks: of its metadata blocks alone
     // (of paths given, those back from the last as far as they tell them) and the blocks of
     // those files, an encrypted archive decrypted as it is read
-    let indexed = a.quiet || a.select.is_some() && !a.verbose;
+    let indexed = a.quiet || a.paths() && !a.verbose;
     let decrypting = match indexed && aqr_archive::envelope::is_encrypted(&c) {
         true => Some(crate::unlock(&c, input)?),
         false => None,
@@ -97,7 +97,7 @@ fn list(a: &Args, input: &Path) -> Result<String, String> {
             Some(d) => aqr_archive::Payload::Sealed(d),
             None => aqr_archive::Payload::Plain(crate::located(&c, input, a.quiet)),
         };
-        let paths: Option<Vec<Vec<Vec<u8>>>> = a.select.as_ref().map(|s| s.paths.iter().map(|p| p.0.clone()).collect());
+        let paths = a.select.as_ref().and_then(crate::extract::Selection::prefixes);
         let upto = match a.at() {
             Some(at) => Some(crate::journal::upto(input, crate::located(&c, input, a.quiet), at, a.quiet)?),
             None => None,
@@ -176,7 +176,7 @@ fn listed(
 ) -> Result<String, String> {
     let mut rows = Vec::new();
     match archive.tree() {
-        None if a.select.is_some() => return Err(err(&"an archive of a single file, not of paths")),
+        None if a.paths() => return Err(err(&"an archive of a single file, not of paths")),
         None => {
             let l = listed.get_mut(0).and_then(Option::take);
             let size = l.as_ref().map_or_else(String::new, |l| size_shown(a, l.size));
@@ -443,7 +443,7 @@ fn json(
             total += l.size;
             e.insert("size".into(), l.size.into());
             e.insert("nodes".into(), l.nodes.into());
-            if a.verbose || a.select.is_none() {
+            if a.verbose || !a.paths() {
                 e.insert("data".into(), l.data.into());
                 e.insert("overhead".into(), l.overhead.into());
                 e.insert("share".into(), l.share.into());

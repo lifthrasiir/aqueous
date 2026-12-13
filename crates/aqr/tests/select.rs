@@ -1,7 +1,8 @@
 //! Some paths of an archive extracted alone (`aqr -d ARCHIVE PATH [--rename TO]...`): in place,
 //! with the directories on the way, or renamed; a directory with what is under it; only what
 //! they need decoded; and the errors of paths given wrong. Of Aqueous archives and of others.
-//! Some paths of an Aqueous archive listed alone (`aqr -t ARCHIVE PATH...`) too.
+//! Some paths of an Aqueous archive listed alone (`aqr -t ARCHIVE PATH...`) too. Paths given as
+//! patterns (`*`, `?`, `[...]`, `**`), each matching any number of entries.
 
 mod common;
 
@@ -249,5 +250,72 @@ fn others() {
     let (ok, err) = aqr_in(&w, &["-d", &format!("../{sz}"), "bin/noise.dat", "--rename", "n"]);
     assert!(ok, "{err}");
     assert_eq!(read(w.join("n")), read(w.join("all/bin/noise.dat")));
+    fs::remove_dir_all(&d).unwrap();
+}
+
+/// Paths of patterns: each entry matching one, with what is under it, extracted in place (the
+/// directories on the way made only where something goes there), listed, tested and deleted;
+/// one matching nothing an error, `--rename` of one too. Of Aqueous archives and of others.
+#[test]
+fn patterns() {
+    let d = scratch("patterns");
+    let src = d.join("src");
+    for p in ["a.txt", "b.bin", "[1].txt", "d/b.txt", "d/c.bin", "d/e/c.txt", "f/g.bin"] {
+        let p = src.join(p);
+        fs::create_dir_all(p.parent().unwrap()).unwrap();
+        fs::write(&p, p.file_name().unwrap().as_encoded_bytes()).unwrap();
+    }
+    let (ok, err) = aqr_in(&d, &["-q", "-o", "a.aqr", "src"]);
+    assert!(ok, "{err}");
+    let fresh = |name: &str| {
+        let w = d.join(name);
+        fs::create_dir(&w).unwrap();
+        w
+    };
+    let w = fresh("x1");
+    let (ok, err) = aqr_in(&w, &["-q", "-d", "../a.aqr", "*.txt", "d/?.bin", "-o", "o"]);
+    assert!(ok, "{err}");
+    assert_eq!(listing(&w, &[]), ["o", "o/[1].txt", "o/a.txt", "o/d", "o/d/c.bin"]);
+    // (`**`: in any directory; those of no match not made; a character of a pattern in brackets)
+    let w = fresh("x2");
+    let (ok, err) = aqr_in(&w, &["-q", "-d", "../a.aqr", "**/c.*", "[[]1]*", "-o", "o"]);
+    assert!(ok, "{err}");
+    assert_eq!(listing(&w, &[]), ["o", "o/[1].txt", "o/d", "o/d/c.bin", "o/d/e", "o/d/e/c.txt"]);
+    let w = fresh("x3");
+    let (ok, err) = aqr_in(&w, &["-q", "-d", "../a.aqr", "[d-f]", "-o", "o"]);
+    assert!(ok, "{err}");
+    assert_eq!(listing(&w, &[]), ["o", "o/d", "o/d/b.txt", "o/d/c.bin", "o/d/e", "o/d/e/c.txt", "o/f", "o/f/g.bin"]);
+    let (ok, err) = aqr_in(&w, &["-q", "-d", "../a.aqr", "*.zip"]);
+    assert!(!ok && err.contains("*.zip: nothing in the archive matches it"), "{err}");
+    let (ok, err) = aqr_in(&w, &["-q", "-d", "../a.aqr", "*.txt", "--rename", "t"]);
+    assert!(!ok && err.contains("--rename of a pattern"), "{err}");
+    // listed (by the index too, -q), tested
+    let listed = |args: &[&str]| {
+        let o = Command::new(env!("CARGO_BIN_EXE_aqr")).current_dir(&d).args(args).output().unwrap();
+        assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+        let mut l: Vec<String> = String::from_utf8_lossy(&o.stdout).lines().map(str::to_owned).collect();
+        l.sort();
+        l
+    };
+    assert_eq!(listed(&["-tq", "a.aqr", "d/**/*.txt"]), ["d/b.txt", "d/e/c.txt"]);
+    assert!(listed(&["-t", "a.aqr", "*/*.bin"]).iter().any(|l| l.contains("f/g.bin")));
+    let (ok, err) = aqr_in(&d, &["-q", "-K", "a.aqr", "**/*.bin"]);
+    assert!(ok, "{err}");
+    // deleted: every entry matching
+    let (ok, err) = aqr_in(&d, &["-q", "--delete", "a.aqr", "**/*.bin", "d/e"]);
+    assert!(ok, "{err}");
+    assert_eq!(listed(&["-tq", "a.aqr"]), ["[1].txt", "a.txt", "d/", "d/b.txt", "f/"]);
+    // of other formats: as they are listed (ZIP), and as they are read (tar)
+    let zip = fixture(&d, "aqr-unpack/tests/data/tree.zip");
+    let tgz = fixture(&d, "aqr-unpack/tests/data/tree.tar.gz");
+    let w = fresh("zip");
+    let (ok, err) = aqr_in(&w, &["-q", "-d", &format!("../{zip}"), "*e*.txt", "-o", "z"]);
+    assert!(ok, "{err}");
+    assert_eq!(listing(&w, &[]), ["z", "z/deflated.txt", "z/stored.txt"]);
+    let (ok, err) = aqr_in(&w, &["-q", "-d", &format!("../{tgz}"), "d*/*.txt", "-o", "t"]);
+    assert!(ok, "{err}");
+    assert_eq!(listing(&w.join("t"), &[]), ["dir", "dir/file.txt", "dir/ro.txt"]);
+    let (ok, err) = aqr_in(&w, &["-q", "-d", &format!("../{tgz}"), "*.zip"]);
+    assert!(!ok && err.contains("*.zip: nothing in the archive matches it"), "{err}");
     fs::remove_dir_all(&d).unwrap();
 }

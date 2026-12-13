@@ -85,11 +85,12 @@ fn edit_in(a: &Args, path: &PathBuf) -> Result<(), String> {
     crate::hooks::run(a, crate::hooks::When::Before, path)?;
     let gone = match &a.select {
         Some(sel) => {
+            // (of a pattern, every entry matching it; of a path as it is, its one, in turn)
             let at = sel.find(opened.tree());
-            if let Some(k) = at.iter().position(Option::is_none) {
+            if let Some(k) = at.iter().position(Vec::is_empty) {
                 return Err(format!("{}: no {} in it", path.display(), sel.shown(k)));
             }
-            at.into_iter().map(Option::unwrap).collect()
+            at.concat()
         }
         None => Vec::new(),
     };

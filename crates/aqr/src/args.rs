@@ -301,6 +301,12 @@ impl Args {
         if self.append() == Some(Append::Sync) { "-s" } else { "-a" }
     }
 
+    /// Whether paths of the archive are given (`-d ARCHIVE PATH...`, `-t`, `--delete`), not all
+    /// of it taken (but what `-x` leaves out).
+    pub(crate) fn paths(&self) -> bool {
+        self.select.as_ref().is_some_and(extract::Selection::given)
+    }
+
     /// Whether decompressing only tests (`-K`).
     pub(crate) fn testing(&self) -> bool {
         matches!(self.mode, Mode::Decompress { test: true, .. })
@@ -844,9 +850,12 @@ fn parse_flags(all: Vec<OsString>) -> Result<(Args, Flags), String> {
         if !a.each && a.inputs.len() > 1 {
             a.select = Some(selection(a.inputs.split_off(1), Vec::new())?);
         }
+        if !a.exclude.is_empty() {
+            a.select.get_or_insert_with(Default::default).exclude = std::mem::take(&mut a.exclude);
+        }
     }
-    if (!a.exclude.names.is_empty() || !a.exclude.paths.is_empty()) && (m.decompress || m.list || m.info) {
-        return Err("-x is for compressing".into());
+    if !a.exclude.is_empty() && m.info {
+        return Err("-I takes an archive and its paths alone".into());
     }
     if !a.attributes.is_empty() && (m.decompress || m.list || m.info) {
         return Err("--attributes is for compressing".into());
@@ -942,8 +951,12 @@ fn parse_flags(all: Vec<OsString>) -> Result<(Args, Flags), String> {
     if a.rm && m.test {
         return Err("--rm with -K".into());
     }
+    // (what is left out, of the archive)
+    if m.decompress && !a.exclude.is_empty() {
+        a.select.get_or_insert_with(Default::default).exclude = std::mem::take(&mut a.exclude);
+    }
     if a.rm && a.select.is_some() {
-        return Err("--rm with paths of an archive (it is removed once extracted whole)".into());
+        return Err("--rm with paths of an archive, or -x (it is removed once extracted whole)".into());
     }
     if a.into.is_some() {
         let not = |what: &str| Err(format!("--into with {what}"));
@@ -1003,7 +1016,7 @@ fn edit_args(a: &mut Args, m: &Flags, renames: Vec<(usize, PathBuf)>, dir: bool)
         (a.dereference, "-L"),
         (a.auto_dir, "--auto-dir"),
         (a.json, "--json"),
-        (!a.exclude.names.is_empty() || !a.exclude.paths.is_empty(), "-x"),
+        (!a.exclude.is_empty(), "-x"),
     ];
     if let Some((_, what)) = modes.iter().find(|m| m.0) {
         return Err(format!("{o} with {what}"));
@@ -1069,7 +1082,7 @@ fn convert_args(a: &mut Args, m: &Flags, renames: Vec<(usize, PathBuf)>, dir: bo
         (!renames.is_empty(), "--rename"),
         (hooks(a).is_some(), hooks(a).unwrap_or("")),
         (a.format != Pack::Aqr, "--format (it writes Aqueous archives)"),
-        (!a.exclude.names.is_empty() || !a.exclude.paths.is_empty(), "-x"),
+        (!a.exclude.is_empty(), "-x"),
     ];
     if let Some((_, what)) = modes.iter().find(|m| m.0) {
         return Err(format!("--convert with {what}"));
@@ -1239,28 +1252,44 @@ pub(crate) fn path_names(p: &Path) -> Result<Vec<Vec<u8>>, String> {
     Ok(names)
 }
 
-/// The paths of an archive given, `paths`, with `renames` (each by the number of inputs before
-/// it, the archive's too): each path's names (encoded as the tree's), and where it goes.
+/// The paths of an archive given, `paths` (patterns: [`Pattern`]), with `renames` (each by the
+/// number of inputs before it, the archive's too): each path's pattern, and where it goes.
 fn selection(paths: Vec<PathBuf>, renames: Vec<(usize, PathBuf)>) -> Result<extract::Selection, String> {
-    let mut out: Vec<(Vec<Vec<u8>>, Option<PathBuf>)> = Vec::new();
+    let mut out: Vec<(Pattern, Option<PathBuf>)> = Vec::new();
     for p in &paths {
-        out.push((path_names(p)?, None));
+        out.push((path_pattern(p)?, None));
     }
     for (n, to) in renames {
         let Some(k) = n.checked_sub(2) else {
             return Err(format!("--rename {} not after a path of an archive", to.display()));
         };
+        if !out[k].0.is_path() {
+            return Err(format!("{}: --rename of a pattern (a path as it is takes one)", paths[k].display()));
+        }
         if out[k].1.replace(to).is_some() {
             return Err(format!("{}: --rename given twice", paths[k].display()));
         }
     }
+    // (of paths as they are: patterns may match the same entries, which are taken once)
     for (i, a) in out.iter().enumerate() {
-        if let Some(j) = out.iter().enumerate().position(|(j, b)| j != i && a.0.starts_with(&b.0)) {
-            return Err(match a.0 == out[j].0 {
+        let Some(a) = a.0.names() else { continue };
+        let under = |b: &(Pattern, Option<PathBuf>)| b.0.names().is_some_and(|b| a.starts_with(&b));
+        if let Some(j) = out.iter().enumerate().position(|(j, b)| j != i && under(b)) {
+            return Err(match out[j].0.names() == Some(a) {
                 true => format!("{}: given twice", paths[i].display()),
                 false => format!("{}: under {}, given too", paths[i].display(), paths[j].display()),
             });
         }
     }
-    Ok(extract::Selection { paths: out })
+    Ok(extract::Selection { paths: out, exclude: Default::default() })
+}
+
+/// The pattern of path `p` in an archive (on Windows, `\` is `/` too).
+fn path_pattern(p: &Path) -> Result<Pattern, String> {
+    let bytes = os_bytes(p.as_os_str());
+    let names = crate::pattern::split(&bytes);
+    if names.is_empty() || names.contains(&&b".."[..]) {
+        return Err(format!("{}: not a path in an archive", p.display()));
+    }
+    Ok(Pattern::new(&names, p.to_string_lossy().into_owned()))
 }

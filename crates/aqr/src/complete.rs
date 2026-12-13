@@ -121,7 +121,7 @@ pub const OPTIONS: &[Opt] = &[
     opt(None, Some("keep-until"), Value::Text, "with --convert: the archive as it was at the journal point SPEC"),
     opt(None, Some("rollback"), Value::Text, "cut an archive back in place to the journal point SPEC"),
     many(None, Some("rename"), Value::File, "archive the input before (extract or move the path before) at TO"),
-    many(Some('x'), Some("exclude"), Value::Text, "leave out the entries of NAME, or of a path"),
+    many(Some('x'), Some("exclude"), Value::Text, "leave out the entries of names or paths PATTERN matches"),
     many(None, Some("files-from"), Value::File, "the inputs listed in FILE"),
     many(None, Some("attributes"), Value::File, "hints by path in FILE, as .aqr/attributes gives them"),
     opt(None, Some("null"), Value::None, "the lists of --files-from ended by NUL"),

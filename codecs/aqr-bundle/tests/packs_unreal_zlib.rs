@@ -38,9 +38,12 @@ fn entry(offset: u64, size: usize, raw: Option<usize>, blocks: usize) -> Vec<u8>
     e
 }
 
-/// A pak of version 3 of `files`: each its name, its bytes in the pak, and the size of its data
-/// and its blocks' count where it is of zlib.
-fn pak(files: &[(&str, Vec<u8>, Option<(usize, usize)>)]) -> Vec<u8> {
+/// A file of a pak: its name, its bytes in the pak, and the size of its data and its blocks'
+/// count where it is of zlib.
+type File<'n> = (&'n str, Vec<u8>, Option<(usize, usize)>);
+
+/// A pak of version 3 of `files`.
+fn pak(files: &[File]) -> Vec<u8> {
     let mut d = Vec::new();
     let mut index = Vec::new();
     let mount = b"../../../Game/\0";

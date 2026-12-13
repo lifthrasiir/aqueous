@@ -175,26 +175,47 @@ pub fn shared(total: u64, files: &[(Option<usize>, u64)]) -> Vec<(usize, u64)> {
 }
 
 /// Paths of an archive's entries to extract alone, each with what is under it (as names, by
-/// `split`); none: everything.
-#[derive(Debug, Clone, Default)]
+/// `split`), or the entries a test of their names picks; none: everything.
+#[derive(Clone, Default)]
 pub struct Select {
     paths: Vec<Vec<Vec<u8>>>,
+    by: Option<std::sync::Arc<Wants>>,
+}
+
+/// Whether the entry of names (as [`Select::wants`] has them) is wanted.
+type Wants = dyn Fn(&[&[u8]]) -> bool + Send + Sync;
+
+impl std::fmt::Debug for Select {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        match self.by {
+            None => f.debug_struct("Select").field("paths", &self.paths).finish(),
+            Some(_) => f.write_str("Select(by a test)"),
+        }
+    }
 }
 
 impl Select {
     /// The selection of `paths` (each of one name at least).
     pub fn new(paths: Vec<Vec<Vec<u8>>>) -> Select {
-        Select { paths }
+        Select { paths, by: None }
+    }
+
+    /// The selection of the entries whose names `f` wants (what is under an entry selected
+    /// too: `f` tells that of them).
+    pub fn by(f: impl Fn(&[&[u8]]) -> bool + Send + Sync + 'static) -> Select {
+        Select { paths: Vec::new(), by: Some(std::sync::Arc::new(f)) }
     }
 
     /// Whether the entry of `names` is selected, or under a path selected. A note of no names
     /// (of the archive, not of an entry) is wanted.
     pub fn wants<N: AsRef<[u8]>>(&self, names: &[N]) -> bool {
-        names.is_empty()
-            || self
-                .paths
-                .iter()
-                .any(|p| p.len() <= names.len() && p.iter().zip(names).all(|(a, b)| a[..] == *b.as_ref()))
+        if names.is_empty() {
+            return true;
+        }
+        if let Some(f) = &self.by {
+            return f(&names.iter().map(AsRef::as_ref).collect::<Vec<&[u8]>>());
+        }
+        self.paths.iter().any(|p| p.len() <= names.len() && p.iter().zip(names).all(|(a, b)| a[..] == *b.as_ref()))
     }
 
     /// By entry of `t`, whether it is selected or under a path selected.
@@ -202,8 +223,9 @@ impl Select {
         let mut paths: Vec<Vec<Vec<u8>>> = Vec::with_capacity(t.entries.len());
         let mut out = Vec::with_capacity(t.entries.len());
         for e in &t.entries {
-            // (the path of an entry is read by its children, where it is not selected)
-            let under = e.parent.is_some_and(|q| out[q]);
+            // (the path of an entry is read by its children, where it is not selected; of a
+            // test, every path is)
+            let under = self.by.is_none() && e.parent.is_some_and(|q| out[q]);
             let mut p = Vec::new();
             if !under {
                 p = e.parent.map_or_else(Vec::new, |q| paths[q].clone());

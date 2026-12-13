@@ -1,6 +1,6 @@
 .\" The manual page of aqr, in mdoc(7). Every option of `aqr --help` is here: a test of
 .\" crates/aqr (`man_page_has_every_option`) checks it.
-.Dd December 4, 2026
+.Dd December 13, 2026
 .Dt AQR 1
 .Os
 .Sh NAME
@@ -103,6 +103,38 @@ LZMA or Zstandard) and those compressors' single files, extracting them as
 .Xr unzip 1
 and 7-Zip do; and writes ZIP, 7z, ALZ, EGG and tar archives
 .Pq Fl -format .
+.Pp
+A
+.Ar path
+of an archive given to
+.Fl d ,
+.Fl t ,
+.Fl K
+or
+.Fl -delete ,
+and a pattern of
+.Fl x ,
+has its names between
+.Ql / ;
+each is as it is, or a wildcard of
+.Ql *
+(any characters),
+.Ql \&?
+(one) and
+.Ql [...]
+(one of those, with ranges such as
+.Ql a-z ,
+or any but those after
+.Ql \&!
+or
+.Ql ^ ) ,
+and a name
+.Ql **
+stands for any number of names, none too.
+Such a path matches every entry whose path it fits, case and all, a leading
+.Ql \&.
+too; a character of those is itself in brackets
+.Pq Ql [*] .
 .Ss Modes
 .Bl -tag -width Ds
 .It Fl c , Fl -compress
@@ -120,6 +152,7 @@ Given
 .Ar path Ns s
 after the archive, those alone are extracted (a directory with what is under it), where
 the whole archive would have them; only what they need is decoded.
+A path of wildcards matching nothing is an error, as a path not in the archive is.
 .It Fl t , Fl -list
 List the entries of each archive, or those at its
 .Ar path Ns s ,
@@ -314,15 +347,13 @@ after a
 of an archive, extract it there (with
 .Fl -move ,
 move it there).
-.It Fl x Ar name , Fl -exclude Ar name
-Leave out the entries named
-.Ar name
-wherever they are found, or, where
-.Ar name
-has a
+.It Fl x Ar pattern , Fl -exclude Ar pattern
+Leave out the entries whose names match
+.Ar pattern
+wherever they are found, or, where it has a
 .Ql /
-but at its end, the entry at that path in the archive; with what is under them.
-Matched as given: there are no wildcards yet.
+but at its end, those at the paths it matches in the archive; with what is under them.
+Compressing, of the inputs; extracting, testing or listing, of the archive.
 May be given more than once.
 .It Fl -files-from Ar file
 Take the inputs (decompressing, the

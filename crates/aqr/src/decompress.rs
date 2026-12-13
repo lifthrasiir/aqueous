@@ -85,9 +85,7 @@ impl To {
             // (asked of as something there would be replaced)
             _ if a.into.is_some() => (extract::Place::Into(&self.base, Some(ask)), a.force),
             // (some paths: into a directory as it is, made where something goes there)
-            _ if a.select.is_some() => {
-                (extract::Place::Into(if foreign { &self.base } else { &self.named }, None), a.force)
-            }
+            _ if a.paths() => (extract::Place::Into(if foreign { &self.base } else { &self.named }, None), a.force),
             (true, _) => (extract::Place::Auto { base: &self.base, own: &self.named, ask }, a.force),
             (false, true) => (extract::Place::Into(&self.base, None), a.force),
             (false, false) => match output(a, &self.named)? {
@@ -390,7 +388,7 @@ pub(crate) fn decompress_bytes(
         None => aqr_archive::Payload::Plain(plain),
     };
     // (of paths selected, its metadata blocks read back from the last as far as they tell them)
-    let paths: Option<Vec<Vec<Vec<u8>>>> = a.select.as_ref().map(|s| s.paths.iter().map(|p| p.0.clone()).collect());
+    let paths = a.select.as_ref().and_then(extract::Selection::prefixes);
     // (the archive as it was at a journal point: ended after the segment of the point)
     let upto = match a.at() {
         Some(at) => Some(journal::upto(input, if decrypting.is_some() { c } else { plain }, at, a.quiet)?),
@@ -428,7 +426,8 @@ pub(crate) fn decompress_bytes(
     // (some paths: by content, whether it is decoded)
     let wanted = match (&a.select, archive.tree()) {
         (None, _) => None,
-        (Some(_), None) => return Err(err(&"an archive of a single file, not of paths")),
+        (Some(s), None) if s.given() => return Err(err(&"an archive of a single file, not of paths")),
+        (Some(_), None) => None,
         (Some(s), Some(t)) => {
             s.check(t, &|_| Vec::new()).map_err(|e| err(&exit::seen(e)))?;
             Some(s.contents(t, archive.contents_len()))
@@ -508,7 +507,7 @@ pub(crate) fn decompress_bytes(
         }
         Some(t) if a.stdout => {
             // the one file of the paths given
-            let picked = a.select.as_ref().map(|s| s.picked(t));
+            let picked = a.select.as_ref().filter(|s| s.given()).map(|s| s.picked(t));
             let picked = picked.ok_or_else(|| err(&"an archive of several files: -o - (standard output) of a PATH"))?;
             let files: Vec<usize> = (t.entries.iter().zip(&picked))
                 .filter_map(|(e, &p)| match e.node {
@@ -748,7 +747,7 @@ pub(crate) fn decompress_bytes(
         && let Some(cut) = r.restored.as_ref().and_then(|r| r.cut_off.as_ref())
     {
         let into = match (out, archive.tree()) {
-            (Some(o), Some(t)) if a.select.is_none() && !a.testing() => Some(unnamed_dir(o, t)),
+            (Some(o), Some(t)) if !a.paths() && !a.testing() => Some(unnamed_dir(o, t)),
             _ => None,
         };
         let (n, bytes) = salvage_unnamed(a, r.damaged(plain), cut, &r.erased, runner, into.as_deref())

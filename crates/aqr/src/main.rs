@@ -18,9 +18,10 @@
 //!   with `..` by its last name alone, as 7-Zip does (tar, zip and RAR would keep an absolute
 //!   path whole, but the frontends give absolute paths); `--rename TO` after an input has it at
 //!   `TO` (`/` between names) instead. Two inputs of the same path are an error.
-//! - `-x NAME` (`--exclude`): compressing, the entries of `NAME` left out wherever they are
-//!   found (an input given too), or of a path in the archive where it has a `/` (but at its
-//!   end), with what is under them ([`Exclude`]); as given, no wildcards. `--files-from FILE`
+//! - `-x PATTERN` (`--exclude`): compressing, the entries of names `PATTERN` matches left out
+//!   wherever they are found (an input given too), or of paths in the archive where it has a `/`
+//!   (but at its end), with what is under them ([`Exclude`]); extracting, testing and listing,
+//!   those of the archive so. Patterns as those of `PATH` ([`pattern`]). `--files-from FILE`
 //!   takes the inputs (decompressing, the paths of the archive) listed in `FILE` (`-`: standard
 //!   input) where it is given, a line each, or ended by NUL each after `--null`.
 //! - `--attributes FILE`: compressing, hints by path (docs/hints-design.md) in `FILE`, before
@@ -62,7 +63,10 @@
 //!   has that one at `TO` instead (with what is under it; the directories before `TO` made).
 //!   Only what they need is decoded ([`aqr_archive::Archive::contents_of`], [`aqr_unpack::Select`]). A
 //!   path not in the archive is an error, before anything is extracted where its listing tells
-//!   (but in a tar archive, after); so is one under another.
+//!   (but in a tar archive, after); so is one under another. A path may be a pattern
+//!   ([`pattern`]: `*`, `?`, `[...]` in a name, `**` for any number of names): every entry it
+//!   matches, in place (not renamed), the directories on the way made only where something
+//!   goes there; one matching nothing an error. So too of `-t`, `-K` and `--delete`.
 //! - `-` (an input) is standard input, `-o -` standard output ([`stdio`]). Compressing, `-` is
 //!   the only input, read whole before the work begins, an archive of a single file; written
 //!   to standard output where no `-o` is given (never to a terminal, but with `-f`). An archive
@@ -343,6 +347,7 @@ mod manual;
 mod meta;
 mod names;
 mod pass;
+mod pattern;
 #[cfg(all(windows, target_vendor = "win7"))]
 mod random;
 mod registry;
@@ -372,6 +377,7 @@ use aqr_decompress::{Native, Wasm, sandbox};
 use aqr_formula::Bytes;
 use aqr_l10n::size;
 use meta::{os_bytes, os_from};
+use pattern::{Exclude, Pattern};
 use view::Ticking;
 
 const USAGE: &str = "usage: aqr [OPTIONS] INPUT...";
@@ -437,9 +443,9 @@ Compressing (aqr -o ARCHIVE INPUT [--rename TO]...):
                         a relative one as given, an absolute one or one with .. by
                         its last name
       --rename TO       after an INPUT: that one archived at TO (names between /)
-  -x, --exclude NAME    leave out the entries of NAME wherever they are, or of a path
-                        in the archive where it has a / (with what is under them); as
-                        given, no wildcards
+  -x, --exclude PATTERN leave out the entries of names PATTERN matches wherever they
+                        are, or of paths in the archive where it has a / (with what is
+                        under them); decompressing or listing, of the archive
       --files-from FILE the inputs (or decompressing, PATHs) listed in FILE (- standard
                         input), a line each
       --null            the lists of --files-from after it ended by NUL each, not lines
@@ -456,7 +462,8 @@ Compressing (aqr -o ARCHIVE INPUT [--rename TO]...):
 
 Decompressing some paths (aqr -d ARCHIVE PATH [--rename TO]...):
   PATH                  a path in the archive (a directory with what is under it),
-                        extracted where the whole archive would have it
+                        extracted where the whole archive would have it; or a pattern
+                        of paths: *, ? and [...] in a name, ** for any number of names
       --rename TO       after a PATH: that one extracted at TO instead (--move: moved)
       --each            every input an archive, each extracted (or listed) whole
 

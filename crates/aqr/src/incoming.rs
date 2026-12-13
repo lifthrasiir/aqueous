@@ -405,7 +405,7 @@ pub(crate) fn decompress_stdin(a: &Args, to: &To) -> Result<bool, String> {
     );
     // (where it is extracted into a directory as it comes, or a single file to standard output;
     // else read whole)
-    let framing = !a.testing() && a.at().is_none() && !(a.stdout && a.select.is_some());
+    let framing = !a.testing() && a.at().is_none() && !(a.stdout && a.paths());
     let (tx, rx) = mpsc::channel();
     // (not waited for where this ends first: an error ends the process)
     std::thread::spawn({

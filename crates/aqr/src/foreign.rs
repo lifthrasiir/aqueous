@@ -56,7 +56,7 @@ pub(crate) fn decompress_foreign(a: &Args, input: &Path, to: &To, format: aqr_un
     let c = map_archive(input, &stdio::shown(input))?;
     let mut opened = aqr_unpack::Opened::open_with(format, &c, &a.names.encoding).map_err(|e| err(&exit::seen(e)))?;
     tell_names(a, input, opened.names_told());
-    if a.select.is_some() && !opened.is_tree() {
+    if a.paths() && !opened.is_tree() {
         return Err(err(&"a single file, not an archive of paths"));
     }
     // (its entries encrypted without a passphrase taken are left out, told)

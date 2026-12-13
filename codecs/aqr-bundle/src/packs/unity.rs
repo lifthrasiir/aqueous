@@ -269,6 +269,10 @@ enum Seg {
     Stored(std::ops::Range<usize>),
 }
 
+/// A node taken ([`encode_with`]): its entry, the blocks it lies in, and where in the bundle
+/// where those are all stored.
+type Taken<'e> = (&'e Entry, std::ops::Range<usize>, Option<std::ops::Range<usize>>);
+
 /// The formula of bundle `d` where any of its blocks of LZ4 is rebuilt ([`hc_runs`]: each run an
 /// application of `lz4hc-recons` on its data, [`run_input`]), or any node of a resource file
 /// (`NAME.resS`) has textures that its serialized file (the node `NAME`) streams from it: their
@@ -290,7 +294,7 @@ pub fn encode_with(d: &[u8], kind: &aqr_formula::Kinds, threads: usize) -> Optio
     // the nodes taken, one after another in the data (those overlapping one before are the
     // rest's), with the blocks they lie in, and where in `d` if those are all stored
     entries.sort_by_key(|e| e.offset);
-    let mut taken: Vec<(&Entry, std::ops::Range<usize>, Option<std::ops::Range<usize>>)> = Vec::new();
+    let mut taken: Vec<Taken> = Vec::new();
     let mut end = 0;
     for e in &entries {
         let first = blocks.partition_point(|b| b.data + b.size <= e.offset);

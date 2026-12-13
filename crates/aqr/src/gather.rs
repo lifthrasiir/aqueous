@@ -261,7 +261,7 @@ fn walk(
     }
     // (the path in the archive of what it holds, where paths are excluded)
     let mut at: Vec<OsString> = Vec::new();
-    if !x.paths.is_empty() {
+    if x.by_path() {
         let mut p = parent;
         while let Some(i) = p {
             at.push(found[i].name.clone());
@@ -328,36 +328,6 @@ fn win32_changes(name: &OsStr) -> bool {
         return true;
     }
     aqr_sfx::is_device(&n)
-}
-
-/// What `-x` (`--exclude`) leaves out of the inputs, with what is under it: the entries of a
-/// name (a pattern with no `/` but at its end), wherever they are, and of a path in the archive
-/// (`/` between names; `.` and a `/` at its start or end left out). Given as they are: no
-/// wildcards yet.
-#[derive(Default, Clone, PartialEq)]
-pub(crate) struct Exclude {
-    pub(crate) names: std::collections::HashSet<OsString>,
-    pub(crate) paths: Vec<Vec<OsString>>,
-}
-
-impl Exclude {
-    pub(crate) fn add(&mut self, p: &OsStr) -> Result<(), String> {
-        let b = os_bytes(p);
-        let b = b.strip_suffix(b"/").unwrap_or(&b);
-        let names: Vec<OsString> =
-            b.split(|&c| c == b'/').filter(|n| !n.is_empty() && *n != b".").map(os_from).collect();
-        match names.len() {
-            0 => return Err(format!("-x {}: no name", p.display())),
-            1 if !b.contains(&b'/') => _ = self.names.insert(names.into_iter().next().unwrap()),
-            _ => self.paths.push(names),
-        }
-        Ok(())
-    }
-
-    /// Whether the entry at path `names` in the archive is left out (what holds it not).
-    pub(crate) fn excludes(&self, names: &[OsString]) -> bool {
-        names.last().is_some_and(|n| self.names.contains(n)) || self.paths.iter().any(|p| p == names)
-    }
 }
 
 /// Links followed (`-L`), where `on`: each archived as what it leads to, read by the path

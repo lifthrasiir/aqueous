@@ -41,6 +41,7 @@ use aqr_archive::{EntryNode, Extra, Tree, name_bytes};
 
 use crate::meta::{self, Kind};
 use crate::names::{self, Names};
+use crate::pattern::{self, Exclude, Pattern};
 use crate::{create, fold, stats};
 
 /// Whether output `path` is to be written over where it is there: `None` not, the output
@@ -64,72 +65,161 @@ pub enum Place<'a> {
     Auto { base: &'a Path, own: &'a Path, ask: &'a Ask<'a> },
 }
 
-/// Paths of an archive's entries extracted alone ([module](self)): each by its names (encoded
-/// as the tree's), and where it goes where not in place. None is under another.
-#[derive(Clone)]
+/// Paths of an archive's entries extracted alone ([module](self)): each a pattern ([`Pattern`]:
+/// a path as it is, or one of wildcards matching any number of entries), and, of a path as it
+/// is, where it goes where not in place; and what is left out (`-x`), with what is under it.
+/// No path given, all of the archive but what is left out. None is under another as given.
+#[derive(Clone, Default)]
 pub struct Selection {
-    pub paths: Vec<(Vec<Vec<u8>>, Option<PathBuf>)>,
+    pub paths: Vec<(Pattern, Option<PathBuf>)>,
+    pub exclude: Exclude,
+}
+
+/// Of the entries of a tree ([`Selection::walk`]).
+struct Walked {
+    /// By entry: whether it is selected or under one selected, and not left out.
+    picked: Vec<bool>,
+    /// By entry: the path it is the first entry of (the first of those matching it), where it
+    /// is one (not under another).
+    roots: Vec<Option<usize>>,
+    /// By path: whether an entry matches it.
+    found: Vec<bool>,
 }
 
 impl Selection {
-    /// The entry of `t` at each path (`None`: none there).
-    pub fn find(&self, t: &Tree) -> Vec<Option<usize>> {
-        // (each entry after its parent: one pass over the entries a path, rather than a map of
-        // them all for a few paths)
-        let at = |names: &[Vec<u8>]| {
-            let (mut at, mut d) = (None, 0);
-            if names.is_empty() {
-                return None;
-            }
-            for (i, e) in t.entries.iter().enumerate() {
-                if e.parent == at && e.name == names[d] {
-                    (at, d) = (Some(i), d + 1);
-                    if d == names.len() {
-                        return at;
+    /// Whether paths are given (else all is, but what is left out).
+    pub fn given(&self) -> bool {
+        !self.paths.is_empty()
+    }
+
+    /// The states of the paths at the root.
+    fn starts(&self) -> Vec<pattern::State> {
+        self.paths.iter().map(|p| p.0.start()).collect()
+    }
+
+    /// The paths whose metadata is enough to have what is selected (and what is under them, as
+    /// [`aqr_archive::open_indexed_at`] reads it): those before the first wildcard of each;
+    /// none where all is needed.
+    pub fn prefixes(&self) -> Option<Vec<Vec<Vec<u8>>>> {
+        let p: Vec<_> = self.paths.iter().map(|p| p.0.prefix()).collect();
+        (self.given() && p.iter().all(|p| !p.is_empty())).then_some(p)
+    }
+
+    fn walk(&self, t: &Tree) -> Walked {
+        let n = t.entries.len();
+        let (mut inside, mut out) = (vec![false; n], vec![false; n]);
+        let mut w = Walked { picked: vec![false; n], roots: vec![None; n], found: vec![false; self.paths.len()] };
+        // (by directory, the states of the paths where one may match under it, and those of
+        // what is left out where it is not)
+        let mut ps: HashMap<usize, Vec<pattern::State>> = HashMap::new();
+        let mut xs: HashMap<usize, pattern::States> = HashMap::new();
+        let (p0, x0) = (self.starts(), self.exclude.start());
+        for (i, e) in t.entries.iter().enumerate() {
+            let dir = e.node == EntryNode::Dir;
+            let up_inside = e.parent.is_some_and(|q| inside[q]);
+            if let Some(from) = e.parent.map_or(Some(&p0), |q| ps.get(&q)) {
+                let st: Vec<_> = self.paths.iter().zip(from).map(|(p, s)| p.0.step(s, &e.name)).collect();
+                let mut first = None;
+                for (k, (p, s)) in self.paths.iter().zip(&st).enumerate() {
+                    if p.0.matched(s) {
+                        w.found[k] = true;
+                        first = first.or(Some(k));
                     }
                 }
+                if first.is_some() {
+                    inside[i] = true;
+                    w.roots[i] = first.filter(|_| !up_inside);
+                }
+                if dir && self.paths.iter().zip(&st).any(|(p, s)| p.0.deeper(s)) {
+                    ps.insert(i, st);
+                }
             }
-            None
-        };
-        self.paths.iter().map(|(names, _)| at(names)).collect()
+            inside[i] |= up_inside;
+            out[i] = e.parent.is_some_and(|q| out[q]);
+            if !out[i] && !self.exclude.is_empty() {
+                let (s, hit) = self.exclude.step(e.parent.map_or(&x0, |q| &xs[&q]), &e.name);
+                out[i] = hit;
+                if dir && !hit {
+                    xs.insert(i, s);
+                }
+            }
+            w.picked[i] = (!self.given() || inside[i]) && !out[i];
+        }
+        w
+    }
+
+    /// By path, the entries of `t` matching it (not under another entry matching a path).
+    pub fn find(&self, t: &Tree) -> Vec<Vec<usize>> {
+        let mut out = vec![Vec::new(); self.paths.len()];
+        for (i, k) in self.walk(t).roots.into_iter().enumerate() {
+            if let Some(k) = k {
+                out[k].push(i);
+            }
+        }
+        out
     }
 
     /// Path `k` for people.
     pub fn shown(&self, k: usize) -> String {
-        names::shown_path(&self.paths[k].0)
+        let p = &self.paths[k].0;
+        p.names().map_or_else(|| p.shown().to_owned(), |n| names::shown_path(&n))
     }
 
-    /// The paths (of those of indices `of`, where given) as names of bytes, as aqr-unpack
-    /// selects them.
+    /// Whether the entry of `names` (as they are, not encoded) is selected, or under a path
+    /// selected (of index `of` alone, where given), and not left out.
+    fn wants(&self, names: &[&[u8]], of: Option<usize>) -> bool {
+        let names: Vec<Vec<u8>> = names.iter().map(|n| aqr_archive::name_from(n)).collect();
+        let mut x = self.exclude.start();
+        for n in &names {
+            let (s, out) = self.exclude.step(&x, n);
+            if out {
+                return false;
+            }
+            x = s;
+        }
+        let picked = |p: &Pattern| {
+            let mut s = p.start();
+            for n in &names {
+                s = p.step(&s, n);
+                if p.matched(&s) {
+                    return true;
+                }
+                if s.is_empty() {
+                    break;
+                }
+            }
+            false
+        };
+        let mut paths = self.paths.iter().enumerate().filter(|(k, _)| of.is_none_or(|o| o == *k));
+        !self.given() || paths.any(|(_, p)| picked(&p.0))
+    }
+
+    /// The selection (of path `of` alone, where given) as aqr-unpack has it.
     pub fn unpacking(&self, of: Option<usize>) -> aqr_unpack::Select {
-        let raw = |p: &Vec<Vec<u8>>| p.iter().map(|n| name_bytes(n).0.to_vec()).collect();
-        let paths = self.paths.iter().enumerate().filter(|(k, _)| of.is_none_or(|o| o == *k));
-        aqr_unpack::Select::new(paths.map(|(_, (p, _))| raw(p)).collect())
+        let sel = std::sync::Arc::new(self.clone());
+        aqr_unpack::Select::by(move |names| sel.wants(names, of))
     }
 
-    /// An error of the first path not in `t`, where one is not: told why by `left_out` (what
-    /// was told of the entries of a path left out of the tree, or nothing), or not there.
+    /// An error of the first path that nothing in `t` matches, where one is not: told why by
+    /// `left_out` (what was told of the entries of a path left out of the tree, or nothing), or
+    /// not there.
     pub fn check(&self, t: &Tree, left_out: &dyn Fn(usize) -> Vec<String>) -> Result<(), String> {
-        let Some(k) = self.find(t).iter().position(Option::is_none) else { return Ok(()) };
+        let Some(k) = self.walk(t).found.iter().position(|f| !f) else { return Ok(()) };
         match &left_out(k)[..] {
-            [] => Err(format!("{}: not in the archive", self.shown(k))),
+            [] if self.paths[k].0.is_path() => Err(format!("{}: not in the archive", self.shown(k))),
+            [] => Err(format!("{}: nothing in the archive matches it", self.shown(k))),
             [why] => Err(why.clone()),
             [why, more @ ..] => Err(format!("{why} (and {} more under {})", more.len(), self.shown(k))),
         }
     }
 
-    /// By entry of `t`, whether it is selected or under one selected.
+    /// By entry of `t`, whether it is selected or under one selected, and not left out.
     pub fn picked(&self, t: &Tree) -> Vec<bool> {
-        let roots = self.find(t);
-        let mut picked = vec![false; t.entries.len()];
-        for (i, e) in t.entries.iter().enumerate() {
-            picked[i] = roots.contains(&Some(i)) || e.parent.is_some_and(|p| picked[p]);
-        }
-        picked
+        self.walk(t).picked
     }
 
     /// The contents of `t` (of `n` at least) of the entries selected and those under them,
-    /// their forks too: by content, whether it is.
+    /// their forks too, but those left out: by content, whether it is.
     pub fn contents(&self, t: &Tree, n: usize) -> Vec<bool> {
         let picked = self.picked(t);
         let mut out = vec![false; n];
@@ -149,8 +239,10 @@ impl Selection {
 /// What of an entry is made, where some paths are selected.
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Pick {
-    /// Not: neither on the way to a path selected, nor under one.
+    /// Not: neither on the way to a path selected, nor under one; or left out.
     Out,
+    /// No path selected: as the whole archive has it.
+    All,
     /// Not, but on the way to paths selected that are renamed only.
     Via,
     /// A directory on the way to a path selected in place: made plainly.
@@ -245,10 +337,14 @@ struct State {
     ours: bool,
     /// Of [`Place::Auto`], the single entry at the top extracted as it is beside the archive.
     single: Option<usize>,
-    /// By entry, what of it is made ([`Pick`]; `None`: not told yet); of those on the way to
-    /// paths selected, their names.
+    /// By entry, what of it is made ([`Pick`]; `None`: not told yet); of the directories on the
+    /// way to paths selected, the states of the paths; of those made, the states of what is
+    /// left out.
     picks: Vec<Option<Pick>>,
-    via: HashMap<usize, Vec<Vec<u8>>>,
+    via: HashMap<usize, Vec<pattern::State>>,
+    xs: HashMap<usize, pattern::States>,
+    /// The directories on the way to paths selected not made yet, as nothing under them was.
+    deferred: std::collections::HashSet<usize>,
     /// Whether the directory extracted into was made where something was to go there (where
     /// paths are selected, as it is made only then).
     top_made: bool,
@@ -304,10 +400,11 @@ impl<'a> Extractor<'a> {
         sel: Option<Selection>,
         opts: &names::Opts,
     ) -> Result<Self, String> {
+        let given = sel.as_ref().is_some_and(Selection::given);
         let (top, ours) = match place {
             // (made as something goes there)
-            Place::Into(dir, _) if sel.is_some() => (Some(dir.to_owned()), false),
-            _ if sel.is_some() => return Err("paths selected of an archive extracted, not into a directory".into()),
+            Place::Into(dir, _) if given => (Some(dir.to_owned()), false),
+            _ if given => return Err("paths selected of an archive extracted, not into a directory".into()),
             Place::Own(out) => {
                 own_dir(out, force)?;
                 (Some(out.to_owned()), true)
@@ -372,8 +469,7 @@ impl<'a> Extractor<'a> {
             let shown = names::escaped(name_bytes(&t.entries[i].name).0);
             return Err(format!("{shown}: not a name this system takes as it is (--bad-names fail)"));
         }
-        self.place(s, t, new)?;
-        // (where paths are selected, the entries made of those told)
+        // (where paths are selected or some left out, the entries made of those told)
         let picked: Vec<usize>;
         let new = match &self.sel {
             None => new,
@@ -387,6 +483,7 @@ impl<'a> Extractor<'a> {
                 &picked[..]
             }
         };
+        self.place(s, t, new)?;
         if s.top.is_none() {
             return Ok(());
         }
@@ -463,173 +560,194 @@ impl<'a> Extractor<'a> {
                 s.linked[i] = Some(first);
             }
         }
+        // (the directories on the way to paths selected made as something under them is: a
+        // pattern may match nothing there)
         for &i in new {
-            let e = &t.entries[i];
-            let kind = kind_of(&e.node);
-            // (under a directory not made, as its path is not taken)
-            if s.clashed[i].is_none() && e.parent.is_some_and(|p| s.clashed[p].is_some()) {
-                s.clashed[i] = Some(None);
-            }
-            match s.clashed[i] {
-                Some(Some(j)) if s.paths[i].as_os_str().is_empty() => {
-                    // (told once: its path kept to tell it once)
-                    let parent = e.parent.map_or(&top, |p| &s.paths[p]);
-                    let path = parent.join(self.names.name(&e.name).os);
-                    let what = if e.node == EntryNode::Dir { "nor what is under it " } else { "" };
-                    self.ap.tell(
-                        &path,
-                        &format!(
-                            "not extracted, {what}as this file system may take its name as that of {}",
-                            s.paths[j].display()
-                        ),
-                    );
-                    s.paths[i] = path;
-                    continue;
-                }
-                Some(_) => continue,
-                None => {}
-            }
-            if s.paths[i].as_os_str().is_empty() {
-                match (s.picks[i], &self.sel) {
-                    (Some(Pick::Root(k)), Some(sel)) if sel.paths[k].1.is_some() => {
-                        let to = sel.paths[k].1.clone().unwrap();
-                        if let Some(p) = to.parent().filter(|p| !p.as_os_str().is_empty()) {
-                            fs::create_dir_all(p).map_err(|x| err(p, x))?;
-                        }
-                        s.paths[i] = to;
-                    }
-                    _ => {
-                        if e.parent.is_none() && self.sel.is_some() && !s.top_made {
-                            if !top.as_os_str().is_empty() {
-                                fs::create_dir_all(&top).map_err(|x| err(&top, x))?;
-                            }
-                            s.top_made = true;
-                        }
-                        let parent = e.parent.map_or(&top, |p| &s.paths[p]);
-                        s.paths[i] = parent.join(self.fs_name(parent, &e.name));
-                    }
-                }
-            }
-            let path = s.paths[i].clone();
-            // (a path this system does not take, too long: not made, nor what is under it; told)
-            if path.as_os_str().len() >= PROBED
-                && let Err(x) = fs::symlink_metadata(&path)
-                && x.kind() == std::io::ErrorKind::InvalidFilename
-            {
-                let what = if kind == Kind::Dir { ", nor what is under it" } else { "" };
-                self.ap.tell(&path, &format!("not extracted{what}: a path this system does not take ({x})"));
-                self.refused.fetch_add(1, Relaxed);
-                s.clashed[i] = Some(None);
+            if s.picks[i] == Some(Pick::Above) && s.made[i].is_none() {
+                s.deferred.insert(i);
                 continue;
             }
-            // (of what is there, the directory asked of once: written over, or skipped)
-            if let Place::Into(dir, Some(ask)) = self.place
-                && !force
-                && s.made[i].is_none()
-                && fs::symlink_metadata(&path).is_ok_and(|m| !(m.is_dir() && kind == Kind::Dir))
-            {
-                match ask(dir) {
-                    Ok(Some(true)) => {
-                        force = true;
-                        self.force.store(true, Relaxed);
-                    }
-                    Ok(_) => return Err(self.skip()),
-                    Err(_) => return Err(format!("{} exists (-f to overwrite)", path.display())),
-                }
+            let mut up = Vec::new();
+            let mut p = t.entries[i].parent;
+            while let Some(q) = p.filter(|q| s.deferred.remove(q)) {
+                up.push(q);
+                p = t.entries[q].parent;
             }
-            // told again: a file of the content it had kept as it is (now in a link group)
-            if let (Some(Kind::File), EntryNode::File(c)) = (s.made[i], &e.node)
-                && s.content[i] == Some(*c)
-            {
-                continue;
+            for q in up.into_iter().rev().chain([i]) {
+                self.make(s, t, q, &top, &mut force)?;
             }
-            // else what was made of it undone (a directory kept as it is)
-            if let Some(was) = s.made[i].take() {
-                if let Some(c) = s.content[i].take() {
-                    let f = &mut s.files[c];
-                    f.0.retain(|&j| j != i);
-                    f.1 -= 1;
-                }
-                s.forks.iter_mut().for_each(|f| f.retain(|g| g.0 != Some(i)));
-                match (was, kind) {
-                    (Kind::Dir, Kind::Dir) => {
-                        s.made[i] = Some(Kind::Dir);
-                        continue;
-                    }
-                    (Kind::Dir, _) | (_, Kind::Dir) => {
-                        return Err(format!("{}: a directory and a file of one name", path.display()));
-                    }
-                    // (a file made as its content is written, not written yet: not there)
-                    _ => match fs::remove_file(&path) {
-                        Err(x) if !(x.kind() == std::io::ErrorKind::NotFound && s.soon[i].is_some()) => {
-                            return Err(err(&path, x));
-                        }
-                        _ => {}
-                    },
-                }
-                s.soon[i] = None;
-                *s.applied[i].get_mut() = false;
-            }
-            match &e.node {
-                // (into a directory there already, as it is)
-                EntryNode::Dir => match fs::create_dir(&path) {
-                    Err(x) if x.kind() == std::io::ErrorKind::AlreadyExists => {
-                        if !fs::symlink_metadata(&path).is_ok_and(|m| m.is_dir()) {
-                            if !force {
-                                return Err(format!("{} exists (-f to overwrite)", path.display()));
-                            }
-                            replace_with_dir(&path)?;
-                        }
-                    }
-                    Err(x) => return Err(err(&path, x)),
-                    Ok(()) => {}
-                },
-                EntryNode::File(c) => {
-                    grow(&mut s.files, *c).1 += 1;
-                    s.content[i] = Some(*c);
-                    match s.linked[i] {
-                        Some(j) => {
-                            self.clear(s.top.as_deref(), &path)?;
-                            fs::hard_link(&s.paths[j], &path).map_err(|x| err(&path, x))?;
-                            // (of a content written already: counted now)
-                            if let Some(&Some(n)) = self.written.lock().unwrap().get(*c) {
-                                self.files.fetch_add(1, Relaxed);
-                                self.bytes.fetch_add(n, Relaxed);
-                            }
-                        }
-                        None => {
-                            if e.extra.link_group.is_none() && e.extra.forks.is_empty() {
-                                s.soon[i] = Some(e.extra.clone());
-                            } else {
-                                self.clear(s.top.as_deref(), &path)?;
-                                create(&path, force)?;
-                            }
-                            s.files[*c].0.push(i);
-                        }
-                    }
-                }
-                // (made once all else is)
-                EntryNode::Link(_) => {}
-                EntryNode::Fifo | EntryNode::Device { .. } => {
-                    self.clear(s.top.as_deref(), &path)?;
-                    if !self.ap.special(&path, &e.node)? {
-                        continue;
-                    }
-                }
-                EntryNode::Special(k) => {
-                    self.ap.tell(&path, &format!("a special entry (kind {k}), not created"));
-                    continue;
-                }
-            }
-            if s.linked[i].is_none() && s.picks[i] != Some(Pick::Above) {
-                let apart = self.ap.forks_apart(&path, kind, e.extra.forks.iter().map(|f| &f.0[..]));
-                for (k, f) in e.extra.forks.iter().enumerate().filter(|&(k, _)| apart[k]) {
-                    grow(&mut s.forks, f.1).push((Some(i), k, f.0.clone(), kind));
-                }
-            }
-            // (a link made once all else is)
-            s.made[i] = (kind != Kind::Link).then_some(kind);
         }
+        Ok(())
+    }
+
+    /// Makes entry `i` of `t` (of [`Extractor::entries`]), the entries at the top going into
+    /// `top`; `force` set where what is there is to be written over.
+    fn make(&self, s: &mut State, t: &Tree, i: usize, top: &Path, force: &mut bool) -> Result<(), String> {
+        let e = &t.entries[i];
+        let kind = kind_of(&e.node);
+        // (under a directory not made, as its path is not taken)
+        if s.clashed[i].is_none() && e.parent.is_some_and(|p| s.clashed[p].is_some()) {
+            s.clashed[i] = Some(None);
+        }
+        match s.clashed[i] {
+            Some(Some(j)) if s.paths[i].as_os_str().is_empty() => {
+                // (told once: its path kept to tell it once)
+                let parent = e.parent.map_or(top, |p| s.paths[p].as_path());
+                let path = parent.join(self.names.name(&e.name).os);
+                let what = if e.node == EntryNode::Dir { "nor what is under it " } else { "" };
+                self.ap.tell(
+                    &path,
+                    &format!(
+                        "not extracted, {what}as this file system may take its name as that of {}",
+                        s.paths[j].display()
+                    ),
+                );
+                s.paths[i] = path;
+                return Ok(());
+            }
+            Some(_) => return Ok(()),
+            None => {}
+        }
+        if s.paths[i].as_os_str().is_empty() {
+            match (s.picks[i], &self.sel) {
+                (Some(Pick::Root(k)), Some(sel)) if sel.paths[k].1.is_some() => {
+                    let to = sel.paths[k].1.clone().unwrap();
+                    if let Some(p) = to.parent().filter(|p| !p.as_os_str().is_empty()) {
+                        fs::create_dir_all(p).map_err(|x| err(p, x))?;
+                    }
+                    s.paths[i] = to;
+                }
+                _ => {
+                    if e.parent.is_none() && self.sel.as_ref().is_some_and(Selection::given) && !s.top_made {
+                        if !top.as_os_str().is_empty() {
+                            fs::create_dir_all(top).map_err(|x| err(top, x))?;
+                        }
+                        s.top_made = true;
+                    }
+                    let parent = e.parent.map_or(top, |p| s.paths[p].as_path());
+                    s.paths[i] = parent.join(self.fs_name(parent, &e.name));
+                }
+            }
+        }
+        let path = s.paths[i].clone();
+        // (a path this system does not take, too long: not made, nor what is under it; told)
+        if path.as_os_str().len() >= PROBED
+            && let Err(x) = fs::symlink_metadata(&path)
+            && x.kind() == std::io::ErrorKind::InvalidFilename
+        {
+            let what = if kind == Kind::Dir { ", nor what is under it" } else { "" };
+            self.ap.tell(&path, &format!("not extracted{what}: a path this system does not take ({x})"));
+            self.refused.fetch_add(1, Relaxed);
+            s.clashed[i] = Some(None);
+            return Ok(());
+        }
+        // (of what is there, the directory asked of once: written over, or skipped)
+        if let Place::Into(dir, Some(ask)) = self.place
+            && !*force
+            && s.made[i].is_none()
+            && fs::symlink_metadata(&path).is_ok_and(|m| !(m.is_dir() && kind == Kind::Dir))
+        {
+            match ask(dir) {
+                Ok(Some(true)) => {
+                    *force = true;
+                    self.force.store(true, Relaxed);
+                }
+                Ok(_) => return Err(self.skip()),
+                Err(_) => return Err(format!("{} exists (-f to overwrite)", path.display())),
+            }
+        }
+        // told again: a file of the content it had kept as it is (now in a link group)
+        if let (Some(Kind::File), EntryNode::File(c)) = (s.made[i], &e.node)
+            && s.content[i] == Some(*c)
+        {
+            return Ok(());
+        }
+        // else what was made of it undone (a directory kept as it is)
+        if let Some(was) = s.made[i].take() {
+            if let Some(c) = s.content[i].take() {
+                let f = &mut s.files[c];
+                f.0.retain(|&j| j != i);
+                f.1 -= 1;
+            }
+            s.forks.iter_mut().for_each(|f| f.retain(|g| g.0 != Some(i)));
+            match (was, kind) {
+                (Kind::Dir, Kind::Dir) => {
+                    s.made[i] = Some(Kind::Dir);
+                    return Ok(());
+                }
+                (Kind::Dir, _) | (_, Kind::Dir) => {
+                    return Err(format!("{}: a directory and a file of one name", path.display()));
+                }
+                // (a file made as its content is written, not written yet: not there)
+                _ => match fs::remove_file(&path) {
+                    Err(x) if !(x.kind() == std::io::ErrorKind::NotFound && s.soon[i].is_some()) => {
+                        return Err(err(&path, x));
+                    }
+                    _ => {}
+                },
+            }
+            s.soon[i] = None;
+            *s.applied[i].get_mut() = false;
+        }
+        match &e.node {
+            // (into a directory there already, as it is)
+            EntryNode::Dir => match fs::create_dir(&path) {
+                Err(x) if x.kind() == std::io::ErrorKind::AlreadyExists => {
+                    if !fs::symlink_metadata(&path).is_ok_and(|m| m.is_dir()) {
+                        if !*force {
+                            return Err(format!("{} exists (-f to overwrite)", path.display()));
+                        }
+                        replace_with_dir(&path)?;
+                    }
+                }
+                Err(x) => return Err(err(&path, x)),
+                Ok(()) => {}
+            },
+            EntryNode::File(c) => {
+                grow(&mut s.files, *c).1 += 1;
+                s.content[i] = Some(*c);
+                match s.linked[i] {
+                    Some(j) => {
+                        self.clear(s.top.as_deref(), &path)?;
+                        fs::hard_link(&s.paths[j], &path).map_err(|x| err(&path, x))?;
+                        // (of a content written already: counted now)
+                        if let Some(&Some(n)) = self.written.lock().unwrap().get(*c) {
+                            self.files.fetch_add(1, Relaxed);
+                            self.bytes.fetch_add(n, Relaxed);
+                        }
+                    }
+                    None => {
+                        if e.extra.link_group.is_none() && e.extra.forks.is_empty() {
+                            s.soon[i] = Some(e.extra.clone());
+                        } else {
+                            self.clear(s.top.as_deref(), &path)?;
+                            create(&path, *force)?;
+                        }
+                        s.files[*c].0.push(i);
+                    }
+                }
+            }
+            // (made once all else is)
+            EntryNode::Link(_) => {}
+            EntryNode::Fifo | EntryNode::Device { .. } => {
+                self.clear(s.top.as_deref(), &path)?;
+                if !self.ap.special(&path, &e.node)? {
+                    return Ok(());
+                }
+            }
+            EntryNode::Special(k) => {
+                self.ap.tell(&path, &format!("a special entry (kind {k}), not created"));
+                return Ok(());
+            }
+        }
+        if s.linked[i].is_none() && s.picks[i] != Some(Pick::Above) {
+            let apart = self.ap.forks_apart(&path, kind, e.extra.forks.iter().map(|f| &f.0[..]));
+            for (k, f) in e.extra.forks.iter().enumerate().filter(|&(k, _)| apart[k]) {
+                grow(&mut s.forks, f.1).push((Some(i), k, f.0.clone(), kind));
+            }
+        }
+        // (a link made once all else is)
+        s.made[i] = (kind != Kind::Link).then_some(kind);
         Ok(())
     }
 
@@ -762,7 +880,9 @@ impl<'a> Extractor<'a> {
         gone.sort_unstable();
         for &i in gone.iter().rev() {
             if i >= s.made.len() || s.clashed[i].is_some() {
-                s.clashed.get_mut(i).map(|c| *c = Some(None));
+                if let Some(c) = s.clashed.get_mut(i) {
+                    *c = Some(None);
+                }
                 continue;
             }
             if let Some(c) = s.content[i].take() {
@@ -922,8 +1042,8 @@ impl<'a> Extractor<'a> {
             // path renamed, reaching out of it, but where the link is the path renamed itself)
             let (within, of, alone) = match s.picks[i] {
                 Some(Pick::Root(k) | Pick::Under(k)) if renamed(k).is_some() => {
-                    let names = self.sel.as_ref().unwrap().paths[k].0.clone();
-                    (Some(names), renamed(k).unwrap(), s.picks[i] == Some(Pick::Root(k)))
+                    let names = self.sel.as_ref().unwrap().paths[k].0.names();
+                    (names, renamed(k).unwrap(), s.picks[i] == Some(Pick::Root(k)))
                 }
                 _ => (s.single.map(|f| vec![t.entries[f].name.clone()]), out.as_path(), false),
             };
@@ -986,27 +1106,64 @@ impl<'a> Extractor<'a> {
     }
 }
 
-/// What of entry `i` of `t` is made, of the paths of `sel` ([`Pick`]), its parent's told before.
+/// What of entry `i` of `t` is made, of `sel` ([`Pick`]), its parent's told before.
 fn pick(sel: &Selection, s: &mut State, t: &Tree, i: usize) -> Pick {
     let e = &t.entries[i];
-    let names = match e.parent.map(|p| (p, s.picks[p])) {
-        Some((_, Some(Pick::Root(k) | Pick::Under(k)))) => return Pick::Under(k),
-        Some((_, Some(Pick::Out) | None)) => return Pick::Out,
-        Some((p, Some(Pick::Via | Pick::Above))) => [&s.via[&p][..], std::slice::from_ref(&e.name)].concat(),
-        None => vec![e.name.clone()],
-    };
-    if let Some(k) = sel.paths.iter().position(|(p, _)| *p == names) {
-        return Pick::Root(k);
+    let parent = e.parent.map(|p| (p, s.picks[p]));
+    if let Some((_, Some(Pick::Out) | None)) = parent {
+        return Pick::Out;
     }
-    let on_way = |renamed: bool| {
-        sel.paths.iter().any(|(p, r)| r.is_some() == renamed && p.len() > names.len() && p.starts_with(&names))
+    // (left out, with what is under it)
+    let mut x = None;
+    if !sel.exclude.is_empty() {
+        let start;
+        let from = match e.parent {
+            Some(p) => &s.xs[&p],
+            None => {
+                start = sel.exclude.start();
+                &start
+            }
+        };
+        let (st, out) = sel.exclude.step(from, &e.name);
+        if out {
+            return Pick::Out;
+        }
+        x = (e.node == EntryNode::Dir).then_some(st);
+    }
+    let pick = match parent {
+        Some((_, Some(Pick::All))) => Pick::All,
+        Some((_, Some(Pick::Root(k) | Pick::Under(k)))) => Pick::Under(k),
+        None if !sel.given() => Pick::All,
+        _ => {
+            let start;
+            let from = match parent {
+                Some((p, _)) => &s.via[&p],
+                None => {
+                    start = sel.starts();
+                    &start
+                }
+            };
+            let st: Vec<_> = sel.paths.iter().zip(from).map(|(p, s)| p.0.step(s, &e.name)).collect();
+            match sel.paths.iter().zip(&st).position(|(p, s)| p.0.matched(s)) {
+                Some(k) => Pick::Root(k),
+                None => {
+                    let on_way = |renamed: bool| {
+                        sel.paths.iter().zip(&st).any(|((p, r), s)| r.is_some() == renamed && p.deeper(s))
+                    };
+                    let pick = match (e.node == EntryNode::Dir, on_way(false), on_way(true)) {
+                        (true, true, _) => Pick::Above,
+                        (true, false, true) => Pick::Via,
+                        _ => return Pick::Out,
+                    };
+                    s.via.insert(i, st);
+                    pick
+                }
+            }
+        }
     };
-    let pick = match (e.node == EntryNode::Dir, on_way(false), on_way(true)) {
-        (true, true, _) => Pick::Above,
-        (true, false, true) => Pick::Via,
-        _ => return Pick::Out,
-    };
-    s.via.insert(i, names);
+    if let Some(x) = x {
+        s.xs.insert(i, x);
+    }
     pick
 }
 
