@@ -1925,6 +1925,16 @@ mod tests {
         let (with, n) = batch(&enc);
         assert_eq!(n, 1);
         assert_eq!(&with[..2], &[super::super::DICTIONARY_RAW as u8, 32]);
+        // (its data costing more than it saves, as in a self-extracting program: none; costing
+        // less, it is taken, and once paid, it costs nothing more)
+        let costing = |cost| Encoder::new(Level::Zstd(3)).with_dictionaries(false).with_registered_cost(cost);
+        assert_eq!(batch(&costing(crate::RegisteredCost::new(64 << 10))).1, 0);
+        let cost = crate::RegisteredCost::new(10);
+        assert_eq!(batch(&costing(cost.clone())).1, 1);
+        assert!(cost.paid.load(std::sync::atomic::Ordering::Relaxed));
+        let paid = crate::RegisteredCost::new(64 << 10);
+        paid.paid.store(true, std::sync::atomic::Ordering::Relaxed);
+        assert_eq!(batch(&costing(paid)).1, 1);
         let _off = crate::dict::REGISTERED.set_here(false);
         let (without, none) = batch(&enc);
         assert_eq!(none, 0);

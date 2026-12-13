@@ -21,7 +21,7 @@ wasmtime = ["wasm", "aqr-wasmrt/wasmtime"]
 aqr-api = { workspace = true, default-features = true }
 aqr-common.workspace = true
 aqr-formula.workspace = true
-aqr-archive.workspace = true
+aqr-archive = { workspace = true, features = ["registered-data"] }
 aqr-modules.workspace = true
 aqr-native.workspace = true
 aqr-wasmrt.workspace = true

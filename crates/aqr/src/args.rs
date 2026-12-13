@@ -924,6 +924,9 @@ fn parse_flags(all: Vec<OsString>) -> Result<(Args, Flags), String> {
         a.format = Pack::Sfx;
         // (the modules the program carries named by their hashes alone)
         a.opt.modules = sfx::wasm_of;
+        // (and the registered dictionaries taken only where they pay for their data, which the
+        // stub does not carry and the bundle then does)
+        a.opt.registered_cost = Some(aqr_archive::RegisteredCost::new(sfx::dictionary_cost()));
     }
     if !m.decompress {
         if last_dir == Some(a.inputs.len()) {

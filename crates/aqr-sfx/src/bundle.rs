@@ -7,15 +7,20 @@
 //! blob's code one after another, by stream, and the rest of the blobs apart, each a zstd frame
 //! of its own. The stub ([`unpack`]) places them in memory at run time (`aqr_blob::load`).
 //!
+//! It also carries data that is no blob, by name: the registered dictionaries the archive uses
+//! ([`crate::DICTIONARY`]), which the stub does not carry (aqr-archive without
+//! `registered-data`), after the blobs' rest.
+//!
 //! With the feature `xz`, the same bundle can be made with its frames of raw LZMA2 instead
-//! ([`pack_xz`], of the magic `AQRSFXX2`; preset 9, a dictionary no larger than the frame nor than
+//! ([`pack_xz`], of the magic `AQRSFXX3`; preset 9, a dictionary no larger than the frame nor than
 //! 8 MiB): the pack that aqr carries (`sfx.pack`, `src/bin/aqr-sfx-pack.rs`), which aqr alone reads.
 //! A self-extracting program's bundle is of zstd: its stub links no liblzma.
 //!
 //! ```text
-//! bundle = "AQRSFXB3" le64:len frame:meta frame:x86[14] frame:rest
-//! frame  = le32:raw le32:n zstd[n]                            (AQRSFXX2: lzma2[n])
-//! meta   = count blob*                                         (varints)
+//! bundle = "AQRSFXB4" le64:len frame:meta frame:x86[14] frame:rest
+//! frame  = le32:raw le32:n zstd[n]                            (AQRSFXX3: lzma2[n])
+//! meta   = count blob* count data*                             (varints)
+//! data   = str:entry len
 //! blob   = str:entry str:name apply_rva info_rva pdata_rva pdata_count import_dir_rva first
 //!          image_base count str:lib* count (slot lib rva)* count reloc-delta*
 //!          count (rva len flags)* image_len code_len sentinel x86-len[14]
@@ -23,7 +28,7 @@
 //! ```
 //!
 //! `len` is the bundle's length, its magic included; the archive comes right after. `rest` is,
-//! for each blob in order, its image after its code. The x86 streams of a blob are at its origin
+//! for each blob in order, its image after its code, then the bytes of each data in order. The x86 streams of a blob are at its origin
 //! `image_base + first`. Every number of `meta` is a varint (aqr-common's), a relocation the
 //! difference from the one before it (from 0). The sections are the blob's ([`Section`]), by
 //! which the stub protects its pages.
@@ -32,10 +37,10 @@ use aqr_blob::{Bind, Blob, Section};
 use aqr_common::varint;
 use aqr_exe::arch::x86;
 
-pub const MAGIC: &[u8; 8] = b"AQRSFXB3";
+pub const MAGIC: &[u8; 8] = b"AQRSFXB4";
 
 /// The magic of a bundle of raw LZMA2 frames ([`pack_xz`]).
-pub const MAGIC_XZ: &[u8; 8] = b"AQRSFXX2";
+pub const MAGIC_XZ: &[u8; 8] = b"AQRSFXX3";
 
 /// What a bundle's frames are compressed by.
 #[derive(Clone, Copy)]
@@ -69,7 +74,8 @@ fn code_len(b: &Blob) -> usize {
     end.and_then(|e| e.checked_sub(b.first)).map_or(0, |e| (e as usize).min(b.image.len()))
 }
 
-/// The bundle of `blobs` (each its name in the program and its bytes, `Blob::to_bytes`).
+/// The bundle of `blobs` (each its name in the program and its bytes, `Blob::to_bytes`; or, of a
+/// name of data such as [`crate::DICTIONARY`]'s, the data).
 #[cfg(feature = "encode")]
 pub fn pack(blobs: &[(String, Vec<u8>)]) -> Result<Vec<u8>, String> {
     pack_with(blobs, Codec::Zstd)
@@ -91,6 +97,7 @@ fn pack_with(blobs: &[(String, Vec<u8>)], codec: Codec) -> Result<Vec<u8>, Strin
         varint::put(m, s.len() as u64);
         m.extend_from_slice(s.as_bytes());
     };
+    let (data, blobs): (Vec<_>, Vec<_>) = blobs.iter().partition(|(entry, _)| crate::is_data(entry));
     put(&mut meta, blobs.len() as u64);
     for (entry, bytes) in blobs {
         let b = Blob::from_bytes(bytes).map_err(|e| format!("{entry}: {e}"))?;
@@ -144,6 +151,12 @@ fn pack_with(blobs: &[(String, Vec<u8>)], codec: Codec) -> Result<Vec<u8>, Strin
             s.extend_from_slice(st);
         }
         rest.extend_from_slice(&b.image[n..]);
+    }
+    put(&mut meta, data.len() as u64);
+    for (entry, bytes) in data {
+        put_str(&mut meta, entry);
+        put(&mut meta, bytes.len() as u64);
+        rest.extend_from_slice(bytes);
     }
     let mut frames: Vec<&[u8]> = vec![&meta];
     frames.extend(streams.iter().map(|s| &s[..]));
@@ -275,7 +288,8 @@ fn unzstd_frame(z: &[u8], raw: usize) -> Result<Vec<u8>, String> {
     Ok(out)
 }
 
-/// The blobs of bundle `d` (as [`pack`] took them: each its name in the program and its bytes).
+/// The blobs of bundle `d` (as [`pack`] took them: each its name in the program and its bytes),
+/// then its data.
 ///
 /// A bundle of [`MAGIC_XZ`] is taken with the feature `xz` alone.
 pub fn unpack(d: &[u8]) -> Result<Vec<(String, Vec<u8>)>, String> {
@@ -381,6 +395,16 @@ pub fn unpack(d: &[u8]) -> Result<Vec<(String, Vec<u8>)>, String> {
         };
         out.push((entry, b.to_bytes()));
     }
+    for _ in 0..r.u64()? {
+        let entry = r.str()?;
+        let n = r.u64()? as usize;
+        let d = rest.get(rest_at..rest_at.checked_add(n).ok_or_else(bad)?).ok_or_else(bad)?;
+        if !crate::is_data(&entry) {
+            return Err(bad());
+        }
+        out.push((entry, d.to_vec()));
+        rest_at += n;
+    }
     if r.at != meta.len() || rest_at != rest.len() || st_at.iter().zip(streams).any(|(&a, s)| a != s.len()) {
         return Err(bad());
     }
@@ -415,7 +439,7 @@ mod tests {
     use aqr_blob::{Bind, Blob, SCN_EXECUTE, SCN_READ, SCN_WRITE, Section};
 
     /// Blobs of code (an exception table naming its end), of none, and with binds and
-    /// relocations, bundled and back as they were; a bundle cut short is not taken.
+    /// relocations, and data, bundled and back as they were; a bundle cut short is not taken.
     #[test]
     fn blobs_round_trip() {
         // (a few functions: push rbp; mov rbp, rsp; call; lea rax, [rip+...]; pop rbp; ret, padded)
@@ -448,7 +472,12 @@ mod tests {
             ("ab/01".to_string(), blob("", code.clone(), 1).to_bytes()),
             ("lib:aqr_dll_common.dll".to_string(), blob("aqr_dll_common.dll", code[..600].to_vec(), 0).to_bytes()),
             ("cd/".to_string(), blob("", code, 1).to_bytes()),
+            // (data, after the blobs)
+            (crate::dictionary_name(&[7; 32]), b"a dictionary's data".repeat(20)),
         ];
+        // (data alone)
+        let data = &blobs[3..];
+        assert!(super::unpack(&super::pack(data).unwrap()).unwrap() == data);
         let p = super::pack(&blobs).unwrap();
         assert_eq!(super::len(&p), Some(p.len()));
         assert!(super::unpack(&p).unwrap() == blobs);

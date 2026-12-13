@@ -1886,7 +1886,7 @@ fn shorthand_registered_dictionary() {
     use crate::registered::TEXT_LATIN;
     let text = b"<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n".repeat(3);
     let mut c = CCtx::create();
-    let data = external_with(&mut c, &[&text], 3, 1, text.len(), dict::With::Raw(TEXT_LATIN.data)).unwrap().0;
+    let data = external_with(&mut c, &[&text], 3, 1, text.len(), dict::With::Raw(TEXT_LATIN.data.unwrap())).unwrap().0;
     let a = archive(|out| {
         shorthand_block(out, DICTIONARY_RAW, &TEXT_LATIN.hash);
         block(out, LEAF_ZSTD_DICT, &[&[0][..], &data].concat());

@@ -62,11 +62,13 @@ pub trait Runner: Sync {
 
     /// The known dictionary a shorthand dictionary block's `hash` names (spec/shorthand.bs,
     /// "Shorthand blocks"): whether it has entropy tables, and its decoded data; an unsupported
-    /// failure if it is not known. The default knows the registered dictionaries
-    /// ([`crate::registered`]); a runner knowing more overrides this, falling back to it.
+    /// failure if it is not known. The default knows the registered dictionaries whose data
+    /// this program carries ([`crate::registered`]); a runner knowing more overrides this,
+    /// falling back to it.
     fn dictionary(&self, hash: &[u8; 32]) -> Decoded<(bool, Vec<u8>)> {
         let d = crate::registered::registered_dictionary(hash).ok_or_else(crate::parse::shorthand_dictionary)?;
-        Ok((d.tables, d.data.to_vec()))
+        let data = d.data.ok_or_else(crate::parse::shorthand_dictionary)?;
+        Ok((d.tables, data.to_vec()))
     }
 }
 

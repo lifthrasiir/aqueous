@@ -343,7 +343,7 @@ fn sfx_into(a: &Args, inputs: Inputs, out: &Path, force: bool) -> Result<Vec<Gon
     let (gone, made, archived) = made?;
     if !a.quiet {
         eprintln!(
-            "{}: self-extracting{}, {} module{} native ({} shared librar{}){}: {} ({} of the blobs, {} of the archive){}",
+            "{}: self-extracting{}, {} module{} native ({} shared librar{}){}{}: {} ({} of the blobs, {} of the archive){}",
             out.display(),
             if made.settings { " (the settings of .aqr/sfx/)" } else { "" },
             made.natives,
@@ -351,6 +351,10 @@ fn sfx_into(a: &Args, inputs: Inputs, out: &Path, force: bool) -> Result<Vec<Gon
             made.libs,
             if made.libs == 1 { "y" } else { "ies" },
             if made.interp { " and the interpreter" } else { "" },
+            match made.dictionaries {
+                0 => String::new(),
+                n => format!(", {n} dictionar{}", if n == 1 { "y" } else { "ies" }),
+            },
             size(made.exe.len() as f64),
             size(made.bundle as f64),
             size(archived as f64),

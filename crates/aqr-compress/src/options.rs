@@ -46,6 +46,11 @@ pub struct Options {
     /// its Wasm module, as aqr-modules built it ([`aqr_decompress::wasm_of`]); a self-extracting
     /// archive names those its program carries by their hashes alone ([`aqr_archive::Wasm::Registered`]).
     pub modules: aqr_archive::WasmOf,
+    /// What the registered dictionaries' data costs the output, where its decompressor does not
+    /// carry them ([`aqr_archive::Encoder::with_registered_cost`]: a self-extracting program,
+    /// whose bundle has the data of those its archive uses): shared by the output's encoders,
+    /// paid once. None by default.
+    pub registered_cost: Option<std::sync::Arc<aqr_archive::RegisteredCost>>,
     /// Of an archive of several files ([`compress_tree`]): the most bytes of a non-leaf block
     /// that files share (one stream longer is a block of its own), which a file read alone
     /// may have to decompress.
@@ -243,6 +248,7 @@ impl Default for Options {
             shared_resources: false,
             shared_modules: false,
             modules: aqr_decompress::wasm_of,
+            registered_cost: None,
             block: 16 << 20,
             dictionaries: false,
             size_hint: false,

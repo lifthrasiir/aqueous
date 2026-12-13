@@ -1,7 +1,9 @@
 //! The registered dictionaries (spec/shorthand.bs, "Aqueous Dictionaries Registry"): data of the
 //! format itself, which every decoder knows, so that a shorthand dictionary block (0x50 of a 1-byte
 //! size) names one by its hash alone. Their data is that deposited with the spec
-//! (spec/dictionaries/, made by scripts/text-dict/build.sh).
+//! (spec/dictionaries/, made by scripts/text-dict/build.sh), carried with the feature
+//! `registered-data` (aqr-compress and aqr-decompress take it); without it, a runner gives it
+//! (the self-extracting stub's, from its bundle, where the archive uses it).
 
 /// A registered dictionary.
 #[derive(Debug)]
@@ -12,8 +14,8 @@ pub struct RegisteredDictionary {
     pub hash: [u8; 32],
     /// Whether it has entropy tables ([`crate::dict::Dictionary::read`]'s `tables`).
     pub tables: bool,
-    /// Its decoded data, as a dictionary block's.
-    pub data: &'static [u8],
+    /// Its decoded data, as a dictionary block's (with the feature `registered-data`).
+    pub data: Option<&'static [u8]>,
 }
 
 /// "text-latin": general text in languages of the Latin script and source code, raw content.
@@ -21,7 +23,10 @@ pub static TEXT_LATIN: RegisteredDictionary = RegisteredDictionary {
     name: "text-latin",
     hash: hex("a33525a725ad246420bd683554dc73745c5507a580cd4385db39aea3c66ce38b"),
     tables: false,
-    data: include_bytes!("../../../spec/dictionaries/text-latin.bin"),
+    #[cfg(feature = "registered-data")]
+    data: Some(include_bytes!("../../../spec/dictionaries/text-latin.bin")),
+    #[cfg(not(feature = "registered-data"))]
+    data: None,
 };
 
 /// Every registered dictionary, in the order of the registry.
@@ -52,7 +57,7 @@ const fn hex(s: &str) -> [u8; 32] {
     out
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "registered-data"))]
 mod tests {
     use super::*;
     use sha2::Digest;
@@ -61,12 +66,13 @@ mod tests {
     #[test]
     fn registered_dictionaries_hold() {
         for d in DICTIONARIES {
-            assert_eq!(<[u8; 32]>::from(sha2::Sha512_256::digest(d.data)), d.hash, "{}", d.name);
-            assert!(crate::dict::Dictionary::read(d.data.to_vec(), d.tables).is_ok(), "{}", d.name);
+            let data = d.data.unwrap();
+            assert_eq!(<[u8; 32]>::from(sha2::Sha512_256::digest(data)), d.hash, "{}", d.name);
+            assert!(crate::dict::Dictionary::read(data.to_vec(), d.tables).is_ok(), "{}", d.name);
             assert_eq!(registered_dictionary(&d.hash).map(|r| r.name), Some(d.name));
         }
         // (raw content that zstd would not take for a dictionary of its own format)
-        assert_ne!(TEXT_LATIN.data[..4], 0xEC30A437u32.to_le_bytes());
-        assert_eq!(TEXT_LATIN.data.len(), 65536);
+        assert_ne!(TEXT_LATIN.data.unwrap()[..4], 0xEC30A437u32.to_le_bytes());
+        assert_eq!(TEXT_LATIN.data.unwrap().len(), 65536);
     }
 }

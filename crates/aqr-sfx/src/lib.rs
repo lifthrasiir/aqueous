@@ -32,11 +32,27 @@ pub const INTERP: &str = "aqr-interp";
 /// merge binds them), its exception table registered as theirs are.
 pub const LIB: &str = "lib:";
 
+/// What the name of a registered dictionary in a bundle ([`bundle`]) starts with, its hash in
+/// hexadecimal after it ([`dictionary_name`]): data, not a blob.
+pub const DICTIONARY: &str = "dictionary:";
+
+/// The name in a bundle of the registered dictionary of `hash`.
+pub fn dictionary_name(hash: &[u8; 32]) -> String {
+    format!("{DICTIONARY}{}", aqr_common::text::hex(hash))
+}
+
+/// Whether a bundle's entry of name `name` is data rather than a blob.
+pub(crate) fn is_data(name: &str) -> bool {
+    name.starts_with(DICTIONARY)
+}
+
 /// The runner of a self-extracting program: the modules with native blobs merged into it run
 /// natively, any other through the interpreter blob, where it is merged.
 pub struct Sfx {
     interp: Option<Interpreter>,
     natives: Vec<Native>,
+    /// The registered dictionaries of its bundle, by their names ([`dictionary_name`]).
+    dictionaries: Vec<(String, Vec<u8>)>,
     /// The threads the native blobs decode whole inputs on.
     threads: usize,
 }
@@ -67,6 +83,16 @@ impl Runner for Sfx {
             None => Err(Failure::Resource("a registered module with no native blob merged".into())),
         }
     }
+
+    /// A registered dictionary of the bundle (which the stub does not carry), else as the
+    /// default knows it.
+    fn dictionary(&self, hash: &[u8; 32]) -> Decoded<(bool, Vec<u8>)> {
+        let name = dictionary_name(hash);
+        match (self.dictionaries.iter().find(|d| d.0 == name), aqr_archive::registered::registered_dictionary(hash)) {
+            (Some((_, d)), Some(r)) => Ok((r.tables, d.clone())),
+            _ => aqr_archive::NoModules.dictionary(hash),
+        }
+    }
 }
 
 // ---- finding the merged blobs
@@ -91,6 +117,7 @@ impl Sfx {
         let mut sfx = Sfx {
             interp: None,
             natives: Vec::new(),
+            dictionaries: Vec::new(),
             threads: std::thread::available_parallelism().map_or(1, |n| n.get()),
         };
         // (the merged blobs' imports from the C runtime are bound to this program's)
@@ -119,7 +146,11 @@ impl Sfx {
     pub fn load(&mut self, bundle: &[u8]) -> Result<(), String> {
         #[cfg(target_env = "msvc")]
         aqr_blob::keep_crt();
-        let blobs = bundle::unpack(bundle)?;
+        let (data, blobs): (Vec<_>, Vec<_>) = bundle::unpack(bundle)?.into_iter().partition(|(n, _)| is_data(n));
+        self.dictionaries.extend(data);
+        if blobs.is_empty() {
+            return Ok(());
+        }
         let set: Vec<&[u8]> = blobs.iter().map(|(_, b)| &b[..]).collect();
         let image = aqr_blob::load(&set)?;
         for ((name, _), p) in blobs.iter().zip(&image.blobs) {
@@ -175,7 +206,12 @@ impl Sfx {
 impl Sfx {
     /// None: the merged blobs are Windows x86-64 only.
     pub fn find() -> Sfx {
-        Sfx { interp: None, natives: Vec::new(), threads: std::thread::available_parallelism().map_or(1, |n| n.get()) }
+        Sfx {
+            interp: None,
+            natives: Vec::new(),
+            dictionaries: Vec::new(),
+            threads: std::thread::available_parallelism().map_or(1, |n| n.get()),
+        }
     }
 
     /// None: the blobs are Windows x86-64 only.

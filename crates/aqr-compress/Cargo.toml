@@ -8,7 +8,7 @@ publish = false
 [dependencies]
 aqr-common.workspace = true
 aqr-formula.workspace = true
-aqr-archive.workspace = true
+aqr-archive = { workspace = true, features = ["registered-data"] }
 aqr-pe.workspace = true
 aqr-decompress.workspace = true
 # XZ Utils' liblzma (0BSD), as aqr-pack builds it: `-Z lzma`'s streams (`src/lzma.rs`)

@@ -54,6 +54,9 @@ pub struct Encoder {
     /// Whether a batch's blocks alike are compressed with dictionaries trained for them
     /// ([`Encoder::with_dictionaries`]).
     pub(crate) trains: bool,
+    /// What the registered dictionaries cost the output once, besides their shorthand blocks
+    /// ([`Encoder::with_registered_cost`]).
+    pub(crate) registered_cost: Option<std::sync::Arc<RegisteredCost>>,
 }
 
 /// The dictionaries of a batch where its blocks take them, and the index of their first in
@@ -223,6 +226,20 @@ fn slices_within(f: &Formula, len_of: impl Fn(usize) -> Option<u64>) -> Result<(
     slices
 }
 
+/// What the registered dictionaries' data costs an output once ([`Encoder::with_registered_cost`]),
+/// and whether a block has paid it.
+#[derive(Debug, Default)]
+pub struct RegisteredCost {
+    pub bytes: usize,
+    pub paid: std::sync::atomic::AtomicBool,
+}
+
+impl RegisteredCost {
+    pub fn new(bytes: usize) -> std::sync::Arc<RegisteredCost> {
+        std::sync::Arc::new(RegisteredCost { bytes, paid: Default::default() })
+    }
+}
+
 impl Encoder {
     pub fn new(level: Level) -> Encoder {
         Encoder::with_threads(level, 1)
@@ -312,6 +329,7 @@ impl Encoder {
             progress: None,
             levels: RefCell::default(),
             trains: true,
+            registered_cost: None,
             size_hint: false,
         }
     }
@@ -340,6 +358,16 @@ impl Encoder {
             None => 0,
         };
         modules.iter().map(class).collect()
+    }
+
+    /// The encoder taking a registered dictionary ("text-latin", for small text) only where the
+    /// blocks taking it save more than its shorthand blocks take and, the first time,
+    /// [`RegisteredCost`]'s bytes more: what its data costs where the decompressor does not carry
+    /// it (a self-extracting program, whose bundle has it then). The encoders of an output share
+    /// one, paid once. None by default.
+    pub fn with_registered_cost(mut self, cost: std::sync::Arc<RegisteredCost>) -> Encoder {
+        self.registered_cost = Some(cost);
+        self
     }
 
     /// The encoder compressing a batch's blocks alike with dictionaries trained for them where
@@ -725,10 +753,7 @@ impl Encoder {
     /// it ([`Encoder::dictionaries`]), else none.
     fn leaf_dictionaries(&self, leaf: &[&[u8]], class: (&str, aqr_formula::Kind), how: How) -> Result<dict::Planned> {
         let n = total(leaf);
-        if !dict::REGISTERED.get()
-            || n == 0
-            || n > dict::REGISTERED_MAX.get()
-            || matches!(how, How::Light | How::Stored)
+        if !dict::registered_on() || n == 0 || n > dict::REGISTERED_MAX.get() || matches!(how, How::Light | How::Stored)
         {
             return Ok(dict::Planned::default());
         }

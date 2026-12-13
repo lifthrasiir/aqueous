@@ -106,7 +106,7 @@ impl Encoder {
     /// (`file_dictionary`, present once a segment has a dictionary).
     pub(super) fn dictionaries(&self, blocks: &[Candidate], first: usize) -> Result<Planned> {
         let mut out = Planned::default();
-        let registered = REGISTERED.get();
+        let registered = registered_on();
         if !self.trains && !registered {
             return Ok(out);
         }
@@ -175,9 +175,14 @@ impl Encoder {
                 used.push((k, with));
             }
         }
-        // (the shorthand block: its type, a 1-byte size and the hash)
+        // (the shorthand block: its type, a 1-byte size and the hash; and what its data costs the
+        // output, once)
         let more = if out.blocks.is_empty() { first } else { 0 };
-        if saved > 34 + more {
+        use std::sync::atomic::Ordering::Relaxed;
+        let cost = self.registered_cost.as_deref();
+        let data = cost.filter(|c| !c.paid.load(Relaxed)).map_or(0, |c| c.bytes);
+        if saved > 34 + more + data {
+            cost.inspect(|c| c.paid.store(true, Relaxed));
             out.blocks.push(Block::Registered(&TEXT_LATIN));
             out.used.extend(used.into_iter().map(|(k, c)| (k, (index, c))));
         }
@@ -265,8 +270,8 @@ impl Encoder {
         let mut cdicts: HashMap<i32, CDict<'static>> = HashMap::new();
         for &(l, _) in alone.iter().flatten() {
             if let std::collections::hash_map::Entry::Vacant(e) = cdicts.entry(l) {
-                let c =
-                    CDict::try_create(TEXT_LATIN.data, l).ok_or_else(|| Error::new("zstd: a dictionary not taken"))?;
+                let c = CDict::try_create(TEXT_LATIN.data.expect("registered_on"), l)
+                    .ok_or_else(|| Error::new("zstd: a dictionary not taken"))?;
                 e.insert(c);
             }
         }
@@ -291,6 +296,12 @@ impl Encoder {
         }
         Ok(out)
     }
+}
+
+/// Whether blocks try the registered dictionary: `dict:registered`, where this program carries
+/// its data (the feature `registered-data`).
+pub(crate) fn registered_on() -> bool {
+    REGISTERED.get() && TEXT_LATIN.data.is_some()
 }
 
 /// Whether `d` looks like text, as a block "text-latin" may suit: of its first 4 KiB, no NUL

@@ -144,7 +144,9 @@ aqr-ac3 = { path = "codecs/aqr-ac3", default-features = false }
 aqr-alz = { path = "codecs/aqr-alz" }
 aqr-apfs = { path = "codecs/aqr-apfs" }
 aqr-api = { path = "crates/aqr-api", default-features = false }
-aqr-archive = { path = "crates/aqr-archive" }
+# (without the data of the registered dictionaries, `registered-data`, which aqr-compress and
+# aqr-decompress take: the self-extracting stub, which takes neither, carries none)
+aqr-archive = { path = "crates/aqr-archive", default-features = false }
 aqr-arsc = { path = "codecs/aqr-arsc", default-features = false }
 aqr-asar = { path = "codecs/aqr-asar", default-features = false }
 aqr-azo = { path = "codecs/aqr-azo", default-features = false }

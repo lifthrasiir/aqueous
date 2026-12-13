@@ -102,6 +102,34 @@ mod packed {
         fs::remove_dir_all(&d).unwrap();
     }
 
+    /// A registered dictionary, which the stub does not carry, is in the bundle where the archive
+    /// takes it, its blocks saving more than its data costs there (all 32 pieces of 2 KiB of its
+    /// own data, of ../../spec/dictionaries/text-latin.bin: of one archive, it would be taken for
+    /// 2 already), and not where they would save less (2 pieces); either program writes the files.
+    #[test]
+    fn sfx_registered_dictionary() {
+        let d = scratch("dictionary");
+        let data =
+            fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../spec/dictionaries/text-latin.bin")).unwrap();
+        for (n, taken) in [(2, false), (32, true)] {
+            let dir = format!("in{n}");
+            fs::create_dir_all(d.join(&dir)).unwrap();
+            for (i, c) in data.chunks(2048).take(n).enumerate() {
+                fs::write(d.join(&dir).join(format!("p{i:02}.txt")), c).unwrap();
+            }
+            let exe = format!("{dir}.exe");
+            let o = aqr_in(&d, &["-c", "-b", "4K", "--format", "sfx", "-o", &exe, &dir]);
+            let err = String::from_utf8_lossy(&o.stderr);
+            assert!(o.status.success(), "{err}");
+            assert_eq!(err.contains("1 dictionary"), taken, "{err}");
+            run(&d, &exe, &format!("out{n}"));
+            for (i, c) in data.chunks(2048).take(n).enumerate() {
+                assert!(fs::read(d.join(format!("out{n}/p{i:02}.txt"))).unwrap() == c, "{n}: {i}");
+            }
+        }
+        fs::remove_dir_all(&d).unwrap();
+    }
+
     /// The Windows SDK's `signtool` (`AQR_SIGNTOOL`, else the latest of the SDK's x64 tools).
     fn signtool() -> Option<PathBuf> {
         if let Some(t) = std::env::var_os("AQR_SIGNTOOL") {

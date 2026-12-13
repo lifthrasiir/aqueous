@@ -225,6 +225,9 @@ pub(crate) fn encoder(opt: &Options) -> Encoder {
         .with_modules(opt.modules)
         .with_dictionaries(opt.dictionaries)
         .with_size_hint(opt.size_hint);
+    if let Some(c) = &opt.registered_cost {
+        enc = enc.with_registered_cost(c.clone());
+    }
     if opt.shared_resources {
         enc.share_resources();
     }

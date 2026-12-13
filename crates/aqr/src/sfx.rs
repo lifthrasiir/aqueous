@@ -13,7 +13,9 @@
 //! the module's task slots, [`aqr_sfx::native_name`]) and the shared libraries that blob links
 //! against (crates/aqr-dll/layout.py: the runtime among them; the imports between them bound as
 //! the stub places them); any other module is written in full, and the interpreter blob is in the
-//! bundle to run it.
+//! bundle to run it. The stub carries no registered dictionary (aqr-archive without
+//! `registered-data`): the bundle has those the archive uses (by shorthand dictionary blocks), so
+//! that the encoder takes one only where it pays for its data too ([`dictionary_cost`]).
 //!
 //! An archive whose root has `.aqr/sfx/` makes a program of its settings ([`settings`],
 //! docs/sfx-config-design.md): `sfx.toml` and the files it names there, read back of the
@@ -91,7 +93,7 @@ fn parts() -> Result<(Interps, [&'static [u8]; 2]), String> {
             .into());
     }
     let cut = || "the self-extracting pack is cut short".to_string();
-    let mut d = packed.strip_prefix(b"AQRSFXP3").ok_or("the self-extracting pack is not valid")?;
+    let mut d = packed.strip_prefix(b"AQRSFXP4").ok_or("the self-extracting pack is not valid")?;
     // (a length of `W` bytes, little endian, and as many bytes after it)
     fn take<const W: usize>(d: &mut &'static [u8]) -> Option<&'static [u8]> {
         let (n, r) = d.split_first_chunk::<W>()?;
@@ -172,6 +174,16 @@ pub fn wasm_of(m: Module) -> Option<Wasm> {
     }
 }
 
+/// What a registered dictionary's data costs a self-extracting program (its bundle's frames are
+/// of zstd at level 19), the most of them: what the encoder weighs against what it saves.
+pub fn dictionary_cost() -> usize {
+    static COST: OnceLock<usize> = OnceLock::new();
+    *COST.get_or_init(|| {
+        let data = aqr_archive::registered::DICTIONARIES.iter().filter_map(|d| d.data);
+        data.map(|d| zstd::bulk::compress(d, 19).map_or(d.len(), |z| z.len())).max().unwrap_or(0)
+    })
+}
+
 /// What a self-extracting program carries of `archive`'s modules.
 pub struct Made {
     pub exe: Vec<u8>,
@@ -179,6 +191,8 @@ pub struct Made {
     /// interpreter blob is, and the bundle's bytes.
     pub natives: usize,
     pub libs: usize,
+    /// The registered dictionaries in the bundle.
+    pub dictionaries: usize,
     pub interp: bool,
     pub bundle: usize,
     /// Whether it has settings (of `.aqr/sfx/`).
@@ -244,7 +258,7 @@ pub fn tell_unsigned(a: &crate::Args, out: &std::path::Path) -> Result<(), Strin
 pub fn make(archive: &[u8], settings: Option<&Compiled>) -> Result<Made, String> {
     let pack = pack()?;
     let ins = aqr_archive::inspect::inspect(archive, false, &|_| None, None).map_err(|e| format!("{e:?}"))?;
-    let (mut hashes, mut full) = (Vec::new(), false);
+    let (mut hashes, mut full, mut dictionaries) = (Vec::new(), false, Vec::new());
     for b in ins.blocks.iter().filter(|b| b.segment.is_some()) {
         match b.ty {
             // a shorthand module block: its type, its size (1 byte, 32) and the hash
@@ -255,6 +269,13 @@ pub fn make(archive: &[u8], settings: Option<&Compiled>) -> Result<Made, String>
                 }
             }
             0x61..=0x63 => full = true,
+            // a shorthand dictionary block, of a registered dictionary the stub does not carry
+            0x50 => {
+                let hash: [u8; 32] = archive[b.at + 2..b.at + 34].try_into().unwrap();
+                if !dictionaries.contains(&hash) {
+                    dictionaries.push(hash);
+                }
+            }
             _ => {}
         }
     }
@@ -281,6 +302,11 @@ pub fn make(archive: &[u8], settings: Option<&Compiled>) -> Result<Made, String>
     if full {
         blobs.push((aqr_sfx::INTERP.to_owned(), interpreter(aqr_decompress::wasm_engine())?));
     }
+    for h in &dictionaries {
+        let d = aqr_archive::registered::registered_dictionary(h).and_then(|d| d.data);
+        let d = d.ok_or_else(|| format!("no registered dictionary {}", hex(h)))?;
+        blobs.push((aqr_sfx::dictionary_name(h), d.to_vec()));
+    }
     let bundle = if blobs.is_empty() { Vec::new() } else { aqr_sfx::bundle::pack(&blobs)? };
     let stub = match settings {
         Some(s) => aqr_sfx::pe::apply(&pack.stub, &s.pe)?,
@@ -296,6 +322,7 @@ pub fn make(archive: &[u8], settings: Option<&Compiled>) -> Result<Made, String>
         exe,
         natives: hashes.len(),
         libs: libs.len(),
+        dictionaries: dictionaries.len(),
         interp: full,
         bundle: bundle.len(),
         settings: settings.is_some(),

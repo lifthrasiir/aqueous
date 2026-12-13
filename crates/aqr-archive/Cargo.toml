@@ -21,6 +21,12 @@ sha2 = { workspace = true, default-features = true }
 xxhash-rust = { workspace = true, features = ["xxh3", "xxh64"] }
 zstd = { workspace = true, features = ["zstdmt", "experimental", "zdict_builder"] }
 
+[features]
+default = ["registered-data"]
+# The data of the registered dictionaries (src/registered.rs), 64 KiB: without it they are known by
+# their hashes alone, their data given by the runner (the self-extracting stub's, from its bundle).
+registered-data = []
+
 [dev-dependencies]
 aqr-testkit.workspace = true
 

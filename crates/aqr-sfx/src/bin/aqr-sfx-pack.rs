@@ -5,7 +5,7 @@
 //! disfilter), then the stub (packed by UPX already) and the lists as they are.
 //!
 //! ```text
-//! pack = "AQRSFXP3" le32:k interp[k] le64:n bundle[n] file*
+//! pack = "AQRSFXP4" le32:k interp[k] le64:n bundle[n] file*
 //! interp = le32:n engine[n] le64:n bundle[n]
 //! file = le32:n name[n] le32:n byte[n]
 //! ```
@@ -22,7 +22,7 @@ use std::path::Path;
 use std::process::ExitCode;
 
 /// The magic of the pack (`--embed` and aqr-bincache check it, crates/aqr/src/sfx.rs reads it).
-const MAGIC: &[u8; 8] = b"AQRSFXP3";
+const MAGIC: &[u8; 8] = b"AQRSFXP4";
 
 /// The interpreter blobs: each engine and its file (the first always there).
 const INTERPS: [(&str, &str); 2] = [("wah", "aqr-interp.blob"), ("wasmtime", "aqr-interp-wasmtime.blob")];

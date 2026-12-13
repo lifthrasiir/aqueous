@@ -68,8 +68,10 @@ more there.
   (`Evaluate`, `Modules`: by the decoder's evaluator of formula blocks, `src/eval.rs`), metadata
   trees, segments, envelopes, mirroring and recovery sets (`recovery.rs`: the high-rate
   Reed–Solomon code of `reed-solomon-simd`, pinned), released modules, the registered dictionaries
-  (`registered.rs`: "text-latin" of `spec/dictionaries/`, known to every `Runner`; the encoder
-  tries it on small text, `dict.rs`, `-Z dict:registered`). Of the codecs' libraries only aqr-mkv
+  (`registered.rs`: "text-latin" of `spec/dictionaries/`, its data with the default feature
+  `registered-data`, which aqr-compress and aqr-decompress take and the SFX stub not, known to
+  every `Runner` then; the encoder tries it on small text, `dict.rs`, `-Z dict:registered`, where
+  `Encoder::with_registered_cost` may charge its data once, as `--format sfx` does). Of the codecs' libraries only aqr-mkv
   (`description_bound`) and aqr-tensors (`BLOCK`) take it; their tests and tools
   (`examples/aqr-NAME.rs`) take it as a dev-dependency.
 - `aqr-compress` — picks a recompressor by magic bytes, makes the formula, stores the archive; the
@@ -167,8 +169,9 @@ more there.
 
 `aqr --format sfx` writes the archive with shorthand module blocks for the modules that have
 native blobs, after aqr-sfx-shim (packed by UPX) and the bundle of those blobs (and of the
-interpreter blob of `-Z wasm:engine`, WAH by default, if any module is in full: aqr-sfx's
-`bundle`), and what the program does once run where the input's root has `.aqr/sfx/sfx.toml`
+interpreter blob of `-Z wasm:engine`, WAH by default, if any module is in full, and of the data of
+the registered dictionaries the archive takes, which the stub does not carry and which the encoder
+takes only where they save more than their data costs there: aqr-sfx's `bundle`), and what the program does once run where the input's root has `.aqr/sfx/sfx.toml`
 (`docs/sfx-config-design.md`: read back of the archive made, compiled by aqr-sfx's `config` into a
 record of CBOR before the archive, and the stub's icon, `VERSIONINFO`, manifest and subsystem
 written by its `pe`, as a section after UPX's).
@@ -191,7 +194,8 @@ WebAssembly.
   the hash in custom sections), which `load` takes to the native blob (a part module streamed
   through `aqr_dll_apply_part`, as `Info::apply_part` gives it); any other module goes to the
   interpreter. The shared libraries the native blobs link against are entries `lib:NAME` (their
-  images registered, nothing else). `Sfx::load` takes the same blobs from a bundle (`bundle`:
+  images registered, nothing else), the registered dictionaries `dictionary:HASH` (data, no blob:
+  `Sfx::dictionary`). `Sfx::load` takes the same blobs from a bundle (`bundle`:
   each blob's code, up to the end of its exception table's last function, through aqr-exe's x86
   disfilter, the streams of all the blobs one after another by stream and the rest apart, each a
   zstd frame at 19; feature `encode` makes them; feature `xz` the same of raw LZMA2 frames, for
