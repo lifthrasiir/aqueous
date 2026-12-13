@@ -15,7 +15,7 @@
 //! an overestimate) first passes over the documents, and only strings it lets through are
 //! counted exactly. A string is counted once per document.
 //!
-//! Usage: text-dict-count INPUT[,INPUT...] OUTPUT [--min 50] [--max-atoms 12] [--max-len 48]
+//! Usage: text-dict-count INPUT[,INPUT...] OUTPUT [--min 50] [--max-atoms 24] [--max-len 96]
 
 use std::collections::{HashMap, HashSet};
 use std::hash::{BuildHasherDefault, Hasher};
@@ -240,8 +240,8 @@ fn main() {
     let opt = |name: &str, default: usize| {
         args.iter().position(|a| a == name).map_or(default, |i| args[i + 1].parse().expect(name))
     };
-    let p = Params { min: opt("--min", 50) as u32, max_len: opt("--max-len", 48) };
-    let max_atoms = opt("--max-atoms", 12);
+    let p = Params { min: opt("--min", 50) as u32, max_len: opt("--max-len", 96) };
+    let max_atoms = opt("--max-atoms", 24);
     let threads = std::thread::available_parallelism().map_or(4, |n| n.get());
     let t0 = std::time::Instant::now();
     let docs = Docs::read(&args[1]);

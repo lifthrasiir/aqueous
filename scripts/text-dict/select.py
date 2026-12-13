@@ -1,17 +1,17 @@
 """Assembles a candidate of the dictionary "text-latin" from the strings the counting tool found frequent
-(CORPUS/count/counted.tsv: in at least 50 independent sources, at most 48 bytes; its groups
-web, html, code as sources.py writes them).
+(CORPUS/count/counted.tsv: in at least 50 independent sources, at most 96 bytes; its groups
+web, html, code, pd as sources.py writes them).
 
 A string of L bytes in a share p of a group's documents is scored, for that group,
 p * (GAIN * L - COST): what a match into the dictionary saves against literals, once per file.
 Each group fills its share of the dictionary (WEIGHTS) by its own scores per byte, skipping strings
-the dictionary holds already; then all are placed by score per byte, the best the nearest to the
+the dictionary holds already, and a string holding strings taken before takes their places; then all are placed by score per byte, the best the nearest to the
 data (zstd codes offsets from the end of the dictionary), each overlapping those after it where it
 can. Writes the dictionary (raw content) to OUT, and beside it OUT.tsv, the strings taken with
 their document frequencies and groups: the dictionary's provenance.
 
 Usage: .venv/Scripts/python scripts/text-dict/select.py OUT [--size 65536] [--gain 1] [--cost 1]
-    [--weights 0.25,0.25,0.5] [--min-len 4]
+    [--weights 0.25,0.25,0.5,0] [--min-len 4] [--counted counted --groups web,html,code,pd]
 """
 
 import argparse
@@ -22,7 +22,6 @@ import sys
 from pathlib import Path
 
 CORPUS = Path(os.environ.get("CORPUS", "F:/Data/aqr-corpus/text-dict"))
-GROUPS = ["web", "html", "code"]
 
 
 def unescape(s):
@@ -48,12 +47,13 @@ def documents(path):
     return n
 
 
-def candidates(min_len):
-    """(string, df, its shares of each group's documents) of counted.tsv, cached beside it."""
-    tsv, cache = CORPUS / "count/counted.tsv", CORPUS / f"count/counted-{min_len}.pickle"
+def candidates(name, groups, min_len):
+    """(string, df, its shares of each group's documents) of count/NAME.tsv, whose groups are the
+    inputs GROUPS (count/GROUP.bin) in that order, cached beside it."""
+    tsv, cache = CORPUS / f"count/{name}.tsv", CORPUS / f"count/{name}-{min_len}.pickle"
     if cache.exists() and cache.stat().st_mtime > tsv.stat().st_mtime:
         return pickle.loads(cache.read_bytes())
-    n_docs = [documents(CORPUS / f"count/{g}.bin") for g in GROUPS]
+    n_docs = [documents(CORPUS / f"count/{g}.bin") for g in groups]
     out = []
     with open(tsv, encoding="utf-8") as f:
         for line in f:
@@ -73,14 +73,18 @@ def main():
     a.add_argument("--gain", type=float, default=1.0)
     a.add_argument("--cost", type=float, default=1.0)
     a.add_argument("--min-len", type=int, default=4)
-    a.add_argument("--weights", default="0.25,0.25,0.5", help="shares of the dictionary of the groups " + ",".join(GROUPS))
+    a.add_argument("--counted", default="counted", help="count/NAME.tsv, the counting tool's output")
+    a.add_argument("--groups", default="web,html,code,pd", help="its inputs, in the order it was given them")
+    # (pd counted for the record: a share of it helped prose 0.2 points, cost code and licenses more)
+    a.add_argument("--weights", default="0.25,0.25,0.5,0", help="shares of the dictionary of the groups")
     args = a.parse_args()
     weights = [float(w) for w in args.weights.split(",")]
-    cands = candidates(args.min_len)
+    groups = args.groups.split(",")
+    cands = candidates(args.counted, groups, args.min_len)
     print(f"{len(cands)} candidates", file=sys.stderr)
 
     ranked = []  # each group's candidates by its scores per byte
-    for g in range(len(GROUPS)):
+    for g in range(len(groups)):
         scored = []
         for b, df, shares in cands:
             score = shares[g] * (args.gain * len(b) - args.cost)
@@ -91,7 +95,9 @@ def main():
 
     def assemble(scale):
         # Each group fills its share by its own scores, skipping what the dictionary holds already.
-        picks, pool = [], b""
+        # A string holding strings taken before takes their places (and their budgets back), placed
+        # where the best of them would be.
+        picks, pool, taken = [], b"", {}
         for g, w in sorted(enumerate(weights), key=lambda x: -x[1]):
             budget = scale * args.size * w / sum(weights)
             for per_byte, score, df, b in ranked[g]:
@@ -101,7 +107,17 @@ def main():
                     continue
                 pool += b"\0" + b
                 budget -= len(b)
-                picks.append((per_byte, score, df, GROUPS[g], b))
+                place = per_byte
+                for i in range(len(b) - args.min_len + 1):
+                    for j in range(i + args.min_len, len(b) + 1 - (i == 0)):
+                        k = taken.pop(b[i:j], None)
+                        if k is not None:
+                            place = max(place, picks[k][0])
+                            budget += j - i  # (counted against this group, whichever took it)
+                            picks[k] = None
+                taken[b] = len(picks)
+                picks.append((place, score, df, groups[g], b))
+        picks = [p for p in picks if p]
         # Placed by score per byte, the best the nearest to the data: built from the far end, each
         # string before the ones placed so far, overlapping them where it can.
         picks.sort(key=lambda c: (c[0], c[4]))
