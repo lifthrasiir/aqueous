@@ -11,7 +11,10 @@
 //!   hence the stamp), and the modules whose hashes it changed are told.
 //! - The pack (Windows x86-64 alone, where pack.py runs, and where it is `target/aqr-sfx`, not
 //!   `AQR_SFX_PACK`'s): where there is one and its `modules.txt` is not of the modules of
-//!   known.rs, or its `sfx.pack` is missing or of an earlier form, pack.py runs. Where there is
+//!   known.rs, its `sfx.pack` is missing or of an earlier form, or what its stub and interpreter
+//!   blob are made of changed (a stamp, `cache/pack.stamp`, of the git blob ids of what their
+//!   dep-info names, with pack.py, known.rs and the nightly's file: the native blobs follow
+//!   known.rs), pack.py runs. Where there is
 //!   none it is left so (pack.py needs the nightly of `nightly-toolchain` and build-std); where
 //!   pack.py fails, it is not run again for the same known.rs. The binary kept has the pack (of
 //!   `AQR_SFX_PACK` where that is set) written in by `aqr-sfx-pack --embed` ([`embed`]).
@@ -31,6 +34,7 @@ const STAMP: &str = "aqr-bincache modules 1\n";
 const BUILD: &str = "crates/aqr-modules/build.py";
 const PACK: &str = "crates/aqr-sfx/pack.py";
 const KNOWN: &str = "crates/aqr-modules/src/known.rs";
+const PACK_STAMP: &str = "aqr-bincache pack 1\n";
 
 /// The modules, and the pack, made again where they are not of their sources.
 pub fn refresh() -> Result<()> {
@@ -168,18 +172,43 @@ fn pack() -> Result<()> {
         return Ok(());
     }
     let Ok(list) = fs::read_to_string(root().join("target/aqr-sfx/modules.txt")) else { return Ok(()) };
-    if pack_of(&list, &known()?) && packed() {
+    let file = cache().join("pack.stamp");
+    let old = fs::read_to_string(&file).ok();
+    let now = pack_inputs()?.map(|p| pack_stamp(&p)).transpose()?;
+    let why = if !pack_of(&list, &known()?) {
+        "is not of the modules of known.rs"
+    } else if !packed() {
+        "is of an earlier form"
+    } else if now.is_none() || old.is_none() {
+        "has no stamp of its stub and interpreter"
+    } else if now != old {
+        "is not of its stub's and interpreter's sources"
+    } else {
         return Ok(());
-    }
+    };
+    // (not run again where it failed for the same sources)
     let failed = cache().join("pack.failed");
-    let known_id = blobs([&KNOWN.to_string()])?.remove(KNOWN).unwrap_or_default();
-    if fs::read_to_string(&failed).is_ok_and(|id| id == known_id) {
+    let key = match &now {
+        Some(s) => s.clone(),
+        None => blobs([&KNOWN.to_string()])?.remove(KNOWN).unwrap_or_default(),
+    };
+    if fs::read_to_string(&failed).is_ok_and(|k| k == key) {
         return Ok(());
     }
-    eprintln!("aqr-bincache: the SFX pack (target/aqr-sfx) is not of the modules of known.rs; running {PACK}");
+    eprintln!("aqr-bincache: the SFX pack (target/aqr-sfx) {why}; running {PACK}");
+    let start = SystemTime::now();
     match python(PACK) {
         Ok(()) => {
             let _ = fs::remove_file(&failed);
+            let paths = pack_inputs()?.ok_or_else(|| format!("{PACK} left no dep-info of the stub"))?;
+            match paths.iter().find(|p| modified_since(&root().join(p), start)) {
+                // (no stamp: the next run makes the pack again)
+                Some(p) => {
+                    let _ = fs::remove_file(&file);
+                    eprintln!("aqr-bincache: {p} changed while the pack was made; it will be made again");
+                }
+                None => fs::write(&file, pack_stamp(&paths)?).map_err(|e| format!("{}: {e}", file.display()))?,
+            }
             // (the shared libraries' layout, crates/aqr-dll/layout.py's, is committed)
             let layout = git(&["status", "--porcelain", "--", "crates/aqr-dll", "Cargo.lock"], b"")?;
             if !layout.trim().is_empty() {
@@ -190,10 +219,34 @@ fn pack() -> Result<()> {
         }
         Err(e) => {
             eprintln!("aqr-bincache: {e}; the pack is left as it was (its modules not in known.rs run as Wasm)");
-            let _ = fs::write(&failed, known_id);
+            let _ = fs::write(&failed, key);
         }
     }
     Ok(())
+}
+
+/// What pack.py built the stub and the interpreter blob of, by their dep-info (in `target/`, as
+/// build.py's), with pack.py, known.rs and the nightly's file: `None` where some is missing.
+fn pack_inputs() -> Result<Option<BTreeSet<String>>> {
+    let target = root().join("target");
+    let infos = ["x86_64-win7-windows-msvc/sfx/aqr-sfx-shim.d", "x86_64-aqr-windows-msvc/release/aqr_interp.d"];
+    let mut paths = BTreeSet::new();
+    for d in infos.map(|d| target.join(d)) {
+        if !d.exists() {
+            return Ok(None);
+        }
+        paths.extend(dep_info(&d)?);
+    }
+    paths.extend([PACK, KNOWN, "nightly-toolchain"].map(String::from));
+    // (pack.py writes Cargo.lock; the registry crates' versions are in their sources' paths)
+    paths.remove("Cargo.lock");
+    Ok(Some(paths))
+}
+
+/// The stamp of the pack's `inputs` (the lines `ID PATH`).
+fn pack_stamp(inputs: &BTreeSet<String>) -> Result<String> {
+    let ids = blobs(inputs)?;
+    Ok(inputs.iter().fold(PACK_STAMP.to_string(), |t, p| t + &format!("{} {p}\n", ids[p])))
 }
 
 /// The directory of the pack written into aqr: `AQR_SFX_PACK`, else `target/aqr-sfx` (Windows

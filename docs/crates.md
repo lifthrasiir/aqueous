@@ -184,7 +184,8 @@ executable as resources (`aqr-sfx-pack --embed DIR EXE`, aqr-sfx's `resource`, r
 runs): `cargo aqr` writes it into the binary it keeps (`pack.id` in its manifest), aqr's
 tests/sfx.rs into a copy of theirs. Each blob is used only for the hash it was packed for, so
 `cargo aqr` runs pack.py again where the pack's modules are not those of known.rs (where there is
-a pack), or its `sfx.pack` is not of this form. Without the pack, aqr.exe runs no module as
+a pack), its `sfx.pack` is not of this form, or the sources of its stub or interpreter blob changed
+(`aqr-bincache/cache/pack.stamp`, of their dep-info). Without the pack, aqr.exe runs no module as
 WebAssembly.
 
 - `aqr-sfx` — the self-extracting apply logic (a library): `Sfx` finds the blobs merged into the
