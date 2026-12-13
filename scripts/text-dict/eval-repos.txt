@@ -1,0 +1,30 @@
+# repository              what it stands for
+curl/curl                 C
+redis/redis               C
+nlohmann/json             C++
+fmtlib/fmt                C++
+spf13/cobra               Go
+gin-gonic/gin             Go
+prometheus/prometheus     Go
+google/gson               Java
+square/okhttp             Kotlin
+spring-projects/spring-petclinic Java, XML, web
+JamesNK/Newtonsoft.Json   C#
+lodash/lodash             JavaScript
+expressjs/express         JavaScript
+vuejs/core                TypeScript
+psf/requests              Python
+pallets/flask             Python
+django/django             Python, HTML templates
+BurntSushi/ripgrep        Rust
+tokio-rs/tokio            Rust
+rails/rails               Ruby
+jekyll/jekyll             Ruby, Markdown
+laravel/framework         PHP
+Alamofire/Alamofire       Swift
+ohmyzsh/ohmyzsh           shell
+rust-lang/book            Markdown prose
+mdn/content               Markdown prose, HTML snippets
+kubernetes/examples       YAML
+ansible/ansible           Python, YAML
+logpai/loghub             logs
