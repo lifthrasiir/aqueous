@@ -188,18 +188,13 @@ even when both have the same data.</p>
       <td>text
       <td><var>TBD</var>
       <td>This document
-    <tr>
-      <td><var>TBD</var>
-      <td>modules
-      <td><var>TBD</var>
-      <td>This document
   </tbody>
 </table>
 
-<p>The dictionary "text" is intended for general text,
-and the dictionary "modules" is intended for module blocks given in full (<a href="../index.html#module-block">Module block</a>).</p>
+<p>The dictionary "text" is intended for general text: words of English and related languages,
+punctuation and fragments of source code.</p>
 
-Issue: The data and the hashes of the initial dictionaries are yet to be made.
+Issue: The data and the hash of the initial dictionary are yet to be made.
 
 <h3 id=modules-registry>
 Aqueous Modules Registry</h3>

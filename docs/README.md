@@ -13,7 +13,7 @@ the history of finished work is in git.
 - `streaming-encoder-design.md`, `arena-design.md`, `sandbox-design.md`: the streaming encoder, modules' memory plans, the sandbox for modules.
 - `append-design.md`, `recovery-design.md`, `special-files-design.md`, `names-design.md`, `zip-extras-design.md`: appending and journaling, recovery, special files, names on extraction, ZIP extra fields.
 - `convert-design.md`, `lossy-design.md`, `hints-design.md`: `--convert`, `--lossy`, attributes by path.
-- `shorthand-dictionaries.md`: how the registered dictionaries "text" and "modules" are to be made, their sources' licenses, Brotli's dictionary.
+- `shorthand-dictionaries.md`: how the registered dictionary "text" is to be made, its sources' licenses, Brotli's dictionary; a dictionary of modules backtested and dropped.
 - `cross-file-design.md`: duplicates across files seen only once their streams are decoded (versions of an installer).
 - `disk-image-design.md`: disk images (file systems, partition tables, virtual disks).
 - `log-design.md`, `xml-design.md`, `div3-design.md`, `pak-inference-design.md`, `azo-x86-filter-search.md`: notes behind aqr-log, aqr-xml, aqr-div3, aqr-infer-pak and AZO's x86 filter.
