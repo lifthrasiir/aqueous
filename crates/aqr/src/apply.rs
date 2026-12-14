@@ -169,7 +169,12 @@ fn canonical(p: &Path) -> Result<PathBuf, String> {
 /// that is the base): whether it was (not skipped, as a frontend answers). Tested (`-K`), it is
 /// decoded as any archive is, its external imports reading the base.
 pub(crate) fn apply(a: &Args, input: &Path, to: &To) -> Result<bool, String> {
-    let given = a.base.as_ref().expect("a base given");
+    apply_with(a, input, to, a.base.as_ref().expect("a base given"), a.output.is_some())
+}
+
+/// [`apply`] of the base `given`, the output named by `-o` where `named` (in place where that
+/// is the base).
+pub(crate) fn apply_with(a: &Args, input: &Path, to: &To, given: &BaseGiven, named: bool) -> Result<bool, String> {
     let err = |e: &dyn std::fmt::Display| format!("{}: {e}", stdio::shown(input));
     let fs_base;
     let value_base;
@@ -194,7 +199,7 @@ pub(crate) fn apply(a: &Args, input: &Path, to: &To) -> Result<bool, String> {
     let out = &to.named;
     // (in place only where -o names the base: not where the output named by the archive is it)
     let in_place = match given {
-        BaseGiven::Path(p) if same(out, p) && a.output.is_none() => {
+        BaseGiven::Path(p) if same(out, p) && !named => {
             return Err(err(&format!("{} is the base: -o {0} to apply it in place", out.display())));
         }
         BaseGiven::Path(p) => same(out, p),

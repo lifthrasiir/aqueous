@@ -704,8 +704,17 @@ numbered from that of
 followed by overlay archives
 .Pa NAME.001.aqo ,
 .Pa NAME.002.aqo ,
-\&..., each applied to the result of those before it
-.Pq Fl d Fl -base .
+\&..., each applied to the result of those before it.
+Decompressing
+.Pa NAME.000.aqr
+applies the volumes after it in turn, as far as they are there (as after an overlay archive
+of a volume's name applied with
+.Fl -base ) ;
+a file whose rest is in volumes not there is told incomplete (exit 7), as
+.Fl t
+tells it by a
+.Li +
+after its size.
 The files are taken in their order, as many as a volume holds; the file where one is full is
 cut there and continued in the next (stored as it is, in the append form), but a file of hard
 links or forks, which is not cut (more than a volume alone, an error).
@@ -1035,7 +1044,8 @@ An archive has a critical extension not known.
 .It 7
 Done but for what was told left out: entries not extracted (of paths too long for this
 system too), inputs not removed
-.Pq Fl -rm .
+.Pq Fl -rm ,
+files continued in volumes not given.
 .It 8
 An archive is an overlay archive, which needs a base that
 .Nm

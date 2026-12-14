@@ -62,8 +62,83 @@ fn decompress_each(a: &Args) -> Result<(), String> {
         if done && let Some(g) = gone {
             remove(&[g])?;
         }
+        // (a volume extracted: those after it applied to it in turn, in place)
+        if done && a.auto_dir && next_volume(input).is_some_and(|n| n.is_file()) && !a.quiet {
+            eprintln!("{}: the volumes after it not applied (--auto-dir)", input.display());
+        }
+        if done && foreign.is_none() && !a.stdin && !a.stdout && !a.testing() && !a.auto_dir {
+            let mut at = input.clone();
+            while let Some(next) = next_volume(&at).filter(|n| n.is_file()) {
+                let gone = match a.rm {
+                    true => Some(Gone::of(
+                        &next,
+                        &fs::symlink_metadata(&next).map_err(|e| format!("{}: {e}", next.display()))?,
+                    )),
+                    false => None,
+                };
+                let base = BaseGiven::Path(to.named.clone());
+                let on = To { named: to.named.clone(), base: to.base.clone(), shown: None };
+                if !apply::apply_with(a, &next, &on, &base, true)? {
+                    break;
+                }
+                if let Some(g) = gone {
+                    remove(&[g])?;
+                }
+                at = next;
+            }
+            // (files whose parts to come are of volumes not there, told)
+            let left = continued_later(&at, a.quiet);
+            if !left.is_empty() {
+                let after = next_volume(&at).map_or_else(String::new, |n| format!(" (of {} and after)", n.display()));
+                for (path, n) in &left {
+                    eprintln!("{}: {path}: incomplete, {} to come{after}", stdio::shown(&at), bytes_of(*n));
+                }
+                exit::note(exit::Code::Incomplete);
+                let n = left.len();
+                return Err(format!(
+                    "{}: {n} file{} incomplete, continued in volumes not given",
+                    at.display(),
+                    plural(n)
+                ));
+            }
+        }
     }
     Ok(())
+}
+
+/// The files of archive `path` that it tells are continued later (`remaining-size`), by their
+/// paths, and how many bytes are to come: as it is the last applied, its parts to come not
+/// given. None of an archive not read so (encrypted, of no tree).
+fn continued_later(path: &Path, quiet: bool) -> Vec<(String, u64)> {
+    let Ok(c) = crate::map_archive(path, &path.display()) else { return Vec::new() };
+    if aqr_archive::envelope::is_encrypted(&c) {
+        return Vec::new();
+    }
+    let payload = crate::located(&c, path, quiet);
+    let Some(t) = aqr_archive::open(payload, &apply::LISTING).ok().and_then(|a| a.tree().cloned()) else {
+        return Vec::new();
+    };
+    let paths = append::paths(&t);
+    t.entries
+        .iter()
+        .zip(paths)
+        .filter_map(|(e, p)| {
+            let n = e.extra.remaining_size?;
+            let p: Vec<String> = p.iter().map(|n| String::from_utf8_lossy(n).into_owned()).collect();
+            Some((p.join("/"), n))
+        })
+        .collect()
+}
+
+/// The volume after volume `path` (`NAME.NNN.aqr` or `.aqo`, [`stem`]): `NAME.MMM.aqo` of the
+/// number after; none where `path` is not a volume's.
+pub(crate) fn next_volume(path: &Path) -> Option<PathBuf> {
+    let name = os_bytes(path.file_name()?);
+    let (stem, _) = stem(&name)?;
+    let number = name.get(stem.len() + 1..name.len() - 4).filter(|_| name.len() - 4 > stem.len())?;
+    let n: u64 = std::str::from_utf8(number).ok()?.parse().ok()?;
+    let next = [stem, format!(".{:03}.aqo", n + 1).as_bytes()].concat();
+    Some(path.with_file_name(os_from(&next)))
 }
 
 /// An archive's name `name` without its extension, `.aqr` or `.aqo` (whether it is the latter),

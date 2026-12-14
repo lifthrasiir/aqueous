@@ -536,7 +536,8 @@ Compression:
                         close a segment of the archive after about SIZE bytes of it
                         (default 256M; 0, one segment). SIZE! (100M!): volumes of SIZE
                         bytes at most, NAME.000.aqr then NAME.001.aqo, ..., files cut
-                        where one is full (each applied to the result of those before)
+                        where one is full (each applied to the result of those before:
+                        decompressing NAME.000.aqr applies those after it)
   -D, --dictionaries    compress blocks alike with dictionaries trained for them
   -A, --archival        for long-term preservation: mirror the blocks whose damage
                         would lose more than a file, to be restored from as it is read

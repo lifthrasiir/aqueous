@@ -11,7 +11,7 @@
 //! | 4 | an archive not decrypted: no passphrase given opens it |
 //! | 5 | an archive needing more than this decoder supports or is let to take (`-M`, `--application-bound`) |
 //! | 6 | an archive of a critical extension not known |
-//! | 7 | done but for what is told left out: entries not extracted, inputs not removed (`--rm`) |
+//! | 7 | done but for what is told left out: entries not extracted, inputs not removed (`--rm`), files continued in volumes not given |
 //! | 8 | an overlay archive, which needs a base this program takes none of |
 //! | 130 | stopped (Ctrl-C, a signal, the frontend) |
 //!

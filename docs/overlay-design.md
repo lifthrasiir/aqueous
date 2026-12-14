@@ -83,5 +83,5 @@ import의 뜻은 "Import resolution"이 정한다. 볼륨(앞 볼륨들의 결�
   pointer는 base를 가리킬 수 없어서, import한 leaf를 source로 하는 patch가 필요하다. 기존 `.aqo`에 덧붙이는
   것(`-a --base`)은 아직 거부한다(없으면 새로 만든다). overlay끼리의 hard link group, 단일 파일 overlay도
   아직 만들지 않는다.
-- GUI의 "적용하기...". 볼륨은 `-S SIZE!`로 만든다(`split-files-design.md`의 남은 일 6). 차례로 푸는 것은
-  아직이다.
+- GUI의 "적용하기...". 볼륨은 `-S SIZE!`로 만들고 `-d NAME.000.aqr`로 차례로 푼다(`split-files-design.md`의
+  남은 일 6).

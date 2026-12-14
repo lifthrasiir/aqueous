@@ -29,6 +29,9 @@
 //! But with `-q`, the archive's label (`archive-label`: a volume label, as of a tar archive
 //! converted) and comment are told first, a line each.
 //!
+//! A file continued later (`remaining-size`, of a volume but the last: [`crate::volume`]) has a
+//! `+` after its size, its size so far (in `--json`, `"remaining"`: the bytes to come).
+//!
 //! An overlay archive is listed as it is, without its base: what it adds and replaces, and
 //! (but with `-q` or paths given) what it takes away, `<GONE>` in place of a size (a tombstone
 //! of a path the archive gives nothing at: [`aqr_archive::Archive::overlay_cleared`]).
@@ -220,7 +223,9 @@ fn listed(
                     EntryNode::Dir => ("<DIR>".into(), None, None),
                     &EntryNode::File(c) => {
                         let l = listed.get(c).and_then(|l| l.clone());
-                        (l.as_ref().map_or_else(String::new, |l| size_shown(a, l.size)), l, None)
+                        // (a file continued later, `remaining-size`: its size so far, a `+` after it)
+                        let more = if e.extra.remaining_size.is_some() { "+" } else { "" };
+                        (l.as_ref().map_or_else(String::new, |l| size_shown(a, l.size) + more), l, None)
                     }
                     EntryNode::Link(to) => {
                         ("<LINK>".into(), None, Some((name_bytes(to).0.to_vec(), e.extra.win_link_type == Some(2))))
@@ -477,6 +482,9 @@ fn json(
             _ => others += 1,
         }
         e.insert("type".into(), kind.into());
+        if let Some(n) = r.extra.remaining_size {
+            e.insert("remaining".into(), n.into());
+        }
         if let Some(l) = &r.listed {
             total += l.size;
             e.insert("size".into(), l.size.into());

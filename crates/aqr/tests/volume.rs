@@ -62,13 +62,34 @@ fn made_and_applied() {
         assert!(n <= limit, "{}: {n} bytes", v.display());
     }
     // (each applied to the result of those before it; big cut, not whole after the first)
-    ok(&d, &["-d", "-o", "out", vs[0].to_str().unwrap()]);
-    assert!(fs::metadata(d.join("out/big")).unwrap().len() < 300_000);
-    for v in &vs[1..] {
-        ok(&d, &["-d", "--base", "out", "-o", "out", v.to_str().unwrap()]);
+    fs::create_dir_all(d.join("one")).unwrap();
+    for v in &vs {
+        fs::copy(v, d.join("one").join(v.file_name().unwrap())).unwrap();
     }
-    assert!(common::files(&d.join("out")) == common::files(&input), "not the inputs");
-    assert!(d.join("out/empty").is_dir());
+    fs::rename(d.join("one/v.000.aqr"), d.join("one/v.aqr")).unwrap();
+    // (alone, not of a volume's name: what is continued later told incomplete, but extracted)
+    let o = aqr_in(&d, &["-d", "-C", "one", "-o", "out", "one/v.aqr"]);
+    assert_eq!(o.status.code(), Some(7), "{}", common::stderr(&o));
+    assert!(common::stderr(&o).contains("big: incomplete"), "{}", common::stderr(&o));
+    assert!(fs::metadata(d.join("one/out/big")).unwrap().len() < 300_000);
+    let o = Command::new(env!("CARGO_BIN_EXE_aqr")).current_dir(&d).args(["-t", "one/v.aqr"]).output().unwrap();
+    let out = String::from_utf8_lossy(&o.stdout);
+    assert!(out.lines().any(|l| l.ends_with(" big") && l.contains("+ ")), "{out}");
+    let o = aqr_in(&d, &["-t", "--json", "one/v.aqr"]);
+    assert!(String::from_utf8_lossy(&o.stdout).contains(r#""remaining":"#));
+    for v in &vs[1..] {
+        ok(&d, &["-d", "-C", "one", "--base", "out", "-o", "out", v.to_str().unwrap()]);
+    }
+    // (the first volume extracted, those after it applied in turn)
+    ok(&d, &["-d", vs[0].to_str().unwrap()]);
+    // (from a volume after the first, given its base: those after it too)
+    let o = aqr_in(&d, &["-d", "-C", "one", "-o", "first", "one/v.aqr"]);
+    assert_eq!(o.status.code(), Some(7), "{}", common::stderr(&o));
+    ok(&d, &["-d", "-C", "one", "--base", "first", "-o", "again", vs[1].to_str().unwrap()]);
+    for out in [d.join("one/out"), d.join("v"), d.join("one/again")] {
+        assert!(common::files(&out) == common::files(&input), "{}: not the inputs", out.display());
+        assert!(out.join("empty").is_dir());
+    }
     // (written again: not over volumes there, but with -f)
     let o = aqr_in(&d, &["-S", "128K!", "-o", "v.aqr", "in"]);
     assert_eq!(o.status.code(), Some(1), "{}", common::stderr(&o));
