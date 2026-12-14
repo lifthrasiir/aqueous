@@ -2338,6 +2338,9 @@ static bool daqr_validate_entry_extra(const daqr_cbor_t *e) {
             case -7: // link-group (A10)
                 if (!daqr_cbor_is_int(v)) return false;
                 break;
+            case -9: // remaining-size (A54)
+                if (v->kind != DAQR_CBOR_UINT) return false;
+                break;
             case -10: // xattrs (A11, A39)
                 if (v->kind != DAQR_CBOR_MAP) return false;
                 for (size_t j = 0; j < v->v.map.len; j++) {
@@ -9637,6 +9640,7 @@ static void daqr_cli_usage(FILE *out) {
         "  -v, --verbose                Verbose output\n"
         "  -q, --quiet                  Suppress warnings\n"
         "  -Z interpret                 Print interpreted archive value as EDN\n"
+        "  -Z base=FILE                 Take the value of standalone archive FILE as the base (tests)\n"
         "  --version                    Print version\n"
         "  -h, --help                   Show this help\n",
         out);
@@ -9726,6 +9730,7 @@ int main(int argc, char **argv) {
     const char *dir_opt = NULL;
     const char *out_opt = NULL;
     const char *base_path = NULL;
+    const char *base_archive_path = NULL;
     bool list_mode = false;
     bool interpret_mode = false;
     bool read_passphrase = false;
@@ -9757,6 +9762,7 @@ int main(int argc, char **argv) {
             if (!strcmp(z, "interpret")) interpret_mode = true;
             else if (!strcmp(z, "interpret=repaired")) { interpret_mode = true; opts.repair_mode = DAQR_MODE_REPAIR; }
             else if (!strcmp(z, "interpret=salvaged")) { interpret_mode = true; opts.repair_mode = DAQR_MODE_SALVAGE; }
+            else if (!strncmp(z, "base=", 5)) base_archive_path = z + 5;
             else if (!strcmp(z, "wasm")) { /* always runs wasm via WAH JIT */ }
             else { fprintf(stderr, "daqr: unsupported -Z option: %s\n", z); return 1; }
             continue;
@@ -9811,6 +9817,28 @@ int main(int argc, char **argv) {
             fprintf(stderr, "daqr: cannot read base '%s': %s\n", base_path, daqr_strerror(be));
             free(fdata); free(pw_buf);
             return daqr_exit_code(be);
+        }
+        opts.base = &base_arc;
+    } else if (base_archive_path) {
+        // the base as the value of a standalone archive: any value, links and extras included,
+        // as conformance/tools/check.py --bases gives it
+        size_t blen = 0;
+        uint8_t *bdata = daqr_slurp_file_c(base_archive_path, &blen);
+        daqr_error_t be = bdata ? DAQR_OK : DAQR_ERROR_IO;
+        size_t boff = 0, bsize = 0;
+        if (be == DAQR_OK) be = daqr_locate_archive(bdata, blen, &boff, &bsize);
+        if (be == DAQR_OK) {
+            daqr_options_t bopts = opts;
+            bopts.base = NULL;
+            bopts.has_passphrase = false;
+            bopts.repair_mode = DAQR_MODE_NORMAL;
+            be = daqr_interpret(bdata + boff, bsize, &bopts, &base_arc);
+        }
+        free(bdata);
+        if (be != DAQR_OK) {
+            fprintf(stderr, "daqr: cannot read base archive '%s': %s\n", base_archive_path, daqr_strerror(be));
+            free(fdata); free(pw_buf);
+            return 1;
         }
         opts.base = &base_arc;
     }

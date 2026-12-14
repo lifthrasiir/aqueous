@@ -47,7 +47,7 @@ test: check extract
 
 # (each prints a line a case and fails on a case failed; a resource failure is allowed of any)
 check: $(BIN)
-	cd $(CONFORMANCE)/tools && $(PYTHON) check.py -j $(JOBS) --aqr $(abspath $(BIN))
+	cd $(CONFORMANCE)/tools && $(PYTHON) check.py -j $(JOBS) --bases --aqr $(abspath $(BIN))
 
 extract: $(BIN)
 	cd $(CONFORMANCE)/tools && $(PYTHON) extract.py -j $(JOBS) --aqr $(abspath $(BIN))

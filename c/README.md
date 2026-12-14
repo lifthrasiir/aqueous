@@ -49,7 +49,8 @@ To embed it as a library, include `daqr.h` with `#define DAQR_IMPLEMENTATION` in
 The [conformance suite](../conformance) is run against the CLI by its own tools (Python 3.14; `PYTHON=` to pick another), each case of `conformance/cases` assembled, interpreted or extracted, and compared; a resource failure is allowed of any case. `JOBS=N` sets their parallelism (all processors by default).
 
 ```
-make test                # check.py (-Z interpret, repaired and salvaged too) and extract.py, against ./daqr
+make test                # check.py (-Z interpret, repaired and salvaged too, overlays given a base
+                         # by -Z base=FILE) and extract.py, against ./daqr
 make check               # check.py alone
 make extract             # extract.py alone
 make test SAN=1          # the same against ./daqr-san, built with ASan and UBSan (leaks detected too)
