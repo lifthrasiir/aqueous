@@ -1992,6 +1992,7 @@ mod tests {
             arctime: t(0, 1),
             comment: Some("설명".as_bytes().into()),
             link_group: Some(-1 << 64),
+            remaining_size: Some(1 << 40),
             xattrs: vec![
                 (b"com.apple.quarantine"[..].into(), b"0081;"[..].into()),
                 (b"\xff"[..].into(), vec![0; 300].into()),

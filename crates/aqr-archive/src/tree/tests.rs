@@ -12,6 +12,7 @@ fn entry_len_bounds() {
         atime: Some(t),
         comment: Some(b"a comment"[..].into()),
         link_group: Some(-(1 << 40)),
+        remaining_size: Some(u64::MAX),
         xattrs: vec![(b"user.a"[..].into(), vec![1; 300].into())],
         win_attrs: Some(0x20),
         mode: Some(0o100644),

@@ -248,6 +248,10 @@ fn extra(out: &mut Vec<u8>, e: &Extra, fork_at: &dyn Fn(usize) -> [u64; 3]) {
         key(&mut m, LINK_GROUP);
         int(&mut m, g);
     }
+    if let Some(n) = e.remaining_size {
+        key(&mut m, REMAINING_SIZE);
+        int(&mut m, n as i128);
+    }
     if !e.xattrs.is_empty() {
         key(&mut m, XATTRS);
         head(&mut m, 5, e.xattrs.len() as u64);

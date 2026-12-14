@@ -128,6 +128,9 @@ pub struct Extra {
     pub comment: Option<Arc<[u8]>>,
     /// `link-group` (of files alone).
     pub link_group: Option<i128>,
+    /// `remaining-size` (of files alone): the bytes that later segments are to append to the
+    /// file (spec, "Continuing a file"), or 0 where not known.
+    pub remaining_size: Option<u64>,
     /// `xattrs`.
     pub xattrs: Vec<Xattr>,
     /// `forks`: names (as `aqr-text`'s bytes) and contents (by index, as [`EntryNode::File`]).
@@ -392,6 +395,9 @@ pub(crate) fn check(t: &Tree, contents: usize) -> Result<(), String> {
         }
         if e.extra.link_group.is_some() && !matches!(e.node, EntryNode::File(_)) {
             return Err(format!("entry #{i} in a link group but not a file"));
+        }
+        if e.extra.remaining_size.is_some() && !matches!(e.node, EntryNode::File(_)) {
+            return Err(format!("entry #{i} of a remaining size but not a file"));
         }
         if e.extra.win_link_type.is_some() && !matches!(e.node, EntryNode::Link(_)) {
             return Err(format!("entry #{i} of a link type but not a link"));

@@ -1854,6 +1854,7 @@ $$aqr-ext-metadata-member = ()
 
 aqr-entry-extra = {
   aqr-entry-link-group
+  aqr-entry-remaining-size
   aqr-entry-forks
 
     * $$aqr-entry-extra-member  ; Keys registered by other documents
@@ -1874,7 +1875,7 @@ aqr-name = (tstr .ne "") / #6.273(bstr .ne '') / (bstr .ne '')  ; Not empty
 
 <a class=req id=A2 href=#A2 title="well-formed CBOR">A2</a><a class=req id=A3 href=#A3 title="no bytes after it">A3</a><a class=req id=A4 href=#A4 title="no duplicate keys">A4</a>It MUST be a single well-formed CBOR data item [[!RFC8949]] without any following bytes,
 and no map in it can have duplicate keys.
-<a class=req id=A6 href=#A6 title="entry-extras: an array of extras or null">A6</a><a class=req id=A7 href=#A7 title="segment-status: true or a map of files and bytes">A7</a><a class=req id=A8 href=#A8 title="journal: a map of uint to aqr-text">A8</a><a class=req id=A10 href=#A10 title="link-group: an int">A10</a><a class=req id=A12 href=#A12 title="forks: a map of aqr-name to [offset, output, size]">A12</a>The value of every key defined by this specification MUST match its definition.
+<a class=req id=A6 href=#A6 title="entry-extras: an array of extras or null">A6</a><a class=req id=A7 href=#A7 title="segment-status: true or a map of files and bytes">A7</a><a class=req id=A8 href=#A8 title="journal: a map of uint to aqr-text">A8</a><a class=req id=A10 href=#A10 title="link-group: an int">A10</a><a class=req id=A54 href=#A54 title="remaining-size: a uint">A54</a><a class=req id=A12 href=#A12 title="forks: a map of aqr-name to [offset, output, size]">A12</a>The value of every key defined by this specification MUST match its definition.
 <a class=req id=A20 href=#A20>A20</a>If [=meta/extensible_metadata_size=] is 0, the extensible metadata is an empty map `{}`.
 
 The member of a key registered by another document ([[#metadata-keys-registry]]) is carried as any other member of an extra
@@ -2066,6 +2067,43 @@ is not an [=invalid archive=] failure, but has no effect on extraction ([[#extra
   Hard links are not part of the archive model, so a decompressor ignoring `link-group`
   still extracts the correct files with the same contents.
   Directory hard links, found in some macOS Time Machine volumes, are not represented.
+</div>
+
+<h5 id=remaining-size><code>remaining-size</code>: Files continued later</h5>
+
+<pre class=cddl>
+aqr-entry-remaining-size = (
+  ? &(remaining-size: -9) => uint  ; File nodes only, 0 if not known
+)
+</pre>
+
+`remaining-size` tells that a [=file node=] is not whole yet:
+its writer meant to continue its content in later segments, in the [=append form=] ([[#continuing-a-file]]).
+A positive value is the number of bytes to be added,
+so that the final length of the file, the length of its content plus the value, is known before the rest is read.
+0 tells that the number is not known, e.g. of a file read from a pipe, whose end the writer has not reached.
+<a class=req id=A55 href=#A55>A55</a>It has no effect on other nodes, and a compressor SHOULD NOT give it to them.
+
+It doesn't change the content of the node, and is carried in the [=entry extra=] as any other member.
+A later segment continuing the file replaces the node along with its entry extra ([[#segment-merging]]),
+so the member remains in the result only where the archive ends before the file is whole,
+e.g. where the writing was stopped ([[#segment-status]]) or the later parts are in volumes not given.
+A decompressor SHOULD report a file node of the result that has `remaining-size` as incomplete,
+telling how many bytes are missing where the value is positive,
+and MAY use a positive value before the later segments are read, e.g. to reserve the space of the file or to tell the progress.
+Later segments that don't agree with the value are not an [=invalid archive=] failure, as the value is not checked.
+
+Conforming compressors SHOULD give `remaining-size` to every part of a file but the last, 0 only where they don't know the final length,
+and SHOULD NOT give it to a file node they don't mean to continue.
+A [=commit=] leaving a file not whole is of a writing that didn't complete,
+so its last segment SHOULD have `aqr-incomplete` as its `segment-status`, whose `bytes`, if given, include the remaining size.
+
+<div class=note>
+  A compressor reading a file of an unknown length doesn't know which part is the last until the input ends,
+  e.g. when a read finds nothing more after a part.
+  Every part it writes before that has 0, and the part read last has no `remaining-size`;
+  where the input ends just after a part was written, a segment of the file continued by no bytes,
+  i.e. by a Concatenate instruction of the import alone, removes the member.
 </div>
 
 <h5 id=fork-streams><code>forks</code>: Resource forks and alternate data streams</h5>
@@ -3729,6 +3767,78 @@ and an [=invalid archive=] failure in a [=standalone archive=].
   whose path may lead into the part of the base no preceding segment has replaced.
 </div>
 
+<h4 id=continuing-a-file>
+Continuing a file</h4>
+
+A file can be continued in a later [=segment=], of the same archive or of an [=overlay archive=] applied to its result,
+by a formula block whose output is the content the file had followed by the bytes added.
+Such a formula has the following form, by which a decompressor can append the bytes to the file it has written
+instead of writing the file again.
+
+An output |o| of a formula block |F| in a [=segment=] is in the <dfn>append form</dfn> for a path |P|
+if all of the following hold:
+
+<ol class=algorithm>
+    1. |o| is the byte sequence pushed by a [[#insn-concat|Concatenate instruction]] |C|.
+    2. The first item that |C| pops is the byte sequence pushed by a [[#insn-slice|Slice instruction]] |S|.
+    3. The [=referenced item=] that |S| takes is supplied by an [=internal import=] |I|
+        whose [=import/import_path=] is |P| and whose [=import/import_offset=] is 0,
+        and |S| takes all of it: its [=formula/slice_start=] is 0 and its [=formula/slice_length=] is |I|.[=import/import_size=].
+    4. |I|.[=import/import_size=] is the length of the [=file node/content=] of the [=file node=] at |P|
+        in the [=preceding result=] of the segment.
+</ol>
+
+The content of a [=file node=] at |P| in the result of [=interpret a segment|interpreting the segment=]
+whose content is such an output |o| is therefore the content of the file node at |P| in the preceding result,
+followed by the concatenation of the other items that |C| pops.
+A decompressor MAY write it by appending those items to the file it wrote for the earlier node,
+e.g. when extracting an archive in the order of its segments or applying an overlay archive in place ([[#bases]]),
+once it has checked [=import/import_checksum=] as [=resolve an import|resolving=] |I| requires.
+
+The append form is a way to write a formula, not a different meaning of one:
+the result is the same as of writing the file again,
+and a decompressor that doesn't recognize the form gets the same result.
+Appending keeps every byte that the file had, so it is also the same for the other imports of the segment reading that file,
+which are [=resolve an import|resolved=] against the length that the file had.
+|P| is empty where the [=archive value/root=] is a single file.
+
+Conforming compressors continuing a file SHOULD write it in the append form,
+and SHOULD put the import block supplying |I| directly after |F|, before any other non-leaf block,
+so that a decompressor reading the segment in order learns |P| and the length of the file
+before it reads the bytes to be appended.
+They SHOULD give `remaining-size` to each part of the file but the last ([[#remaining-size]]).
+
+<div class=note>
+  A compressor continues a file in a later segment to bound what a decompressor reading an archive in order has to hold,
+  e.g. from a pipe, where the names of the files of a segment come only with its metadata block at its end,
+  or to split an archive into parts of a bounded size,
+  e.g. a standalone archive followed by overlay archives each applied to the result of those before it.
+  The bytes appended are often stored as they are or by a formula of their own,
+  since a recompressor can't take a format split across segments as a whole.
+  A file that grew, e.g. a log file, is continued in the same way by an overlay archive updating a base.
+</div>
+
+<div class=note>
+  The import is an [=internal import=] even to continue a file of the [=base=],
+  since the preceding result of the first segment of an overlay archive is its base,
+  while an [=external import=] would read the base even where a preceding segment has replaced the file.
+  [=import/import_checksum=] covers the whole file as it was at every part.
+  SHA-512/256 [[!FIPS180-4]] processes its input in order with a state that can be copied,
+  so a compressor writing the parts of a file in order hashes the file once,
+  finishing a copy of the state at the end of each part,
+  and a decompressor appending the parts in order keeps the state of the file it may continue in the same way.
+  A decompressor applying an overlay archive by itself reads the file of the base once to check it, as for any import.
+  An [=output checksum=] of |o| covers the whole file as well, which is checked by keeping the state of XXH64 in the same way;
+  the file is then verified as a whole, as the [=archival profile=] requires of every file.
+</div>
+
+<div class=note>
+  The path of the file node using |o| is known only from the metadata block ending the segment.
+  A decompressor reading the segment in order may append the bytes to the file at |P| as they come,
+  as a file is usually continued at the same path,
+  and move them to a file of their own where the metadata block names no file node at |P| of that output.
+</div>
+
 <h4 id=bases>
 Reading a base</h4>
 
@@ -5256,6 +5366,11 @@ together with the keys registered by [[AQUEOUS-OPTIONAL-METADATA]]:</p>
       <td>`aqr-entry-extra`
       <td>Reserved for access control lists
       <td>This document
+    <tr>
+      <td>-9
+      <td>`aqr-entry-extra`
+      <td>`remaining-size`
+      <td>[[#remaining-size]]
     <tr>
       <td>-50
       <td>`aqr-entry-extra`

@@ -1,0 +1,27 @@
+# remaining-size of a directory, a link and a FIFO has no effect: no failure, the extra keeps it.
+{
+  "title": "A remaining size on nodes other than files",
+  "spec": ["#A55"],
+  "level": 0,
+  "archive": {
+    "header_magic": "HEADER_MAGIC",
+    "blocks": [
+      {"type": 0x10, "data": {"uncompressed_data": {"data": {
+        "entry_parents": [0, 0],
+        "file_params": [],
+        "entries": [
+          {"entry_name": "d"},
+          {"entry_name": "l", "special_kind": 1, "link_target": "t"},
+          {"entry_name": "p", "special_kind": 2},
+        ],
+        "extensible_metadata": {-2: [null, {-9: 3}, {-9: 3}, {-9: 3}]},
+      }}}},
+    ],
+    "footer_magic": "FOOTER_MAGIC",
+  },
+  "interpreted": {"root": {"children": {
+    "d": {"children": {}, "extra": {-9: 3}},
+    "l": {"target": "t", "extra": {-9: 3}},
+    "p": {"kind": "fifo", "extra": {-9: 3}},
+  }}},
+}

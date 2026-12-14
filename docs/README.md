@@ -12,6 +12,7 @@ the history of finished work is in git.
 - `xform-design.md`, `eval-design.md`: formulas, modules and their execution; the decoder's evaluator.
 - `streaming-encoder-design.md`, `arena-design.md`, `sandbox-design.md`: the streaming encoder, modules' memory plans, the sandbox for modules.
 - `append-design.md`, `recovery-design.md`, `special-files-design.md`, `names-design.md`, `zip-extras-design.md`: appending and journaling, recovery, special files, names on extraction, ZIP extra fields.
+- `split-files-design.md`: files continued in later segments (the append form, `remaining-size`), volumes as an archive followed by overlay archives.
 - `convert-design.md`, `lossy-design.md`, `hints-design.md`: `--convert`, `--lossy`, attributes by path.
 - `shorthand-dictionaries.md`: how the registered dictionary "text-latin" is to be made, its sources' licenses, Brotli's dictionary; a dictionary of modules backtested and dropped.
 - `cross-file-design.md`: duplicates across files seen only once their streams are decoded (versions of an installer).

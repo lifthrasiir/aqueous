@@ -10,6 +10,7 @@ pub fn entry_key_name(k: i128) -> Option<&'static str> {
         ARCTIME => "arctime",
         COMMENT => "comment",
         LINK_GROUP => "link-group",
+        REMAINING_SIZE => "remaining-size",
         XATTRS => "xattrs",
         FORKS => "forks",
         WIN_LINK_TYPE => "win-link-type",

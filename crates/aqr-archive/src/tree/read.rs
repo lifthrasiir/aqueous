@@ -237,6 +237,7 @@ fn member<'a>(
             Cbor::Int(g) => x.link_group = Some(g),
             _ => return invalid("a bad link-group"),
         },
+        REMAINING_SIZE => x.remaining_size = Some(uint(u64::MAX)?),
         XATTRS => {
             let Cbor::Map(m) = v else { return invalid("xattrs not a map") };
             for (k, v) in m.pairs() {

@@ -1,0 +1,49 @@
+# A file continued in a later segment in the append form: the second part imports the whole of
+# the first (an internal import, put right after the formula) and concatenates the bytes added.
+# The first part declares what is left by remaining-size, which the second part's node, whole,
+# no longer has.
+{
+  "title": "A file continued in a later segment",
+  "spec": ["#A54", "#O5", "#O14", "#F35"],
+  "level": 0,
+  "archive": {
+    "header_magic": "HEADER_MAGIC",
+    "blocks": [
+      80001(["@b1", {"type": 0x20, "data": {"uncompressed_data": {"data": 'Hello, '}}}]),
+      80001(["@m1", {"type": 0x10, "data": {"uncompressed_data": {"data": {
+        "entry_parents": [],
+        "file_params": [{"file_offset": ["@b1", "@m1"]}],
+        "entries": [{"entry_name": "a", "original_size": undefined}],
+        "extensible_metadata": {-2: [null, {-9: 5}], -3: {1: 5}},
+      }}}}]),
+      80001(["@f", {"type": 0x70, "data": {"formula_data": {
+        "compression_params": {"window_descriptor": 0},
+        "data": {"decoded": {
+          "block_ordinal_deltas": [0, 0],
+          "instructions": [
+            {"opcode": "Slice", "slice_block": 0, "slice_start": 0, "slice_length": 7},
+            {"opcode": "Slice", "slice_block": 1, "slice_start": 0, "slice_length": 5},
+            {"opcode": "Concatenate", "concat_count": 2},
+          ],
+        }},
+      }}}]),
+      # internal, u8: 0101 1 0 00
+      {"type": 0x58, "data": {"compressed_data": {
+        "compression_params": {"window_descriptor": 0},
+        "data": {"decoded": {"imports": [
+          {"import_path": "a", "import_offset": 0, "import_size": 7, "import_checksum": h'af94013197c6d86718396ca5787c2c616bbd43d1f18f27591607a14b85d8b866'},
+        ]}},
+      }}},
+      {"type": 0x40, "data": {"uncompressed_data": {"data": 'world'}}},
+      80001(["@m2", {"type": 0x10, "data": {"uncompressed_data": {"data": {
+        "previous_metadata_offset": ["@m1", "@m2"],
+        "entry_parents": [],
+        "file_params": [{"file_offset": ["@f", "@m2"]}],
+        "entries": [{"entry_name": "a", "original_size": undefined}],
+        "extensible_metadata": {-3: true},
+      }}}}]),
+    ],
+    "footer_magic": "FOOTER_MAGIC",
+  },
+  "interpreted": {"root": {"children": {"a": {"content": 'Hello, world'}}}},
+}

@@ -12,6 +12,7 @@ pub(super) const ATIME: i128 = -4;
 pub(super) const ARCTIME: i128 = -5;
 pub(super) const COMMENT: i128 = -6;
 pub(super) const LINK_GROUP: i128 = -7;
+pub(super) const REMAINING_SIZE: i128 = -9;
 pub(super) const XATTRS: i128 = -10;
 pub(crate) const FORKS: i128 = -50;
 pub(super) const WIN_LINK_TYPE: i128 = -60;

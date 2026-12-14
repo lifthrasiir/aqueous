@@ -958,14 +958,16 @@ def aqr_time_ok(v):
 
 
 def check_entry_extra(e, what):
-    """A map matching `aqr-entry-extra` (A6 to A19, A39, A42 to A46), or an Invalid."""
+    """A map matching `aqr-entry-extra` (A6 to A19, A39, A42 to A46, A54), or an Invalid."""
     need(isinstance(e, Map), f"{what} is not a map", "A6")
     for k, v in e.items:
         if isinstance(k, str):
             continue
-        need(is_int(k) and (k in (-7, -50) or k in ENTRY_KEYS), f"{what}: the key {k!r} is not a key of an entry extra", "A1")
+        need(is_int(k) and (k in (-7, -9, -50) or k in ENTRY_KEYS), f"{what}: the key {k!r} is not a key of an entry extra", "A1")
         if k == -7:
             need(is_int(v), "link-group is not an integer", "A10")
+        elif k == -9:
+            need(is_uint(v), "remaining-size is not an unsigned integer", "A54")
         elif k == -50:
             need(isinstance(v, Map), "forks is not a map", "A12")
             for name, f in v.items:
@@ -2464,6 +2466,8 @@ def check_entry_extras(ip, seg, notes):
         name = "the root" if k == 0 else f"entry {k} of segment {seg.index}"
         if -7 in e and kind != "file":
             v("A37", "SHOULD", f"{name} ({kind}) has a link-group")
+        if -9 in e and kind != "file":
+            v("A55", "SHOULD", f"{name} ({kind}) has a remaining-size")
         if -60 in e and kind != "link":
             v("A42", "SHOULD", f"{name} ({kind}) has a win-link-type")
         xa = e.get(-10)
