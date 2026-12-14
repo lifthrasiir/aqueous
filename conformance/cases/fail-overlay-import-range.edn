@@ -1,7 +1,7 @@
 # The range of an external import is within the file of the base.
 {
   "title": "An external import past the end of a base file",
-  "spec": ["#O13", "#O15"],
+  "spec": ["#O13", "#O29"],
   "base": {"root": {"children": {"x": {"content": 'from the base'}, "d": {"children": {"y": {"content": 'in d'}}}, "l": {"target": "x"}}}},
   "archive": {
     "header_magic": "OVERLAY_HEADER_MAGIC",

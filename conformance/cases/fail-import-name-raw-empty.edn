@@ -1,7 +1,7 @@
 # A raw component (C1 and the name) has to be a valid entry name too: not empty.
 {
   "title": "An import path of an empty raw component",
-  "spec": ["#O7", "#O9", "#O16"],
+  "spec": ["#O7", "#O9", "#O28"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

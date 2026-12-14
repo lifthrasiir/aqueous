@@ -1,7 +1,7 @@
 # An external import never follows a link of the base.
 {
   "title": "An external import of a base link",
-  "spec": ["#O12", "#O15"],
+  "spec": ["#O12", "#O29"],
   "base": {"root": {"children": {"x": {"content": 'from the base'}, "d": {"children": {"y": {"content": 'in d'}}}, "l": {"target": "x"}}}},
   "archive": {
     "header_magic": "OVERLAY_HEADER_MAGIC",

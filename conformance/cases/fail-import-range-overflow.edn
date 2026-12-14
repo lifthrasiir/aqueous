@@ -1,7 +1,7 @@
 # The sum of the offset and the size is not taken modulo 2^64.
 {
   "title": "An import range overflowing 64 bits",
-  "spec": ["#O13", "#O16"],
+  "spec": ["#O13", "#O28"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

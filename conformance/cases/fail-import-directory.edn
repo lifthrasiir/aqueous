@@ -1,7 +1,7 @@
 # An import reads a file, not a directory.
 {
   "title": "An import of a directory",
-  "spec": ["#O12", "#O16"],
+  "spec": ["#O12", "#O28"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

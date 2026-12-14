@@ -1,7 +1,7 @@
 # A component of an import path decodes as an entry name, which is never a dot (".").
 {
   "title": "An import path with a dot component",
-  "spec": ["#O7", "#O9", "#O16"],
+  "spec": ["#O7", "#O9", "#O28"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

@@ -1,7 +1,7 @@
 # A file removed by a tombstone of a preceding segment is not in the preceding result.
 {
   "title": "An import of a file removed by a tombstone",
-  "spec": ["#O5", "#O16"],
+  "spec": ["#O26", "#O28"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

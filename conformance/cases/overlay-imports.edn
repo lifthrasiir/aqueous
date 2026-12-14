@@ -1,8 +1,8 @@
-# An external import reads the base as given, an internal one the preceding result, which a
-# preceding segment has changed.
+# An external import reads a file of the base that no preceding segment has replaced, an internal
+# one a file that a preceding segment gave; both as the preceding result has it.
 {
   "title": "External and internal imports of an overlay archive",
-  "spec": ["#O5", "#O6", "#O1", "#S56"],
+  "spec": ["#O26", "#O27", "#O1", "#S56"],
   "level": 0,
   "base": {"root": {"children": {"a": {"content": 'base content'}, "keep": {"content": 'k'}}}},
   "archive": {
@@ -17,26 +17,26 @@
       80001(["@f", {"type": 0x70, "data": {"formula_data": {
         "compression_params": {"window_descriptor": 0},
         "data": {"decoded": {
-          "block_ordinal_deltas": [0, 0, 0],
+          "block_ordinal_deltas": [0, 0],
           "instructions": [
-            {"opcode": "Slice", "slice_block": 0, "slice_start": 0, "slice_length": 4},
+            {"opcode": "Slice", "slice_block": 0, "slice_start": 0, "slice_length": 1},
             {"opcode": "Slice", "slice_block": 1, "slice_start": 0, "slice_length": 3},
-            {"opcode": "Slice", "slice_block": 2, "slice_start": 0, "slice_length": 1},
-            {"opcode": "Concatenate", "concat_count": 3},
+            {"opcode": "Concatenate", "concat_count": 2},
           ],
         }},
       }}}]),
+      # external, u8: 0101 1 1 00
       {"type": 0x5C, "data": {"compressed_data": {
         "compression_params": {"window_descriptor": 0},
         "data": {"decoded": {"imports": [
-          {"import_path": "a", "import_offset": 0, "import_size": 4, "import_checksum": h'5fef70d63fdf6ab64e91208cb3482ba6098fc5814061c5efcdeb5b624d033db4'},
+          {"import_path": "keep", "import_offset": 0, "import_size": 1, "import_checksum": h'a24ea1edafe277a52a378d4d7a1c6ccc321313238f110e34cde427102ec65f31'},
         ]}},
       }}},
+      # internal, u8: 0101 1 0 00
       {"type": 0x58, "data": {"compressed_data": {
         "compression_params": {"window_descriptor": 0},
         "data": {"decoded": {"imports": [
           {"import_path": "a", "import_offset": 0, "import_size": 3, "import_checksum": h'0e4a434943b100a5e8ebe79a42078f9ef14e90cdc5fc586459f3fb5f74d81f21'},
-          {"import_path": "keep", "import_offset": 0, "import_size": 1, "import_checksum": h'a24ea1edafe277a52a378d4d7a1c6ccc321313238f110e34cde427102ec65f31'},
         ]}},
       }}},
       80001(["@m2", {"type": 0x10, "data": {"uncompressed_data": {"data": {
@@ -49,6 +49,6 @@
     "footer_magic": "OVERLAY_FOOTER_MAGIC",
   },
   "interpreted": {"root": {"children": {
-    "a": {"content": 'new'}, "keep": {"content": 'k'}, "b": {"content": 'basenewk'},
+    "a": {"content": 'new'}, "keep": {"content": 'k'}, "b": {"content": 'knew'},
   }}},
 }

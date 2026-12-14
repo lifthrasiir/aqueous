@@ -1,7 +1,7 @@
 # An external import never goes through a link of the base: a link is no directory.
 {
   "title": "An external import through a base link",
-  "spec": ["#O10", "#O15"],
+  "spec": ["#O10", "#O29"],
   "base": {"root": {"children": {"x": {"content": 'from the base'}, "d": {"children": {"y": {"content": 'in d'}}}, "l": {"target": "d"}}}},
   "archive": {
     "header_magic": "OVERLAY_HEADER_MAGIC",

@@ -3679,9 +3679,13 @@ The stored content of the item is the [=imported content=] of the import, given 
 the bytes in [[=import/import_offset=], [=import/import_offset=] + [=import/import_size=])
 of the file found at [=import/import_path=]:
 
-* <a class=req id=O5 href=#O5>O5</a>An internal import finds the file in the [=preceding result=] of its segment,
-    i.e. the result of applying all preceding segments to the base, which is empty for a [=standalone archive=].
-* <a class=req id=O6 href=#O6>O6</a>An external import finds the file in the [=base=] as given.
+* An internal import finds a file that a preceding segment gave,
+    at a path [=given by=] a preceding segment, in the [=preceding result=] of its segment.
+* An external import finds a file of the [=base=] that no preceding segment has replaced,
+    at a path given by no preceding segment, in the base.
+
+Either finds the file as it is in the preceding result, i.e. the result of applying all preceding segments to the base,
+and the kind of the import tells where the file came from.
 
 [=import/import_path=] is a sequence of zero or more components separated by 2F<sub>16</sub> (`/`).
 <a class=req id=O7 href=#O7 title="components as entry names">O7</a>Each component uses the same encodings as [=meta/entry_name=],
@@ -3742,29 +3746,42 @@ To <dfn>resolve an import</dfn> |import| of an import block in a [=segment=]:
     1. <a class=req id=O9 href=#O9>O9</a>Split |import|.[=import/import_path=] at every 2F<sub>16</sub> into components, unless it is empty,
         and let |names| be the result of [=decode an entry name|decoding=] each component as an entry name.
         If any component fails to decode, return an [=invalid archive=] failure.
-    2. Let |node| be the [=preceding result=] of the segment if |import| is an [=internal import=],
-        or the [=archive value/root=] of the [=archive base=] otherwise.
-    3. For each |name| of |names| in order:
+    2. If |import| is an [=internal import=]:
+        1. <a class=req id=O26 href=#O26>O26</a>|names| MUST be [=given by=] a segment preceding the segment.
+        2. Let |node| be the [=preceding result=] of the segment.
+    3. Otherwise:
+        1. <a class=req id=O27 href=#O27>O27</a>|names| MUST NOT be [=given by=] any segment preceding the segment.
+        2. Let |node| be the [=archive value/root=] of the [=archive base=].
+    4. For each |name| of |names| in order:
         1. <a class=req id=O10 href=#O10 title="a directory">O10</a><a class=req id=O11 href=#O11 title="the name there">O11</a>|node| MUST be a [=directory node=], and |node|.[=directory node/children=][|name|] MUST [=map/exist=].
         2. Set |node| to |node|.[=directory node/children=][|name|].
-    4. <a class=req id=O12 href=#O12>O12</a>|node| MUST be a [=file node=].
-    5. <a class=req id=O13 href=#O13>O13</a>|import|.[=import/import_offset=] + |import|.[=import/import_size=] MUST be at most the length of |node|.[=file node/content=].
-    6. Let |content| be the bytes of |node|.[=file node/content=]
+    5. <a class=req id=O12 href=#O12>O12</a>|node| MUST be a [=file node=].
+    6. <a class=req id=O13 href=#O13>O13</a>|import|.[=import/import_offset=] + |import|.[=import/import_size=] MUST be at most the length of |node|.[=file node/content=].
+    7. Let |content| be the bytes of |node|.[=file node/content=]
         in [|import|.[=import/import_offset=], |import|.[=import/import_offset=] + |import|.[=import/import_size=]).
-    7. <a class=req id=O14 href=#O14>O14</a>The SHA-512/256 hash [[!FIPS180-4]] of |content| MUST be equal to |import|.[=import/import_checksum=].
-    8. Return |content| as the <dfn>imported content</dfn> of |import|.
+    8. <a class=req id=O14 href=#O14>O14</a>The SHA-512/256 hash [[!FIPS180-4]] of |content| MUST be equal to |import|.[=import/import_checksum=].
+    9. Return |content| as the <dfn>imported content</dfn> of |import|.
 </ol>
 
-<a class=req id=O15 href=#O15 title="a base failure in an overlay archive">O15</a><a class=req id=O16 href=#O16 title="invalid in a standalone archive">O16</a>A violation of any MUST in this algorithm is a [=base failure=] in an [=overlay archive=],
-and an [=invalid archive=] failure in a [=standalone archive=].
+<a class=req id=O28 href=#O28>O28</a>A violation of any MUST in this algorithm is an [=invalid archive=] failure
+for an internal import, and for an external import whose path is [=given by=] a preceding segment.
+<a class=req id=O29 href=#O29>O29</a>Any other violation, of an external import, is a [=base failure=].
 
 <div class=note>
   As any other lookup in an archive value, resolving an import never follows a [=link node=],
   since a link node is not a directory node.
-  In a standalone archive the preceding result is determined by the archive alone,
-  so a failure is a property of the archive.
-  In an overlay archive it depends on the base even for an internal import,
-  whose path may lead into the part of the base no preceding segment has replaced.
+  Whether a path is given by a segment, and the file an internal import finds, are determined by the archive alone,
+  so the failures of an internal import are properties of the archive, also in an overlay archive.
+  Only an external import of a path no preceding segment gave depends on the base,
+  where the node at the path is the same in the base and in the preceding result.
+</div>
+
+<div class=note>
+  Since an import never reads a file of the base that a preceding segment has replaced or removed,
+  a decompressor applying an overlay archive to its base in place ([[#bases]]) needs no copy of the files it has replaced,
+  and can apply the segments one by one.
+  An archive whose segments are joined to another's, e.g. a standalone archive and the overlay archives applied to its result,
+  has its external imports made internal, as their files then come from the segments before.
 </div>
 
 <h4 id=continuing-a-file>
@@ -3781,7 +3798,7 @@ if all of the following hold:
 <ol class=algorithm>
     1. |o| is the byte sequence pushed by a [[#insn-concat|Concatenate instruction]] |C|.
     2. The first item that |C| pops is the byte sequence pushed by a [[#insn-slice|Slice instruction]] |S|.
-    3. The [=referenced item=] that |S| takes is supplied by an [=internal import=] |I|
+    3. The [=referenced item=] that |S| takes is supplied by an [=import/import=] |I|
         whose [=import/import_path=] is |P| and whose [=import/import_offset=] is 0,
         and |S| takes all of it: its [=formula/slice_start=] is 0 and its [=formula/slice_length=] is |I|.[=import/import_size=].
     4. |I|.[=import/import_size=] is the length of the [=file node/content=] of the [=file node=] at |P|
@@ -3819,9 +3836,9 @@ They SHOULD give `remaining-size` to each part of the file but the last ([[#rema
 </div>
 
 <div class=note>
-  The import is an [=internal import=] even to continue a file of the [=base=],
-  since the preceding result of the first segment of an overlay archive is its base,
-  while an [=external import=] would read the base even where a preceding segment has replaced the file.
+  The import is an [=internal import=] where a preceding segment gave the file,
+  and an [=external import=] where the file is of the [=base=],
+  e.g. in an overlay archive continuing a file of the archives before it, given as its base.
   [=import/import_checksum=] covers the whole file as it was at every part.
   SHA-512/256 [[!FIPS180-4]] processes its input in order with a state that can be copied,
   so a compressor writing the parts of a file in order hashes the file once,
@@ -3870,15 +3887,18 @@ A decompressor doing so maps a directory or a single file to an [=archive value=
 A decompressor MAY write the result of an [=overlay archive=] into its base directory, i.e. apply it in place.
 In that case:
 
-* <a class=req id=O22 href=#O22>O22</a>The result MUST be the same as if every [=imported content=] were read before anything is written,
-    e.g. by writing new files under temporary names and renaming them after all of them are written.
+* <a class=req id=O30 href=#O30>O30</a>The result MUST be the same as if the [=imported contents=] of each segment were read
+    before anything of that segment is written,
+    e.g. by writing the new files of a segment under temporary names and renaming them after all of them are written.
 * <a class=req id=O23 href=#O23>O23</a>It MAY remove a node of the base only when the node is absent from the result,
-    and SHOULD leave every node not given by any segment as it is.
+    and SHOULD leave every node at a path [=given by=] no segment as it is.
 
 <div class=note>
   Ordering the writes alone is not sufficient in general:
   a file may be patched from another file which is in turn patched from the former,
   e.g. when two files are swapped.
+  Across segments it is: an import reads the preceding result ([[#import-resolution]]),
+  which is what the segments before have left in the base directory.
 </div>
 
 <h2 id=interpretation>
@@ -3937,10 +3957,18 @@ or the [=archive value/root=] of the archive base for an archive without a metad
 They are what [=external imports=] and [=internal imports=] respectively refer to ([[#import-resolution]]).
 A given |base| doesn't affect the interpretation of a [=standalone archive=].
 
+A path, a [=list=] of [=entry names=], is <dfn>given by</dfn> a [=segment=]
+if the result of [=interpret a segment|interpreting=] the segment has a node at the path, of any kind including a [=tombstone=],
+or a node other than a [=directory node=] at a proper prefix of the path, i.e. at one of its ancestors.
+The empty path, of the root, is given by every segment with a metadata block,
+and no path is given by the segment of an archive without a metadata block.
+
 <div class=note>
-  The preceding result of the first segment of an [=overlay archive=] is its base,
-  so an internal import can also read a file of the base, as long as no preceding segment has replaced or removed it.
-  An external import reads the base as given, even after a preceding segment has replaced the file.
+  The node at a path given by no segment before a segment is that of the archive base, unchanged, if any,
+  since a segment changes nothing at a path it doesn't give but by merging directories.
+  An internal import reads only a node that a preceding segment gave,
+  and an external import only a node of the base that no preceding segment has replaced or removed,
+  so both read the node as it is in the preceding result.
   An overlay archive without a metadata block replaces its base with a single file,
   e.g. to patch a single file given as the base.
 </div>
@@ -5066,7 +5094,8 @@ caused only by parts it doesn't compute.
   If no segment has such an entry, the path doesn't exist in a [=standalone archive=],
   and is looked up in the [=base=] of an [=overlay archive=].
   Likewise, reading a file using [=import/import|imports=] only needs the imported byte ranges,
-  and an [=internal import=] is resolved by the same lookup from the preceding segment.
+  and an import is resolved by the same lookup from the preceding segment,
+  which also tells whether its path is [=given by=] a segment.
   A [[#data-pointer-block|data pointer block]] only needs the block it points to,
   found by following [=meta/previous_metadata_offset=] back to its segment and skipping the blocks there by their [=block/size=] fields.
 </div>

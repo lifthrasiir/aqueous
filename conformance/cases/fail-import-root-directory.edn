@@ -1,8 +1,8 @@
-# The preceding result of an archive without metadata is its base: a directory for a standalone
-# one.
+# No segment precedes the only segment of an archive without metadata, so an internal import there
+# finds nothing (the root of its standalone base is a directory, too).
 {
   "title": "An import of the root directory",
-  "spec": ["#O8", "#O12", "#O16", "#S56"],
+  "spec": ["#O8", "#O26", "#O28", "#S56"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

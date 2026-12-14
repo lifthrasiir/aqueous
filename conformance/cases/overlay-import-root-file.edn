@@ -1,7 +1,7 @@
-# The preceding result of an overlay archive without metadata is its base, here a single file.
+# An overlay archive without metadata reads its base, here a single file, by an external import.
 {
-  "title": "An internal import of a single-file base",
-  "spec": ["#O5", "#O8", "#S56"],
+  "title": "An external import of a single-file base",
+  "spec": ["#O27", "#O8", "#S56"],
   "base": {"root": {"content": 'single'}},
   "archive": {
     "header_magic": "OVERLAY_HEADER_MAGIC",
@@ -15,8 +15,8 @@
           ],
         }},
       }}}]),
-      # internal, u8: 0101 1 0 00
-      {"type": 0x58, "data": {"compressed_data": {
+      # external, u8: 0101 1 1 00
+      {"type": 0x5C, "data": {"compressed_data": {
         "compression_params": {"window_descriptor": 0},
         "data": {"decoded": {"imports": [
           {"import_path": 80000(h''), "import_offset": 0, "import_size": 6, "import_checksum": h'556e8d57bb7ec91a2ae12cd30edea341a7ce19f4530fb60b0b73e31a708fb363'},

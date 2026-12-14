@@ -1,7 +1,7 @@
-# An internal import reads the preceding result, which lacks what its own segment defines.
+# An internal import reads what preceding segments gave, not what its own segment defines.
 {
   "title": "An import of a file of its own segment",
-  "spec": ["#O5", "#O16"],
+  "spec": ["#O26", "#O28"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

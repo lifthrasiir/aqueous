@@ -1,8 +1,9 @@
-# The preceding result of a first segment over a single-file base is an empty directory (S53).
+# An internal import reads only a file that a preceding segment gave: one of the base is read by an
+# external import, and an internal one of it is invalid whatever the base has.
 {
-  "title": "An internal import of the root of a single-file base",
-  "spec": ["#O5", "#O8", "#O12", "#O15", "#S53"],
-  "base": {"root": {"content": 'from the base'}},
+  "title": "An internal import of a file of the base",
+  "spec": ["#O26", "#O28"],
+  "base": {"root": {"children": {"x": {"content": 'from the base'}, "d": {"children": {"y": {"content": 'in d'}}}, "l": {"target": "x"}}}},
   "archive": {
     "header_magic": "OVERLAY_HEADER_MAGIC",
     "blocks": [
@@ -19,7 +20,7 @@
       {"type": 0x58, "data": {"compressed_data": {
         "compression_params": {"window_descriptor": 0},
         "data": {"decoded": {"imports": [
-          {"import_path": 80000(h''), "import_offset": 0, "import_size": 4, "import_checksum": h'2c1b6c8d02ed82f165044d715b661d0aafcc04b2a783ece268d6acde56c65e28'},
+          {"import_path": "x", "import_offset": 0, "import_size": 4, "import_checksum": h'2c1b6c8d02ed82f165044d715b661d0aafcc04b2a783ece268d6acde56c65e28'},
         ]}},
       }}},
       80001(["@meta", {"type": 0x10, "data": {"uncompressed_data": {"data": {
@@ -30,5 +31,5 @@
     ],
     "footer_magic": "OVERLAY_FOOTER_MAGIC",
   },
-  "interpreted": "base",
+  "interpreted": "invalid",
 }

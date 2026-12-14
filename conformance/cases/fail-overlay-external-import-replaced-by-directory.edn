@@ -1,0 +1,41 @@
+# A directory that a preceding segment gives at a path replaces the file of the base there (S74):
+# the path is given by that segment, and an external import of it is invalid.
+{
+  "title": "An external import of a file a preceding segment replaced by a directory",
+  "spec": ["#O27", "#O28", "#S74"],
+  "base": {"root": {"children": {"x": {"content": 'from the base'}, "d": {"children": {"y": {"content": 'in d'}}}}}},
+  "archive": {
+    "header_magic": "OVERLAY_HEADER_MAGIC",
+    "blocks": [
+      80001(["@m1", {"type": 0x10, "data": {"uncompressed_data": {"data": {
+        "entry_parents": [],
+        "file_params": [],
+        "entries": [{"entry_name": "x"}],
+      }}}}]),
+      80001(["@f", {"type": 0x70, "data": {"formula_data": {
+        "compression_params": {"window_descriptor": 0},
+        "data": {"decoded": {
+          "block_ordinal_deltas": [0],
+          "instructions": [
+            {"opcode": "Slice", "slice_block": 0, "slice_start": 0, "slice_length": 4},
+          ],
+        }},
+      }}}]),
+      # external, u8: 0101 1 1 00
+      {"type": 0x5C, "data": {"compressed_data": {
+        "compression_params": {"window_descriptor": 0},
+        "data": {"decoded": {"imports": [
+          {"import_path": "x", "import_offset": 0, "import_size": 4, "import_checksum": h'2c1b6c8d02ed82f165044d715b661d0aafcc04b2a783ece268d6acde56c65e28'},
+        ]}},
+      }}},
+      80001(["@m2", {"type": 0x10, "data": {"uncompressed_data": {"data": {
+        "previous_metadata_offset": ["@m1", "@m2"],
+        "entry_parents": [],
+        "file_params": [{"file_offset": ["@f", "@m2"]}],
+        "entries": [{"entry_name": "b", "original_size": undefined}],
+      }}}}]),
+    ],
+    "footer_magic": "OVERLAY_FOOTER_MAGIC",
+  },
+  "interpreted": "invalid",
+}

@@ -5397,6 +5397,10 @@ typedef struct {
 
     const daqr_archive_t *base; // Archive base (after step 5)
     daqr_node_t *cur_root;      // Preceding result for internal imports
+    // Paths given by the segments merged so far (S56): a DIR node where some segment had a
+    // directory, a TOMBSTONE marker (no children) where one had anything else; NULL before the
+    // first segment, so that no path, not even the root, is given then.
+    daqr_node_t *given;
     daqr_registry_t dict_reg;
     daqr_registry_t mod_reg;
 
@@ -5490,9 +5494,75 @@ static daqr_error_t daqr_seg_get_module(daqr_interp_ctx_t *ic, daqr_segment_t *s
     return DAQR_OK;
 }
 
-// Resolve an import (O9..O16)
+// Record the paths that segment result `seg` gives into the trie `given` (S56): a node at a path,
+// or a node other than a directory at one of its ancestors.
+static daqr_error_t daqr_given_record(daqr_node_t *given, const daqr_node_t *seg) {
+    for (size_t i = 0; i < seg->u.dir.count; i++) {
+        const daqr_text_t *name = &seg->u.dir.children[i].name;
+        const daqr_node_t *node = seg->u.dir.children[i].node;
+        ptrdiff_t idx = daqr_dir_find_child(given, name);
+        daqr_node_t *g = idx >= 0 ? given->u.dir.children[idx].node : NULL;
+        if (g && g->kind != DAQR_NODE_DIR) continue; // everything under it given already
+        if (node->kind != DAQR_NODE_DIR) {
+            daqr_node_t *mark = daqr_node_new(DAQR_NODE_TOMBSTONE);
+            if (!mark) return DAQR_ERROR_OOM;
+            if (g) {
+                daqr_node_free(g);
+                given->u.dir.children[idx].node = mark;
+            } else {
+                daqr_text_t copy;
+                daqr_error_t e = daqr_text_clone(name, &copy);
+                if (e == DAQR_OK) e = daqr_dir_add_child(given, copy, mark);
+                if (e != DAQR_OK) { daqr_node_free(mark); return e; }
+            }
+            continue;
+        }
+        if (!g) {
+            g = daqr_node_new(DAQR_NODE_DIR);
+            if (!g) return DAQR_ERROR_OOM;
+            daqr_text_t copy;
+            daqr_error_t e = daqr_text_clone(name, &copy);
+            if (e == DAQR_OK) e = daqr_dir_add_child(given, copy, g);
+            if (e != DAQR_OK) { daqr_node_free(g); return e; }
+        }
+        DAQR_CHECK(daqr_given_record(g, node));
+    }
+    return DAQR_OK;
+}
+
+// Whether the import path of `it` is given by a segment before the one being interpreted (S56).
+static daqr_error_t daqr_import_given(const daqr_interp_ctx_t *ic, const daqr_nonleaf_item_t *it, bool *given) {
+    const daqr_node_t *g = ic->given;
+    *given = false;
+    if (!g) return DAQR_OK;
+    if (it->imp_path_len > 0) {
+        size_t pos = 0;
+        while (pos <= it->imp_path_len) {
+            size_t slash = pos;
+            while (slash < it->imp_path_len && it->imp_path[slash] != '/') slash++;
+            daqr_text_t comp;
+            DAQR_CHECK(daqr_decode_text_field(it->imp_path + pos, slash - pos, true, &comp)); // O9
+            ptrdiff_t ci = daqr_dir_find_child(g, &comp);
+            daqr_text_free(&comp);
+            if (ci < 0) return DAQR_OK; // nothing at this prefix, nor under it
+            g = g->u.dir.children[ci].node;
+            if (g->kind != DAQR_NODE_DIR) { *given = true; return DAQR_OK; }
+            if (slash == it->imp_path_len) break;
+            pos = slash + 1;
+        }
+    }
+    *given = true;
+    return DAQR_OK;
+}
+
+// Resolve an import (O9..O14, O26..O29)
 static daqr_error_t daqr_resolve_import(daqr_interp_ctx_t *ic, const daqr_nonleaf_item_t *it, daqr_bytes_t *out) {
-    daqr_error_t lookup_err = ic->is_overlay ? DAQR_ERROR_BASE : DAQR_ERROR_INVALID; // O15, O16
+    bool given;
+    DAQR_CHECK(daqr_import_given(ic, it, &given));
+    // O26, O27: an internal import of a path a preceding segment gave, an external one of a path none gave
+    DAQR_ENSURE(given != it->ext_import, DAQR_ERROR_INVALID);
+    // O28, O29: only an external import (of a path no segment gave) depends on the base
+    daqr_error_t lookup_err = it->ext_import ? DAQR_ERROR_BASE : DAQR_ERROR_INVALID;
     const daqr_node_t *node = it->ext_import ? ic->base->root : ic->cur_root;
 
     if (it->imp_path_len > 0) {
@@ -5526,7 +5596,7 @@ static daqr_error_t daqr_resolve_import(daqr_interp_ctx_t *ic, const daqr_nonlea
     return DAQR_OK;
 }
 
-// Resolve a non-leaf item (D18, D27..D33, O9..O16)
+// Resolve a non-leaf item (D18, D27..D33, O9..O14, O26..O29)
 static daqr_error_t daqr_seg_get_nonleaf(daqr_interp_ctx_t *ic, size_t seg_idx, size_t item_idx, daqr_bytes_t *out) {
     daqr_segment_t *seg = &ic->segs[seg_idx];
     DAQR_ENSURE(item_idx < seg->nl_count, DAQR_ERROR_INVALID);
@@ -6637,6 +6707,7 @@ static void daqr_free_interp_ctx(daqr_interp_ctx_t *ic) {
     }
     free(ic->segs);
     free(ic->blocks);
+    daqr_node_free(ic->given);
     daqr_free_registry(&ic->dict_reg);
     daqr_free_registry(&ic->mod_reg);
 }
@@ -8590,7 +8661,12 @@ daqr_error_t daqr_interpret(const uint8_t *input, size_t input_len,
         daqr_node_t *seg_root = NULL;
         daqr_cbor_t seg_ext = {0};
         DAQR_CHECK_GOTO(daqr_interpret_segment(&ic, s, &seg_root, &seg_ext), fail);
-        daqr_error_t me = daqr_merge_dirs(out->root, seg_root);
+        if (!ic.given) {
+            ic.given = daqr_node_new(DAQR_NODE_DIR);
+            if (!ic.given) { daqr_node_free(seg_root); daqr_cbor_free(&seg_ext); err = DAQR_ERROR_OOM; goto fail; }
+        }
+        daqr_error_t me = daqr_given_record(ic.given, seg_root);
+        if (me == DAQR_OK) me = daqr_merge_dirs(out->root, seg_root);
         daqr_node_free(seg_root);
         if (me != DAQR_OK) { daqr_cbor_free(&seg_ext); err = me; goto fail; }
         // S55: merge top-level extensible metadata excluding entry-extras(-2), segment-status(-3), journal(-4)

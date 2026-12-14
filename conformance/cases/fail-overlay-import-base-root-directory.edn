@@ -1,7 +1,7 @@
 # An external import of the empty path is the root: a directory here, not a file.
 {
   "title": "An external import of a base root directory",
-  "spec": ["#O8", "#O12", "#O15"],
+  "spec": ["#O8", "#O12", "#O29"],
   "base": {"root": {"children": {"x": {"content": 'from the base'}, "d": {"children": {"y": {"content": 'in d'}}}, "l": {"target": "x"}}}},
   "archive": {
     "header_magic": "OVERLAY_HEADER_MAGIC",

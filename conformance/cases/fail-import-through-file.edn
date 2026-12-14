@@ -1,7 +1,7 @@
 # A path through a file node: only a directory node has children.
 {
   "title": "An import path through a file",
-  "spec": ["#O10", "#O16"],
+  "spec": ["#O10", "#O28"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

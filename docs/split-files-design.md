@@ -14,13 +14,17 @@
 ### 표기: append form (spec, "Continuing a file")
 
 이어지는 조각은 새 구조 없이 formula로 쓴다. 출력 |o|가 `Concatenate(Slice(I, 0, N), …)`이고 I가 같은 경로
-P의 [0, N)을 통째로 가져오는 **internal** import이며 N이 앞선 결과에서 P의 길이이면, |o|는 "P 뒤에 나머지를
+P의 [0, N)을 통째로 가져오는 import이며 N이 앞선 결과에서 P의 길이이면, |o|는 "P 뒤에 나머지를
 붙인 것"이다. spec은 이 모양을 append form으로 정의하고, 디코더가 이를 알아보고 이어 붙여도 된다(MAY)고 둔다.
 해석 규칙이 아니라 같은 formula를 쓰는 한 방식이므로, 알아보지 못하는 디코더도 같은 결과를 낸다.
 
-- **internal import인 이유.** overlay 아카이브에서 첫 segment의 preceding result는 base이므로(O5) internal
-  import로 base의 파일도 이어 쓸 수 있다. external import는 앞 segment가 그 파일을 바꾼 뒤에도 base를 읽는다.
-  그래서 같은 아카이브의 segment 사이(stdout 스트림)와 볼륨 사이가 같은 규칙 하나로 된다.
+- **import의 종류는 파일의 출처로 정한다.** 같은 아카이브의 앞 segment가 준 파일이면 internal(stdout 스트림의
+  segment 사이), base의 파일이면 external(볼륨 사이: 볼륨 N+1에게 앞 볼륨들의 파일은 base의 것)이다.
+  spec의 import 정의를 이렇게 바꿨다(O26–O30). internal은 앞 segment가 준(given) 경로만, external은 어느 앞
+  segment도 주지 않은 경로만 읽고, 둘 다 preceding result의 파일을 읽는다. 처음 안은 internal import가 base까지
+  읽게(옛 O5) 해서 규칙을 하나로 두는 것이었다. 버린 이유는 둘이다. 옛 정의에서는 external import가 앞 segment가
+  바꾼 뒤에도 원래 base를 읽었다. 그래서 base를 제자리에서 갱신하는 디코더가 원래 base를 끝까지 보존해야 했다.
+  또 볼륨을 한 아카이브로 합치는 데는 어차피 도구가 필요하고, 그 도구가 external을 internal로 바꾸면 된다.
 - **경로를 먼저 알리기.** import block을 formula 바로 뒤에 둔다(SHOULD). 그러면 순서대로 읽는 디코더가 붙일
   바이트보다 먼저 P와 N을 안다. 목적지 엔트리는 여전히 metadata block에서야 확정되므로, 디코더는 "목적지 = P"로
   추측해 바로 붙이다가 metadata가 다른 곳을 가리키면 그 바이트를 옮긴다.
@@ -78,7 +82,7 @@ P의 [0, N)을 통째로 가져오는 **internal** import이며 N이 앞선 결�
    - stdin 스트리밍 디코더가 "목적지 = P"로 추측하고, 틀리면 바이트를 옮긴다.
 2. **`remaining-size` 보고.** 결과에 남은 파일을 `-l`/`-t`/추출에서 미완성으로 알리고, `segment-status`의
    보고와 합친다.
-3. **`.aqo` 지원.** 쓰기, 읽기, base 지정, 제자리 적용(O22: 붙이기는 앞 N바이트를 건드리지 않으므로 같은 segment의
+3. **`.aqo` 지원.** 쓰기, 읽기, base 지정, segment 단위로 제자리 적용하기(O30: 붙이기는 앞 N바이트를 건드리지 않으므로 같은 segment의
    다른 import는 옛 길이 N으로 해석된다).
 4. **인코더.**
    - 파일 분할 옵션: 기본은 끄고, 볼륨의 상한이 엄격할 때만 강제로 자른다.

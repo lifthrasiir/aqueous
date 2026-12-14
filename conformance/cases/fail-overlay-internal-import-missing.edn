@@ -1,8 +1,8 @@
-# An internal import of an overlay archive may lead into the base: a path absent there is a base
-# failure.
+# An internal import of a path no preceding segment gave is invalid whatever the base has: its
+# failure never depends on the base.
 {
   "title": "An internal import of a file absent from the base",
-  "spec": ["#O5", "#O11", "#O15"],
+  "spec": ["#O26", "#O28"],
   "base": {"root": {"children": {"x": {"content": 'from the base'}, "d": {"children": {"y": {"content": 'in d'}}}, "l": {"target": "x"}}}},
   "archive": {
     "header_magic": "OVERLAY_HEADER_MAGIC",
@@ -31,5 +31,5 @@
     ],
     "footer_magic": "OVERLAY_FOOTER_MAGIC",
   },
-  "interpreted": "base",
+  "interpreted": "invalid",
 }

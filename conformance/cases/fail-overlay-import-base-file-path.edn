@@ -1,7 +1,7 @@
 # A single file as the base has no children: a path of a name leads nowhere.
 {
   "title": "An external import of a path under a single-file base",
-  "spec": ["#O10", "#O15"],
+  "spec": ["#O10", "#O29"],
   "base": {"root": {"content": 'from the base'}},
   "archive": {
     "header_magic": "OVERLAY_HEADER_MAGIC",

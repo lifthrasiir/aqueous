@@ -1395,31 +1395,50 @@ class Interp:
         need(c.left() == 0, "bytes after the imports of an import block", "O24")
         return out
 
-    def import_failure(self, msg, req):
-        raise (BaseFailure if self.overlay else Invalid)(msg, req)
+    def given(self, names):
+        """Whether the path `names` is given by a segment before the one being processed: one whose
+        result has a node there, or a node other than a directory at an ancestor."""
+        for top in self.given_tops:
+            node = top
+            for k, name in enumerate(names):
+                node = node.children.get(name)
+                if node is None:
+                    break
+                if k + 1 < len(names) and node.kind != "dir":
+                    return True
+            else:
+                return True
+        return False
 
     def resolve_import(self, external, path, off, size, checksum):
-        """The imported content of an import (O9 to O14) as an Item."""
+        """The imported content of an import (O9 to O14, O26 to O29) as an Item."""
         names = [decode_name(comp, "an import path component") for comp in path.split(b"/")] if path else []
+        given = self.given(names)
+        if not external:
+            need(given, f"the internal import {path!r} of a path no preceding segment gave", "O26")
+        else:
+            need(not given, f"the external import {path!r} of a path a preceding segment gave", "O27")
+        # (O28, O29: only an external import of a path no segment gave depends on the base)
+        fail = BaseFailure if external else Invalid
         if self.nobase:
             return Item(size, None)
         node = self.base_root if external else self.preceding
         for name in names:
             if node.kind != "dir" or name not in node.children:
-                self.import_failure(f"the import path {path!r} has no node there", "O10")
+                raise fail(f"the import path {path!r} has no node there", "O10")
             node = node.children[name]
         if node.kind != "file":
-            self.import_failure(f"the import path {path!r} is not a file", "O12")
+            raise fail(f"the import path {path!r} is not a file", "O12")
         content = node.content
         total = content.value if False else (content.value if is_unknown(content) else len(content))
         if off + size > total:
-            self.import_failure(f"the import range {off}+{size} is past the end of the file ({total})", "O13")
+            raise fail(f"the import range {off}+{size} is past the end of the file ({total})", "O13")
         if is_unknown(content):
             self.unchecked.add("modules")
             return Item(size, None)
         part = content[off : off + size]
         if hashlib.new("sha512_256", part).digest() != checksum:
-            self.import_failure(f"the import {path!r} differs from its checksum", "O14")
+            raise fail(f"the import {path!r} differs from its checksum", "O14")
         return Item.of(part)
 
     # -- a segment
@@ -1858,6 +1877,7 @@ def interp_run(self):
         extra = {}
     for seg in self.segs:
         seg.used = set()
+    self.given_tops = []
     if self.segs[0].meta is None:
         self.preceding = self.base_root
         seg = self.segs[0]
@@ -1869,6 +1889,7 @@ def interp_run(self):
         self.preceding = self.root
         top = self.process(seg)
         self.check_used(seg)
+        self.given_tops.append(top)
         merge_dirs(self.root, top)
         if top.extra is not None:
             self.root.extra, self.root.forks = top.extra, top.forks

@@ -1,7 +1,7 @@
 # A component not starting with C1 is wtf-8: bad UTF-8 is no entry name.
 {
   "title": "An import path of a bad UTF-8 component",
-  "spec": ["#O7", "#O9", "#O16"],
+  "spec": ["#O7", "#O9", "#O28"],
   "archive": {
     "header_magic": "HEADER_MAGIC",
     "blocks": [

@@ -1,8 +1,9 @@
-# An internal import of the first segment of an overlay archive reads the base.
+# An external import of a first segment reads the root of a single-file base, though the result of
+# the segments starts from an empty directory (S53).
 {
-  "title": "An internal import of the base",
-  "spec": ["#O5", "#S56"],
-  "base": {"root": {"children": {"x": {"content": 'from the base'}, "d": {"children": {"y": {"content": 'in d'}}}, "l": {"target": "x"}}}},
+  "title": "An external import of the root of a single-file base",
+  "spec": ["#O27", "#O8", "#S53"],
+  "base": {"root": {"content": 'from the base'}},
   "archive": {
     "header_magic": "OVERLAY_HEADER_MAGIC",
     "blocks": [
@@ -15,11 +16,11 @@
           ],
         }},
       }}}]),
-      # internal, u8: 0101 1 0 00
-      {"type": 0x58, "data": {"compressed_data": {
+      # external, u8: 0101 1 1 00
+      {"type": 0x5C, "data": {"compressed_data": {
         "compression_params": {"window_descriptor": 0},
         "data": {"decoded": {"imports": [
-          {"import_path": "x", "import_offset": 0, "import_size": 4, "import_checksum": h'2c1b6c8d02ed82f165044d715b661d0aafcc04b2a783ece268d6acde56c65e28'},
+          {"import_path": 80000(h''), "import_offset": 0, "import_size": 4, "import_checksum": h'2c1b6c8d02ed82f165044d715b661d0aafcc04b2a783ece268d6acde56c65e28'},
         ]}},
       }}},
       80001(["@meta", {"type": 0x10, "data": {"uncompressed_data": {"data": {
@@ -30,5 +31,5 @@
     ],
     "footer_magic": "OVERLAY_FOOTER_MAGIC",
   },
-  "interpreted": {"root": {"children": {"x": {"content": 'from the base'}, "d": {"children": {"y": {"content": 'in d'}}}, "l": {"target": "x"}, "c": {"content": 'from'}}}},
+  "interpreted": {"root": {"children": {"c": {"content": 'from'}}}},
 }
