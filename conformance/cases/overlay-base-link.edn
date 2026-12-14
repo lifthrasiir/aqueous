@@ -1,0 +1,32 @@
+# A link of the base, kept in the result: read as a link of its target, never followed (O18), and
+# extracted as one.
+{
+  "title": "An overlay archive over a base with a link",
+  "spec": ["#S53", "#O18"],
+  "level": 0,
+  "base": {"root": {"children": {
+    "d": {"children": {"y": {"content": 'in d'}}},
+    "x": {"content": 'from the base'},
+    "l": {"target": "x"},
+    "m": {"target": "d/y"},
+  }}},
+  "archive": {
+    "header_magic": "OVERLAY_HEADER_MAGIC",
+    "blocks": [
+      80001(["@blk", {"type": 0x20, "data": {"uncompressed_data": {"data": 'n'}}}]),
+      80001(["@meta", {"type": 0x10, "data": {"uncompressed_data": {"data": {
+        "entry_parents": [],
+        "file_params": [{"file_offset": ["@blk", "@meta"]}],
+        "entries": [{"entry_name": "new", "original_size": undefined}],
+      }}}}]),
+    ],
+    "footer_magic": "OVERLAY_FOOTER_MAGIC",
+  },
+  "interpreted": {"root": {"children": {
+    "d": {"children": {"y": {"content": 'in d'}}},
+    "x": {"content": 'from the base'},
+    "l": {"target": "x"},
+    "m": {"target": "d/y"},
+    "new": {"content": 'n'},
+  }}},
+}

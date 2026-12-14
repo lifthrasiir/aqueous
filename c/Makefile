@@ -50,7 +50,7 @@ check: $(BIN)
 	cd $(CONFORMANCE)/tools && $(PYTHON) check.py -j $(JOBS) --bases --aqr $(abspath $(BIN))
 
 extract: $(BIN)
-	cd $(CONFORMANCE)/tools && $(PYTHON) extract.py -j $(JOBS) --aqr $(abspath $(BIN))
+	cd $(CONFORMANCE)/tools && $(PYTHON) extract.py -j $(JOBS) --bases --aqr $(abspath $(BIN))
 
 daqr-fuzz: daqr.h fuzz.c $(WAH)/wah.h $(WAH)/wahjit.h
 	$(FUZZ_CC) -std=c99 -O1 -g -fsanitize=fuzzer,address,undefined -fno-sanitize-recover=undefined $(INCLUDES) \

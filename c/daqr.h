@@ -9447,6 +9447,46 @@ daqr_error_t daqr_extract(const daqr_archive_t *arc, const char *dest_dir,
 }
 
 // --- Read a base file or directory from disk (O17..O21) ---
+#ifdef _WIN32
+// The target of the symbolic link or junction at `path` (O18: read, never followed), its `\`
+// each a `/` (the reverse of X11); an empty target where it can't be read.
+static daqr_error_t daqr_read_win_link(const char *path, daqr_node_t *link) {
+    wchar_t *wpath = daqr_wtf8_to_utf16((const uint8_t *)path, strlen(path), NULL);
+    if (!wpath) return DAQR_ERROR_OOM;
+    HANDLE h = CreateFileW(wpath, FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL,
+                           OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS, NULL);
+    free(wpath);
+    if (h == INVALID_HANDLE_VALUE) return DAQR_OK;
+    union { uint8_t b[16 * 1024]; DWORD align; } buf; // MAXIMUM_REPARSE_DATA_BUFFER_SIZE
+    DWORD got = 0;
+    BOOL ok = DeviceIoControl(h, 0x000900A8 /* FSCTL_GET_REPARSE_POINT */, NULL, 0, buf.b, sizeof(buf.b), &got, NULL);
+    CloseHandle(h);
+    if (!ok || got < 16) return DAQR_OK;
+    DWORD tag;
+    memcpy(&tag, buf.b, 4);
+    // REPARSE_DATA_BUFFER: tag, length, reserved, then the offsets and lengths of the substitute
+    // and print names, the flags of a symbolic link, and the names
+    size_t names = tag == IO_REPARSE_TAG_SYMLINK ? 20 : tag == IO_REPARSE_TAG_MOUNT_POINT ? 16 : 0;
+    if (!names || got < names) return DAQR_OK;
+    uint16_t f[4];
+    memcpy(f, buf.b + 8, sizeof(f));
+    size_t off = f[2], len = f[3]; // the print name, else the substitute name
+    if (len == 0) { off = f[0]; len = f[1]; }
+    if (names + off + len > got || len % 2) return DAQR_OK;
+    wchar_t *w = (wchar_t *)daqr_calloc(len / 2 + 1, sizeof(wchar_t));
+    if (!w) return DAQR_ERROR_OOM;
+    memcpy(w, buf.b + names + off, len);
+    char *t = daqr_utf16_to_utf8(w);
+    free(w);
+    if (!t) return DAQR_OK;
+    for (char *c = t; *c; c++) if (*c == '\\') *c = '/';
+    link->u.link.target.encoding = DAQR_TEXT_WTF8;
+    link->u.link.target.bytes = (uint8_t *)t;
+    link->u.link.target.len = strlen(t);
+    return DAQR_OK;
+}
+#endif
+
 static daqr_error_t daqr_read_base_dir_rec(const char *dir_path, daqr_node_t *dir_node) {
 #ifdef _WIN32
     size_t dlen = strlen(dir_path);
@@ -9477,8 +9517,14 @@ static daqr_error_t daqr_read_base_dir_rec(const char *dir_path, daqr_node_t *di
             free(full); free(cname); continue;
         }
         daqr_node_t *child = NULL;
-        if (fd.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) {
+        if ((fd.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) &&
+            (fd.dwReserved0 == IO_REPARSE_TAG_SYMLINK || fd.dwReserved0 == IO_REPARSE_TAG_MOUNT_POINT)) {
+            // (other reparse points, e.g. placeholders of cloud files, are files and directories)
             child = daqr_node_new(DAQR_NODE_LINK);
+            if (child) {
+                daqr_error_t e = daqr_read_win_link(full, child);
+                if (e != DAQR_OK) { daqr_node_free(child); daqr_text_free(&name); free(full); free(cname); FindClose(h); return e; }
+            }
         } else if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
             child = daqr_node_new(DAQR_NODE_DIR);
             if (child) daqr_read_base_dir_rec(full, child);
