@@ -94,7 +94,7 @@ pub(crate) struct Args {
 /// The options that tell what the command does, as they are given: any of them with any other, and
 /// the last of `-c`, `-d`, `-K`, `-t` and `-I` winning among those that exclude each other. What
 /// they may be given with is checked by [`parse_flags`], and what they come to is a [`Mode`].
-#[derive(Default)]
+#[derive(Default, Clone)]
 struct Flags {
     decompress: bool,
     /// Decompressing, but nothing written.
@@ -291,6 +291,14 @@ impl Pack {
 }
 
 impl Args {
+    /// The extension of the archives made: of an overlay archive where a base is given (`.aqo`).
+    pub(crate) fn ext(&self) -> String {
+        match (self.format, &self.base) {
+            (Pack::Aqr, Some(_)) => ".aqo".into(),
+            (f, _) => f.ext(),
+        }
+    }
+
     /// How the inputs are appended to an archive, where compressing and they are.
     pub(crate) fn append(&self) -> Option<Append> {
         match self.mode {
@@ -847,7 +855,19 @@ fn parse_flags(all: Vec<OsString>) -> Result<(Args, Flags), String> {
         match () {
             _ if m.interpret.is_some() => {}
             _ if m.list => return Err(format!("{given} with -t (an overlay archive is listed as it is)")),
-            _ if !m.decompress => return Err(format!("{given} is for decompressing (-d) and -K")),
+            // (compressing: an overlay archive of what differs from the base, append::overlay)
+            _ if !m.decompress && matches!(m.clone().mode(), Mode::Compress { .. }) => {
+                let not = |what: &str| Err(format!("{given}: an overlay archive is not made {what}"));
+                match () {
+                    _ if a.passphrase => return not("encrypted (-P)"),
+                    _ if a.opt.mirrors => return not("with mirror blocks (-A)"),
+                    _ if a.opt.recovery.is_some() => return not("with recovery blocks (--recovery)"),
+                    _ if a.each => return not("of each input (--each)"),
+                    _ if a.inputs.iter().any(|i| stdio::is(i)) => return not("of standard input"),
+                    _ => {}
+                }
+            }
+            _ if !m.decompress => return Err(format!("{given} is for compressing, decompressing (-d) and -K")),
             _ if a.each => return Err(format!("{given} with several archives (--each)")),
             _ if a.inputs.len() > 1 => return Err(format!("{given} with paths of an archive (applied whole)")),
             _ if a.inputs.iter().any(|i| stdio::is(i)) => {
@@ -960,6 +980,9 @@ fn parse_flags(all: Vec<OsString>) -> Result<(Args, Flags), String> {
         // (and the registered dictionaries taken only where they pay for their data, which the
         // stub does not carry and the bundle then does)
         a.opt.registered_cost = Some(aqr_archive::RegisteredCost::new(sfx::dictionary_cost()));
+    }
+    if !m.decompress && a.format != Pack::Aqr && a.base.is_some() {
+        return Err("--base or --base-archive: an overlay archive is of Aqueous alone (not --format)".into());
     }
     if !m.decompress {
         if last_dir == Some(a.inputs.len()) {

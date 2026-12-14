@@ -99,7 +99,8 @@
 //! - `--base PATH`, `--base-archive FILE`: an overlay archive (`.aqo`) applied to its base
 //!   ([`apply`], `docs/overlay-design.md`), into `-o` made new or, where `-o` is the base, in
 //!   place; nothing applied where it fails. Without one, an overlay archive is refused (by its
-//!   name before it is read).
+//!   name before it is read). Compressing, an overlay archive is made of what differs from the
+//!   base ([`append::overlay`]), named `.aqo` (and nothing else is).
 //! - `-K` (`--test`): each archive decoded as `-d` does, but nothing written (its checksums checked); and
 //!   where it has mirror blocks (or with `-v`), told how far it conforms to the archival profile
 //!   and how many of its blocks are mirrored ([`tell_archival`]).
@@ -492,7 +493,9 @@ Output:
       --base PATH       decompressing or testing an overlay archive (.aqo), apply it to
                         the directory or file PATH (-C's): into -o (the archive's name
                         without .aqo by default) made new of the base copied, or the
-                        base itself where -o is it; nothing applied where it fails
+                        base itself where -o is it; nothing applied where it fails.
+                        Compressing, an overlay archive of what the inputs hold that
+                        differs from the base (-s: what they do not taken away)
       --base-archive FILE
                         as --base, of the value of the standalone archive FILE
   -f, --force           overwrite outputs

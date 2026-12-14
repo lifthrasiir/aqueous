@@ -298,6 +298,8 @@ pub(crate) struct Import {
 /// The block type of an internal import block (with a size field of a byte, widened as
 /// [`super::block`] widens it).
 pub(crate) const IMPORT_INTERNAL: u64 = 0x58;
+/// The block type of an external import block ([`IMPORT_INTERNAL`]).
+pub(crate) const IMPORT_EXTERNAL: u64 = 0x5c;
 
 /// Whether block type `ty` is of an import block, and of an external one.
 pub(crate) fn import_type(ty: u64) -> Option<bool> {

@@ -27,7 +27,7 @@ use super::dict::Candidate;
 use super::tree::{self, ArchiveExtra, FileParam, Status, Tree};
 use super::{
     CHECKSUM, DICTIONARY_RAW, Emit, Encoder, FOOTER_MAGIC, HEADER_MAGIC, How, Out, STORED, SWAP, always_compressed,
-    block, block_of, block_ranges, checksum_of, dictionary_block, dictionary_stand_in, footer, footer_with,
+    block, block_of, block_ranges, checksum_of, dictionary_block, dictionary_stand_in, footer, footer_as, footer_with,
     formula_block, key_how, shorthand_block,
 };
 use aqr_formula::{Bytes, Error, Formula, Module, Node, Resource, Result};
@@ -43,13 +43,15 @@ pub struct Leaf {
 
 /// A file imported whole from the archive as it is before the segment
 /// ([`SegmentWriter::imports`]): its path there (its names in turn, as entry names are encoded),
-/// its bytes, and their XXH64 ([`super::checksum`]) and SHA-512/256.
+/// its bytes, and their XXH64 ([`super::checksum`]) and SHA-512/256; and whether it is of the
+/// base, which no segment before gave (an external import, of an overlay archive alone).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Imported {
     pub path: Vec<Vec<u8>>,
     pub size: u64,
     pub sum: u64,
     pub sha: [u8; 32],
+    pub external: bool,
 }
 
 impl Imported {
@@ -61,7 +63,13 @@ impl Imported {
             size: data.len() as u64,
             sum: super::checksum(data),
             sha: sha2::Sha512_256::digest(data).into(),
+            external: false,
         }
+    }
+
+    /// The import of the file of the base at its path ([`Imported::external`]).
+    pub fn external(self) -> Imported {
+        Imported { external: true, ..self }
     }
 }
 
@@ -96,15 +104,19 @@ pub enum Placed {
 }
 
 /// The header of an archive with a size hint block to be filled in.
-const HINTED: [u8; 18] = {
+const HINTED: [u8; 18] = hinted(HEADER_MAGIC);
+/// [`HINTED`] of an overlay archive.
+const OVERLAY_HINTED: [u8; 18] = hinted(super::OVERLAY_HEADER_MAGIC);
+
+const fn hinted(magic: [u8; 6]) -> [u8; 18] {
     let mut h = [0; 18];
     let mut i = 0;
     while i < 18 {
-        h[i] = if i < 6 { HEADER_MAGIC[i] } else { super::SIZE_HINT_PLACEHOLDER[i - 6] };
+        h[i] = if i < 6 { magic[i] } else { super::SIZE_HINT_PLACEHOLDER[i - 6] };
         i += 1;
     }
     h
-};
+}
 
 /// The blocks of an archive in order, each what it is and its bytes.
 pub type Layout = Vec<(Placed, usize)>;
@@ -123,6 +135,8 @@ pub struct SegmentWriter {
     prev: usize,
     /// Whether the archive has a size hint block ([`SegmentWriter::with_size_hint`]).
     hinted: bool,
+    /// Whether it is an overlay archive, of its magics ([`SegmentWriter::overlay`]).
+    overlay: bool,
     /// What the segment so far holds, all of it gone as the segment is closed.
     cur: CurrentSegment,
     /// The footer of the last commit, where there is one ([`SegmentWriter::footer`]): to be made a
@@ -151,7 +165,7 @@ struct CurrentSegment {
     leaf_dictionary: HashMap<usize, usize>,
     /// The leaf of each file imported in the segment so far, by its path and size: a file is
     /// imported once a segment (spec, O25).
-    imported: HashMap<(Vec<Vec<u8>>, u64), usize>,
+    imported: HashMap<(bool, Vec<Vec<u8>>, u64), usize>,
     /// The module and resource blocks so far, one after another, and a stand-in for each
     /// dictionary block ([`super::dictionary_stand_in`]).
     prefix: Vec<u8>,
@@ -405,11 +419,21 @@ impl SegmentWriter {
             segment_at: at,
             prev: HEADER_MAGIC.len() - 1,
             hinted: on,
+            overlay: false,
             cur: CurrentSegment::default(),
             live: None,
             pad: false,
             segment: 0,
         }
+    }
+
+    /// Has the archive be an overlay archive (spec, "Overlay archives"), of the overlay header
+    /// magic ([`SegmentWriter::head`]) and footer magic. What the segments give is merged into a
+    /// base, which the writer knows nothing of: a first metadata block telling no entry remains
+    /// invalid (S34).
+    pub fn overlay(mut self, on: bool) -> SegmentWriter {
+        self.overlay = on;
+        self
     }
 
     /// Has the segment being written be the `index`th of the archive (from 0): of an archive
@@ -525,7 +549,12 @@ impl SegmentWriter {
             f.clear();
             let start = at + room;
             // (from the start of the footer's fields: after the magic and the size)
-            footer_with(&mut f, start - HEADER_MAGIC.len(), (start + FOOTER_MAGIC.len() + 2 - metadata) as u64);
+            footer_as(
+                &mut f,
+                self.overlay,
+                start - HEADER_MAGIC.len(),
+                (start + FOOTER_MAGIC.len() + 2 - metadata) as u64,
+            );
             if !crossing(base + start as u64, kill(f.len()).len()) {
                 break;
             }
@@ -562,7 +591,12 @@ impl SegmentWriter {
     /// The bytes of the archive before the blocks of its batches: the header, and the size
     /// hint block where there is one.
     pub fn head(&self) -> &'static [u8] {
-        if self.hinted { &HINTED } else { &HEADER_MAGIC }
+        match (self.hinted, self.overlay) {
+            (true, false) => &HINTED,
+            (false, false) => &HEADER_MAGIC,
+            (true, true) => &OVERLAY_HINTED,
+            (false, true) => &super::OVERLAY_HEADER_MAGIC,
+        }
     }
 
     /// Bytes of the archive so far.
@@ -617,14 +651,15 @@ impl SegmentWriter {
     /// for theirs in a streaming decoder). Where each leaf is goes in `leaf_at`: a file of the
     /// path and size of one imported before in the segment takes its leaf, since a segment
     /// imports a range once (spec, O25). Nothing is checked against the archive: an import of a
-    /// path not there, or of other bytes, fails as the archive is read.
+    /// path not there, or of other bytes, fails as the archive is read. External imports
+    /// ([`Imported::external`]) are of import blocks of their own, after the internal ones.
     pub fn imports(&mut self, enc: &Encoder, files: &[Imported], leaf_at: &mut Vec<usize>) -> Result<Vec<u8>> {
         let mut out = Vec::new();
         // (the files to import, each once, and the index among them of each file)
         let (mut new, mut of) = (Vec::new(), Vec::with_capacity(files.len()));
         let mut ordinal = HashMap::new();
         for f in files {
-            let key = (f.path.clone(), f.size);
+            let key = (f.external, f.path.clone(), f.size);
             if let Some(&leaf) = self.cur.imported.get(&key) {
                 of.push(Err(leaf));
                 continue;
@@ -634,9 +669,12 @@ impl SegmentWriter {
                 new.len() - 1
             })));
         }
-        let mut new_at = Vec::with_capacity(new.len());
-        for group in new.chunks(IMPORTS_A_BLOCK) {
-            for (k, f) in group.iter().enumerate() {
+        let mut new_at = vec![0; new.len()];
+        let kinds = [false, true].map(|e| (0..new.len()).filter(|&k| new[k].external == e).collect::<Vec<usize>>());
+        for group in kinds.iter().flat_map(|k| k.chunks(IMPORTS_A_BLOCK)) {
+            let external = new[group[0]].external;
+            for (k, &n) in group.iter().enumerate() {
+                let f = new[n];
                 // (one item referenced: the k-th after it, of the import block after them all)
                 let mut d = Vec::new();
                 [1, k as u64, 0, 0].iter().for_each(|&x| varint::put(&mut d, x));
@@ -645,14 +683,14 @@ impl SegmentWriter {
                 d.push(CHECKSUM);
                 d.extend_from_slice(&f.sum.to_le_bytes());
                 let compressed = always_compressed(&mut enc.cctx(), &[&d], enc.base_level(), enc.threads)?;
-                new_at.push(self.at + out.len());
+                new_at[n] = self.at + out.len();
                 let start = out.len();
                 formula_block(&mut out, 1, &compressed);
                 self.cur.mirrorable += out.len() - start;
             }
             let mut d = Vec::new();
             varint::put(&mut d, group.len() as u64);
-            for f in group {
+            for f in group.iter().map(|&n| new[n]) {
                 for (i, name) in f.path.iter().enumerate() {
                     if name.is_empty() || name.contains(&0) || name.contains(&b'/') {
                         return Err(Error::new("an import path of a name not allowed"));
@@ -669,11 +707,11 @@ impl SegmentWriter {
             }
             let compressed = always_compressed(&mut enc.cctx(), &[&d], enc.base_level(), enc.threads)?;
             let start = out.len();
-            block(&mut out, super::IMPORT_INTERNAL, &compressed);
+            block(&mut out, if external { super::IMPORT_EXTERNAL } else { super::IMPORT_INTERNAL }, &compressed);
             self.cur.mirrorable += out.len() - start;
         }
         for (f, &at) in new.iter().zip(&new_at) {
-            self.cur.imported.insert((f.path.clone(), f.size), at);
+            self.cur.imported.insert((f.external, f.path.clone(), f.size), at);
         }
         leaf_at.extend(of.into_iter().map(|o| match o {
             Ok(k) => new_at[k],
@@ -1103,7 +1141,7 @@ impl SegmentWriter {
         let end = self.at + out.len();
         // (from the start of the footer's fields: after the magic and the size)
         let back = end + FOOTER_MAGIC.len() + 2 - self.at;
-        footer_with(&mut out, end - HEADER_MAGIC.len(), back as u64);
+        footer_as(&mut out, self.overlay, end - HEADER_MAGIC.len(), back as u64);
         Ok((out, metadata))
     }
 
@@ -1144,7 +1182,7 @@ impl SegmentWriter {
             }
             let mut end = meta;
             let e = at + end.len();
-            footer_with(&mut end, e - HEADER_MAGIC.len(), (e + FOOTER_MAGIC.len() + 2 - at) as u64);
+            footer_as(&mut end, self.overlay, e - HEADER_MAGIC.len(), (e + FOOTER_MAGIC.len() + 2 - at) as u64);
             return Ok(Some((mirror, end)));
         }
         Ok(None)

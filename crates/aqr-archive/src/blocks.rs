@@ -62,10 +62,15 @@ pub(crate) fn footer(out: &mut impl Out, blocks: usize) {
 /// The end of an archive whose blocks take `blocks` bytes, its last metadata block `metadata`
 /// bytes before the footer's fields (0: none).
 pub(crate) fn footer_with(out: &mut impl Out, blocks: usize, metadata: u64) {
+    footer_as(out, false, blocks, metadata);
+}
+
+/// [`footer_with`] of an overlay archive where `overlay`.
+pub(crate) fn footer_as(out: &mut impl Out, overlay: bool, blocks: usize, metadata: u64) {
     let mut f = Vec::new();
     varint::put(&mut f, blocks as u64);
     varint::put(&mut f, metadata);
-    out.put(&FOOTER_MAGIC);
+    out.put(if overlay { &super::OVERLAY_FOOTER_MAGIC } else { &FOOTER_MAGIC });
     out.put(&(f.len() as u16).to_le_bytes());
     out.put(&f);
     out.put(&(f.len() as u16).to_le_bytes());

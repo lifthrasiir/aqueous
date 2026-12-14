@@ -64,7 +64,9 @@ fn base_options() {
     ok(&d, &["-l", "0", "-o", "a.aqr", "f"]);
     for args in [
         &["-t", "--base", "b", "x.aqo"][..],
-        &["--base", "b", "-o", "y.aqo", "f"],
+        &["-P", "--base", "b", "-o", "y.aqo", "f"],
+        &["--format", "zip", "--base", "b", "f"],
+        &["-A", "--base", "b", "-o", "y.aqo", "f"],
         &["-d", "--base", "b", "--base-archive", "c", "x.aqo"],
         &["-d", "--base", "b", "x.aqo", "p"],
         &["-d", "--each", "--base", "b", "x.aqo", "y.aqo"],
@@ -210,4 +212,77 @@ fn listed_without_base() {
     assert!(out.contains(r#"{"path":"e","type":"tombstone"}"#) && out.contains(r#""tombstones":2"#), "{out}");
     let o = aqr_in(&d, &["-t", "-q", "tombstones.aqo"]);
     assert_eq!(String::from_utf8_lossy(&o.stdout).lines().collect::<Vec<_>>(), ["d/"]);
+}
+
+/// Pseudo-random bytes of `n`, of `seed` (not to be compressed, so that an import tells in the
+/// archive's size).
+fn noise(seed: u64, n: usize) -> Vec<u8> {
+    let mut x = seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1;
+    (0..n)
+        .map(|_| {
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            x as u8
+        })
+        .collect()
+}
+
+#[test]
+fn made() {
+    let d = scratch("made");
+    let (old, new) = (d.join("old"), d.join("new"));
+    for dir in [old.join("d"), old.join("gone")] {
+        fs::create_dir_all(dir).unwrap();
+    }
+    fs::write(old.join("a"), b"one").unwrap();
+    fs::write(old.join("d/x"), b"x").unwrap();
+    fs::write(old.join("gone/g"), b"g").unwrap();
+    fs::write(old.join("touched"), noise(1, 40000)).unwrap();
+    fs::write(old.join("d/moved"), noise(2, 30000)).unwrap();
+    fs::write(old.join("kept"), noise(3, 20000)).unwrap();
+    ok(&d, &["-l", "0", "-o", "old.aqr", "old"]);
+    // (new: a changed, d/x and gone/ taken away, touched of another time alone, d/moved moved)
+    fs::create_dir_all(new.join("d")).unwrap();
+    fs::write(new.join("a"), b"two, changed").unwrap();
+    fs::write(new.join("d/n"), b"n").unwrap();
+    fs::write(new.join("touched"), noise(1, 40000)).unwrap();
+    fs::write(new.join("moved"), noise(2, 30000)).unwrap();
+    fs::copy(old.join("kept"), new.join("kept")).unwrap();
+    let kept = fs::metadata(old.join("kept")).unwrap().modified().unwrap();
+    fs::OpenOptions::new().write(true).open(new.join("kept")).unwrap().set_modified(kept).unwrap();
+    let same = |a: &Path, b: &Path| assert!(common::files(a) == common::files(b), "{} differs", a.display());
+    for (base, of) in [("--base", "old"), ("--base-archive", "old.aqr")] {
+        // (-c: what is not there kept; -s: taken away; the files of the base's bytes imported)
+        ok(&d, &["-f", base, of, "new"]);
+        ok(&d, &["-s", base, of, "-o", "sync.aqo", "new"]);
+        let size = fs::metadata(d.join("sync.aqo")).unwrap().len();
+        assert!(size < 2000, "{base}: {size} bytes, not imported");
+        let (made, synced) = (d.join("new.aqo"), d.join("sync.aqo"));
+        for (archive, out) in [(&made, "made"), (&synced, "synced")] {
+            let _ = fs::remove_dir_all(d.join(out));
+            ok(&d, &["-d", base, of, "-o", out, archive.to_str().unwrap()]);
+        }
+        same(&d.join("synced"), &new);
+        let mut kept = common::files(&new);
+        kept.extend(
+            [("d/x", b"x".to_vec()), ("gone/g", b"g".to_vec()), ("d/moved", noise(2, 30000))]
+                .map(|(p, c)| (p.to_string(), c)),
+        );
+        kept.sort();
+        assert!(common::files(&d.join("made")) == kept, "{base}: not what is not there kept");
+        fs::remove_file(&synced).unwrap();
+    }
+    // (nothing differing: no archive; an overlay archive named .aqo, and nothing else)
+    let o = aqr_in(&d, &["--base", "new", "-o", "none.aqo", "new"]);
+    assert_eq!(o.status.code(), Some(1), "{}", common::stderr(&o));
+    assert!(!d.join("none.aqo").exists());
+    for args in [&["--base", "old", "-o", "x.aqr", "new"][..], &["-o", "x.aqo", "new"]] {
+        let o = aqr_in(&d, args);
+        assert!(common::stderr(&o).contains(".aqo"), "{args:?}: {}", common::stderr(&o));
+        assert!(!d.join("x.aqr").exists() && !d.join("x.aqo").exists());
+    }
+    // (an overlay archive not appended to yet)
+    let o = aqr_in(&d, &["-a", "--base", "old", "new.aqo", "new"]);
+    assert_eq!(o.status.code(), Some(1), "{}", common::stderr(&o));
 }

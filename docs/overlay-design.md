@@ -77,4 +77,10 @@ import의 뜻은 "Import resolution"이 정한다. 볼륨(앞 볼륨들의 결�
   `Runner::base`). `-t`는 base 없이 overlay가 더하거나 바꾸는 것과
   tombstone으로 지우는 것(`<GONE>`, `-q`나 경로를 줄 때는 빼고)을 보인다(`apply::NoBase`). `--base-archive`는 base 아카이브를 메모리에
   모두 푼다(큰 base에는 맞지 않다).
-- GUI의 "적용하기...", 만들기(`--base`), 볼륨 묶음.
+- 만들기: `-c --base`/`--base-archive`가 `.aqo`를 만든다(`append::overlay`, `-a`의 `diff`). 바뀌지 않은
+  내용의 파일은 base에서 external import한다(같은 경로 먼저, 그다음 크기와 checksum이 같은 아무 파일,
+  `append::reuse_base`). 바뀐 파일을 base의 옛 파일에 대한 차분으로 압축하는 것은 아직 없다. data
+  pointer는 base를 가리킬 수 없어서, import한 leaf를 source로 하는 patch가 필요하다. 기존 `.aqo`에 덧붙이는
+  것(`-a --base`)은 아직 거부한다(없으면 새로 만든다). overlay끼리의 hard link group, 단일 파일 overlay도
+  아직 만들지 않는다.
+- GUI의 "적용하기...", 볼륨 묶음.

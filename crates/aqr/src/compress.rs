@@ -25,7 +25,7 @@ pub(crate) fn compress_all(a: &Args) -> Result<(), String> {
             // (where some of an input is kept, the next ones still archived and removed)
             let mut kept = Ok(());
             for each in Inputs::of(a).each() {
-                let out = with_ext(&each.paths[0], &a.format.ext());
+                let out = with_ext(&each.paths[0], &a.ext());
                 let gone = compress_into(a, each, &out)?;
                 kept = kept.and(remove(&gone));
             }
@@ -42,7 +42,7 @@ fn compress_stdio(a: &Args) -> Result<(), String> {
         false => (a.inputs.clone(), a.given.clone()),
     };
     let out = match (a.stdout, &a.output) {
-        (true, _) => stdio::temp(&format!("stdout{}", a.format.ext()))?,
+        (true, _) => stdio::temp(&format!("stdout{}", a.ext()))?,
         (false, Some(o)) => o.clone(),
         (false, None) => unreachable!("standard input to standard output by default"),
     };
@@ -294,6 +294,22 @@ fn compress_into(a: &Args, inputs: Inputs, out: &Path) -> Result<Vec<Gone>, Stri
         Pack::Sfx => drop(sfx::pack()?),
         _ => {}
     }
+    // (an overlay archive named .aqo, and nothing else: what decompressing tells them apart by)
+    if a.format == Pack::Aqr && !a.stdout {
+        let named = out.file_name().is_some_and(|n| decompress::stem(&os_bytes(n)).is_some_and(|(_, o)| o));
+        match (a.base.as_ref(), named) {
+            (Some(b), false) => {
+                return Err(format!("{}: an overlay archive ({}) is named .aqo", out.display(), b.option()));
+            }
+            (None, true) => {
+                return Err(format!(
+                    "{}: .aqo names an overlay archive, made with --base or --base-archive",
+                    out.display()
+                ));
+            }
+            _ => {}
+        }
+    }
     // (whether it is written over decided first, so that the hooks run of an output written alone;
     // appending, the archive there already, to be appended to)
     let force = match a.append().is_some() {
@@ -380,8 +396,12 @@ fn compress_aqr(a: &Args, inputs: Inputs, out: &Path, force: bool) -> Result<Vec
             }
         ));
     }
+    // (an overlay archive appended to: not yet; else one made, though -a or -s name it)
+    if a.base.is_some() && a.append().is_some() && out.exists() {
+        return Err(format!("{}: an overlay archive is not appended to yet (only made)", out.display()));
+    }
     // (the archive appended to opened first: one not to be appended to told before the inputs are read)
-    let opened = match a.append().is_some() {
+    let opened = match a.append().is_some() && a.base.is_none() {
         true => Some(append::open(out, a.quiet)?),
         false => None,
     };
@@ -400,6 +420,7 @@ fn compress_aqr(a: &Args, inputs: Inputs, out: &Path, force: bool) -> Result<Vec
     let sealing = pass::keys().sealing();
     opt.spill = spill_of(out, sealing.is_some())?;
     opt.size_hint = sealing.is_some();
+    opt.overlay = a.base.is_some();
     let opt = &opt;
     let meta = |p: &Path| fs::symlink_metadata(p).map_err(|e| format!("{}: {e}", p.display()));
     let mapper = Mapper::new().map_err(|e| format!("files not to be mapped: {e}"))?;
@@ -410,7 +431,7 @@ fn compress_aqr(a: &Args, inputs: Inputs, out: &Path, force: bool) -> Result<Vec
         _ => None,
     };
     let single = match followed.as_ref().or(inputs.sole()) {
-        Some(input) if a.append().is_none() && a.opt.lossy.is_none() => {
+        Some(input) if a.append().is_none() && a.opt.lossy.is_none() && a.base.is_none() => {
             Some((input, meta(input)?)).filter(|(_, m)| m.is_file())
         }
         _ => None,
@@ -544,6 +565,10 @@ fn compress_aqr(a: &Args, inputs: Inputs, out: &Path, force: bool) -> Result<Vec
         }
         _ => opt,
     };
+    // an overlay archive: what the base holds already left out
+    if let Some(b) = &a.base {
+        append::overlay(a, b, &mut g)?;
+    }
     // appending: what the archive holds already left out
     let prior = match opened {
         Some(o) => match o.against(&mut g, a.append() == Some(Append::Sync), a.opt.threads) {

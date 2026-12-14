@@ -13,7 +13,8 @@ more there.
   makes a self-extracting program: see "Self-extracting programs" below. An overlay archive
   is applied to its base (`--base`, `--base-archive`; `src/apply.rs`,
   `docs/overlay-design.md`): extracted whole beside the output, its imports reading the base,
-  then put in.
+  then put in. With a base, compressing makes an overlay archive of what differs from it, as
+  `-a` judges (`src/append.rs`, `overlay`), the files of the base's bytes imported from it.
 - `aqr-ipc` — the frontends' side of `--ipc`: the frame (`wire`, aqr's too), a run of `aqr` on
   the paths and what it tells taken (`Job`), its process run, stopped and its questions
   answered as the frontends do (`RunningJob`), the archives browsed (`serve::Served`).
@@ -374,7 +375,8 @@ What the READMEs may not say up front: how each was made and what is left in bri
   failure; opened, its external imports are checked against what the segments before give (O27,
   `tree::Given`) and it tells the paths it clears of the base (`Archive::overlay_cleared`,
   `interpret::overlaid` of values). An external import reads the base's file (`Base::read`,
-  its failures base failures). An internal import is resolved as its item is first
+  its failures base failures). `SegmentWriter::overlay` writes an overlay archive's magics, and
+  `SegmentWriter::imports` external import blocks of `Imported::external`. An internal import is resolved as its item is first
   sliced (`open::Imports`): the archive opened again as it is after the segment before the
   import's (`open_indexed_upto`, for the paths of that segment's imports sliced), the file
   evaluated there and kept while ranges of it are left to be imported, its range checked by

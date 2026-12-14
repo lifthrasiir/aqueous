@@ -491,7 +491,211 @@ fn diff(g: &mut Gathered, old: &Tree, sizes: &[u64], sync: bool) -> bool {
     }
     let mut root = g.tree.root.clone();
     root.forks.iter_mut().for_each(|f| f.1 = content(f.1, &mut contents));
+    // (the kinds the attributes tell, of the contents numbered anew)
+    if let Some(kinds) = &g.kinds {
+        let mut was = vec![0; contents.len()];
+        number.iter().for_each(|(&old, &new)| was[new] = old);
+        g.kinds = Some(was.iter().map(|&c| kinds[c]).collect());
+    }
     g.tree = Tree { root, entries };
     g.contents = contents;
     true
+}
+
+/// `g` left as what an overlay archive of the inputs is to give the base `b` (`-c --base`): what
+/// differs from it, as appending judges it ([module](self)), and what it does not hold taken
+/// away by tombstones where synchronizing (`-s`); the files of the bytes of a file of the base
+/// imported from it ([`reuse_base`]). The base is read as the inputs are (`--base`:
+/// its metadata, without its files' bytes; `-x` and `-L` as they do to the inputs), or as the
+/// tree of a standalone archive (`--base-archive`). An error where nothing differs: an overlay
+/// archive of no entry is not made (spec, S34).
+pub(crate) fn overlay(a: &crate::Args, b: &crate::args::BaseGiven, g: &mut Gathered) -> Result<(), String> {
+    use crate::args::BaseGiven;
+    let base_err = |p: &Path, e: &dyn std::fmt::Display| {
+        crate::exit::note(crate::exit::Code::Base);
+        format!("{} (the base): {e}", p.display())
+    };
+    let sync = a.append() == Some(crate::args::Append::Sync);
+    let nothing = || Err("nothing differs from the base (an overlay archive of nothing is not made)".into());
+    match b {
+        BaseGiven::Path(p) => {
+            let m = fs::metadata(p).map_err(|e| base_err(p, &e))?;
+            if !m.is_dir() {
+                return Err(base_err(p, &"not a directory (an overlay archive of a single file is not made here)"));
+            }
+            let mapper = crate::Mapper::new().map_err(|e| format!("files not to be mapped: {e}"))?;
+            let mut base = Gathered::new(mapper, a.preserve).unmarked(true);
+            let (paths, renames) = ([p.clone()], [None]);
+            let inputs = crate::args::Inputs { paths: &paths, given: &paths, renames: &renames };
+            crate::gather::gather_listed(a, inputs, &mut base).map_err(|e| base_err(p, &e))?;
+            if !a.quiet {
+                base.skipped.iter().for_each(|s| eprintln!("skipped {s} (the base)"));
+            }
+            let sizes: Vec<u64> = base.contents.iter().map(|c| c.2).collect();
+            if !diff(g, &base.tree, &sizes, sync) {
+                return nothing();
+            }
+            // (the base's files of a size of a file to archive read, for their checksums)
+            let wanted = wanted_sizes(g);
+            let sums = aqr_common::pool::par_map(sizes.len(), a.opt.threads, |c| {
+                use aqr_compress::Source;
+                (wanted.contains(&sizes[c]) && sizes[c] > 0)
+                    .then(|| base.read(c).ok().map(|d| aqr_archive::checksum(&d)))
+                    .flatten()
+            });
+            let read = |only: &[bool], f: &(dyn Fn(usize, &[u8]) + Sync)| {
+                use aqr_compress::Source;
+                let cs: Vec<usize> = (0..only.len()).filter(|&c| only[c]).collect();
+                aqr_common::pool::par_map(cs.len(), a.opt.threads, |k| {
+                    if let Ok(d) = base.read(cs[k]) {
+                        f(cs[k], &d);
+                    }
+                });
+            };
+            reuse_base(g, &base.tree, &sizes, &sums, &read, a.opt.threads);
+        }
+        BaseGiven::Archive(p) => {
+            let c = crate::map_archive(p, &"reading").map_err(|e| base_err(p, &e))?;
+            let sealed = aqr_archive::envelope::is_encrypted(&c);
+            let decrypted = match sealed {
+                true => Some(crate::decrypt(&c, p, a.opt.threads).map_err(|e| base_err(p, &e))?.0),
+                false => None,
+            };
+            let payload = match decrypted.as_deref() {
+                Some(d) => d,
+                None => crate::located(&c, p, a.quiet),
+            };
+            if payload.starts_with(&aqr_archive::OVERLAY_HEADER_MAGIC) {
+                return Err(base_err(p, &"an overlay archive, not the value of one"));
+            }
+            let archive = match sealed {
+                true => aqr_archive::open_payload(payload, &crate::registry::NoModules),
+                false => aqr_archive::open(payload, &crate::registry::NoModules),
+            }
+            .map_err(|e| base_err(p, &e))?;
+            let old =
+                archive.tree().cloned().ok_or_else(|| base_err(p, &"an archive of a single file, not of paths"))?;
+            let sizes: Vec<u64> = (0..archive.contents_len()).map(|c| archive.content_size(c).unwrap_or(0)).collect();
+            if !diff(g, &old, &sizes, sync) {
+                return nothing();
+            }
+            let sums = archive.content_sums().unwrap_or_default();
+            // (decoded with the modules, as the base is read through them)
+            let decoder = crate::decompress::Decoder::new(a.opt.threads);
+            let decoding = match sealed {
+                true => aqr_archive::open_payload(payload, &decoder),
+                false => aqr_archive::open(payload, &decoder),
+            };
+            if let Ok(decoding) = decoding {
+                let read = |only: &[bool], f: &(dyn Fn(usize, &[u8]) + Sync)| {
+                    let _ = decoding.contents_of(a.opt.threads, Some(only), |c, d| {
+                        f(c, &d);
+                        Ok(())
+                    });
+                };
+                reuse_base(g, &old, &sizes, &sums, &read, a.opt.threads);
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The base's contents read ([`reuse_base`]): those marked, each given to the function with its
+/// number.
+type BaseReader<'a> = dyn Fn(&[bool], &(dyn Fn(usize, &[u8]) + Sync)) + 'a;
+
+/// The sizes of the contents of `g` that may be imported ([`REUSE_MIN`] bytes at least, of no
+/// forks).
+fn wanted_sizes(g: &Gathered) -> std::collections::HashSet<u64> {
+    let min = REUSE_MIN.get().max(1) as u64;
+    let forked = forked(g);
+    (0..g.contents.len()).filter(|&c| !forked[c] && g.contents[c].2 >= min).map(|c| g.contents[c].2).collect()
+}
+
+/// Whether each content of `g` is of an entry of forks (or one).
+fn forked(g: &Gathered) -> Vec<bool> {
+    let mut forked = vec![false; g.contents.len()];
+    g.tree.root.forks.iter().for_each(|f| forked[f.1] = true);
+    for e in &g.tree.entries {
+        if !e.extra.forks.is_empty() {
+            e.extra.forks.iter().for_each(|f| forked[f.1] = true);
+            if let EntryNode::File(c) = e.node {
+                forked[c] = true;
+            }
+        }
+    }
+    forked
+}
+
+/// The files of `g` (what an overlay archive is to give a base of tree `old`, its contents of
+/// `sizes` and of the checksums `sums`) of the bytes of a file of the base, marked to be imported
+/// from it ([`Gathered::imports`], external imports): each of [`REUSE_MIN`] bytes at least, of no
+/// forks, the file of the base at its path taken where it is of those bytes (a file of which
+/// only the modification time changed), else any (one moved, renamed or copied). The base's
+/// files are read through `read` (the contents of those `only` marks, each given to the
+/// function), and compared with those of `g`.
+fn reuse_base(g: &mut Gathered, old: &Tree, sizes: &[u64], sums: &[Option<u64>], read: &BaseReader, threads: usize) {
+    use aqr_compress::Source;
+    g.imports = vec![None; g.contents.len()];
+    let min = REUSE_MIN.get().max(1) as u64;
+    let old_paths = paths(old);
+    // the base's contents by size and checksum, each with a path of a file of it; and by path
+    type Held<'a> = (usize, &'a [Vec<u8>]);
+    let mut by: HashMap<(u64, u64), Held> = HashMap::new();
+    let mut at: HashMap<&[Vec<u8>], usize> = HashMap::new();
+    for (k, e) in old.entries.iter().enumerate() {
+        if let EntryNode::File(c) = e.node
+            && let (Some(&size), Some(&Some(sum))) = (sizes.get(c), sums.get(c))
+            && size >= min
+        {
+            by.entry((size, sum)).or_insert((c, &old_paths[k]));
+            at.insert(&old_paths[k], c);
+        }
+    }
+    if by.is_empty() {
+        return;
+    }
+    // the contents of `g` taken of entries of no forks, of a size of the base's, each at a path
+    let new_paths = paths(&g.tree);
+    let mut path_of: Vec<Option<&[Vec<u8>]>> = vec![None; g.contents.len()];
+    for (k, e) in g.tree.entries.iter().enumerate() {
+        if let EntryNode::File(c) = e.node {
+            path_of[c].get_or_insert(&new_paths[k]);
+        }
+    }
+    let held: std::collections::HashSet<u64> = by.keys().map(|k| k.0).collect();
+    let forked = forked(g);
+    let candidates: Vec<usize> =
+        (0..g.contents.len()).filter(|&c| !forked[c] && held.contains(&g.contents[c].2)).collect();
+    // (their checksums, each read: the base's file at the same path first)
+    let found = aqr_common::pool::par_map(candidates.len(), threads, |k| {
+        let c = candidates[k];
+        let d = g.read(c).ok()?;
+        let key = (d.len() as u64, aqr_archive::checksum(&d));
+        let same = path_of[c].and_then(|p| at.get(p)).filter(|&&o| sizes[o] == key.0 && sums[o] == Some(key.1));
+        match same {
+            Some(&o) => Some((c, o, path_of[c].unwrap().to_vec())),
+            None => by.get(&key).map(|&(o, path)| (c, o, path.to_vec())),
+        }
+    });
+    let found: Vec<(usize, usize, Vec<Vec<u8>>)> = found.into_iter().flatten().collect();
+    if found.is_empty() {
+        return;
+    }
+    // the base's contents read, each compared with the files of it
+    let mut of: HashMap<usize, Vec<usize>> = HashMap::new();
+    found.iter().enumerate().for_each(|(k, f)| of.entry(f.1).or_default().push(k));
+    let only: Vec<bool> = (0..sizes.len()).map(|c| of.contains_key(&c)).collect();
+    let same = std::sync::Mutex::new(Vec::new());
+    read(&only, &|old, d| {
+        for &k in &of[&old] {
+            let (c, _, ref path) = found[k];
+            if g.read(c).is_ok_and(|n| n[..] == d[..]) {
+                same.lock().unwrap().push((c, aqr_archive::Imported::of(path.clone(), d).external()));
+            }
+        }
+    });
+    for (c, i) in same.into_inner().unwrap() {
+        g.imports[c] = Some(i);
+    }
 }

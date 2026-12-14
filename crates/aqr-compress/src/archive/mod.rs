@@ -492,7 +492,8 @@ fn compress_tree_noting<S: Source + ?Sized>(
         Ok(m) => Out::Mirrored(Box::new(m)),
     };
     let n = src.len();
-    if from.is_none() && (0..n).any(|c| src.imported(c).is_some()) {
+    // (but of the base, by an overlay archive)
+    if from.is_none() && (0..n).any(|c| src.imported(c).is_some_and(|i| !(opt.overlay && i.external))) {
         return Err(io::Error::new(io::ErrorKind::InvalidInput, "contents imported but no archive appended to"));
     }
     // (the contents imported in no batch)
@@ -567,7 +568,7 @@ fn compress_tree_noting<S: Source + ?Sized>(
         Some(a) if a.kill => SegmentWriter::appending(a.footer.clone(), a.metadata),
         Some(a) => SegmentWriter::replacing(a.footer.start, a.metadata),
         None => {
-            let w = SegmentWriter::with_size_hint(opt.size_hint);
+            let w = SegmentWriter::with_size_hint(opt.size_hint).overlay(opt.overlay);
             out.write_all(w.head())?;
             w
         }

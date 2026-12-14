@@ -488,6 +488,33 @@ is the base itself, it is applied in place, but not where the archive gives a fi
 directory or a directory for a file.
 The archive is extracted whole beside the output first, then put in: where that fails,
 nothing is applied and the output is as it was.
+.Pp
+Compressing, make an overlay archive of what the inputs hold that differs from the base
+(named
+.Pa .aqo ,
+by default the first input's name with it; a directory, read as the inputs are, without its
+files' bytes), as
+.Fl a
+judges it: a file where the base has none at its path, or one of another kind, size or
+modification time; a link of another target; a directory not there.
+What the base holds that the inputs do not is kept, but with
+.Fl s ,
+which takes it away (tombstones).
+A file of the bytes of a file of the base (of 1 KiB at least, of no forks) is imported from
+it rather than archived again: the base's file at its path first (a file of which only the
+modification time changed), else any (one moved or renamed).
+Where nothing differs, no archive is made (an error).
+Not with
+.Fl P ,
+.Fl A ,
+.Fl -recovery ,
+.Fl -format ,
+nor
+.Fl -each ;
+.Fl a
+and
+.Fl s
+make the archive where it is not there, but do not append to an overlay archive yet.
 .It Fl -base-archive Ar file
 As
 .Fl -base ,
@@ -495,6 +522,7 @@ of the value of the standalone archive
 .Ar file
 (decoded into memory) as the base: what is made is that archive extracted, with the
 overlay archive applied.
+Compressing, the base is the archive's tree (its files decoded where one may be imported).
 .It Fl f , Fl -force
 Overwrite outputs.
 .It Fl -rm

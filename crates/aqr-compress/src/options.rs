@@ -63,6 +63,10 @@ pub struct Options {
     /// Begin the archive with a size hint block to be filled in, as the payload of an
     /// encrypted archive has to ([`aqr_archive::envelope::Sealer`], which fills it in).
     pub size_hint: bool,
+    /// Make an overlay archive (spec, "Overlay archives"): of its header and footer magics, its
+    /// tree what is merged into a base. Not with mirror blocks, whose magic would be the
+    /// standalone archive's, nor appending.
+    pub overlay: bool,
     /// Give the archive a mirror block of each block whose damage would lose more than a file
     /// (spec, "Mirror block"; [`aqr_archive::Mirroring`]), for it to be repaired: as far from it as an
     /// encrypted archive's payload asks where [`Options::size_hint`] (which it has to have).
@@ -252,6 +256,7 @@ impl Default for Options {
             block: 16 << 20,
             dictionaries: false,
             size_hint: false,
+            overlay: false,
             mirrors: false,
             recovery: None,
             set_bytes: SET_BYTES.get(),
