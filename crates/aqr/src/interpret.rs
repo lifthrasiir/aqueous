@@ -10,6 +10,10 @@
 //! chunks not authenticating) or that only salvaging would give up, it is invalid, as is a payload
 //! cut short after an encrypted chunk. `-Z interpret=salvaged` salvages it (spec, "Salvage"):
 //! repaired as salvaging does, each file or fork lost `null` in place of its content.
+//!
+//! `--base-archive FILE` gives an overlay archive its base, the value of a standalone archive
+//! ([`aqr_archive::interpret::overlay_value`]); whatever fails of that archive is a base
+//! failure. A standalone archive's value is its own, whatever the base.
 
 use std::io::Write;
 
@@ -71,11 +75,49 @@ pub fn interpret(a: &Args, how: As) -> Result<(), String> {
     };
     let read = repaired.as_ref().map_or(payload, |r| &r.bytes);
     let decoder = crate::Decoder::new(a.opt.threads);
-    let value = match how {
-        As::Salvaged => aqr_archive::interpret::salvaged_value(read, sealed, &decoder, a.opt.threads),
-        _ => aqr_archive::interpret::archive_value(read, sealed, &decoder, a.opt.threads),
+    let base = match &a.base {
+        Some(b) => Some(base_archive(b.path(), a)?),
+        None => None,
+    };
+    let value = match (how, &base) {
+        (As::Salvaged, _) => aqr_archive::interpret::salvaged_value(read, sealed, &decoder, a.opt.threads),
+        (_, None) => aqr_archive::interpret::archive_value(read, sealed, &decoder, a.opt.threads),
+        (_, Some((value, base))) => {
+            let runner = aqr_archive::WithBase { runner: &decoder, base };
+            aqr_archive::interpret::overlay_value(read, sealed, &runner, a.opt.threads, value)
+        }
     };
     let value = value.map_err(|e| err(&exit::seen(e)))?;
     let mut out = std::io::stdout().lock();
     writeln!(out, "{}", aqr_archive::interpret::edn(&value)).and_then(|_| out.flush()).map_err(|e| e.to_string())
+}
+
+/// The base of `--base-archive FILE` (`path`): its archive value (as [`aqr_archive::interpret::archive_value`]
+/// makes it) and its files. Whatever fails of it is a base failure (as a base not read is).
+fn base_archive(path: &std::path::Path, a: &Args) -> Result<(Vec<u8>, aqr_archive::ValueBase), String> {
+    let fail = |e: &dyn std::fmt::Display| {
+        exit::note(exit::Code::Base);
+        format!("{} (the base): {e}", path.display())
+    };
+    let c = crate::map_archive(path, &"reading").map_err(|e| fail(&e))?;
+    let sealed = aqr_archive::envelope::is_encrypted(&c);
+    let decrypted = match sealed {
+        true => Some(crate::decrypt(&c, path, a.opt.threads).map_err(|e| fail(&e))?.0),
+        false => None,
+    };
+    let payload = match decrypted.as_deref() {
+        Some(d) => d,
+        None => crate::located(&c, path, a.quiet),
+    };
+    if payload.starts_with(&aqr_archive::OVERLAY_HEADER_MAGIC) {
+        return Err(fail(&"an overlay archive, not the value of one"));
+    }
+    let decoder = crate::Decoder::new(a.opt.threads);
+    let value = aqr_archive::interpret::archive_value(payload, sealed, &decoder, a.opt.threads);
+    let value = value.map_err(|e| fail(&e))?;
+    let files = match sealed {
+        true => aqr_archive::open_payload(payload, &decoder).and_then(|a| a.value(1)),
+        false => aqr_archive::decode_value_with(payload, &decoder, a.opt.threads),
+    };
+    Ok((value, aqr_archive::ValueBase::new(files.map_err(|e| fail(&e))?)))
 }

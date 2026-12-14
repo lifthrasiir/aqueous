@@ -279,12 +279,14 @@ pub(crate) struct Pointer {
 /// The block type of a data pointer block.
 pub(crate) const DATA_POINTER: u64 = 0x68;
 
-/// An internal import (spec, "Import block"): a byte range of the file at a path of the archive
-/// as it is after the segments before the import's, where the metadata block of the one just
-/// before it is (none for the first segment, whose preceding result is empty); and the
-/// SHA-512/256 of those bytes.
+/// An import (spec, "Import block"): a byte range of the file at a path of the archive as it is
+/// after the segments before the import's, where the metadata block of the one just before it
+/// is (none for the first segment, whose preceding result is the base); and the SHA-512/256 of
+/// those bytes. An internal import reads a file a segment before gave, an external one (of an
+/// overlay archive alone) a file of the base no segment before gave ([`crate::Base`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Import {
+    pub(crate) external: bool,
     pub(crate) prior: Option<usize>,
     /// The path's names (as entry names are encoded), none for the root.
     pub(crate) path: Vec<Vec<u8>>,
@@ -302,12 +304,11 @@ pub(crate) fn import_type(ty: u64) -> Option<bool> {
     (0x58..=0x5f).contains(&ty).then_some(ty & 0x04 != 0)
 }
 
-/// The imports of the decoded data `d` of an internal import block (spec, "Import block"), of a
-/// segment whose preceding one's metadata block is at `prior`. An external one (`external`) is
-/// invalid: no archive read here is an overlay archive (but to tell its base failure, which
-/// reads its external imports as internal ones).
-pub(crate) fn imports_of(d: &[u8], external: bool, prior: Option<usize>) -> Decoded<Vec<Import>> {
-    if external {
+/// The imports of the decoded data `d` of an import block (spec, "Import block"), external
+/// ones where `external`, of a segment whose preceding one's metadata block is at `prior`. An
+/// external one is invalid but in an overlay archive (`overlay`).
+pub(crate) fn imports_of(d: &[u8], external: bool, overlay: bool, prior: Option<usize>) -> Decoded<Vec<Import>> {
+    if external && !overlay {
         return invalid("an external import block in a standalone archive");
     }
     let mut at = 0;
@@ -337,7 +338,7 @@ pub(crate) fn imports_of(d: &[u8], external: bool, prior: Option<usize>) -> Deco
             .and_then(|c| c.try_into().ok())
             .ok_or_else(|| Failure::Invalid("truncated import block".into()))?;
         at += 32;
-        out.push(Import { prior, path, offset, size, checksum });
+        out.push(Import { external, prior, path, offset, size, checksum });
     }
     if at != d.len() {
         return invalid("an import block of bytes after its imports");
@@ -552,9 +553,9 @@ pub(crate) fn parse<'c>(
             // import blocks: `0101 1ess`, of an item each import (the block's bytes those of the
             // first)
             0x58..=0x5f => {
-                let imports = imports_of(&decoded(data, true, true)?, ty & 0x04 != 0 && !overlay, prior)?;
+                let imports = imports_of(&decoded(data, true, true)?, ty & 0x04 != 0, overlay, prior)?;
                 for (k, i) in imports.into_iter().enumerate() {
-                    if !imported.insert((i.path.clone(), i.offset, i.size)) {
+                    if !imported.insert((i.external, i.path.clone(), i.offset, i.size)) {
                         return invalid("a range imported twice in a segment");
                     }
                     b.non_leaf.push(NonLeafRecord { item: NonLeaf::import(b.imports.len()), at });

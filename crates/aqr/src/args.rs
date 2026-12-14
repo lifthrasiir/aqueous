@@ -11,6 +11,9 @@ pub(crate) struct Args {
     /// `--into DIR`: decompressing, the entries at the top of every archive into `DIR` as it
     /// is, beside what is there (of `-C`'s directory where relative).
     pub(crate) into: Option<PathBuf>,
+    /// `--base PATH` or `--base-archive FILE`: the base an overlay archive is applied to (of
+    /// `-C`'s directory where relative).
+    pub(crate) base: Option<BaseGiven>,
     pub(crate) force: bool,
     /// `--rm`: the inputs removed once their archive is made, or an archive once extracted.
     pub(crate) rm: bool,
@@ -374,6 +377,7 @@ fn parse_flags(all: Vec<OsString>) -> Result<(Args, Flags), String> {
         output: None,
         auto_dir: false,
         into: None,
+        base: None,
         force: false,
         rm: false,
         run_before: Vec::new(),
@@ -491,6 +495,16 @@ fn parse_flags(all: Vec<OsString>) -> Result<(Args, Flags), String> {
             }
             "--auto-dir" => a.auto_dir = true,
             "--into" => a.into = Some(value("--into")?.into()),
+            "--base" | "--base-archive" => {
+                let p = PathBuf::from(value(&s)?);
+                let given = match s.as_str() {
+                    "--base" => BaseGiven::Path(p),
+                    _ => BaseGiven::Archive(p),
+                };
+                if a.base.replace(given).is_some() {
+                    return Err("--base or --base-archive given twice".into());
+                }
+            }
             "-f" | "--force" => a.force = true,
             "--rm" => a.rm = true,
             "--run-before" => a.run_before.push(text(value("--run-before")?)),
@@ -828,6 +842,24 @@ fn parse_flags(all: Vec<OsString>) -> Result<(Args, Flags), String> {
     if a.json && !(m.list || m.diff) {
         return Err("--json is for -t, --history and --diff".into());
     }
+    if let Some(b) = &a.base {
+        let given = b.option();
+        match () {
+            _ if m.interpret.is_some() && matches!(b, BaseGiven::Path(_)) => {
+                return Err("-Z interpret takes a base by --base-archive alone".into());
+            }
+            _ if m.interpret.is_some() => {}
+            _ if m.list => return Err(format!("{given} with -t (an overlay archive is listed as it is)")),
+            _ if !m.decompress => return Err(format!("{given} is for decompressing (-d) and -K")),
+            _ if a.each => return Err(format!("{given} with several archives (--each)")),
+            _ if a.inputs.len() > 1 => return Err(format!("{given} with paths of an archive (applied whole)")),
+            _ if a.inputs.iter().any(|i| stdio::is(i)) => {
+                return Err(format!("{given} with - (standard input)"));
+            }
+            // (docs/overlay-design.md, "남은 일")
+            _ => return Err(format!("{given}: overlay archives are not applied yet but by -Z interpret")),
+        }
+    }
     if m.info {
         if a.rm || a.each || a.dereference || a.output.is_some() || !renames.is_empty() || last_dir.is_some() {
             return Err(match m.interpret.is_some() {
@@ -976,7 +1008,7 @@ fn parse_flags(all: Vec<OsString>) -> Result<(Args, Flags), String> {
             _ => {}
         }
     }
-    if m.decompress {
+    if m.decompress && a.base.is_none() {
         // (refused before it is read: an overlay archive is applied to a base given, O17)
         if let Some(o) = a
             .inputs
@@ -999,8 +1031,41 @@ fn parse_flags(all: Vec<OsString>) -> Result<(Args, Flags), String> {
     if a.format == Pack::Sfx && (a.stdin || a.stdout) {
         return Err("--format sfx: not with standard input or output".into());
     }
+    a.base = a.base.map(|b| b.under(&dir));
     a.dir = dir;
     Ok((a, m))
+}
+
+/// The base given ([`Args::base`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum BaseGiven {
+    /// `--base PATH`: a directory or a file.
+    Path(PathBuf),
+    /// `--base-archive FILE`: the value of a standalone archive.
+    Archive(PathBuf),
+}
+
+impl BaseGiven {
+    pub(crate) fn option(&self) -> &'static str {
+        match self {
+            BaseGiven::Path(_) => "--base",
+            BaseGiven::Archive(_) => "--base-archive",
+        }
+    }
+
+    pub(crate) fn path(&self) -> &Path {
+        match self {
+            BaseGiven::Path(p) | BaseGiven::Archive(p) => p,
+        }
+    }
+
+    /// Of `-C`'s directory `dir` (as `-o` is).
+    fn under(self, dir: &Path) -> BaseGiven {
+        match self {
+            BaseGiven::Path(p) => BaseGiven::Path(dir.join(p)),
+            BaseGiven::Archive(p) => BaseGiven::Archive(dir.join(p)),
+        }
+    }
 }
 
 /// The option of the hooks given (`--run-before`, else `--run-after`), where any is.

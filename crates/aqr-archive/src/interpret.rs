@@ -21,16 +21,209 @@ use super::{Decoded, EntryNode, Runner, Tree, Value, invalid};
 /// `kind` and `device`, `kind` and `data`; `link_group`, `extra` and `forks` where not null or
 /// empty). Link groups are numbers, apart for those apart.
 pub fn archive_value(c: &[u8], sealed: bool, runner: &dyn Runner, threads: usize) -> Decoded<Vec<u8>> {
+    Ok(own_value(c, sealed, runner, threads)?.0)
+}
+
+/// [`archive_value`] of an overlay archive `c` applied to the base whose archive value is
+/// `base` (as [`archive_value`] makes it), its external imports read from `runner`'s base
+/// ([`super::Runner::base`], which is to hold the same files): the base's value, cleared where
+/// the archive's segments clear it, the archive's merged into it ([`overlaid`]). Of a
+/// standalone archive, its own value (a base changes nothing).
+pub fn overlay_value(c: &[u8], sealed: bool, runner: &dyn Runner, threads: usize, base: &[u8]) -> Decoded<Vec<u8>> {
+    let (own, cleared) = own_value(c, sealed, runner, threads)?;
+    match cleared {
+        Some(cleared) => overlaid(base, &own, &cleared),
+        None => Ok(own),
+    }
+}
+
+/// [`archive_value`], and what the archive clears of its base where it is an overlay archive
+/// ([`super::Archive::overlay_cleared`]).
+fn own_value(
+    c: &[u8],
+    sealed: bool,
+    runner: &dyn Runner,
+    threads: usize,
+) -> Decoded<(Vec<u8>, Option<Vec<tree::Cleared>>)> {
     let a = match sealed {
         true => super::open_payload(c, runner)?,
         false => super::open(c, runner)?,
     };
     let value = a.value(threads)?;
+    let cleared = a.overlay_cleared().map(<[_]>::to_vec);
     drop(a);
-    match value {
+    let own = match value {
         Value::File(d) => written(c, sealed, None, &[Some(d)], runner),
         Value::Tree(t, contents) => {
             written(c, sealed, Some(&t), &contents.into_iter().map(Some).collect::<Vec<_>>(), runner)
+        }
+    }?;
+    Ok((own, cleared))
+}
+
+/// An archive value as CBOR ([`archive_value`]), its maps read to be changed: a map of its
+/// pairs (each key as it is encoded), anything else as it is encoded.
+#[derive(Clone)]
+enum V {
+    Raw(Vec<u8>),
+    Map(Vec<(Vec<u8>, V)>),
+}
+
+impl V {
+    fn read(d: &[u8], at: &mut usize) -> Decoded<V> {
+        let start = *at;
+        let (major, _, arg) = head_of(d, &mut at.clone())?;
+        if major == 5
+            && let Some(n) = arg
+        {
+            head_of(d, at)?;
+            let mut pairs = Vec::new();
+            for _ in 0..n {
+                let k = *at;
+                skip(d, at, 1)?;
+                let key = d[k..*at].to_vec();
+                pairs.push((key, V::read(d, at)?));
+            }
+            return Ok(V::Map(pairs));
+        }
+        skip(d, at, 1)?;
+        Ok(V::Raw(d[start..*at].to_vec()))
+    }
+
+    fn write(&self, out: &mut Vec<u8>) {
+        match self {
+            V::Raw(d) => out.extend_from_slice(d),
+            V::Map(pairs) => {
+                head(out, 5, pairs.len() as u64);
+                for (k, v) in pairs {
+                    out.extend_from_slice(k);
+                    v.write(out);
+                }
+            }
+        }
+    }
+
+    fn get(&self, key: &[u8]) -> Option<&V> {
+        match self {
+            V::Map(p) => p.iter().find(|(k, _)| k == key).map(|(_, v)| v),
+            V::Raw(_) => None,
+        }
+    }
+
+    fn get_mut(&mut self, key: &[u8]) -> Option<&mut V> {
+        match self {
+            V::Map(p) => p.iter_mut().find(|(k, _)| k == key).map(|(_, v)| v),
+            V::Raw(_) => None,
+        }
+    }
+
+    /// Of a map, `key` set to `v`: in its place where it is there, else after the others.
+    fn set(&mut self, key: &[u8], v: V) {
+        if let V::Map(p) = self {
+            match p.iter_mut().find(|(k, _)| k == key) {
+                Some(e) => e.1 = v,
+                None => p.push((key.to_vec(), v)),
+            }
+        }
+    }
+
+    fn remove(&mut self, key: &[u8]) {
+        if let V::Map(p) = self {
+            p.retain(|(k, _)| k != key);
+        }
+    }
+}
+
+/// A key of the maps of an archive value.
+fn key(t: &str) -> Vec<u8> {
+    let mut out = Vec::new();
+    text(&mut out, t);
+    out
+}
+
+/// The archive value of an overlay archive applied to a base (spec, "Interpreting an
+/// archive"), of the base's value `base` and the archive's own `own` (its segments merged among
+/// themselves), CBOR as [`archive_value`] makes them, and the paths its segments clear
+/// (`cleared`, [`super::Archive::overlay_cleared`]), in order: a node replaced by one not a
+/// directory in its place (all under it gone), a tombstone's taken away. The archive's tree is
+/// then merged into what is left as segments merge: a directory into one of its name (its extra
+/// replaced where it has one), anything else in place of what has its name, or after the
+/// others. An archive of no metadata block (a single file) replaces its base whole.
+pub fn overlaid(base: &[u8], own: &[u8], cleared: &[tree::Cleared]) -> Decoded<Vec<u8>> {
+    let (base, own) = (V::read(base, &mut 0)?, V::read(own, &mut 0)?);
+    let (root, children, extra) = (key("root"), key("children"), key("extra"));
+    let own_root = own.get(&root).cloned().ok_or_else(|| super::Failure::Invalid("no root".into()))?;
+    if own_root.get(&children).is_none() {
+        let mut out = Vec::new();
+        own.write(&mut out);
+        return Ok(out);
+    }
+    let mut result = match base.get(&root) {
+        Some(r) if r.get(&children).is_some() => r.clone(),
+        _ => V::Map(vec![(children.clone(), V::Map(Vec::new()))]),
+    };
+    // (a node other than a directory in the place of what is there, of no matter which: told
+    // apart from a directory by having no children)
+    let placeholder = V::Map(Vec::new());
+    for (path, tombstone) in cleared {
+        let Some((last, dirs)) = path.split_last() else { continue };
+        let mut dir = Some(&mut result);
+        for name in dirs {
+            dir = dir.and_then(|d| d.get_mut(&children)).and_then(|c| c.get_mut(&name_key(name)));
+        }
+        let Some(c) = dir.and_then(|d| d.get_mut(&children)) else { continue };
+        let k = name_key(last);
+        match tombstone {
+            true => c.remove(&k),
+            false if c.get(&k).is_some() => c.set(&k, placeholder.clone()),
+            false => {}
+        }
+    }
+    merge(&mut result, &own_root, &children, &extra);
+    let mut archive_extra = base.get(&extra).cloned().unwrap_or(V::Map(Vec::new()));
+    if let Some(V::Map(pairs)) = own.get(&extra) {
+        for (k, v) in pairs {
+            archive_extra.set(k, v.clone());
+        }
+    }
+    let mut value = V::Map(vec![(root, result)]);
+    if matches!(&archive_extra, V::Map(p) if !p.is_empty()) {
+        value.set(&extra, archive_extra);
+    }
+    let mut out = Vec::new();
+    value.write(&mut out);
+    Ok(out)
+}
+
+/// An entry name as a key of `children` ([`encoded_name`]).
+fn name_key(name: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    encoded_name(&mut out, name);
+    out
+}
+
+/// Directory `later` merged into directory `into` ([`overlaid`]): its extra (and forks) where
+/// it has one, each child in turn.
+fn merge(into: &mut V, later: &V, children: &[u8], extra: &[u8]) {
+    let forks = key("forks");
+    if later.get(extra).is_some() {
+        into.set(extra, later.get(extra).cloned().expect("there"));
+        match later.get(&forks) {
+            Some(f) => into.set(&forks, f.clone()),
+            None => into.remove(&forks),
+        }
+    }
+    let Some(V::Map(own)) = later.get(children) else { return };
+    let Some(c) = into.get_mut(children) else { return };
+    for (name, node) in own {
+        match node.get(children) {
+            Some(_) => {
+                if c.get(name).is_none_or(|e| e.get(children).is_none()) {
+                    c.set(name, V::Map(vec![(children.to_vec(), V::Map(Vec::new()))]));
+                }
+                merge(c.get_mut(name).expect("set"), node, children, extra);
+            }
+            None => c.set(name, node.clone()),
         }
     }
 }

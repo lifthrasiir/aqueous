@@ -365,8 +365,13 @@ What the READMEs may not say up front: how each was made and what is left in bri
   A content is known by its leaf and output (`Archive::content_at`). Read whole first, as a
   file: encrypted, tested, of a single file, to standard output, `--at`, and one not opening
   before its first segment (to be repaired).
-- Internal import blocks (58–5B) are read (`parse::Import`, an item each import); external ones
-  (5C–5F) are invalid, as no overlay archive is read. An import is resolved as its item is first
+- Import blocks (58–5F) are read (`parse::Import`, an item each import); external ones (5C–5F)
+  are invalid but in an overlay archive. An overlay archive is opened only where the runner
+  gives a base (`Runner::base`, `WithBase`; `ValueBase`, an archive's value as one), else a base
+  failure; opened, its external imports are checked against what the segments before give (O27,
+  `tree::Given`) and it tells the paths it clears of the base (`Archive::overlay_cleared`,
+  `interpret::overlaid` of values). An external import reads the base's file (`Base::read`,
+  its failures base failures). An internal import is resolved as its item is first
   sliced (`open::Imports`): the archive opened again as it is after the segment before the
   import's (`open_indexed_upto`, for the paths of that segment's imports sliced), the file
   evaluated there and kept while ranges of it are left to be imported, its range checked by

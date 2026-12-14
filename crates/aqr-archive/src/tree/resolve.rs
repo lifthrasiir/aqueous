@@ -261,3 +261,55 @@ pub(crate) fn merge(mut trees: Vec<SegmentTree>) -> (Tree, Vec<(usize, usize, u6
     }
     (tree, kept)
 }
+
+/// A path an overlay archive clears of its base ([`crate::Archive::overlay_cleared`]): its
+/// names, and whether a tombstone is there (else a node other than a directory).
+pub type Cleared = (Vec<Vec<u8>>, bool);
+
+/// The paths a segment gives (spec, "Interpreting an archive"), of an overlay archive: those
+/// of its nodes, of any kind, a tombstone among them; and a path under one of them other than a
+/// directory. The root is given by every segment of a metadata block.
+pub(crate) struct Given {
+    nodes: std::collections::HashSet<Vec<Vec<u8>>>,
+    /// Those of nodes other than directories (and tombstones, told so), in the order of the
+    /// entries (the tombstones after).
+    other: Vec<Cleared>,
+    other_set: std::collections::HashSet<Vec<Vec<u8>>>,
+}
+
+impl Given {
+    pub(crate) fn of(t: &SegmentTree) -> Given {
+        let mut paths: Vec<Vec<Vec<u8>>> = Vec::with_capacity(t.tree.entries.len());
+        let path_of = |paths: &[Vec<Vec<u8>>], parent: Option<usize>, name: &[u8]| {
+            let mut p = parent.map_or_else(Vec::new, |d| paths[d].clone());
+            p.push(name.to_vec());
+            p
+        };
+        let mut other = Vec::new();
+        for e in &t.tree.entries {
+            let p = path_of(&paths, e.parent, &e.name);
+            if !matches!(e.node, EntryNode::Dir) {
+                other.push((p.clone(), false));
+            }
+            paths.push(p);
+        }
+        for (parent, name) in &t.tombstones {
+            other.push((path_of(&paths, *parent, name), true));
+        }
+        let mut nodes: std::collections::HashSet<_> = paths.into_iter().collect();
+        nodes.extend(other.iter().map(|o| o.0.clone()));
+        nodes.insert(Vec::new());
+        let other_set = other.iter().map(|o| o.0.clone()).collect();
+        Given { nodes, other, other_set }
+    }
+
+    /// Whether path `path` is given.
+    pub(crate) fn gives(&self, path: &[Vec<u8>]) -> bool {
+        self.nodes.contains(path) || (1..path.len()).any(|n| self.other_set.contains(&path[..n]))
+    }
+
+    /// The paths of the nodes other than directories, and whether each is of a tombstone.
+    pub(crate) fn cleared(self) -> Vec<Cleared> {
+        self.other
+    }
+}

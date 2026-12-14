@@ -137,6 +137,8 @@
 //! - `-Z interpret ARCHIVE`: a verb, though of `-Z` (not stable): the archive value it is
 //!   interpreted to, in EDN, as the conformance suite writes it ([`interpret`]);
 //!   `-Z interpret=repaired`, of the archive repaired first; `-Z interpret=salvaged`, salvaged.
+//!   `--base-archive FILE` gives an overlay archive the value of standalone archive `FILE` as its
+//!   base (`--base` and `-d` do not take one yet: `docs/overlay-design.md`).
 //! - `--delete ARCHIVE PATH...`: the paths of the archive given (a directory with what is under
 //!   it) taken out of it in place, by a segment of tombstones appended and committed as `-a`
 //!   commits ([`edit`]); their bytes stay in the file. A path not in it is an error, before
@@ -586,7 +588,9 @@ General:
                         -Z interpret ARCHIVE, a command, prints the archive value an
                         archive is interpreted to (the spec's Archive model) in EDN
                         (-Z interpret=repaired: repaired first, not salvaged;
-                        -Z interpret=salvaged: salvaged, files lost null)
+                        -Z interpret=salvaged: salvaged, files lost null), an
+                        overlay archive's applied to the value of the standalone
+                        archive of --base-archive FILE
   -h, --help            show this help; with -v, the manual (man 1 aqr; on Windows
                         man.html where installed, else the site's page)
   -V, --version         show the version

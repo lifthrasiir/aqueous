@@ -1,15 +1,14 @@
 """Checks the cases against `aqr -Z interpret`, which prints the archive value of an archive.
 
-    python check.py [CASE.edn...] [--aqr "cargo aqr"] [--bases] [--work DIR] [-j N]
+    python check.py [CASE.edn...] [--aqr "cargo aqr"] [--work DIR] [-j N]
 
 Each case is assembled and interpreted: it must fail as `interpreted` says (by the exit code), or
 give the archive value it gives, compared in full (extras, forks and the order of every map; link
 groups up to a renaming), or else as `partial` gives where the case has it. A resource failure
 not expected is told apart (`resource`): any case allows it. An overlay archive given a base is
-skipped unless `--bases` says that the decoder takes a base as the value of an archive by `-Z
-base=FILE` (daqr does, `aqr` takes no base; a standalone archive's base changes nothing): the base
-is then made a standalone archive of the same value, skipped where none has it (a single file with
-an archive extra). The cases are checked `-j` at a time (by default, as many as there are
+given it as the value of a standalone archive by `--base-archive FILE` (as aqr and daqr take it;
+a standalone archive's base changes nothing): the base is made a standalone archive of the same
+value, the case skipped where none has it (a single file with an archive extra). The cases are checked `-j` at a time (by default, as many as there are
 processors), told in their order.
 
 A case with `repaired` is also interpreted repaired (`aqr -Z interpret=repaired`) against it, and
@@ -165,14 +164,12 @@ def base_archive(base, ordered=True):
     return Map([("header_magic", "HEADER_MAGIC"), ("blocks", blocks), ("footer_magic", "FOOTER_MAGIC")])
 
 
-def check(path, aqr, work, bases=False):
+def check(path, aqr, work):
     case, data = assemble.assemble(path)
     name = os.path.splitext(os.path.basename(path))[0]
     here = os.path.dirname(os.path.abspath(path))
     a = case["archive"]
     if "base" in case and isinstance(a, Map) and a.get("header_magic") == "OVERLAY_HEADER_MAGIC":
-        if not bases:
-            return "skip", "an overlay archive given a base"
         try:
             ordered = any(not isinstance(case.get(k), (str, type(None))) for k in ("interpreted", "partial", "repaired", "salvaged"))
             b = assemble.Assembler(here).run(Map([("archive", base_archive(case["base"], ordered))]))
@@ -181,7 +178,7 @@ def check(path, aqr, work, bases=False):
         fb = os.path.join(work, name + ".base.aqr")
         with open(fb, "wb") as o:
             o.write(b)
-        aqr = aqr + ["-Z", f"base={fb}"]
+        aqr = aqr + ["--base-archive", fb]
     f = os.path.join(work, name + ".aqr")
     with open(f, "wb") as o:
         o.write(data)
@@ -283,11 +280,11 @@ def deep(fn, *args):
     return v
 
 
-def checked(c, aqr, work, bases=False):
+def checked(c, aqr, work):
     """`check`, a case found wrong an error, as is any other exception (of the tools: told of this
     case, the others checked all the same)."""
     try:
-        return deep(check, c, aqr, work, bases)
+        return deep(check, c, aqr, work)
     except (assemble.CaseError, edn.EdnError) as e:
         return "error", str(e)
     except Exception as e:
@@ -298,7 +295,6 @@ def main(argv):
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("cases", nargs="*")
     p.add_argument("--aqr", default="cargo aqr")
-    p.add_argument("--bases", action="store_true", help="the decoder takes a base archive by -Z base=FILE")
     p.add_argument("--work")
     p.add_argument("-j", "--jobs", type=int, default=os.cpu_count() or 1)
     a = p.parse_args(argv)
@@ -310,7 +306,7 @@ def main(argv):
     aqr = runner(command(a.aqr), here)
     failed = 0
     with concurrent.futures.ProcessPoolExecutor(max(a.jobs, 1)) as pool:
-        for c, (status, msg) in zip(cases, pool.map(checked, cases, [aqr] * len(cases), [work] * len(cases), [a.bases] * len(cases))):
+        for c, (status, msg) in zip(cases, pool.map(checked, cases, [aqr] * len(cases), [work] * len(cases))):
             failed += status in ("fail", "error")
             print(f"{status:8} {os.path.basename(c)}: {msg}", flush=True)
     if not a.work:

@@ -146,6 +146,9 @@ pub struct Archive<'c, 'n> {
     /// block ([`Ends::prefix`]).
     payload: Payload<'c>,
     prefix: Option<usize>,
+    /// Of an overlay archive (opened whole), the paths its segments clear of the base
+    /// ([`Archive::overlay_cleared`]).
+    cleared: Option<Vec<tree::Cleared>>,
 }
 
 /// A journal point of an archive (spec, "`journal`"): the state after a segment, named by a time
@@ -338,7 +341,11 @@ fn open_indexed_with<'c, 'n>(
     paths: Option<Lookup<'_>>,
     ends: Ends,
 ) -> Decoded<Archive<'c, 'n>> {
-    let footer = fields_to(p, false, ends)?;
+    let overlay = p.get(0..HEADER_MAGIC.len())? == OVERLAY_HEADER_MAGIC;
+    if overlay && runner.base().is_none() {
+        return Err(Failure::Base("an overlay archive, and no base given".into()));
+    }
+    let footer = fields_to(p, overlay, ends)?;
     if footer.3 == 0 {
         return open_as(p.whole(threads)?, runner, p.sealed());
     }
@@ -360,6 +367,7 @@ fn open_indexed_with<'c, 'n>(
         sealed: None,
         payload: p,
         prefix: ends.prefix(),
+        cleared: None,
     })
 }
 
@@ -387,6 +395,7 @@ pub(crate) fn of_blocks<'c, 'n>(c: &'c [u8], runner: &'n dyn Runner) -> Decoded<
         sealed: None,
         payload: Payload::Plain(c),
         prefix: None,
+        cleared: None,
     })
 }
 
@@ -423,6 +432,7 @@ pub(crate) fn of_segments<'c, 'n>(
         sealed: None,
         payload: p,
         prefix: g.last(),
+        cleared: None,
     }
 }
 
@@ -480,7 +490,7 @@ fn open_with<'c, 'n>(
     salvaging: bool,
     ends: impl Into<Ends>,
 ) -> Decoded<Archive<'c, 'n>> {
-    let (blocks, tree, status, journal, archive) = opened(c, sealed, salvaging, ends, runner)?;
+    let (blocks, tree, status, journal, archive, cleared) = opened(c, sealed, salvaging, ends, runner)?;
     let loaded = blocks.modules.iter().map(|_| OnceLock::new()).collect();
     let kept = Archived::Parsed(Box::new(blocks));
     Ok(Archive {
@@ -498,6 +508,7 @@ fn open_with<'c, 'n>(
         sealed: None,
         payload: Payload::Plain(c),
         prefix: None,
+        cleared,
     })
 }
 
@@ -594,10 +605,17 @@ pub(crate) fn footer_fields_as(p: Payload, overlay: bool) -> Decoded<(usize, usi
     Ok((fields_start, archive_end, size_hint, metadata))
 }
 
-/// What [`opened`] gives: an archive's blocks, its tree, its status, its journal points and its
-/// archive-wide members (the segments' merged).
-pub(crate) type Opened<'c> =
-    (Blocks<'c>, Option<(Tree, Vec<ContentRef>)>, Option<Status>, Vec<JournalPoint>, tree::ArchiveExtra);
+/// What [`opened`] gives: an archive's blocks, its tree, its status, its journal points, its
+/// archive-wide members (the segments' merged) and, of an overlay archive, the paths it clears
+/// ([`Archive::overlay_cleared`]).
+pub(crate) type Opened<'c> = (
+    Blocks<'c>,
+    Option<(Tree, Vec<ContentRef>)>,
+    Option<Status>,
+    Vec<JournalPoint>,
+    tree::ArchiveExtra,
+    Option<Vec<tree::Cleared>>,
+);
 
 /// The blocks of archive `c` (the payload of an encrypted one where `sealed`, salvaged where
 /// `salvaging`), its tree, its status, its journal points and its archive-wide members: what
@@ -658,12 +676,14 @@ pub(crate) fn opened_with<'c>(
     let mut journal = Vec::new();
     let mut archive = tree::ArchiveExtra::default();
     let mut ended = upto.is_none();
-    if overlay {
+    if overlay && runner.base().is_none() {
         for (_, d) in &metas {
             tree::read(d)?;
         }
         return Err(Failure::Base("an overlay archive, and no base given".into()));
     }
+    // (of an overlay archive, by segment: where its metadata block is, and what it gives)
+    let mut given: Vec<(usize, tree::Given)> = Vec::new();
     for (k, (at, d)) in metas.into_iter().enumerate() {
         let m = tree::read(&d)?;
         drop(d);
@@ -708,6 +728,9 @@ pub(crate) fn opened_with<'c>(
         let own = m.archive.clone();
         archive.merge(m.archive.clone());
         trees.push(tree_of(m, at, prev, &mut leaf_at, outputs.len(), salvaging.then_some(&mut lost), None)?);
+        if overlay {
+            given.push((at, tree::Given::of(trees.last().expect("just pushed"))));
+        }
         if let (Some(all), Some(journal)) = (segments.as_deref_mut(), points) {
             let tree = trees.last().expect("just pushed").clone();
             all.push(tree::SegmentInfo { tree, status: told, journal, archive: own });
@@ -721,6 +744,14 @@ pub(crate) fn opened_with<'c>(
     if !ended {
         return invalid("no metadata block where the archive is to end");
     }
+    // (an external import of a path a segment before it gave: invalid, O27, O28)
+    for i in blocks.imports.iter().filter(|i| i.external) {
+        let before = i.prior.map_or(0, |p| given.iter().position(|g| g.0 == p).map_or(given.len(), |k| k + 1));
+        if given[..before].iter().any(|g| g.1.gives(&i.path)) {
+            return invalid("an external import of a path a segment before it gave");
+        }
+    }
+    let cleared = overlay.then(|| given.into_iter().flat_map(|g| g.1.cleared()).collect());
     let tree = match trees.len() {
         0 => None,
         1 => trees.pop().map(|t| (t.tree, t.refs)),
@@ -731,7 +762,7 @@ pub(crate) fn opened_with<'c>(
         blocks.leaves.push(LeafRecord { block: LeafBlock::Lost, at: usize::MAX, dictionary: None });
         blocks.sizes.leaves.push(0);
     }
-    Ok((blocks, tree, status, journal, archive))
+    Ok((blocks, tree, status, journal, archive, cleared))
 }
 
 impl<'c, 'n> Archive<'c, 'n> {
@@ -740,6 +771,15 @@ impl<'c, 'n> Archive<'c, 'n> {
     /// those of the segments read.
     pub fn journal(&self) -> &[JournalPoint] {
         &self.journal
+    }
+
+    /// Of an overlay archive opened whole, the paths its segments clear of the base (spec,
+    /// "Merging segments"), in the order of the segments: where any gives a node other than a
+    /// directory, which replaces what is there (and all under it) in its place, or a tombstone
+    /// (told so), which takes it away. Applied to a base, these are done, then the archive's
+    /// tree merged into what is left ([`crate::interpret::overlaid`]).
+    pub fn overlay_cleared(&self) -> Option<&[tree::Cleared]> {
+        self.cleared.as_deref()
     }
 
     /// Its archive-wide members (`archive-comment`, `archive-label`, extension keys), its
@@ -1569,6 +1609,13 @@ pub(crate) struct Imports<'a, 'c, 'n> {
     kept: Mutex<Kept>,
 }
 
+/// Where the content of import `i` is kept by ([`Kept`]): the metadata block before it, or of an
+/// external import [`usize::MAX`] (the base, whatever the segment); none for an internal import
+/// of the first segment, of a file not there.
+fn kept_prior(i: &Import) -> Option<usize> {
+    if i.external { Some(usize::MAX) } else { i.prior }
+}
+
 /// A file's content, once evaluated for its imports ([`Imports`]).
 type Evaluated = Arc<OnceLock<Decoded<Arc<Vec<u8>>>>>;
 
@@ -1589,7 +1636,7 @@ impl<'a, 'c, 'n> Imports<'a, 'c, 'n> {
         let mut kept = HashMap::new();
         for (_, n) in blocks.non_leaf.iter().map(|n| &n.item).enumerate().filter(|&(o, _)| refs[o] > 0) {
             if let Some(i) = n.import
-                && let Some(prior) = blocks.imports[i].prior
+                && let Some(prior) = kept_prior(&blocks.imports[i])
             {
                 kept.entry((prior, blocks.imports[i].path.clone())).or_insert_with(|| (Arc::default(), 0)).1 += 1;
             }
@@ -1639,21 +1686,39 @@ impl<'a, 'c, 'n> Imports<'a, 'c, 'n> {
     /// The imported content of item `o`, an import's.
     pub(crate) fn get(&self, o: usize) -> Decoded<Vec<u8>> {
         let i = &self.blocks.imports[self.blocks.non_leaf[o].item.import.expect("an import's item")];
-        let Some(prior) = i.prior else { return invalid("an import of a file not there") };
-        let cell = self.prior(prior)?;
-        let p = cell.get().expect("initialised").as_ref().map_err(Failure::clone)?;
-        let Some(c) = p.at.get(&i.path).copied().flatten() else { return invalid("an import of a file not there") };
+        // (an external import's failures but of a path given are base failures, O29: its path
+        // checked as the archive was opened, O27)
+        let fail = |m: &str| match i.external {
+            true => Failure::Base(m.into()),
+            false => Failure::Invalid(m.into()),
+        };
+        let Some(prior) = kept_prior(i) else { return invalid("an import of a file not there") };
         let key = (prior, i.path.clone());
         let file = self.kept.lock().unwrap().get(&key).map(|k| k.0.clone()).unwrap_or_default();
-        let content = file.get_or_init(|| {
-            let only: Vec<bool> = (0..p.archive.contents_len()).map(|k| k == c).collect();
-            let got = Mutex::new(None);
-            p.archive.contents_of(self.threads, Some(&only), |_, d| {
-                *got.lock().unwrap() = Some(Arc::new(d));
-                Ok(())
-            })?;
-            got.into_inner().unwrap().ok_or_else(|| Failure::Invalid("an import of a file not evaluated".into()))
-        });
+        let content = match i.external {
+            true => {
+                let base = self.archive.runner.base().ok_or_else(|| fail("an overlay archive, and no base given"))?;
+                file.get_or_init(|| base.read(&i.path).map(Arc::new))
+            }
+            false => {
+                let cell = self.prior(prior)?;
+                let p = cell.get().expect("initialised").as_ref().map_err(Failure::clone)?;
+                let Some(c) = p.at.get(&i.path).copied().flatten() else {
+                    return invalid("an import of a file not there");
+                };
+                file.get_or_init(|| {
+                    let only: Vec<bool> = (0..p.archive.contents_len()).map(|k| k == c).collect();
+                    let got = Mutex::new(None);
+                    p.archive.contents_of(self.threads, Some(&only), |_, d| {
+                        *got.lock().unwrap() = Some(Arc::new(d));
+                        Ok(())
+                    })?;
+                    got.into_inner()
+                        .unwrap()
+                        .ok_or_else(|| Failure::Invalid("an import of a file not evaluated".into()))
+                })
+            }
+        };
         // (let go of once no import of it is left)
         let last = {
             let mut kept = self.kept.lock().unwrap();
@@ -1672,8 +1737,11 @@ impl<'a, 'c, 'n> Imports<'a, 'c, 'n> {
                 .zip(usize::try_from(i.size).ok())
                 .and_then(|(s, n)| Some(s..s.checked_add(n)?))
                 .filter(|r| r.end <= content.len())
-                .ok_or_else(|| Failure::Invalid("an import past the end of its file".into()))?;
-            imported_holds(i, &content[range.clone()])?;
+                .ok_or_else(|| fail("an import past the end of its file"))?;
+            imported_holds(i, &content[range.clone()]).map_err(|e| match e {
+                Failure::Invalid(m) => fail(&m),
+                e => e,
+            })?;
             range
         };
         // (the last import of a file takes its content, cut to its range, where nothing else holds

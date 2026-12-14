@@ -49,6 +49,8 @@ pub(super) struct Index<'c> {
     whole: bool,
     /// Whether it was opened for some paths (its tree of those alone).
     of_paths: bool,
+    /// Whether it is an overlay archive (of external import blocks).
+    overlay: bool,
     segments: Vec<SegmentIndex>,
     /// Where each leaf block is (in their order, of all segments), and its segment.
     leaf_at: Vec<usize>,
@@ -61,6 +63,10 @@ pub(super) struct Index<'c> {
     /// Where it is read to ([`super::Ends`]).
     ends: super::Ends,
 }
+
+/// An import as it is not to be repeated in its segment (O25): where the segment starts, and
+/// the import's external, path, offset and size.
+type ImportKey = (usize, bool, Vec<Vec<u8>>, u64, u64);
 
 /// What [`open`] makes of an archive: its index, its tree and contents, its status, its journal
 /// points and the archive-wide members of the metadata blocks read.
@@ -297,6 +303,7 @@ pub(super) fn open<'c>(
         threads,
         whole,
         of_paths: paths.is_some(),
+        overlay: p.get(0..HEADER_MAGIC.len())? == super::OVERLAY_HEADER_MAGIC,
         segments,
         leaf_at,
         leaf_segment,
@@ -440,6 +447,8 @@ impl Growing {
             threads,
             whole: true,
             of_paths: true,
+            // (an overlay archive is read whole first, never as it comes in)
+            overlay: false,
             segments: self.segments.clone(),
             leaf_at: self.leaf_at.clone(),
             leaf_segment: self.leaf_segment.clone(),
@@ -481,7 +490,7 @@ struct Reading<'c, 'r> {
     imports: Vec<Import>,
     /// The imports and data pointer blocks read, by where their segments start: none repeated
     /// in a segment (O25, D37).
-    imported: HashSet<(usize, Vec<Vec<u8>>, u64, u64)>,
+    imported: HashSet<ImportKey>,
     pointed: HashSet<(usize, u64, u64)>,
 }
 
@@ -667,8 +676,9 @@ impl<'c> Index<'c> {
                 _ if let Some(external) = import_type(ty) => {
                     let prev = r.segments[s].prev;
                     let prior = (prev >= HEADER_MAGIC.len()).then_some(prev);
-                    for (k, i) in imports_of(&decoded(data, true, true)?, external, prior)?.into_iter().enumerate() {
-                        if !r.imported.insert((r.segments[s].start, i.path.clone(), i.offset, i.size)) {
+                    let imports = imports_of(&decoded(data, true, true)?, external, self.overlay, prior)?;
+                    for (k, i) in imports.into_iter().enumerate() {
+                        if !r.imported.insert((r.segments[s].start, i.external, i.path.clone(), i.offset, i.size)) {
                             return invalid("a range imported twice in a segment");
                         }
                         r.items.insert((at, k), NonLeaf::import(r.imports.len()));

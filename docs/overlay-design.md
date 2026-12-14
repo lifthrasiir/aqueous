@@ -67,5 +67,6 @@ import의 뜻은 "Import resolution"이 정한다. 볼륨(앞 볼륨들의 결�
 
 ## 남은 일
 
-- 풀기: aqr-archive가 base를 받아 overlay를 해석하기, 제자리 적용과 새 위치에 쓰기, `-t`, `-K`, `--atomic`.
+- 풀기: 제자리 적용과 새 위치에 쓰기, `-t`, `-K`, `--atomic`. 지금은 `-Z interpret --base-archive FILE`만
+  overlay를 해석한다(aqr-archive의 `Runner::base`). 다른 곳의 `--base`, `--base-archive`는 사용법 오류이다.
 - GUI의 "적용하기...", 만들기(`--base`), 볼륨 묶음.

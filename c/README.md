@@ -50,7 +50,7 @@ The [conformance suite](../conformance) is run against the CLI by its own tools 
 
 ```
 make test                # check.py (-Z interpret, repaired and salvaged too, overlays given a base
-                         # by -Z base=FILE) and extract.py (with bases on disk, -B), against ./daqr
+                         # by --base-archive) and extract.py (with bases on disk, -B), against ./daqr
 make check               # check.py alone
 make extract             # extract.py alone
 make test SAN=1          # the same against ./daqr-san, built with ASan and UBSan (leaks detected too)

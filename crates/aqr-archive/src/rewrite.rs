@@ -282,7 +282,7 @@ pub fn rewrite_payload(
         _ => None,
     };
     let until = layers.until;
-    let (blocks, tree, _, _, mut archive) =
+    let (blocks, tree, _, _, mut archive, _) =
         opened(c, false, false, keeping.map(|k| k.0).or(until), &crate::NoModules).map_err(fail)?;
     let (own, mut refs) = tree.ok_or_else(|| Error::new("an archive of a single file, not of paths"))?;
     // (the segments before the first point kept, as one state; and each segment as it is told)

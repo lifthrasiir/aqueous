@@ -9706,7 +9706,7 @@ static void daqr_cli_usage(FILE *out) {
         "  -v, --verbose                Verbose output\n"
         "  -q, --quiet                  Suppress warnings\n"
         "  -Z interpret                 Print interpreted archive value as EDN\n"
-        "  -Z base=FILE                 Take the value of standalone archive FILE as the base (tests)\n"
+        "  --base-archive FILE          Take the value of standalone archive FILE as the base\n"
         "  --version                    Print version\n"
         "  -h, --help                   Show this help\n",
         out);
@@ -9821,6 +9821,7 @@ int main(int argc, char **argv) {
         if ((!strcmp(a, "-C") || !strcmp(a, "--directory")) && i + 1 < argc) { dir_opt = argv[++i]; continue; }
         if ((!strcmp(a, "-o") || !strcmp(a, "--output")) && i + 1 < argc) { out_opt = argv[++i]; continue; }
         if ((!strcmp(a, "-B") || !strcmp(a, "--base")) && i + 1 < argc) { base_path = argv[++i]; continue; }
+        if (!strcmp(a, "--base-archive") && i + 1 < argc) { base_archive_path = argv[++i]; continue; }
         if (!strcmp(a, "--dictionary-registry") && i + 1 < argc) { opts.dictionary_registry = argv[++i]; continue; }
         if (!strcmp(a, "--module-registry") && i + 1 < argc) { opts.module_registry = argv[++i]; continue; }
         if (!strcmp(a, "-Z") && i + 1 < argc) {
@@ -9828,7 +9829,6 @@ int main(int argc, char **argv) {
             if (!strcmp(z, "interpret")) interpret_mode = true;
             else if (!strcmp(z, "interpret=repaired")) { interpret_mode = true; opts.repair_mode = DAQR_MODE_REPAIR; }
             else if (!strcmp(z, "interpret=salvaged")) { interpret_mode = true; opts.repair_mode = DAQR_MODE_SALVAGE; }
-            else if (!strncmp(z, "base=", 5)) base_archive_path = z + 5;
             else if (!strcmp(z, "wasm")) { /* always runs wasm via WAH JIT */ }
             else { fprintf(stderr, "daqr: unsupported -Z option: %s\n", z); return 1; }
             continue;

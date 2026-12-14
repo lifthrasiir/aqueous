@@ -16,7 +16,8 @@ pub enum Failure {
     /// The archive has a block reserved for critical extensions, which a later version of the
     /// spec may define.
     Unsupported(String),
-    /// The archive is an overlay archive, and no base is given (this crate takes none).
+    /// The archive is an overlay archive, and no base is given, or an external import does not
+    /// resolve in the base given (spec, "Import resolution").
     Base(String),
 }
 
@@ -69,6 +70,45 @@ pub trait Runner: Sync {
         let d = crate::registered::registered_dictionary(hash).ok_or_else(crate::parse::shorthand_dictionary)?;
         let data = d.data.ok_or_else(crate::parse::shorthand_dictionary)?;
         Ok((d.tables, data.to_vec()))
+    }
+
+    /// The base an overlay archive is interpreted with (spec, "Overlay archive"), where one is
+    /// given: by default none, and an overlay archive is a base failure. [`WithBase`] gives one
+    /// to another runner.
+    fn base(&self) -> Option<&dyn Base> {
+        None
+    }
+}
+
+/// The base of an overlay archive ([`Runner::base`]): the files its external imports read.
+pub trait Base: Sync {
+    /// The content of the file at `path` (its names, none for the root): a base failure where
+    /// there is no file there, reached through directories alone (never a link followed, O18;
+    /// nor a special file read, O19), or it does not read.
+    fn read(&self, path: &[Vec<u8>]) -> Decoded<Vec<u8>>;
+}
+
+/// Runner `runner` with base `base` ([`Runner::base`]).
+pub struct WithBase<'r> {
+    pub runner: &'r dyn Runner,
+    pub base: &'r dyn Base,
+}
+
+impl Runner for WithBase<'_> {
+    fn load(&self, wasm: &[u8]) -> Decoded<Box<dyn Loaded + '_>> {
+        self.runner.load(wasm)
+    }
+
+    fn registered(&self, hash: &[u8; 32]) -> Decoded<Vec<u8>> {
+        self.runner.registered(hash)
+    }
+
+    fn dictionary(&self, hash: &[u8; 32]) -> Decoded<(bool, Vec<u8>)> {
+        self.runner.dictionary(hash)
+    }
+
+    fn base(&self) -> Option<&dyn Base> {
+        Some(self.base)
     }
 }
 
@@ -233,6 +273,49 @@ impl<M: crate::Modules + Sync> Runner for Natives<'_, M> {
             Some(r) => r(hash),
             None => resource("this runner knows no registered modules"),
         }
+    }
+}
+
+/// A base that is the value of an archive ([`crate::Value`], of a standalone archive): its
+/// files by their paths, names as entry names are encoded ([`crate::tree::name_from`]).
+pub struct ValueBase {
+    value: crate::Value,
+    by: std::collections::HashMap<(Option<usize>, Vec<u8>), usize>,
+}
+
+impl ValueBase {
+    pub fn new(value: crate::Value) -> ValueBase {
+        let by = match &value {
+            crate::Value::Tree(t, _) => {
+                t.entries.iter().enumerate().map(|(i, e)| ((e.parent, e.name.clone()), i)).collect()
+            }
+            crate::Value::File(_) => Default::default(),
+        };
+        ValueBase { value, by }
+    }
+}
+
+impl Base for ValueBase {
+    fn read(&self, path: &[Vec<u8>]) -> Decoded<Vec<u8>> {
+        let fail = |why: &str| Err(Failure::Base(format!("{why} in the base")));
+        let (t, contents) = match &self.value {
+            crate::Value::File(d) if path.is_empty() => return Ok(d.clone()),
+            crate::Value::File(_) => return fail("an import of a path under a file"),
+            crate::Value::Tree(t, c) => (t, c),
+        };
+        let mut at = None;
+        for (k, name) in path.iter().enumerate() {
+            let Some(&i) = self.by.get(&(at, name.clone())) else { return fail("an import of a file not there") };
+            match (&t.entries[i].node, k + 1 == path.len()) {
+                (crate::EntryNode::File(c), true) => return Ok(contents[*c].clone()),
+                (crate::EntryNode::Dir, false) => at = Some(i),
+                (crate::EntryNode::Dir, true) => return fail("an import of a directory"),
+                (crate::EntryNode::Link(_), _) => return fail("an import through a link"),
+                (_, true) => return fail("an import of a node not a file"),
+                (_, false) => return fail("an import of a path under a node not a directory"),
+            }
+        }
+        fail("an import of the root directory")
     }
 }
 

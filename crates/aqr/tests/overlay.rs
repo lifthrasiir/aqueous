@@ -1,5 +1,7 @@
 //! Overlay archives (`.aqo`) and volumes: the names extracted into (a volume's number taken off
-//! as its extension is), and an overlay archive refused without a base before it is read.
+//! as its extension is), an overlay archive refused without a base before it is read, and the
+//! options of a base. What an overlay archive is interpreted to given a base is the conformance
+//! suite's (`conformance/tools/check.py`, `--base-archive`).
 
 mod common;
 
@@ -52,4 +54,30 @@ fn overlay_without_base() {
         assert_eq!(o.status.code(), Some(2), "{args:?}: {err}");
         assert!(err.contains("--base"), "{args:?}: {err}");
     }
+}
+
+#[test]
+fn base_options() {
+    let d = scratch("base-options");
+    fs::write(d.join("f"), b"x").unwrap();
+    ok(&d, &["-l", "0", "-o", "a.aqr", "f"]);
+    for args in [
+        &["-t", "--base", "b", "x.aqo"][..],
+        &["--base", "b", "-o", "y.aqo", "f"],
+        &["-d", "--base", "b", "--base-archive", "c", "x.aqo"],
+        &["-d", "--base", "b", "x.aqo", "p"],
+        &["-d", "--each", "--base", "b", "x.aqo", "y.aqo"],
+        &["-Z", "interpret", "--base", "b", "x.aqo"],
+    ] {
+        let o = aqr_in(&d, args);
+        assert_eq!(o.status.code(), Some(2), "{args:?}: {}", common::stderr(&o));
+    }
+    // (a standalone archive's value whatever its base: but the base read, and a base not read a
+    // base failure)
+    let own = aqr_in(&d, &["-Z", "interpret", "a.aqr"]);
+    let based = aqr_in(&d, &["-Z", "interpret", "--base-archive", "a.aqr", "a.aqr"]);
+    assert!(based.status.success(), "{}", common::stderr(&based));
+    assert_eq!(own.stdout, based.stdout);
+    let o = aqr_in(&d, &["-Z", "interpret", "--base-archive", "none.aqr", "a.aqr"]);
+    assert_eq!(o.status.code(), Some(8), "{}", common::stderr(&o));
 }

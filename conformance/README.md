@@ -50,9 +50,9 @@ archive written field by field in EDN, and the archive value or failure they int
   `cargo aqr`; `--aqr` for another command), which prints the archive value an archive is
   interpreted to in the notation of `case.cddl`: the failure by its exit code, an archive value
   in full (extras, forks, the order of every map; link groups up to a renaming). An overlay
-  archive given a base is skipped, unless `--bases` says the command takes the base as the value
-  of a standalone archive by `-Z base=FILE` (daqr does): the base is then made an archive of it
-  (skipped where no archive has it, a single file with an extra). The cases are checked `-j N` at a time (all processors by
+  archive given a base is given it as the value of a standalone archive by `--base-archive FILE`
+  (as aqr and daqr take it): the base is made an archive of it (the case skipped where no archive
+  has it, a single file with an extra). The cases are checked `-j N` at a time (all processors by
   default). Python 3.14: under 3.12, `limits-depth-path-cbor` passes the fixed limit of C
   recursion. A case with `repaired` or `salvaged` is interpreted so too (`-Z interpret=repaired`,
   `-Z interpret=salvaged`). CI (`.github/workflows/test.yml`) checks the suite natively and with
