@@ -933,7 +933,11 @@ fn parse_flags(all: Vec<OsString>) -> Result<(Args, Flags), String> {
             return Err(format!("-C {} not before an input", dir.display()));
         }
         a.given = std::mem::take(&mut a.inputs);
-        a.inputs = a.given.iter().zip(&dirs).map(|(i, d)| if stdio::is(i) { i.clone() } else { d.join(i) }).collect();
+        // (as tar: -C is not of the archive, the first input of -a or -s without -o)
+        let archive = (m.append && a.output.is_none()) as usize;
+        a.inputs = (a.given.iter().zip(&dirs).enumerate())
+            .map(|(k, (i, d))| if stdio::is(i) || k < archive { i.clone() } else { d.join(i) })
+            .collect();
         a.renames = vec![None; a.inputs.len()];
         for (n, to) in renames {
             let Some(k) = n.checked_sub(1) else {

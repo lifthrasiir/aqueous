@@ -1,7 +1,7 @@
 //! `-C DIR`, as tar has it: compressing, the inputs after it found in `DIR` (each `-C` from
 //! the one before) and archived as if run there, `INPUT.aqr` beside them, `-o` where it is
 //! given; decompressing, what is extracted goes into `DIR` (`-o` there too), the archives
-//! where they are given.
+//! where they are given; appending, the archive (`-o`, else the first input) where it is given.
 
 mod common;
 
@@ -120,4 +120,23 @@ fn decompressing_into_dir() {
 
     let (ok, err) = aqr_in(&w, &["-d", "-C", "nowhere", "x.aqr"]);
     assert!(!ok && err.contains("nowhere"), "{err}");
+}
+
+#[test]
+fn appending_with_dir() {
+    // (as tar -r: the archive, the first input without -o, where it is given, -C for the inputs)
+    let w = tree("append");
+    for verb in ["-a", "-s"] {
+        let _ = fs::remove_file(w.join("x.aqr"));
+        ok(&w, &["-l", "0", "-o", "x.aqr", "-C", "p", "a"]);
+        ok(&w, &["-l", "0", verb, "-C", "q", "x.aqr", "baz"]);
+        let out = w.join("out");
+        if out.exists() {
+            fs::remove_dir_all(&out).unwrap();
+        }
+        ok(&w, &["-d", "x.aqr", "-o", "out"]);
+        let want: &[&str] = if verb == "-a" { &["bar=1", "baz=3"] } else { &["baz=3"] };
+        assert_eq!(listing(&out), want, "{verb}");
+        assert!(!w.join("q/x.aqr").exists());
+    }
 }
