@@ -976,6 +976,16 @@ fn parse_flags(all: Vec<OsString>) -> Result<(Args, Flags), String> {
             _ => {}
         }
     }
+    if m.decompress {
+        // (refused before it is read: an overlay archive is applied to a base given, O17)
+        if let Some(o) = a
+            .inputs
+            .iter()
+            .find(|i| i.file_name().is_some_and(|n| crate::decompress::stem(&os_bytes(n)).is_some_and(|(_, o)| o)))
+        {
+            return Err(format!("{}: an overlay archive, applied to a base (--base or --base-archive)", o.display()));
+        }
+    }
     if m.decompress && a.output.is_some() && a.inputs.len() > 1 && !a.auto_dir {
         return Err("-o with several archives to decompress".into());
     }

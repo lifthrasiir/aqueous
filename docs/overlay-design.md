@@ -20,7 +20,8 @@ import의 뜻은 "Import resolution"이 정한다. 볼륨(앞 볼륨들의 결�
 
 규칙은 다음과 같다.
 
-- **base는 항상 명시한다.** overlay 아카이브에 base가 없으면 오류다(O17). standalone 아카이브에 base를 주어도
+- **base는 항상 명시한다.** overlay 아카이브에 base가 없으면 오류다(O17). 이름이 `.aqo`이면 읽기 전에
+  사용법 오류(exit 2)로 알린다. 이름으로 알 수 없는 것(표준 입력 등)은 header를 읽고 base failure(exit 8)이다. standalone 아카이브에 base를 주어도
   오류다. spec상 결과는 같지만, 사용자는 무언가를 착각한 것이다.
 - **제자리 적용은 `-o`가 base를 가리킬 때만** 한다(`--base . -o .` 등). 기본 출력이 우연히 base와 같은
   곳이면 덮어쓰지 않고 실패한다. 제자리 적용이 아니면 base는 건드리지 않는다. 결과는 base를 복사한 위에
@@ -60,7 +61,11 @@ import의 뜻은 "Import resolution"이 정한다. 볼륨(앞 볼륨들의 결�
 `name.000.aqr`, `name.001.aqo`, `name.002.aqo`, ...이다. 시작 번호는 0이 아니어도 된다(`name.012.aqr`,
 `name.013.aqo`, ...). 첫 볼륨만 `.aqr`(standalone)이다.
 
-## 아직 정하지 않은 것
+이름은 `\.(?:[0-9]{3}|[1-9][0-9]{3,})\.aq[ro]$`로 알아본다. 숫자는 적어도 3자리로 채우고, 3자리를 넘으면 앞에
+0을 붙이지 않는다. 그러면 다음 볼륨의 이름이 하나로 정해져, 디렉터리를 훑지 않고 그 파일만 열면 된다. 풀 때의
+기본 출력 이름은 번호까지 뗀 `name`이다(standalone 볼륨도 같다, `decompress::stem`).
 
-- 볼륨 묶음을 풀 때의 기본 출력 이름(`name.000.aqr`을 `name`으로 할지)과 볼륨을 찾는 방법.
-- base가 없는 overlay 아카이브의 exit code: 지금은 8(base failure)이다. 사용법 오류로 일찍 알릴지 정해야 한다.
+## 남은 일
+
+- 풀기: aqr-archive가 base를 받아 overlay를 해석하기, 제자리 적용과 새 위치에 쓰기, `-t`, `-K`, `--atomic`.
+- GUI의 "적용하기...", 만들기(`--base`), 볼륨 묶음.

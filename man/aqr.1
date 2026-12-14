@@ -148,8 +148,12 @@ Compress (the default as
 .Nm ) .
 .It Fl d , Fl -decompress
 Extract each archive into its name without
-.Pa .aqr ,
-or
+.Pa .aqr
+(a volume's
+.Pa NAME.NNN.aqr
+into
+.Pa NAME ,
+of a number of three digits, or of more without a 0 first), or
 .Fl o .
 An archive of another format is extracted as it is into the current directory (or
 .Fl o ) ,

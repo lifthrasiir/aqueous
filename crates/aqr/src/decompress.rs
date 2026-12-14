@@ -17,7 +17,7 @@ fn decompress_each(a: &Args) -> Result<(), String> {
         // its name without its extension, beside it
         let named = match foreign {
             Some((_, n)) => Some(input.with_file_name(os_from(&name[..name.len() - n]))),
-            None => input.extension().is_some_and(|e| e == "aqr").then(|| input.with_extension("")),
+            None => stem(&name).map(|(n, _)| input.with_file_name(os_from(n))),
         };
         // (in the directory of `-C` instead, and `-o` from there)
         let named = match a.dir.as_os_str().is_empty() {
@@ -61,6 +61,23 @@ fn decompress_each(a: &Args) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// An archive's name `name` without its extension, `.aqr` or `.aqo` (whether it is the latter),
+/// and a volume's number before it: `NAME.NNN.aqr`, `NAME.NNN.aqo` of a number of 3 digits, or
+/// of more without a 0 first (`\.(?:[0-9]{3}|[1-9][0-9]{3,})\.aq[ro]$`), so that the volume
+/// after one is named by its number alone.
+pub(crate) fn stem(name: &[u8]) -> Option<(&[u8], bool)> {
+    let (rest, overlay) = match name.len().checked_sub(4).map(|n| name.split_at(n)) {
+        Some((rest, b".aqr")) => (rest, false),
+        Some((rest, b".aqo")) => (rest, true),
+        _ => return None,
+    };
+    let volume = rest.iter().rposition(|&b| b == b'.').filter(|&dot| {
+        let n = &rest[dot + 1..];
+        dot > 0 && n.iter().all(u8::is_ascii_digit) && (n.len() == 3 || n.len() > 3 && n[0] != b'0')
+    });
+    Some((volume.map_or(rest, |dot| &rest[..dot]), overlay))
 }
 
 /// Where an archive is decoded: `named`, its name without its extension beside it (or in
