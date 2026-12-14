@@ -73,6 +73,68 @@ impl Imported {
     }
 }
 
+/// A file continued (spec, "Continuing a file"; [`SegmentWriter::continued`]): the file of the
+/// archive as it is before the segment at the path of `import` (an import of all of it, of its
+/// bytes so far), followed by the bytes given; `sum` the XXH64 ([`super::checksum`]) of the whole.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Continued {
+    pub import: Imported,
+    pub sum: u64,
+}
+
+/// The hashes of a file read in order ([`Continued`]): of its bytes so far, the SHA-512/256 an
+/// import of them tells and their XXH64, each as long as the file goes on.
+#[derive(Clone)]
+pub struct Running {
+    sha: sha2::Sha512_256,
+    sum: Xxh64State,
+    len: u64,
+}
+
+type Xxh64State = xxhash_rust::xxh64::Xxh64;
+
+impl Default for Running {
+    fn default() -> Running {
+        use sha2::Digest;
+        Running { sha: sha2::Sha512_256::new(), sum: Xxh64State::new(0), len: 0 }
+    }
+}
+
+impl Running {
+    /// The bytes that follow those so far.
+    pub fn update(&mut self, d: &[u8]) {
+        use sha2::Digest;
+        self.sha.update(d);
+        self.sum.update(d);
+        self.len += d.len() as u64;
+    }
+
+    /// Bytes so far.
+    pub fn len(&self) -> u64 {
+        self.len
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len == 0
+    }
+
+    /// The XXH64 of the bytes so far ([`super::checksum`]).
+    pub fn sum(&self) -> u64 {
+        self.sum.digest()
+    }
+
+    /// The import of the bytes so far of the file at `path` ([`Imported`]).
+    pub fn import(&self, path: Vec<Vec<u8>>) -> Imported {
+        use sha2::Digest;
+        let sum = self.sum();
+        Imported { path, size: self.len, sum, sha: self.sha.clone().finalize().into(), external: false }
+    }
+}
+
+/// The most bytes of a non-leaf data block of the bytes a file continued is followed by
+/// ([`SegmentWriter::continued`]), less than the spec's most (D39).
+pub const CONTINUED_BLOCK: usize = 32 << 20;
+
 /// The most imports of an import block [`SegmentWriter::imports`] writes: the formula blocks
 /// slicing them before it, which a streaming decoder holds until it is read (spec, "Block
 /// order").
@@ -719,6 +781,69 @@ impl SegmentWriter {
         }));
         self.at += out.len();
         Ok(out)
+    }
+
+    /// The blocks of a leaf of the file continued `c`, followed by `data` (spec, "Continuing a
+    /// file"), to follow those so far, taken as written; and where its leaf is. In the append
+    /// form: its formula block, slicing the import whole and each data block after it,
+    /// concatenated (with the output checksum `c.sum`); the import block of the import directly
+    /// after it (as the spec asks, so that a decoder reading in order knows the path before the
+    /// bytes); and the bytes in non-leaf data blocks of [`CONTINUED_BLOCK`] at most, compressed
+    /// at the encoder's base level (or stored where that is not smaller). Nothing is checked
+    /// against the archive, as [`SegmentWriter::imports`].
+    pub fn continued(&mut self, enc: &Encoder, c: &Continued, data: &[u8]) -> Result<(Vec<u8>, usize)> {
+        let f = &c.import;
+        let key = (f.external, f.path.clone(), f.size);
+        if self.cur.imported.contains_key(&key) {
+            return Err(Error::new("a file continued imported in its segment already"));
+        }
+        let chunks: Vec<&[u8]> = data.chunks(CONTINUED_BLOCK).collect();
+        // the formula: the import, then each data block, by their ordinals after it
+        let mut d = Vec::new();
+        varint::put(&mut d, 1 + chunks.len() as u64);
+        (0..=chunks.len()).for_each(|_| varint::put(&mut d, 0));
+        [0, 0].iter().for_each(|&x| varint::put(&mut d, x));
+        for (k, len) in std::iter::once(f.size).chain(chunks.iter().map(|c| c.len() as u64)).enumerate() {
+            d.push(super::SLICE);
+            [k as u64, 0, len].iter().for_each(|&x| varint::put(&mut d, x));
+        }
+        d.push(super::CONCAT);
+        varint::put(&mut d, 1 + chunks.len() as u64);
+        d.push(CHECKSUM);
+        d.extend_from_slice(&c.sum.to_le_bytes());
+        let mut out = Vec::new();
+        let compressed = always_compressed(&mut enc.cctx(), &[&d], enc.base_level(), enc.threads)?;
+        let leaf = self.at;
+        formula_block(&mut out, 1, &compressed);
+        self.cur.mirrorable += out.len();
+        // the import block
+        let mut d = Vec::new();
+        varint::put(&mut d, 1);
+        for (i, name) in f.path.iter().enumerate() {
+            if name.is_empty() || name.contains(&0) || name.contains(&b'/') {
+                return Err(Error::new("an import path of a name not allowed"));
+            }
+            if i > 0 {
+                d.push(b'/');
+            }
+            d.extend_from_slice(name);
+        }
+        d.push(0);
+        varint::put(&mut d, 0);
+        varint::put(&mut d, f.size);
+        d.extend_from_slice(&f.sha);
+        let compressed = always_compressed(&mut enc.cctx(), &[&d], enc.base_level(), enc.threads)?;
+        let start = out.len();
+        block(&mut out, if f.external { super::IMPORT_EXTERNAL } else { super::IMPORT_INTERNAL }, &compressed);
+        self.cur.mirrorable += out.len() - start;
+        // the bytes
+        for chunk in chunks {
+            let z = always_compressed(&mut enc.cctx(), &[chunk], enc.base_level(), enc.threads)?;
+            super::compress::content_block(&mut out, false, &[chunk], (z.len() < chunk.len()).then_some(&z[..]));
+        }
+        self.cur.imported.insert(key, leaf);
+        self.at += out.len();
+        Ok((out, leaf))
     }
 
     /// Closes the segment with the metadata block of `t`, its contents where `contents` tells

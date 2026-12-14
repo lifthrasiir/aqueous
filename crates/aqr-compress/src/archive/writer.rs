@@ -236,6 +236,7 @@ impl Writer {
         tell: &(dyn Fn(Event) + Sync),
         out: &mut Out,
     ) -> io::Result<()> {
+        self.continued(cx, tell, out)?;
         let imported: Vec<(usize, aqr_archive::Imported)> =
             (0..cx.src.len()).filter_map(|c| Some((c, cx.src.imported(c)?))).collect();
         if imported.is_empty() {
@@ -259,6 +260,35 @@ impl Writer {
         }
         self.segment.extend_from_slice(&contents);
         tell(Event::Written { contents: &contents, report: &self.r });
+        Ok(())
+    }
+
+    /// Writes the leaves of the contents continuing a file ([`Source::continued`]), each as it is
+    /// read, in the first segment.
+    fn continued<S: Source + ?Sized>(
+        &mut self,
+        cx: &Ctx<S>,
+        tell: &(dyn Fn(Event) + Sync),
+        out: &mut Out,
+    ) -> io::Result<()> {
+        let enc = aqr_archive::Encoder::with_threads(cx.opt.level, cx.opt.threads);
+        for c in 0..cx.src.len() {
+            let Some(k) = cx.src.continued(c) else { continue };
+            let d = cx.src.read(c)?;
+            cx.src.intact(c)?;
+            let pad = self.w.pad().to_vec();
+            let (blocks, leaf) = self.w.continued(&enc, &k, &d).map_err(bad_tree)?;
+            out.write_all(&pad)?;
+            out.write_all(&blocks)?;
+            let size = k.import.size + d.len() as u64;
+            self.at[c] = Some(ContentAt { leaf, output: 0, size });
+            let f = &mut self.r.files[c];
+            (f.len, f.archived) = (d.len() as u64, blocks.len() as f64);
+            self.r.read += d.len() as u64;
+            cx.src.done(c);
+            self.segment.push(c);
+            tell(Event::Written { contents: &[c], report: &self.r });
+        }
         Ok(())
     }
 

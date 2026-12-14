@@ -312,8 +312,10 @@ fn compress_into(a: &Args, inputs: Inputs, out: &Path) -> Result<Vec<Gone>, Stri
     }
     // (whether it is written over decided first, so that the hooks run of an output written alone;
     // appending, the archive there already, to be appended to)
+    // (volumes: of names of their own, [`volume`])
     let force = match a.append().is_some() {
         true => false,
+        false if a.volume.is_some() => a.force,
         false => match output(a, out)? {
             Some(f) => f,
             None => return Ok(Vec::new()),
@@ -431,7 +433,7 @@ fn compress_aqr(a: &Args, inputs: Inputs, out: &Path, force: bool) -> Result<Vec
         _ => None,
     };
     let single = match followed.as_ref().or(inputs.sole()) {
-        Some(input) if a.append().is_none() && a.opt.lossy.is_none() && a.base.is_none() => {
+        Some(input) if a.append().is_none() && a.opt.lossy.is_none() && a.base.is_none() && a.volume.is_none() => {
             Some((input, meta(input)?)).filter(|(_, m)| m.is_file())
         }
         _ => None,
@@ -554,6 +556,9 @@ fn compress_aqr(a: &Args, inputs: Inputs, out: &Path, force: bool) -> Result<Vec
         if a.format != Pack::Sfx && sfx::settings_dir(&g.tree).is_some() {
             eprintln!(".aqr/sfx/: archived as files (the settings of a self-extracting program: --format sfx)");
         }
+    }
+    if let Some(limit) = a.volume {
+        return volume::write(a, g, opt, out, limit, force, start);
     }
     // (a self-extracting program's settings first, a segment of their own: what its stub reads
     // alone, docs/sfx-config-design.md, 2.1)

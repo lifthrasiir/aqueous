@@ -138,6 +138,18 @@ pub trait Source: Sync {
         None
     }
 
+    /// The file that content `c` continues (spec, "Continuing a file";
+    /// [`aqr_archive::SegmentWriter::continued`]): its bytes (as they are read) follow those of the
+    /// file at the path of the import, in the archive as it is before the segments written. None
+    /// for a content of its own. Written first, after the imports, in the first segment written,
+    /// as they are, in data blocks of their own (not recompressed); whoever tells them vouches
+    /// for them, as for the imports. A content continuing a file is of an entry of no other
+    /// content.
+    fn continued(&self, c: usize) -> Option<aqr_archive::Continued> {
+        let _ = c;
+        None
+    }
+
     /// What the earlier version of content `c` in the archive appended to is made of, where it
     /// is to be patched against ([`crate::delta`]): the ranges of the blocks of that archive
     /// ([`aqr_archive::Archive::content_sources`]), which [`Source::earlier_block`] reads, and
@@ -493,11 +505,14 @@ fn compress_tree_noting<S: Source + ?Sized>(
     };
     let n = src.len();
     // (but of the base, by an overlay archive)
-    if from.is_none() && (0..n).any(|c| src.imported(c).is_some_and(|i| !(opt.overlay && i.external))) {
+    let imported = |c: usize| src.imported(c).or_else(|| src.continued(c).map(|k| k.import));
+    // (the contents written apart, of no batch: those imported, those continuing a file)
+    let apart = |c: usize| imported(c).is_some();
+    if from.is_none() && (0..n).any(|c| imported(c).is_some_and(|i| !(opt.overlay && i.external))) {
         return Err(io::Error::new(io::ErrorKind::InvalidInput, "contents imported but no archive appended to"));
     }
     // (the contents imported in no batch)
-    let mut order: Vec<usize> = (0..n).filter(|&c| src.imported(c).is_none()).collect();
+    let mut order: Vec<usize> = (0..n).filter(|&c| !apart(c)).collect();
     order.sort_by(|&a, &b| sort_key(src.name(a)).cmp(&sort_key(src.name(b))).then(a.cmp(&b)));
     // the contents that may hold each other together, in the place of the first, a batch never
     // cutting them apart
@@ -519,7 +534,7 @@ fn compress_tree_noting<S: Source + ?Sized>(
     let mut led = 0;
     if !opt.lead.is_empty() {
         for &c in &opt.lead {
-            let Some(unit) = members.remove(&group[c]).filter(|_| src.imported(c).is_none()) else { continue };
+            let Some(unit) = members.remove(&group[c]).filter(|_| !apart(c)) else { continue };
             batches[0].extend(unit);
         }
         if !batches[0].is_empty() {

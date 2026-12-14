@@ -591,6 +591,10 @@ impl<S: Source + ?Sized> Source for Rewriting<'_, S> {
         self.src.imported(c)
     }
 
+    fn continued(&self, c: usize) -> Option<aqr_archive::Continued> {
+        self.src.continued(c)
+    }
+
     fn earlier(&self, c: usize) -> Option<Vec<aqr_archive::Sourced>> {
         self.src.earlier(c)
     }

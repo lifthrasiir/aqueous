@@ -689,6 +689,43 @@ of it (default 256M;
 .Cm 0 ,
 one segment), so that an archive cut short or damaged loses no more than a segment's
 names.
+.Pp
+Of
+.Ar size Ns Li \&!
+.Pq Li 100M! ,
+make volumes of
+.Ar size
+bytes at most instead: a standalone archive
+.Pa NAME.000.aqr
+(of the output
+.Pa NAME.aqr ,
+numbered from that of
+.Pa NAME.NNN.aqr )
+followed by overlay archives
+.Pa NAME.001.aqo ,
+.Pa NAME.002.aqo ,
+\&..., each applied to the result of those before it
+.Pq Fl d Fl -base .
+The files are taken in their order, as many as a volume holds; the file where one is full is
+cut there and continued in the next (stored as it is, in the append form), but a file of hard
+links or forks, which is not cut (more than a volume alone, an error).
+The first volume holds the directories and every entry but the files, the last gives the
+directories again with their metadata.
+As how much a volume holds is not known before it is made, a volume is made again (a few
+times at most) where it is larger than
+.Ar size ,
+or much smaller.
+Not with
+.Fl a ,
+.Fl s ,
+.Fl -base ,
+.Fl P ,
+.Fl A ,
+.Fl -recovery ,
+.Fl -format ,
+.Fl -each ,
+.Fl j ,
+nor standard input or output.
 .It Fl D , Fl -dictionaries
 Compress blocks alike with dictionaries trained for them where it pays.
 .It Fl A , Fl -archival

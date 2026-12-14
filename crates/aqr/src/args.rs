@@ -14,6 +14,8 @@ pub(crate) struct Args {
     /// `--base PATH` or `--base-archive FILE`: the base an overlay archive is applied to (of
     /// `-C`'s directory where relative).
     pub(crate) base: Option<BaseGiven>,
+    /// `-S SIZE!`: the archive made volumes of `SIZE` bytes at most ([`volume`]).
+    pub(crate) volume: Option<u64>,
     pub(crate) force: bool,
     /// `--rm`: the inputs removed once their archive is made, or an archive once extracted.
     pub(crate) rm: bool,
@@ -386,6 +388,7 @@ fn parse_flags(all: Vec<OsString>) -> Result<(Args, Flags), String> {
         auto_dir: false,
         into: None,
         base: None,
+        volume: None,
         force: false,
         rm: false,
         run_before: Vec::new(),
@@ -573,7 +576,14 @@ fn parse_flags(all: Vec<OsString>) -> Result<(Args, Flags), String> {
             }
             "-S" | "--segment-size" => {
                 a.recompressing.push("-S");
-                a.opt.segment = size_of(&text(value("-S")?)).ok_or("-S takes a size (64M, 1G, ...)")?
+                let v = text(value("-S")?);
+                let hard = v.strip_suffix('!');
+                let n = size_of(hard.unwrap_or(&v)).ok_or("-S takes a size (64M, 1G, ...; 100M! for volumes)")?;
+                match hard {
+                    Some(_) if n == 0 => return Err("-S 0!: volumes of no bytes".into()),
+                    Some(_) => a.volume = Some(n as u64),
+                    None => a.opt.segment = n,
+                }
             }
             "-D" | "--dictionaries" => {
                 a.recompressing.push("-D");
@@ -980,6 +990,24 @@ fn parse_flags(all: Vec<OsString>) -> Result<(Args, Flags), String> {
         // (and the registered dictionaries taken only where they pay for their data, which the
         // stub does not carry and the bundle then does)
         a.opt.registered_cost = Some(aqr_archive::RegisteredCost::new(sfx::dictionary_cost()));
+    }
+    if let Some(n) = a.volume {
+        let not = |what: &str| Err(format!("-S {}!: volumes not made {what}", size(n as f64)));
+        match () {
+            _ if m.decompress || m.list || m.info => return Err("-S is for compressing".into()),
+            _ if m.append => return not("by appending (-a, -s)"),
+            _ if a.base.is_some() => return not("of a base (--base, --base-archive)"),
+            _ if a.format != Pack::Aqr => return not("but of Aqueous archives (--format)"),
+            _ if a.passphrase => return not("encrypted (-P)"),
+            _ if a.opt.mirrors => return not("with mirror blocks (-A)"),
+            _ if a.opt.recovery.is_some() => return not("with recovery blocks (--recovery)"),
+            _ if a.each => return not("of each input (--each)"),
+            _ if a.journal.is_some() => return not("with a journal point (-j)"),
+            _ if a.inputs.iter().any(|i| stdio::is(i)) || a.output.as_deref().is_some_and(stdio::is) => {
+                return not("of standard input or output");
+            }
+            _ => {}
+        }
     }
     if !m.decompress && a.format != Pack::Aqr && a.base.is_some() {
         return Err("--base or --base-archive: an overlay archive is of Aqueous alone (not --format)".into());
