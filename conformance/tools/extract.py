@@ -443,16 +443,27 @@ class NoBase(Exception):
 def write_base(node, path):
     """Node `node` of a base written at `path` (bytes): directories, files and links."""
     if "children" in node:
-        os.mkdir(path)
+        try:
+            os.mkdir(path)
+        except OSError as e:
+            raise NoBase(f"a base of a directory, which can't be made here: {e}")
         for name, child in node["children"].items:
-            if not isinstance(name, str) or (WINDOWS and not name.isprintable()):
-                raise NoBase(f"a base of the name {name!r}")
-            write_base(child, os.path.join(path, os.fsencode(name)))
+            b = name_bytes(name)
+            if WINDOWS:
+                # (UTF-16 of the WTF-8, lone surrogates and all, X2; bytes not of UTF-8 none)
+                try:
+                    b = b.decode("utf-8", "surrogatepass").encode("utf-8", "surrogatepass")
+                except UnicodeDecodeError:
+                    raise NoBase(f"a base of the name {name!r}, of no file here")
+            write_base(child, os.path.join(path, b))
     elif "content" in node:
         if node.get("link_group") is not None or node.get("forks"):
             raise NoBase("a base of a file of a link group or forks")
-        with open(path, "wb") as f:
-            f.write(node["content"])
+        try:
+            with open(path, "wb") as f:
+                f.write(node["content"])
+        except OSError as e:
+            raise NoBase(f"a base of a file, which can't be made here: {e}")
     elif "target" in node:
         t = node["target"]
         if not isinstance(t, str):

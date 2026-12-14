@@ -1,0 +1,41 @@
+# Names of a base with lone surrogates, of a directory and of a file in it: read as wtf-8 names
+# (on Windows, of the UTF-16 of the file system, X2), the file imported by its name.
+{
+  "title": "An overlay archive over a base of names with lone surrogates",
+  "spec": ["#S53", "#S7", "#O27"],
+  "level": 0,
+  "base": {"root": {"children": {
+    273(h'eda0bd64'): {"children": {273(h'edb08061'): {"content": 'from the base'}}},
+  }}},
+  "archive": {
+    "header_magic": "OVERLAY_HEADER_MAGIC",
+    "blocks": [
+      80001(["@f", {"type": 0x70, "data": {"formula_data": {
+        "compression_params": {"window_descriptor": 0},
+        "data": {"decoded": {
+          "block_ordinal_deltas": [0],
+          "instructions": [
+            {"opcode": "Slice", "slice_block": 0, "slice_start": 0, "slice_length": 13},
+          ],
+        }},
+      }}}]),
+      # external, u8: 0101 1 1 00
+      {"type": 0x5C, "data": {"compressed_data": {
+        "compression_params": {"window_descriptor": 0},
+        "data": {"decoded": {"imports": [
+          {"import_path": 273(h'eda0bd642fedb08061'), "import_offset": 0, "import_size": 13, "import_checksum": h'b13d3959618aff15cd71d96aa1ce79dd6b574f02862c35318bfedc36d6c6ed22'},
+        ]}},
+      }}},
+      80001(["@meta", {"type": 0x10, "data": {"uncompressed_data": {"data": {
+        "entry_parents": [],
+        "file_params": [{"file_offset": ["@f", "@meta"]}],
+        "entries": [{"entry_name": "c", "original_size": undefined}],
+      }}}}]),
+    ],
+    "footer_magic": "OVERLAY_FOOTER_MAGIC",
+  },
+  "interpreted": {"root": {"children": {
+    273(h'eda0bd64'): {"children": {273(h'edb08061'): {"content": 'from the base'}}},
+    "c": {"content": 'from the base'},
+  }}},
+}

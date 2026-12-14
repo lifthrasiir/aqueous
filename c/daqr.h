@@ -5203,16 +5203,34 @@ static wchar_t *daqr_wtf8_to_utf16(const uint8_t *s, size_t len, size_t *out_wle
     return w;
 }
 
-static char *daqr_utf16_to_utf8(const wchar_t *w) {
+// UTF-16 (NUL-terminated) -> WTF-8: a pair of surrogates as the code point it makes, a lone
+// surrogate as its own three bytes (X2, the reverse of daqr_wtf8_to_utf16); NULL only out of memory
+static char *daqr_utf16_to_wtf8(const wchar_t *w) {
     if (!w) return NULL;
-    int need = WideCharToMultiByte(CP_UTF8, 0, w, -1, NULL, 0, NULL, NULL);
-    if (need <= 0) return NULL;
-    char *s = (char *)daqr_malloc((size_t)need);
+    size_t n = wcslen(w);
+    char *s = (char *)daqr_malloc(n * 3 + 1); // (at most 3 bytes a unit, 4 a pair)
     if (!s) return NULL;
-    if (WideCharToMultiByte(CP_UTF8, 0, w, -1, s, need, NULL, NULL) <= 0) {
-        free(s);
-        return NULL;
+    size_t j = 0;
+    for (size_t i = 0; i < n; i++) {
+        uint32_t cp = (uint16_t)w[i];
+        if (cp >= 0xD800 && cp < 0xDC00 && i + 1 < n && (uint16_t)w[i + 1] >= 0xDC00 && (uint16_t)w[i + 1] < 0xE000) {
+            cp = 0x10000 + ((cp - 0xD800) << 10) + ((uint16_t)w[i + 1] - 0xDC00);
+            i++;
+        }
+        if (cp < 0x80) s[j++] = (char)cp;
+        else if (cp < 0x800) { s[j++] = (char)(0xC0 | (cp >> 6)); s[j++] = (char)(0x80 | (cp & 0x3F)); }
+        else if (cp < 0x10000) {
+            s[j++] = (char)(0xE0 | (cp >> 12));
+            s[j++] = (char)(0x80 | ((cp >> 6) & 0x3F));
+            s[j++] = (char)(0x80 | (cp & 0x3F));
+        } else {
+            s[j++] = (char)(0xF0 | (cp >> 18));
+            s[j++] = (char)(0x80 | ((cp >> 12) & 0x3F));
+            s[j++] = (char)(0x80 | ((cp >> 6) & 0x3F));
+            s[j++] = (char)(0x80 | (cp & 0x3F));
+        }
     }
+    s[j] = 0;
     return s;
 }
 
@@ -5269,7 +5287,7 @@ static void daqr_load_registry_dir(const char *dir_path, bool is_dict, daqr_regi
     if (h == INVALID_HANDLE_VALUE) return;
     do {
         if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) continue;
-        char *cname = daqr_utf16_to_utf8(fd.cFileName);
+        char *cname = daqr_utf16_to_wtf8(fd.cFileName);
         if (!cname) continue;
         size_t nlen = strlen(cname);
         char *full = (char *)daqr_malloc(dlen + 1 + nlen + 1);
@@ -9476,7 +9494,7 @@ static daqr_error_t daqr_read_win_link(const char *path, daqr_node_t *link) {
     wchar_t *w = (wchar_t *)daqr_calloc(len / 2 + 1, sizeof(wchar_t));
     if (!w) return DAQR_ERROR_OOM;
     memcpy(w, buf.b + names + off, len);
-    char *t = daqr_utf16_to_utf8(w);
+    char *t = daqr_utf16_to_wtf8(w);
     free(w);
     if (!t) return DAQR_OK;
     for (char *c = t; *c; c++) if (*c == '\\') *c = '/';
@@ -9504,7 +9522,7 @@ static daqr_error_t daqr_read_base_dir_rec(const char *dir_path, daqr_node_t *di
     do {
         if ((fd.cFileName[0] == L'.' && fd.cFileName[1] == 0) ||
             (fd.cFileName[0] == L'.' && fd.cFileName[1] == L'.' && fd.cFileName[2] == 0)) continue;
-        char *cname = daqr_utf16_to_utf8(fd.cFileName);
+        char *cname = daqr_utf16_to_wtf8(fd.cFileName);
         if (!cname) continue;
         size_t nlen = strlen(cname);
         char *full = (char *)daqr_malloc(dlen + 1 + nlen + 1);
@@ -9753,7 +9771,7 @@ static void daqr_win_get_utf8_args(int *io_argc, char ***io_argv) {
     char **uargv = (char **)daqr_calloc((size_t)wargc + 1, sizeof(char *));
     if (!uargv) { LocalFree(wargv); FreeLibrary(sh); return; }
     for (int i = 0; i < wargc; i++) {
-        uargv[i] = daqr_utf16_to_utf8(wargv[i]);
+        uargv[i] = daqr_utf16_to_wtf8(wargv[i]);
         if (!uargv[i]) {
             for (int k = 0; k < i; k++) free(uargv[k]);
             free(uargv); LocalFree(wargv); FreeLibrary(sh);
