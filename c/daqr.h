@@ -9474,29 +9474,29 @@ static daqr_error_t daqr_read_win_link(const char *path, daqr_node_t *link) {
     HANDLE h = CreateFileW(wpath, FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL,
                            OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS, NULL);
     free(wpath);
-    if (h == INVALID_HANDLE_VALUE) return DAQR_OK;
+    if (h == INVALID_HANDLE_VALUE) return DAQR_ERROR_IO;
     union { uint8_t b[16 * 1024]; DWORD align; } buf; // MAXIMUM_REPARSE_DATA_BUFFER_SIZE
     DWORD got = 0;
     BOOL ok = DeviceIoControl(h, 0x000900A8 /* FSCTL_GET_REPARSE_POINT */, NULL, 0, buf.b, sizeof(buf.b), &got, NULL);
     CloseHandle(h);
-    if (!ok || got < 16) return DAQR_OK;
+    if (!ok || got < 16) return DAQR_ERROR_IO;
     DWORD tag;
     memcpy(&tag, buf.b, 4);
     // REPARSE_DATA_BUFFER: tag, length, reserved, then the offsets and lengths of the substitute
     // and print names, the flags of a symbolic link, and the names
     size_t names = tag == IO_REPARSE_TAG_SYMLINK ? 20 : tag == IO_REPARSE_TAG_MOUNT_POINT ? 16 : 0;
-    if (!names || got < names) return DAQR_OK;
+    if (!names || got < names) return DAQR_ERROR_IO;
     uint16_t f[4];
     memcpy(f, buf.b + 8, sizeof(f));
     size_t off = f[2], len = f[3]; // the print name, else the substitute name
     if (len == 0) { off = f[0]; len = f[1]; }
-    if (names + off + len > got || len % 2) return DAQR_OK;
+    if (names + off + len > got || len % 2) return DAQR_ERROR_IO;
     wchar_t *w = (wchar_t *)daqr_calloc(len / 2 + 1, sizeof(wchar_t));
     if (!w) return DAQR_ERROR_OOM;
     memcpy(w, buf.b + names + off, len);
     char *t = daqr_utf16_to_wtf8(w);
     free(w);
-    if (!t) return DAQR_OK;
+    if (!t) return DAQR_ERROR_OOM;
     for (char *c = t; *c; c++) if (*c == '\\') *c = '/';
     link->u.link.target.encoding = DAQR_TEXT_WTF8;
     link->u.link.target.bytes = (uint8_t *)t;
@@ -9519,61 +9519,67 @@ static daqr_error_t daqr_read_base_dir_rec(const char *dir_path, daqr_node_t *di
     HANDLE h = FindFirstFileW(wpat, &fd);
     free(wpat);
     if (h == INVALID_HANDLE_VALUE) return DAQR_ERROR_IO;
+    // (anything not read fails the base, never leaves a node out of it unseen)
+    daqr_error_t err = DAQR_OK;
     do {
         if ((fd.cFileName[0] == L'.' && fd.cFileName[1] == 0) ||
             (fd.cFileName[0] == L'.' && fd.cFileName[1] == L'.' && fd.cFileName[2] == 0)) continue;
         char *cname = daqr_utf16_to_wtf8(fd.cFileName);
-        if (!cname) continue;
+        if (!cname) { err = DAQR_ERROR_OOM; break; }
         size_t nlen = strlen(cname);
         char *full = (char *)daqr_malloc(dlen + 1 + nlen + 1);
-        if (!full) { free(cname); FindClose(h); return DAQR_ERROR_OOM; }
+        if (!full) { free(cname); err = DAQR_ERROR_OOM; break; }
         memcpy(full, dir_path, dlen);
         full[dlen] = '\\';
         memcpy(full + dlen + 1, cname, nlen + 1);
         daqr_text_t name;
-        if (daqr_decode_text_field((const uint8_t *)cname, nlen, true, &name) != DAQR_OK) {
-            free(full); free(cname); continue;
-        }
+        // (every name of UTF-16 is one of WTF-8; one no entry name can be fails, O20)
+        err = daqr_decode_text_field((const uint8_t *)cname, nlen, true, &name);
+        free(cname);
+        if (err != DAQR_OK) { free(full); if (err != DAQR_ERROR_OOM) err = DAQR_ERROR_IO; break; }
         daqr_node_t *child = NULL;
         if ((fd.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) &&
             (fd.dwReserved0 == IO_REPARSE_TAG_SYMLINK || fd.dwReserved0 == IO_REPARSE_TAG_MOUNT_POINT)) {
             // (other reparse points, e.g. placeholders of cloud files, are files and directories)
             child = daqr_node_new(DAQR_NODE_LINK);
-            if (child) {
-                daqr_error_t e = daqr_read_win_link(full, child);
-                if (e != DAQR_OK) { daqr_node_free(child); daqr_text_free(&name); free(full); free(cname); FindClose(h); return e; }
-            }
+            err = child ? daqr_read_win_link(full, child) : DAQR_ERROR_OOM;
         } else if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
             child = daqr_node_new(DAQR_NODE_DIR);
-            if (child) daqr_read_base_dir_rec(full, child);
+            err = child ? daqr_read_base_dir_rec(full, child) : DAQR_ERROR_OOM;
         } else {
             size_t flen = 0;
             uint8_t *fdata = daqr_slurp_file_c(full, &flen);
-            if (fdata) {
-                child = daqr_node_new(DAQR_NODE_FILE);
-                if (child) { child->u.file.content.data = fdata; child->u.file.content.len = flen; }
-                else free(fdata);
-            }
+            child = fdata ? daqr_node_new(DAQR_NODE_FILE) : NULL;
+            if (child) { child->u.file.content.data = fdata; child->u.file.content.len = flen; }
+            else { free(fdata); err = fdata ? DAQR_ERROR_OOM : DAQR_ERROR_IO; }
         }
-        free(full); free(cname);
-        if (child) daqr_dir_add_child(dir_node, name, child);
-        else daqr_text_free(&name);
+        free(full);
+        if (err == DAQR_OK) err = daqr_dir_add_child(dir_node, name, child);
+        if (err != DAQR_OK) { daqr_node_free(child); daqr_text_free(&name); break; }
     } while (FindNextFileW(h, &fd));
+    if (err == DAQR_OK && GetLastError() != ERROR_NO_MORE_FILES) err = DAQR_ERROR_IO;
     FindClose(h);
-    return DAQR_OK;
+    return err;
 #else
     DIR *d = opendir(dir_path);
     if (!d) return DAQR_ERROR_IO;
+    // (anything not read fails the base, never leaves a node out of it unseen)
+    daqr_error_t err = DAQR_OK;
     struct dirent *ent;
-    while ((ent = readdir(d)) != NULL) {
+    for (;;) {
+        errno = 0;
+        if ((ent = readdir(d)) == NULL) {
+            if (errno) err = DAQR_ERROR_IO;
+            break;
+        }
         if (!strcmp(ent->d_name, ".") || !strcmp(ent->d_name, "..")) continue;
         size_t nlen = strlen(ent->d_name);
         size_t plen = strlen(dir_path) + 1 + nlen + 1;
         char *full = (char *)daqr_malloc(plen);
-        if (!full) { closedir(d); return DAQR_ERROR_OOM; }
+        if (!full) { err = DAQR_ERROR_OOM; break; }
         snprintf(full, plen, "%s/%s", dir_path, ent->d_name);
         struct stat st;
-        if (lstat(full, &st) != 0) { free(full); continue; }
+        if (lstat(full, &st) != 0) { free(full); err = DAQR_ERROR_IO; break; }
         daqr_text_t name = {0};
         if (daqr_validate_utf8_or_wtf8((const uint8_t *)ent->d_name, nlen, true, NULL)) {
             name.encoding = DAQR_TEXT_WTF8;
@@ -9581,58 +9587,54 @@ static daqr_error_t daqr_read_base_dir_rec(const char *dir_path, daqr_node_t *di
             name.encoding = DAQR_TEXT_RAW;
         }
         name.bytes = (uint8_t *)daqr_malloc(nlen + 1);
-        if (!name.bytes) { free(full); closedir(d); return DAQR_ERROR_OOM; }
+        if (!name.bytes) { free(full); err = DAQR_ERROR_OOM; break; }
         memcpy(name.bytes, ent->d_name, nlen + 1);
         name.len = nlen;
 
         daqr_node_t *child = NULL;
         if (S_ISLNK(st.st_mode)) { // O18: never follow symlinks in base
             child = daqr_node_new(DAQR_NODE_LINK);
-            if (child) {
-                char lbuf[4096];
-                ptrdiff_t ll = readlink(full, lbuf, sizeof(lbuf) - 1);
-                if (ll > 0) {
-                    child->u.link.target.encoding = daqr_validate_utf8_or_wtf8((uint8_t *)lbuf, (size_t)ll, true, NULL)
-                                                    ? DAQR_TEXT_WTF8 : DAQR_TEXT_RAW;
-                    child->u.link.target.bytes = (uint8_t *)daqr_malloc((size_t)ll + 1);
-                    if (child->u.link.target.bytes) {
-                        memcpy(child->u.link.target.bytes, lbuf, (size_t)ll);
-                        child->u.link.target.bytes[ll] = 0;
-                        child->u.link.target.len = (size_t)ll;
-                    }
-                }
+            if (!child) err = DAQR_ERROR_OOM;
+            for (size_t cap = 256; err == DAQR_OK; cap *= 2) {
+                char *lbuf = (char *)daqr_malloc(cap);
+                if (!lbuf) { err = DAQR_ERROR_OOM; break; }
+                ssize_t ll = readlink(full, lbuf, cap);
+                if (ll < 0) { free(lbuf); err = DAQR_ERROR_IO; break; }
+                if ((size_t)ll >= cap) { free(lbuf); continue; } // (perhaps cut: again, longer)
+                lbuf[ll] = 0;
+                child->u.link.target.encoding = daqr_validate_utf8_or_wtf8((uint8_t *)lbuf, (size_t)ll, true, NULL)
+                                                ? DAQR_TEXT_WTF8 : DAQR_TEXT_RAW;
+                child->u.link.target.bytes = (uint8_t *)lbuf;
+                child->u.link.target.len = (size_t)ll;
+                break;
             }
         } else if (S_ISDIR(st.st_mode)) {
             child = daqr_node_new(DAQR_NODE_DIR);
-            if (child) {
-                daqr_error_t e = daqr_read_base_dir_rec(full, child);
-                if (e != DAQR_OK) { daqr_node_free(child); daqr_text_free(&name); free(full); closedir(d); return e; }
-            }
+            err = child ? daqr_read_base_dir_rec(full, child) : DAQR_ERROR_OOM;
         } else if (S_ISREG(st.st_mode)) {
             size_t flen = 0;
             uint8_t *fdata = daqr_slurp_file_c(full, &flen);
-            if (fdata) {
-                child = daqr_node_new(DAQR_NODE_FILE);
-                if (child) { child->u.file.content.data = fdata; child->u.file.content.len = flen; }
-                else free(fdata);
-            }
+            child = fdata ? daqr_node_new(DAQR_NODE_FILE) : NULL;
+            if (child) { child->u.file.content.data = fdata; child->u.file.content.len = flen; }
+            else { free(fdata); err = fdata ? DAQR_ERROR_OOM : DAQR_ERROR_IO; }
         } else if (S_ISFIFO(st.st_mode)) { // O19
             child = daqr_node_new(DAQR_NODE_FIFO);
+            if (!child) err = DAQR_ERROR_OOM;
         } else if (S_ISCHR(st.st_mode)) {
             child = daqr_node_new(DAQR_NODE_CHARDEV);
+            if (!child) err = DAQR_ERROR_OOM;
         } else if (S_ISBLK(st.st_mode)) {
             child = daqr_node_new(DAQR_NODE_BLOCKDEV);
+            if (!child) err = DAQR_ERROR_OOM;
+        } else {
+            err = DAQR_ERROR_IO; // (a socket and the like: no node of an archive value)
         }
         free(full);
-        if (child) {
-            daqr_error_t e = daqr_dir_add_child(dir_node, name, child);
-            if (e != DAQR_OK) { daqr_node_free(child); daqr_text_free(&name); closedir(d); return e; }
-        } else {
-            daqr_text_free(&name);
-        }
+        if (err == DAQR_OK) err = daqr_dir_add_child(dir_node, name, child);
+        if (err != DAQR_OK) { daqr_node_free(child); daqr_text_free(&name); break; }
     }
     closedir(d);
-    return DAQR_OK;
+    return err;
 #endif
 }
 
