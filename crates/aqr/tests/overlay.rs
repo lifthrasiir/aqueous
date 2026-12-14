@@ -198,4 +198,16 @@ fn listed_without_base() {
         let out = String::from_utf8_lossy(&o.stdout);
         assert!(out.split_whitespace().any(|w| w == "b") && !out.contains("keep"), "{args:?}: {out}");
     }
+    // (what it takes away told, but with -q)
+    let loud = |args: &[&str]| Command::new(env!("CARGO_BIN_EXE_aqr")).current_dir(&d).args(args).output().unwrap();
+    let o = loud(&["-t", "-v", "tombstones.aqo"]);
+    let out = String::from_utf8_lossy(&o.stdout);
+    let gone: Vec<&str> =
+        out.lines().filter(|l| l.contains("<GONE>")).filter_map(|l| l.split_whitespace().last()).collect();
+    assert_eq!(gone, ["d/x", "e"], "{out}");
+    let o = loud(&["-t", "--json", "tombstones.aqo"]);
+    let out = String::from_utf8_lossy(&o.stdout);
+    assert!(out.contains(r#"{"path":"e","type":"tombstone"}"#) && out.contains(r#""tombstones":2"#), "{out}");
+    let o = aqr_in(&d, &["-t", "-q", "tombstones.aqo"]);
+    assert_eq!(String::from_utf8_lossy(&o.stdout).lines().collect::<Vec<_>>(), ["d/"]);
 }

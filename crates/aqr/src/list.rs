@@ -29,6 +29,10 @@
 //! But with `-q`, the archive's label (`archive-label`: a volume label, as of a tar archive
 //! converted) and comment are told first, a line each.
 //!
+//! An overlay archive is listed as it is, without its base: what it adds and replaces, and
+//! (but with `-q` or paths given) what it takes away, `<GONE>` in place of a size (a tombstone
+//! of a path the archive gives nothing at: [`aqr_archive::Archive::overlay_cleared`]).
+//!
 //! `--json`: each archive's listing as a line of JSON instead ([`json`]): its entries with all
 //! their metadata (what `-v` tells too, but `-q`; and an entry's comment), the counts and
 //! totals, and its label and comment.
@@ -54,8 +58,10 @@ struct Row {
     is_dir: bool,
     /// A link's target, and whether it is a junction.
     link: Option<(Vec<u8>, bool)>,
-    /// What it is (none: the file of an archive of a single file).
+    /// What it is (none: the file of an archive of a single file, or a path taken away).
     node: Option<EntryNode>,
+    /// A path an overlay archive takes away (of a tombstone).
+    gone: bool,
 }
 
 pub fn list_all(a: &Args) -> Result<(), String> {
@@ -188,6 +194,7 @@ fn listed(
                 is_dir: false,
                 link: None,
                 node: None,
+                gone: false,
             });
         }
         Some(t) => {
@@ -232,10 +239,34 @@ fn listed(
                     is_dir: e.node == EntryNode::Dir,
                     link,
                     node: Some(e.node.clone()),
+                    gone: false,
                 });
                 paths.push(path);
             }
             listed.clear();
+            // (what an overlay archive takes away: of the paths given nothing)
+            if a.select.is_none() && !a.quiet {
+                let there: std::collections::HashSet<&[u8]> = paths.iter().map(Vec::as_slice).collect();
+                let mut gone = std::collections::BTreeSet::new();
+                for (p, tomb) in archive.overlay_cleared().unwrap_or_default() {
+                    let p = p.iter().map(|n| name_bytes(n).0).collect::<Vec<_>>().join(&b"/"[..]);
+                    if *tomb && !there.contains(&p[..]) {
+                        gone.insert(p);
+                    }
+                }
+                for path in gone {
+                    rows.push(Row {
+                        path,
+                        size: "<GONE>".into(),
+                        listed: None,
+                        extra: Extra::default(),
+                        is_dir: false,
+                        link: None,
+                        node: None,
+                        gone: true,
+                    });
+                }
+            }
         }
     }
     // by their paths, a name at a time
@@ -266,7 +297,8 @@ fn listed(
     let files = rows.iter().filter(|r| r.listed.is_some()).count();
     let dirs = rows.iter().filter(|r| r.is_dir).count();
     let links = rows.iter().filter(|r| r.link.is_some()).count();
-    let others = rows.len() - files - dirs - links;
+    let gone = rows.iter().filter(|r| r.gone).count();
+    let others = rows.len() - files - dirs - links - gone;
     let total: u64 = rows.iter().filter_map(|r| r.listed.as_ref()).map(|l| l.size).sum();
     let mut counts = format!("{files} file{}", plural(files));
     if dirs > 0 {
@@ -277,6 +309,9 @@ fn listed(
     }
     if others > 0 {
         counts += &format!(", {others} other{}", plural(others));
+    }
+    if gone > 0 {
+        counts += &format!(", {gone} taken away");
     }
     let mut table: Vec<Vec<String>> = Vec::new();
     // (columns aligned to the right, the others to the left; the last not padded)
@@ -415,15 +450,17 @@ fn json(
     use serde_json::{Map, Value, json};
     let text = |b: &[u8]| Value::from(String::from_utf8_lossy(b).into_owned());
     let mut entries = Vec::with_capacity(rows.len());
-    let (mut files, mut dirs, mut links, mut others, mut total) = (0, 0, 0, 0, 0u64);
+    let (mut files, mut dirs, mut links, mut others, mut gone, mut total) = (0, 0, 0, 0, 0, 0u64);
     for r in rows {
         let mut e = Map::new();
         // (none of the file of an archive of a single file)
-        e.insert("path".into(), if r.node.is_some() { text(&r.path) } else { Value::Null });
-        if r.node.is_some() && std::str::from_utf8(&r.path).is_err() {
+        let named = r.node.is_some() || r.gone;
+        e.insert("path".into(), if named { text(&r.path) } else { Value::Null });
+        if named && std::str::from_utf8(&r.path).is_err() {
             e.insert("path_hex".into(), crate::hex(&r.path).into());
         }
         let kind = match &r.node {
+            None if r.gone => "tombstone",
             None | Some(EntryNode::File(_)) => "file",
             Some(EntryNode::Dir) => "dir",
             Some(EntryNode::Link(_)) => "link",
@@ -436,6 +473,7 @@ fn json(
             "file" => files += 1,
             "dir" => dirs += 1,
             "link" => links += 1,
+            "tombstone" => gone += 1,
             _ => others += 1,
         }
         e.insert("type".into(), kind.into());
@@ -512,6 +550,9 @@ fn json(
         "links": links,
         "others": others,
     });
+    if gone > 0 {
+        o["tombstones"] = gone.into();
+    }
     if !a.quiet {
         o["size"] = total.into();
     }
