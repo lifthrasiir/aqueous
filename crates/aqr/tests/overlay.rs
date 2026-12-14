@@ -68,7 +68,6 @@ fn base_options() {
         &["-d", "--base", "b", "--base-archive", "c", "x.aqo"],
         &["-d", "--base", "b", "x.aqo", "p"],
         &["-d", "--each", "--base", "b", "x.aqo", "y.aqo"],
-        &["-Z", "interpret", "--base", "b", "x.aqo"],
     ] {
         let o = aqr_in(&d, args);
         assert_eq!(o.status.code(), Some(2), "{args:?}: {}", common::stderr(&o));

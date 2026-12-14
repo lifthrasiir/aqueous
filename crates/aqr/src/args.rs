@@ -845,9 +845,6 @@ fn parse_flags(all: Vec<OsString>) -> Result<(Args, Flags), String> {
     if let Some(b) = &a.base {
         let given = b.option();
         match () {
-            _ if m.interpret.is_some() && matches!(b, BaseGiven::Path(_)) => {
-                return Err("-Z interpret takes a base by --base-archive alone".into());
-            }
             _ if m.interpret.is_some() => {}
             _ if m.list => return Err(format!("{given} with -t (an overlay archive is listed as it is)")),
             _ if !m.decompress => return Err(format!("{given} is for decompressing (-d) and -K")),
@@ -1054,12 +1051,6 @@ impl BaseGiven {
         match self {
             BaseGiven::Path(_) => "--base",
             BaseGiven::Archive(_) => "--base-archive",
-        }
-    }
-
-    pub(crate) fn path(&self) -> &Path {
-        match self {
-            BaseGiven::Path(p) | BaseGiven::Archive(p) => p,
         }
     }
 

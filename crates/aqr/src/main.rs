@@ -142,7 +142,7 @@
 //!   interpreted to, in EDN, as the conformance suite writes it ([`interpret`]);
 //!   `-Z interpret=repaired`, of the archive repaired first; `-Z interpret=salvaged`, salvaged.
 //!   `--base-archive FILE` gives an overlay archive the value of standalone archive `FILE` as its
-//!   base.
+//!   base, `--base PATH` the nodes at `PATH` (no metadata).
 //! - `--delete ARCHIVE PATH...`: the paths of the archive given (a directory with what is under
 //!   it) taken out of it in place, by a segment of tombstones appended and committed as `-a`
 //!   commits ([`edit`]); their bytes stay in the file. A path not in it is an error, before
@@ -600,8 +600,8 @@ General:
                         archive is interpreted to (the spec's Archive model) in EDN
                         (-Z interpret=repaired: repaired first, not salvaged;
                         -Z interpret=salvaged: salvaged, files lost null), an
-                        overlay archive's applied to the value of the standalone
-                        archive of --base-archive FILE
+                        overlay archive's applied to the base of --base-archive or of
+                        --base (its nodes alone, no metadata)
   -h, --help            show this help; with -v, the manual (man 1 aqr; on Windows
                         man.html where installed, else the site's page)
   -V, --version         show the version

@@ -13,10 +13,12 @@
 //!
 //! `--base-archive FILE` gives an overlay archive its base, the value of a standalone archive
 //! ([`aqr_archive::interpret::overlay_value`]); whatever fails of that archive is a base
-//! failure. A standalone archive's value is its own, whatever the base.
+//! failure. `--base PATH` gives it the directory or file at `PATH` as applying reads it, its
+//! nodes alone (no metadata: [`aqr_archive::interpret::bare_value`]). A standalone archive's value is its own, whatever the base.
 
 use std::io::Write;
 
+use crate::args::BaseGiven;
 use crate::{Args, exit};
 
 /// How the archive is interpreted.
@@ -75,15 +77,26 @@ pub fn interpret(a: &Args, how: As) -> Result<(), String> {
     };
     let read = repaired.as_ref().map_or(payload, |r| &r.bytes);
     let decoder = crate::Decoder::new(a.opt.threads);
-    let base = match &a.base {
-        Some(b) => Some(base_archive(b.path(), a, true).map(|(v, b)| (v.unwrap_or_default(), b))?),
+    let fs_base;
+    let base: Option<(Vec<u8>, &dyn aqr_archive::Base)> = match &a.base {
+        Some(BaseGiven::Archive(f)) => {
+            let (v, b) = base_archive(f, a, true)?;
+            fs_base = Box::new(b) as Box<dyn aqr_archive::Base>;
+            Some((v.unwrap_or_default(), &*fs_base))
+        }
+        // (its value of its nodes alone: no metadata read)
+        Some(BaseGiven::Path(p)) => {
+            let value = crate::apply::fs_value(p).inspect_err(|_| exit::note(exit::Code::Base))?;
+            fs_base = Box::new(crate::apply::FsBase::new(p.clone()));
+            Some((aqr_archive::interpret::bare_value(&value), &*fs_base))
+        }
         None => None,
     };
     let value = match (how, &base) {
         (As::Salvaged, _) => aqr_archive::interpret::salvaged_value(read, sealed, &decoder, a.opt.threads),
         (_, None) => aqr_archive::interpret::archive_value(read, sealed, &decoder, a.opt.threads),
         (_, Some((value, base))) => {
-            let runner = aqr_archive::WithBase { runner: &decoder, base };
+            let runner = aqr_archive::WithBase { runner: &decoder, base: *base };
             aqr_archive::interpret::overlay_value(read, sealed, &runner, a.opt.threads, value)
         }
     };

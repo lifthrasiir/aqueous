@@ -97,11 +97,11 @@ archive written field by field in EDN, and the archive value or failure they int
   and aqr's own archives give a junction as a link to a directory (1), so that only archives
   converted give 2. The cases citing an `X` requirement are those it checks it on, the
   `extract-*` cases made for it. CI runs it on Linux, Windows, and macOS where that runs.
-  With `--bases` (the command takes a base by `-B PATH`, as daqr does) an overlay archive given a
-  base is checked too: the base is written beside the destination (directories, files, links;
+  An overlay archive given a base is checked too (the command takes a base by `--base PATH`, as
+  aqr and daqr do): the base is written beside the destination (directories, files, links;
   skipped where the platform can't have it) and read from there (spec, "Reading a base"), an
   expected failure must happen by its exit code (a link of the base followed, O18, succeeds), and
-  the value interpreted so (`-Z interpret -B PATH`) must be the one expected but for extras and
+  the value interpreted so (`-Z interpret --base PATH`) must be the one expected but for extras and
   order, which shows a link's target misread where extraction only reports the link.
 - `tools/partial.py [CASE.edn...]` — checks the partial results of aqr (spec, "Partial access"):
   what `aqr --ipc` lists and reads (aqripc(7): an archive opened by its metadata, `list`, `stat`,

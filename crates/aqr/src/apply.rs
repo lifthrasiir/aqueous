@@ -86,6 +86,51 @@ impl aqr_archive::Base for FsBase {
     }
 }
 
+/// The base at `root` as a value, as [`FsBase`] reads it: its directories, files (read whole),
+/// links (their targets as compressing takes them) and special files, no link followed; no
+/// metadata (for `-Z interpret --base PATH`, [`aqr_archive::interpret::bare_value`]). Each
+/// directory's entries by their names.
+pub(crate) fn fs_value(root: &Path) -> Result<aqr_archive::Value, String> {
+    let err = |p: &Path, e: std::io::Error| format!("{} (the base): {e}", p.display());
+    let m = fs::metadata(root).map_err(|e| err(root, e))?;
+    if !m.is_dir() {
+        return Ok(aqr_archive::Value::File(fs::read(root).map_err(|e| err(root, e))?));
+    }
+    let mut tree = aqr_archive::Tree { root: Default::default(), entries: Vec::new() };
+    let mut contents = Vec::new();
+    let mut stack = vec![(root.to_owned(), None)];
+    while let Some((dir, parent)) = stack.pop() {
+        let mut names: Vec<OsString> = fs::read_dir(&dir)
+            .map_err(|e| err(&dir, e))?
+            .map(|e| e.map(|e| e.file_name()))
+            .collect::<Result<_, _>>()
+            .map_err(|e| err(&dir, e))?;
+        names.sort();
+        for name in names {
+            let p = dir.join(&name);
+            let m = fs::symlink_metadata(&p).map_err(|e| err(&p, e))?;
+            let node = if m.file_type().is_symlink() {
+                let target = meta::link_target(fs::read_link(&p).map_err(|e| err(&p, e))?);
+                EntryNode::Link(aqr_archive::name_from(&meta::os_bytes(target.as_os_str())))
+            } else if m.is_dir() {
+                stack.push((p.clone(), Some(tree.entries.len())));
+                EntryNode::Dir
+            } else if m.is_file() {
+                contents.push(fs::read(&p).map_err(|e| err(&p, e))?);
+                EntryNode::File(contents.len() - 1)
+            } else {
+                match meta::special(&m) {
+                    Some(n) => n,
+                    None => continue,
+                }
+            };
+            let name = aqr_archive::name_from(&meta::os_bytes(&name));
+            tree.entries.push(aqr_archive::Entry { parent, name, node, extra: Default::default() });
+        }
+    }
+    Ok(aqr_archive::Value::Tree(Box::new(tree), contents))
+}
+
 /// No base: an overlay archive opened as it is, to list it (`-t`), each file its external
 /// imports read a base failure.
 pub(crate) struct NoBase;

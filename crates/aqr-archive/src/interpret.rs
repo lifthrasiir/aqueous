@@ -37,6 +37,80 @@ pub fn overlay_value(c: &[u8], sealed: bool, runner: &dyn Runner, threads: usize
     }
 }
 
+/// The archive value of `value` ([`archive_value`]'s CBOR), of its nodes and contents alone: no
+/// extra, link group or fork (as of a base read from a file system, whose metadata is not
+/// compared: `aqr -Z interpret --base PATH`). Each directory's children in the order of its
+/// entries.
+pub fn bare_value(value: &Value) -> Vec<u8> {
+    let mut out = Vec::new();
+    head(&mut out, 5, 1);
+    text(&mut out, "root");
+    match value {
+        Value::File(d) => {
+            head(&mut out, 5, 1);
+            text(&mut out, "content");
+            bytes(&mut out, d);
+        }
+        Value::Tree(t, contents) => {
+            let mut children: HashMap<Option<usize>, Vec<usize>> = HashMap::new();
+            for (k, e) in t.entries.iter().enumerate() {
+                children.entry(e.parent).or_default().push(k);
+            }
+            bare_node(&mut out, t, contents, &children, None);
+        }
+    }
+    out
+}
+
+fn bare_node(
+    out: &mut Vec<u8>,
+    t: &Tree,
+    contents: &[Vec<u8>],
+    children: &HashMap<Option<usize>, Vec<usize>>,
+    k: Option<usize>,
+) {
+    let node = k.map_or(&EntryNode::Dir, |k| &t.entries[k].node);
+    let device = matches!(node, EntryNode::Device { .. } | EntryNode::Special(_));
+    head(out, 5, 1 + device as u64);
+    match node {
+        EntryNode::Dir => {
+            text(out, "children");
+            let of = children.get(&k).map_or(&[][..], Vec::as_slice);
+            head(out, 5, of.len() as u64);
+            for &c in of {
+                encoded_name(out, &t.entries[c].name);
+                bare_node(out, t, contents, children, Some(c));
+            }
+        }
+        EntryNode::File(c) => {
+            text(out, "content");
+            bytes(out, &contents[*c]);
+        }
+        EntryNode::Link(target) => {
+            text(out, "target");
+            encoded_name(out, target);
+        }
+        EntryNode::Fifo => {
+            text(out, "kind");
+            text(out, "fifo");
+        }
+        EntryNode::Device { block, major, minor } => {
+            text(out, "kind");
+            text(out, if *block { "block-device" } else { "char-device" });
+            text(out, "device");
+            head(out, 4, 2);
+            head(out, 0, *major);
+            head(out, 0, *minor);
+        }
+        EntryNode::Special(kind) => {
+            text(out, "kind");
+            head(out, 0, *kind);
+            text(out, "data");
+            bytes(out, &[]);
+        }
+    }
+}
+
 /// [`archive_value`], and what the archive clears of its base where it is an overlay archive
 /// ([`super::Archive::overlay_cleared`]).
 fn own_value(

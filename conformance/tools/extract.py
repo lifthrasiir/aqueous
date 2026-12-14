@@ -1,7 +1,7 @@
 """Checks what `aqr -d` writes of each case against the requirements of extraction (spec,
 "Extraction"), on the file system it runs on.
 
-    python extract.py [CASE.edn...] [--aqr "cargo aqr"] [--bases] [--work DIR] [-j N]
+    python extract.py [CASE.edn...] [--aqr "cargo aqr"] [--work DIR] [-j N]
 
 What a platform can represent varies (names, links, forks, case folding), so nothing is compared
 with an expected tree: each case whose `interpreted` is an archive value is extracted into a
@@ -27,16 +27,16 @@ that hold everywhere:
 - files share an inode (a file ID on Windows) only when the value gives them one link group
   (X15).
 
-An overlay archive given a base is skipped unless `--bases` says the command takes a base directory
-or file by `-B PATH` (daqr does, `aqr` takes none). The base is then written in the sandbox, beside
+An overlay archive given a base is given it as a directory or file by `--base PATH` (as aqr and
+daqr take it). The base is written in the sandbox, beside
 the destination, as the file system has it (directories, files and links by their names; extras
 are not written, and a base of other nodes, or of names the platform has no file of, is skipped),
 and read from there (spec, "Reading a base"): the extraction is checked as above, the base among
 what is not to be touched (X1), and a case whose `interpreted` is a failure is extracted too and
 must fail so, by the exit code: a decompressor that follows a link of the base (O18) or misreads
 one reads what it shouldn't and succeeds. The archive is also interpreted given the base so read
-(`-Z interpret -B PATH`), to the value expected but for extras and order (a file system keeps
-neither, `check.py --bases` compares them): a link not made is only reported, its target misread
+(`-Z interpret --base PATH`), to the value expected but for extras and order (a file system keeps
+neither, `check.py` compares them): a link not made is only reported, its target misread
 is seen there.
 
 Names are looked up as bytes: on Windows those of UTF-8, lone surrogates and all (WTF-8), as the
@@ -501,13 +501,11 @@ def shape_diff(want, got, path=""):
     return None
 
 
-def extract(path, aqr, work, bases=False):
+def extract(path, aqr, work):
     case, data = assemble.assemble(path)
     want = case["interpreted"]
     a = case["archive"]
     based = "base" in case and isinstance(a, Map) and a.get("header_magic") == "OVERLAY_HEADER_MAGIC"
-    if based and not bases:
-        return "skip", "an overlay archive given a base"
     if isinstance(want, str) and not based:
         return "skip", f"{want}: nothing to extract"
     here = os.path.dirname(os.path.abspath(path))
@@ -526,7 +524,7 @@ def extract(path, aqr, work, bases=False):
         except NoBase as e:
             shutil.rmtree(top, ignore_errors=True)
             return "skip", str(e)
-        aqr = aqr + ["-B", b]
+        aqr = aqr + ["--base", b]
     f = os.path.join(top, stem + ".aqr")
     with open(f, "wb") as o:
         o.write(data)
@@ -585,9 +583,9 @@ def extract(path, aqr, work, bases=False):
     return ("refused" if failed else "ok"), note + (": " + err.strip().splitlines()[-1][:200] if failed and err.strip() else "")
 
 
-def checked(c, aqr, work, bases=False):
+def checked(c, aqr, work):
     try:
-        return check.deep(extract, c, aqr, work, bases)
+        return check.deep(extract, c, aqr, work)
     except (assemble.CaseError, edn.EdnError) as e:
         return "error", str(e)
     except Exception as e:
@@ -598,7 +596,6 @@ def main(argv):
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("cases", nargs="*")
     p.add_argument("--aqr", default="cargo aqr")
-    p.add_argument("--bases", action="store_true", help="the command takes a base by -B PATH")
     p.add_argument("--work")
     p.add_argument("-j", "--jobs", type=int, default=os.cpu_count() or 1)
     a = p.parse_args(argv)
@@ -613,7 +610,7 @@ def main(argv):
     aqr = check.runner(check.command(a.aqr), here)
     failed = 0
     with concurrent.futures.ProcessPoolExecutor(max(a.jobs, 1)) as pool:
-        for c, (status, msg) in zip(cases, pool.map(checked, cases, [aqr] * len(cases), [work] * len(cases), [a.bases] * len(cases))):
+        for c, (status, msg) in zip(cases, pool.map(checked, cases, [aqr] * len(cases), [work] * len(cases))):
             failed += status in ("fail", "error")
             print(f"{status:8} {os.path.basename(c)}: {msg}", flush=True)
     if not a.work:
