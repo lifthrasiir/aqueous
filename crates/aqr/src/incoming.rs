@@ -857,7 +857,7 @@ pub(crate) fn decompress_stdin(a: &Args, to: &To) -> Result<bool, String> {
         let ahead = kept.as_ref().map_or(held.lock().unwrap().len(), |k| k.at.len());
         tell_ahead(ahead);
         let any = ahead > 0;
-        return decompress_bytes(a, input, c, to, any.then_some(&given));
+        return decompress_bytes(a, input, c, to, any.then_some(&given), None);
     };
     let (last_at, status) = last.expect("a segment extracted");
     // the archive ended where its footer is, after the last segment extracted

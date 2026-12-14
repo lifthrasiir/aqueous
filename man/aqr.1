@@ -168,6 +168,7 @@ List the entries of each archive, or those at its
 .Ar path Ns s ,
 with their sizes, modification times, flags and how each file is made, after the archive's
 label (as a tar archive's volume label converted) and comment.
+An overlay archive is listed as it is, without a base: what it adds or replaces.
 .Fl q
 lists the paths alone,
 .Fl v
@@ -462,6 +463,33 @@ written into it under the archive's name without its extension.
 Where a file there would be replaced, it is an error, but with
 .Fl f
 (a frontend is asked).
+.It Fl -base Ar path
+Decompressing or testing an overlay archive
+.Pq Pa .aqo ,
+apply it to the base at
+.Ar path ,
+a directory or a file (in
+.Fl C Ns 's
+directory where relative); its external imports read the base's files, no link followed.
+An overlay archive is refused without a base, and a base without an overlay archive.
+What is made is
+.Fl o
+(by default the archive's name without its extension, in
+.Fl C Ns 's
+directory): the base copied, its metadata too, with the archive applied.
+Where
+.Fl o
+is the base itself, it is applied in place, but not where the archive gives a file for a
+directory or a directory for a file.
+The archive is extracted whole beside the output first, then put in: where that fails,
+nothing is applied and the output is as it was.
+.It Fl -base-archive Ar file
+As
+.Fl -base ,
+of the value of the standalone archive
+.Ar file
+(decoded into memory) as the base: what is made is that archive extracted, with the
+overlay archive applied.
 .It Fl f , Fl -force
 Overwrite outputs.
 .It Fl -rm

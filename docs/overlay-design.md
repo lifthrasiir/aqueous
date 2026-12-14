@@ -29,13 +29,19 @@ import의 뜻은 "Import resolution"이 정한다. 볼륨(앞 볼륨들의 결�
 - **base는 압축할 때와 같은 것을 읽는다**(내용, 종류, 압축의 walker가 읽는 메타데이터). 그 위에 overlay가
   준 노드와 extra로 갱신한다(spec의 merge 규칙). 제자리 적용이 아니면, 바뀌지 않은 base의 노드도 그
   메타데이터째 결과에 옮긴다.
-- **도중 실패는 `-d`와 같다.** 된 만큼 남기고, 어디까지 적용했는지 알린다. 단위는 segment이다. segment의
-  import는 그 segment가 무엇을 쓰기 전에 모두 읽고 검증한다(O30).
-- **`--atomic`은 전부 아니면 전무이다.**
-  - 제자리 적용이 아니면, 결과를 출력 옆의 임시 이름에 만들고 끝에서 이름을 바꾼다.
-  - 제자리 적용이면, 모든 segment의 새 노드를 임시 이름으로 쓰고 import를 모두 검증한 뒤, 이름 바꾸기와
-    지우기를 한꺼번에 한다. 그 전에 실패하면 base는 그대로다. 이름을 바꾸는 단계 자체는 파일 시스템의
-    한계로 원자적이지 않다.
+- **도중 실패는 `-d`와 같다**는 것이 처음 결정이었다(된 만큼 남기고, 단위는 segment). 구현은 더 보수적이다.
+  overlay의 tree 전체(segment를 merge한 것)를 출력 옆의 임시 디렉터리(`.NAME.aqr-apply-PID`)에 보통의
+  extractor로 먼저 다 푼다. 이때 external import는 아직 손대지 않은 base를 읽는다. 다 풀린 뒤에야 출력에
+  넣는다. 넣는 단계는 다음과 같다.
+  1. segment가 지운 경로(tombstone과, 디렉터리가 아닌 노드가 덮은 경로)를 출력에서 지운다. link는 따라가지
+     않는다.
+  2. 임시 디렉터리의 노드를 하나씩 이름 바꾸기로 옮긴다. 디렉터리는 출력의 디렉터리와 merge하고, 그
+     디렉터리의 extra를 적용한다(merge된 tree의 extra이므로, overlay가 준 것이 없으면 아무것도 바꾸지 않는다).
+
+  푸는 중에 실패하면 아무것도 적용하지 않는다. 출력은 그대로이고 임시 디렉터리는 지운다. 그래서
+  import는 무엇을 쓰기 전에 모두 읽고 검증된다(O30). segment 단위의 부분 적용은 하지 않는다. 부분 적용한
+  결과는 어느 segment까지의 결과와도 같지 않을 수 있기 때문이다. 따라서 `--atomic`이 따로 할 일은 넣는 단계를
+  원자적으로 하는 것뿐인데, 파일 시스템의 한계로 할 수 없다. 넣는 도중의 실패(권한 등)는 그대로 알린다.
 - **`-t`(목록)는 base를 받지 않는다.** overlay 자신이 주는 것(추가, 교체, tombstone으로 지우기)을 보여 준다.
   base가 있어도 더 보여 줄 것이 별로 없다.
 - **`-K`(검사)는 푸는 것에 가까우므로 base를 받는다.** import의 요구 사항(경로, 범위, checksum)까지 검사한다.
@@ -67,6 +73,9 @@ import의 뜻은 "Import resolution"이 정한다. 볼륨(앞 볼륨들의 결�
 
 ## 남은 일
 
-- 풀기: 제자리 적용과 새 위치에 쓰기, `-t`, `-K`, `--atomic`. 지금은 `-Z interpret --base-archive FILE`만
-  overlay를 해석한다(aqr-archive의 `Runner::base`). 다른 곳의 `--base`, `--base-archive`는 사용법 오류이다.
+- 풀기: `-d`, `-K`, `-Z interpret`은 base를 받는다(`crates/aqr/src/apply.rs`, aqr-archive의
+  `Runner::base`). `-t`는 base 없이 overlay가 더하거나 바꾸는 것을 보인다(`apply::NoBase`). tombstone으로
+  지우는 것은 아직 보이지 않는다. `--base-archive`는 base 아카이브를 메모리에
+  모두 푼다(큰 base에는 맞지 않다). index로 열리지 않아 repair 경로로 가는 overlay는 "footer made again"으로
+  잘못 알려진다(`mirror::repair`의 salvage 경로).
 - GUI의 "적용하기...", 만들기(`--base`), 볼륨 묶음.

@@ -1,7 +1,8 @@
 //! Overlay archives (`.aqo`) and volumes: the names extracted into (a volume's number taken off
-//! as its extension is), an overlay archive refused without a base before it is read, and the
-//! options of a base. What an overlay archive is interpreted to given a base is the conformance
-//! suite's (`conformance/tools/check.py`, `--base-archive`).
+//! as its extension is), an overlay archive refused without a base before it is read, the
+//! options of a base, and overlay archives applied (`tests/data/overlay`, of cases of the
+//! conformance suite: `make.py`). What an overlay archive is interpreted to given a base is the
+//! conformance suite's (`conformance/tools/check.py`, `--base-archive`).
 
 mod common;
 
@@ -80,4 +81,122 @@ fn base_options() {
     assert_eq!(own.stdout, based.stdout);
     let o = aqr_in(&d, &["-Z", "interpret", "--base-archive", "none.aqr", "a.aqr"]);
     assert_eq!(o.status.code(), Some(8), "{}", common::stderr(&o));
+}
+
+/// The overlay archives of `tests/data/overlay` (and their bases as archives) copied into `d`.
+fn fixtures(d: &Path) {
+    let from = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/overlay");
+    for e in fs::read_dir(from).unwrap() {
+        let p = e.unwrap().path();
+        if p.extension().is_some_and(|x| x == "aqo" || x == "aqr") {
+            fs::copy(&p, d.join(p.file_name().unwrap())).unwrap();
+        }
+    }
+}
+
+/// What each overlay archive of `tests/data/overlay` makes of its base, as [`common::files`] tells.
+fn expected(name: &str) -> Vec<(String, Vec<u8>)> {
+    let files: &[(&str, &[u8])] = match name {
+        "overlay" => &[("d/new", b"n"), ("d/old", b"o"), ("keep", b"k")],
+        "imports" => &[("a", b"new"), ("b", b"knew"), ("keep", b"k")],
+        "tombstones" => &[("d/y", b"y")],
+        _ => unreachable!(),
+    };
+    files.iter().map(|(p, c)| (p.to_string(), c.to_vec())).collect()
+}
+
+fn code(dir: &Path, args: &[&str]) -> Option<i32> {
+    aqr_in(dir, args).status.code()
+}
+
+#[test]
+fn applied() {
+    let d = scratch("applied");
+    fixtures(&d);
+    let archive = |name: &str| d.join(format!("{name}.aqo")).to_str().unwrap().to_owned();
+    for name in ["overlay", "imports", "tombstones"] {
+        let base_archive = format!("{name}.base.aqr");
+        ok(&d, &["-d", "-o", &format!("{name}.base"), &base_archive]);
+        let base = common::files(&d.join(format!("{name}.base")));
+        // (the base an archive's value, made new: into the archive's name without .aqo)
+        ok(&d, &["-d", "--base-archive", &base_archive, &archive(name)]);
+        assert_eq!(common::files(&d.join(name)), expected(name), "{name}, --base-archive");
+        // (the base on disk, copied; in -C's directory, as -o and --base are)
+        let sub = d.join("sub");
+        fs::create_dir_all(&sub).unwrap();
+        let base_dir = format!("../{name}.base");
+        ok(&d, &["-d", "-C", "sub", "--base", &base_dir, "-o", "out", &archive(name)]);
+        assert_eq!(common::files(&sub.join("out")), expected(name), "{name}, --base");
+        assert_eq!(common::files(&d.join(format!("{name}.base"))), base, "{name}: its base changed");
+        // (in place, where -o is the base; written over, never in place where it isn't)
+        let o = aqr_in(&d, &["-d", "--base", &format!("{name}.base"), "-o", name, &archive(name)]);
+        assert_ne!(o.status.code(), Some(0), "{name}: over what is there");
+        ok(&d, &["-d", "--base", &format!("{name}.base"), "-o", &format!("{name}.base"), &archive(name)]);
+        assert_eq!(common::files(&d.join(format!("{name}.base"))), expected(name), "{name}, in place");
+        fs::remove_dir_all(&sub).unwrap();
+    }
+    // (not in place where -o does not name the base, though the output is it)
+    fs::remove_dir_all(d.join("overlay")).unwrap();
+    fs::rename(d.join("overlay.base"), d.join("overlay")).unwrap();
+    let o = aqr_in(&d, &["-d", "--base", "overlay", &archive("overlay")]);
+    assert_ne!(o.status.code(), Some(0));
+    assert!(common::stderr(&o).contains("in place"), "{}", common::stderr(&o));
+    // (taken away with what was in it)
+    assert!(!d.join("tombstones.base/e").exists());
+    // (nothing left beside what was applied)
+    let left: Vec<_> = fs::read_dir(&d).unwrap().map(|e| e.unwrap().file_name()).collect();
+    assert!(!left.iter().any(|n| n.to_string_lossy().contains("aqr-apply")), "{left:?}");
+}
+
+#[test]
+fn applied_single_file() {
+    let d = scratch("single");
+    fixtures(&d);
+    let archive = d.join("single.aqo").to_str().unwrap().to_owned();
+    ok(&d, &["-d", "-o", "base", "single.base.aqr"]);
+    // (a file in the place of a directory: not in place)
+    let o = aqr_in(&d, &["-d", "--base", "base", "-o", "base", &archive]);
+    assert_ne!(o.status.code(), Some(0));
+    assert!(common::stderr(&o).contains("in place"), "{}", common::stderr(&o));
+    assert_eq!(fs::read(d.join("base/x")).unwrap(), b"from the base");
+    ok(&d, &["-d", "--base", "base", &archive]);
+    assert_eq!(fs::read(d.join("single")).unwrap(), b"patched");
+}
+
+#[test]
+fn applied_or_not_at_all() {
+    let d = scratch("not-at-all");
+    fixtures(&d);
+    let archive = |name: &str| d.join(format!("{name}.aqo")).to_str().unwrap().to_owned();
+    // (an external import of a file not in the base: a base failure, nothing written)
+    fs::create_dir_all(d.join("base")).unwrap();
+    fs::write(d.join("base/a"), b"base content").unwrap();
+    assert_eq!(code(&d, &["-d", "--base", "base", "-o", "base", &archive("imports")]), Some(8));
+    assert_eq!(common::files(&d.join("base")), [("a".to_string(), b"base content".to_vec())]);
+    assert_eq!(code(&d, &["-d", "--base", "base", &archive("imports")]), Some(8));
+    assert!(!d.join("imports").exists());
+    assert_eq!(code(&d, &["-K", "--base", "base", &archive("imports")]), Some(8));
+    let left: Vec<_> = fs::read_dir(&d).unwrap().map(|e| e.unwrap().file_name()).collect();
+    assert!(!left.iter().any(|n| n.to_string_lossy().contains("aqr-apply")), "{left:?}");
+    // (tested with a base that has it)
+    fs::write(d.join("base/keep"), b"k").unwrap();
+    ok(&d, &["-K", "--base", "base", &archive("imports")]);
+    // (a base given a standalone archive: refused once read)
+    ok(&d, &["-l", "0", "-o", "s.aqr", "base"]);
+    let o = aqr_in(&d, &["-d", "--base", "base", "-o", "s", "s.aqr"]);
+    assert_ne!(o.status.code(), Some(0));
+    assert!(common::stderr(&o).contains("standalone"), "{}", common::stderr(&o));
+    assert!(!d.join("s").exists());
+}
+
+#[test]
+fn listed_without_base() {
+    let d = scratch("listed");
+    fixtures(&d);
+    for args in [&["-t", "imports.aqo"][..], &["-t", "-v", "imports.aqo"]] {
+        let o = aqr_in(&d, args);
+        assert!(o.status.success(), "{args:?}: {}", common::stderr(&o));
+        let out = String::from_utf8_lossy(&o.stdout);
+        assert!(out.split_whitespace().any(|w| w == "b") && !out.contains("keep"), "{args:?}: {out}");
+    }
 }

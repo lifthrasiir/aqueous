@@ -293,6 +293,11 @@ impl ValueBase {
         };
         ValueBase { value, by }
     }
+
+    /// Whether it is of a tree (not a single file).
+    pub fn is_tree(&self) -> bool {
+        matches!(self.value, crate::Value::Tree(..))
+    }
 }
 
 impl Base for ValueBase {

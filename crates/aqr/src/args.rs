@@ -856,8 +856,12 @@ fn parse_flags(all: Vec<OsString>) -> Result<(Args, Flags), String> {
             _ if a.inputs.iter().any(|i| stdio::is(i)) => {
                 return Err(format!("{given} with - (standard input)"));
             }
-            // (docs/overlay-design.md, "남은 일")
-            _ => return Err(format!("{given}: overlay archives are not applied yet but by -Z interpret")),
+            _ if a.auto_dir => return Err(format!("{given} with --auto-dir")),
+            _ if a.into.is_some() => return Err(format!("{given} with --into (-o names what is made)")),
+            _ if a.output.as_deref().is_some_and(stdio::is) => {
+                return Err(format!("{given} with -o - (standard output)"));
+            }
+            _ => {}
         }
     }
     if m.info {

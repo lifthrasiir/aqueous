@@ -76,7 +76,7 @@ pub fn interpret(a: &Args, how: As) -> Result<(), String> {
     let read = repaired.as_ref().map_or(payload, |r| &r.bytes);
     let decoder = crate::Decoder::new(a.opt.threads);
     let base = match &a.base {
-        Some(b) => Some(base_archive(b.path(), a)?),
+        Some(b) => Some(base_archive(b.path(), a, true).map(|(v, b)| (v.unwrap_or_default(), b))?),
         None => None,
     };
     let value = match (how, &base) {
@@ -93,8 +93,13 @@ pub fn interpret(a: &Args, how: As) -> Result<(), String> {
 }
 
 /// The base of `--base-archive FILE` (`path`): its archive value (as [`aqr_archive::interpret::archive_value`]
-/// makes it) and its files. Whatever fails of it is a base failure (as a base not read is).
-fn base_archive(path: &std::path::Path, a: &Args) -> Result<(Vec<u8>, aqr_archive::ValueBase), String> {
+/// makes it, where `value`) and its files, decoded into memory. Whatever fails of it is a base
+/// failure (as a base not read is).
+pub(crate) fn base_archive(
+    path: &std::path::Path,
+    a: &Args,
+    value: bool,
+) -> Result<(Option<Vec<u8>>, aqr_archive::ValueBase), String> {
     let fail = |e: &dyn std::fmt::Display| {
         exit::note(exit::Code::Base);
         format!("{} (the base): {e}", path.display())
@@ -113,8 +118,12 @@ fn base_archive(path: &std::path::Path, a: &Args) -> Result<(Vec<u8>, aqr_archiv
         return Err(fail(&"an overlay archive, not the value of one"));
     }
     let decoder = crate::Decoder::new(a.opt.threads);
-    let value = aqr_archive::interpret::archive_value(payload, sealed, &decoder, a.opt.threads);
-    let value = value.map_err(|e| fail(&e))?;
+    let value = match value {
+        true => Some(
+            aqr_archive::interpret::archive_value(payload, sealed, &decoder, a.opt.threads).map_err(|e| fail(&e))?,
+        ),
+        false => None,
+    };
     let files = match sealed {
         true => aqr_archive::open_payload(payload, &decoder).and_then(|a| a.value(1)),
         false => aqr_archive::decode_value_with(payload, &decoder, a.opt.threads),

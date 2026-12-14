@@ -96,6 +96,10 @@
 //!   left as it is where it is); where something there would be replaced, the frontend is asked
 //!   of `DIR` once (else an error, but with `-f`). An archive of a single file is written into
 //!   `DIR` under the archive's name without its extension.
+//! - `--base PATH`, `--base-archive FILE`: an overlay archive (`.aqo`) applied to its base
+//!   ([`apply`], `docs/overlay-design.md`), into `-o` made new or, where `-o` is the base, in
+//!   place; nothing applied where it fails. Without one, an overlay archive is refused (by its
+//!   name before it is read).
 //! - `-K` (`--test`): each archive decoded as `-d` does, but nothing written (its checksums checked); and
 //!   where it has mirror blocks (or with `-v`), told how far it conforms to the archival profile
 //!   and how many of its blocks are mirrored ([`tell_archival`]).
@@ -138,7 +142,7 @@
 //!   interpreted to, in EDN, as the conformance suite writes it ([`interpret`]);
 //!   `-Z interpret=repaired`, of the archive repaired first; `-Z interpret=salvaged`, salvaged.
 //!   `--base-archive FILE` gives an overlay archive the value of standalone archive `FILE` as its
-//!   base (`--base` and `-d` do not take one yet: `docs/overlay-design.md`).
+//!   base.
 //! - `--delete ARCHIVE PATH...`: the paths of the archive given (a directory with what is under
 //!   it) taken out of it in place, by a segment of tombstones appended and committed as `-a`
 //!   commits ([`edit`]); their bytes stay in the file. A path not in it is an error, before
@@ -325,6 +329,7 @@ macro_rules! eprint {
 }
 
 mod append;
+mod apply;
 mod args;
 mod attributes;
 mod complete;
@@ -484,6 +489,12 @@ Output:
       --into DIR        decompressing, the entries at the top of every archive into DIR
                         as it is, beside what is there (asked of first where a file there
                         would be replaced; -f not to ask)
+      --base PATH       decompressing or testing an overlay archive (.aqo), apply it to
+                        the directory or file PATH (-C's): into -o (the archive's name
+                        without .aqo by default) made new of the base copied, or the
+                        base itself where -o is it; nothing applied where it fails
+      --base-archive FILE
+                        as --base, of the value of the standalone archive FILE
   -f, --force           overwrite outputs
       --rm              remove the inputs once archived, or archives once extracted
                         (what changed meanwhile kept, as directories not left empty)

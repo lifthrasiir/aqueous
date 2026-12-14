@@ -94,8 +94,8 @@ pub use segment::{
 pub use slices::*;
 pub use stand_in::*;
 pub use tree::{
-    ArchiveExtra, Entry, EntryNode, Extension, Extra, MAC_FLAGS_ALLOWED, Member, Status, Time, Tree, WIN_ATTRS_ALLOWED,
-    Xattr, Zone, archive_key_name, diagnostic, entry_key_name, entry_len, name_bytes, name_from,
+    ArchiveExtra, Cleared, Entry, EntryNode, Extension, Extra, MAC_FLAGS_ALLOWED, Member, Status, Time, Tree,
+    WIN_ATTRS_ALLOWED, Xattr, Zone, archive_key_name, diagnostic, entry_key_name, entry_len, name_bytes, name_from,
 };
 
 use std::borrow::Cow;

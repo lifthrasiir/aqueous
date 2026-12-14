@@ -10,7 +10,10 @@ more there.
   of `man/aqripc.7` (`src/ipc.rs`): a run, the inputs of a compression counted ahead of it
   (`src/session.rs`), the entries and files of archives browsed, leaves evaluated kept
   (`src/serve.rs`, `docs/win-shell-ext-design.md`). `--format sfx` (`src/sfx.rs`, Windows x86-64)
-  makes a self-extracting program: see "Self-extracting programs" below.
+  makes a self-extracting program: see "Self-extracting programs" below. An overlay archive
+  is applied to its base (`--base`, `--base-archive`; `src/apply.rs`,
+  `docs/overlay-design.md`): extracted whole beside the output, its imports reading the base,
+  then put in.
 - `aqr-ipc` — the frontends' side of `--ipc`: the frame (`wire`, aqr's too), a run of `aqr` on
   the paths and what it tells taken (`Job`), its process run, stopped and its questions
   answered as the frontends do (`RunningJob`), the archives browsed (`serve::Served`).

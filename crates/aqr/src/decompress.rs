@@ -30,12 +30,14 @@ fn decompress_each(a: &Args) -> Result<(), String> {
             _ if a.stdout && foreign.is_some() => {
                 return Err(format!("{}: -o - (standard output) of Aqueous archives alone", input.display()));
             }
-            _ if a.stdout => To { named: PathBuf::from("-"), base: a.dir.clone() },
-            (Some(n), ..) if let Some(i) = &into => To { named: i.join(n.file_name().unwrap()), base: i.clone() },
-            (Some(n), Some(o), true) => To { named: o.join(n.file_name().unwrap()), base: o.clone() },
-            (Some(n), None, true) => To { base: n.parent().unwrap_or(Path::new("")).to_owned(), named: n },
-            (_, Some(o), false) => To { named: o.clone(), base: o.clone() },
-            (Some(n), None, false) => To { named: n, base: a.dir.clone() },
+            _ if a.stdout => To { named: PathBuf::from("-"), base: a.dir.clone(), shown: None },
+            (Some(n), ..) if let Some(i) = &into => {
+                To { named: i.join(n.file_name().unwrap()), base: i.clone(), shown: None }
+            }
+            (Some(n), Some(o), true) => To { named: o.join(n.file_name().unwrap()), base: o.clone(), shown: None },
+            (Some(n), None, true) => To { base: n.parent().unwrap_or(Path::new("")).to_owned(), named: n, shown: None },
+            (_, Some(o), false) => To { named: o.clone(), base: o.clone(), shown: None },
+            (Some(n), None, false) => To { named: n, base: a.dir.clone(), shown: None },
             (None, ..) => {
                 return Err(format!(
                     "{}: not named .aqr nor as an archive known (-o to name the output)",
@@ -54,6 +56,7 @@ fn decompress_each(a: &Args) -> Result<(), String> {
             Some((f, _)) => decompress_foreign(a, input, &to, f)?,
             // (as it comes in, segment by segment)
             None if a.stdin => incoming::decompress_stdin(a, &to)?,
+            None if a.base.is_some() => apply::apply(a, input, &to)?,
             None => decompress_into(a, input, &to)?,
         };
         if done && let Some(g) = gone {
@@ -87,9 +90,22 @@ pub(crate) fn stem(name: &[u8]) -> Option<(&[u8], bool)> {
 pub(crate) struct To {
     pub(crate) named: PathBuf,
     base: PathBuf,
+    /// What the output is told as where not `named` (an overlay archive extracted to be applied
+    /// to its base there: [`crate::apply`]).
+    shown: Option<PathBuf>,
 }
 
 impl To {
+    /// To `named` itself (not into it), told as `shown`.
+    pub(crate) fn shown_as(named: PathBuf, shown: PathBuf) -> To {
+        To { base: named.clone(), named, shown: Some(shown) }
+    }
+
+    /// What the output is told as.
+    pub(crate) fn shown(&self) -> &Path {
+        self.shown.as_deref().unwrap_or(&self.named)
+    }
+
     /// Where `a` has a tree extracted (`foreign`: of another format than Aqueous), and whether
     /// what is there is written over (`None`: the output skipped).
     pub(crate) fn place<'p>(
@@ -145,6 +161,7 @@ impl To {
     /// What a frontend is told of the output at `place` as it begins, where that is known yet.
     pub(crate) fn told<'p>(&'p self, a: &Args, place: &Option<extract::Place<'p>>) -> Option<&'p Path> {
         let told = match place {
+            _ if let Some(s) = &self.shown => Some(&**s),
             Some(p) => shown(p),
             None => (!a.testing()).then_some(&*self.named),
         };
@@ -344,10 +361,10 @@ aqr_common::zopt! {
 
 /// Decodes (or tests) `input`, an Aqueous archive, to `to`: whether it was (not skipped, as a
 /// frontend answers).
-fn decompress_into(a: &Args, input: &Path, to: &To) -> Result<bool, String> {
+pub(crate) fn decompress_into(a: &Args, input: &Path, to: &To) -> Result<bool, String> {
     // (mapped, so that what is read of it is the system's to drop)
     let c = map_archive(input, &stdio::shown(input))?;
-    decompress_bytes(a, input, &c, to, None)
+    decompress_bytes(a, input, &c, to, None, None)
 }
 
 /// The leaves of an archive evaluated already, by where their blocks start (of standard input,
@@ -372,13 +389,15 @@ fn write_single(
 }
 
 /// [`decompress_into`] of archive `c`, the bytes of `input` (`-`: standard input, read whole), of
-/// a single file the leaves `given` gives evaluated already.
+/// a single file the leaves `given` gives evaluated already; of an overlay archive, its base
+/// `base` ([`aqr_archive::Runner::base`]).
 pub(crate) fn decompress_bytes(
     a: &Args,
     input: &Path,
     c: &[u8],
     to: &To,
     given: Option<&Given>,
+    base: Option<&dyn aqr_archive::Base>,
 ) -> Result<bool, String> {
     let err = |e: &dyn std::fmt::Display| format!("{}: {e}", stdio::shown(input));
     // an encrypted one decrypted as it is read, into memory (not backed by a file, so that
@@ -392,7 +411,11 @@ pub(crate) fn decompress_bytes(
         false => None,
     };
     let decoder = Decoder::new(a.opt.threads);
-    let runner: &dyn aqr_archive::Runner = &decoder;
+    let with_base = base.map(|base| aqr_archive::WithBase { runner: &decoder, base });
+    let runner: &dyn aqr_archive::Runner = match &with_base {
+        Some(w) => w,
+        None => &decoder,
+    };
     let plain: &[u8] = match decrypting {
         Some(_) => &[],
         None => located(c, input, a.quiet),
@@ -462,7 +485,7 @@ pub(crate) fn decompress_bytes(
         told.map_or(String::new(), |o| o.display().to_string()),
         a.opt.threads,
     );
-    let names = if !a.quiet && (bars() || a.ipc) { leaf_names(&archive, &to.named) } else { Vec::new() };
+    let names = if !a.quiet && (bars() || a.ipc) { leaf_names(&archive, to.shown()) } else { Vec::new() };
     let view = std::sync::Arc::new(view::Decoding::new(bars(), names));
     if !a.quiet && view.shows() {
         let view = view.clone();
@@ -738,6 +761,8 @@ pub(crate) fn decompress_bytes(
         }
     };
     let out = out.as_deref();
+    // (as it is told)
+    let shown_out = to.shown.as_deref().or(out);
     // (tested: its mirror blocks, of it as read, whole)
     let whole_payload;
     let checked: Option<(std::borrow::Cow<aqr_archive::mirror::Check>, &[u8])> = match repair.get() {
@@ -782,7 +807,7 @@ pub(crate) fn decompress_bytes(
         }
     }
     if !a.quiet {
-        summary_d(input, out, files, total, start);
+        summary_d(input, shown_out, files, total, start);
         // (of an archive whose files are all there)
         if a.testing()
             && lost.is_empty()
@@ -809,10 +834,10 @@ pub(crate) fn decompress_bytes(
         exit::note(exit::Code::Invalid);
         return Err(err(&format!("{n} block{} differing from intact mirror blocks", plural(n))));
     }
-    end(out, files, c.len() as u64, total, start);
+    end(shown_out, files, c.len() as u64, total, start);
     if !lost.is_empty() {
         // (each told, by the path of its first file, however quiet)
-        let paths = content_paths(&archive, &to.named);
+        let paths = content_paths(&archive, to.shown());
         for (c, f) in &lost {
             exit::note(exit::Code::of(f));
             eprintln!("{}: {}: lost ({f})", stdio::shown(input), paths[*c]);
@@ -840,7 +865,7 @@ pub(crate) fn decompress_bytes(
         return Err(err(&"cut short after an encrypted chunk: what came after it lost"));
     }
     if let (Some(s), Some(rec)) = (&a.stats, rec) {
-        let mut contents = seen.contents(content_paths(&archive, &to.named));
+        let mut contents = seen.contents(content_paths(&archive, to.shown()));
         if archive.tree().is_none()
             && let Some(c) = contents.first_mut()
         {
@@ -849,7 +874,7 @@ pub(crate) fn decompress_bytes(
         s.add(stats::Run {
             mode: if a.testing() { "test" } else { "decompress" },
             input: stdio::shown(input).to_string(),
-            output: out.map_or(String::new(), |o| o.display().to_string()),
+            output: shown_out.map_or(String::new(), |o| o.display().to_string()),
             seconds: start.elapsed().as_secs_f64(),
             threads: a.opt.threads,
             read: c.len() as u64,

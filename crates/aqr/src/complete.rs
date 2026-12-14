@@ -132,6 +132,8 @@ pub const OPTIONS: &[Opt] = &[
     many(Some('C'), Some("directory"), Value::Dir, "the inputs after it in DIR; extract into DIR"),
     opt(None, Some("auto-dir"), Value::None, "extract beside the archive, into a directory where needed"),
     opt(None, Some("into"), Value::Dir, "extract every archive's top into DIR as it is"),
+    opt(None, Some("base"), Value::File, "apply an overlay archive to the directory or file PATH"),
+    opt(None, Some("base-archive"), Value::File, "apply an overlay archive to the value of archive FILE"),
     opt(Some('f'), Some("force"), Value::None, "overwrite outputs"),
     opt(None, Some("rm"), Value::None, "remove the inputs once archived, or archives once extracted"),
     many(None, Some("run-before"), Value::Text, "run CMD by the shell before each archive is written"),
@@ -574,7 +576,7 @@ mod tests {
             ["--format --force", "tar.xz", "--normalize=auto --normalize=nfc --normalize=nfd --normalize=keep"],
             "{out}"
         );
-        assert!(lines[3] == "--batch --block-size --bad-names", "{out}");
+        assert!(lines[3] == "--base --base-archive --batch --block-size --bad-names", "{out}");
         // (in single quotes, its own doubled)
         assert_eq!(lines[4], ["'x$(1+1) ", "''y'", "''"].concat(), "{out}");
     }

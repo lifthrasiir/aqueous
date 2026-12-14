@@ -241,7 +241,8 @@ impl<'c> Payload<'c> {
     /// Whether it is an archive of a tree (of a metadata block), as its footer tells: one that
     /// [`open_indexed`] reads only in part.
     pub fn of_tree(&self) -> bool {
-        footer_fields(*self).is_ok_and(|f| f.3 != 0)
+        let overlay = self.get(0..OVERLAY_HEADER_MAGIC.len()).is_ok_and(|h| h == OVERLAY_HEADER_MAGIC);
+        footer_fields_as(*self, overlay).is_ok_and(|f| f.3 != 0)
     }
 
     /// Bytes `r`: an invalid archive where they are not there (or of chunks that do not
