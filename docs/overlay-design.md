@@ -76,6 +76,5 @@ import의 뜻은 "Import resolution"이 정한다. 볼륨(앞 볼륨들의 결�
 - 풀기: `-d`, `-K`, `-Z interpret`은 base를 받는다(`crates/aqr/src/apply.rs`, aqr-archive의
   `Runner::base`). `-t`는 base 없이 overlay가 더하거나 바꾸는 것을 보인다(`apply::NoBase`). tombstone으로
   지우는 것은 아직 보이지 않는다. `--base-archive`는 base 아카이브를 메모리에
-  모두 푼다(큰 base에는 맞지 않다). index로 열리지 않아 repair 경로로 가는 overlay는 "footer made again"으로
-  잘못 알려진다(`mirror::repair`의 salvage 경로).
+  모두 푼다(큰 base에는 맞지 않다).
 - GUI의 "적용하기...", 만들기(`--base`), 볼륨 묶음.

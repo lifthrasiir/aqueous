@@ -888,7 +888,8 @@ fn blocks_from(a: &[u8], mut at: usize) -> (Vec<(usize, u64, Range<usize>)>, End
             Err(_) => return (out, Ended::Bad),
         };
         if ty == FOOTER_TYPE || ty == OVERLAY_FOOTER_TYPE {
-            let ended = match a.get(p..p + 2) {
+            // (its length after its magic, whose type is shorter in an overlay archive's)
+            let ended = match a.get(start + 6..start + 8) {
                 Some(n) if start + 6 + 2 + u16::from_le_bytes(n.try_into().unwrap()) as usize + 2 == a.len() => {
                     Ended::Footer
                 }
@@ -2197,5 +2198,20 @@ mod tests {
         let (f, (archive_offset, target_offset)) = read(&out, 6);
         assert!(f.target == 46 && f.matches(&out));
         assert_eq!((archive_offset, target_offset), (0, 41));
+    }
+}
+
+#[cfg(test)]
+mod overlay_footer {
+    /// An overlay archive ends in its footer, whose magic's type is of 2 bytes (not 6, as a
+    /// standalone archive's): read as cut short, its footer was made again in a repair.
+    #[test]
+    fn overlay_not_cut() {
+        for n in ["overlay", "imports", "tombstones", "single"] {
+            let a = std::fs::read(format!("../../crates/aqr/tests/data/overlay/{n}.aqo")).unwrap();
+            assert_eq!(super::blocks(&a).1, super::Ended::Footer, "{n}");
+            let r = super::repair(&a, &super::check(&a), true, &[]).unwrap();
+            assert!(r.is_none(), "{n}: repaired");
+        }
     }
 }
