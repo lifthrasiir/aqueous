@@ -89,6 +89,9 @@ fn decompress_each(a: &Args) -> Result<(), String> {
             // (files whose parts to come are of volumes not there, told)
             let left = continued_later(&at, a.quiet);
             if !left.is_empty() {
+                report::set("incomplete", || {
+                    left.iter().map(|(path, n)| serde_json::json!({"path": path, "remaining": n})).collect()
+                });
                 let after = next_volume(&at).map_or_else(String::new, |n| format!(" (of {} and after)", n.display()));
                 for (path, n) in &left {
                     eprintln!("{}: {path}: incomplete, {} to come{after}", stdio::shown(&at), bytes_of(*n));
@@ -870,6 +873,10 @@ pub(crate) fn decompress_bytes(
         let (n, bytes) = salvage_unnamed(a, r.damaged(plain), cut, &r.erased, runner, into.as_deref())
             .map_err(|e| err(&exit::seen(e)))?;
         if n > 0 {
+            report::set("salvaged", || {
+                let into = into.as_ref().map(|d| d.display().to_string());
+                serde_json::json!({"files": n, "bytes": bytes, "into": into})
+            });
             let s = plural(n);
             let (what, bytes) = (stdio::shown(input), size(bytes as f64));
             match &into {
@@ -913,6 +920,10 @@ pub(crate) fn decompress_bytes(
     if !lost.is_empty() {
         // (each told, by the path of its first file, however quiet)
         let paths = content_paths(&archive, to.shown());
+        report::set("lost", || {
+            let each = |(c, f): &(usize, Failure)| serde_json::json!({"path": paths[*c], "error": f.to_string()});
+            lost.iter().map(each).collect()
+        });
         for (c, f) in &lost {
             exit::note(exit::Code::of(f));
             eprintln!("{}: {}: lost ({f})", stdio::shown(input), paths[*c]);
@@ -921,6 +932,7 @@ pub(crate) fn decompress_bytes(
         return Err(err(&format!("{n} file{} lost", plural(n))));
     }
     if refused > 0 {
+        report::set("not_extracted", || refused.into());
         let what = if refused == 1 { "entry" } else { "entries" };
         exit::note(exit::Code::Incomplete);
         return Err(err(&format!("{refused} {what} not extracted (told above)")));

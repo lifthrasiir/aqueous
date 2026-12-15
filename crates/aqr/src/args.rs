@@ -857,8 +857,13 @@ fn parse_flags(all: Vec<OsString>) -> Result<(Args, Flags), String> {
         }
         a.opt.journal = Some(journal::point(label, journal::now_ms()?)?);
     }
-    if a.json && !(m.list || m.diff) {
-        return Err("--json is for -t, --history and --diff".into());
+    // (of -c, -d and -K: a line of each archive, report)
+    let running = matches!(m.clone().mode(), Mode::Compress { .. } | Mode::Decompress { .. });
+    if a.json && !(m.list || m.diff || running) {
+        return Err("--json is for -c, -d, -K, -t, --history and --diff".into());
+    }
+    if a.json && a.ipc {
+        return Err("--json with --ipc".into());
     }
     if let Some(b) = &a.base {
         let given = b.option();
@@ -1077,6 +1082,9 @@ fn parse_flags(all: Vec<OsString>) -> Result<(Args, Flags), String> {
         return Err("--files-from - with standard input taken otherwise too".into());
     }
     stdio_args(&mut a, &m)?;
+    if a.json && a.stdout && running {
+        return Err("--json with -o - (standard output)".into());
+    }
     if a.stdout && hooks(&a).is_some() {
         return Err(format!("{}: an archive to standard output is no file to run it on", hooks(&a).unwrap()));
     }

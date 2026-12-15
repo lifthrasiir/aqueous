@@ -578,6 +578,7 @@ fn json(
         }
     }
     o["archive"] = crate::stdio::shown(input).to_string().into();
+    o["$schema"] = crate::report::LIST.into();
     Ok(o.to_string() + "\n")
 }
 

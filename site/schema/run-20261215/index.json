@@ -1,0 +1,321 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://lifthrasiir.github.io/aqueous/schema/run-20261215/",
+  "title": "aqr -c/-d/-K --json",
+  "description": "A line of `aqr --json` compressing (-c, -a, -s), extracting (-d) or testing (-K): one for each archive, then one of how the run ended.",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/archive"
+    },
+    {
+      "$ref": "#/$defs/end"
+    }
+  ],
+  "$defs": {
+    "archive": {
+      "type": "object",
+      "required": [
+        "$schema",
+        "type",
+        "mode",
+        "inputs",
+        "output",
+        "done"
+      ],
+      "properties": {
+        "$schema": {
+          "const": "https://lifthrasiir.github.io/aqueous/schema/run-20261215/",
+          "description": "This schema."
+        },
+        "type": {
+          "const": "archive"
+        },
+        "mode": {
+          "enum": [
+            "compress",
+            "append",
+            "sync",
+            "decompress",
+            "test"
+          ],
+          "description": "compress: -c; append: -a; sync: -s; decompress: -d; test: -K."
+        },
+        "inputs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The files archived, or the archive extracted or tested."
+        },
+        "output": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The archive made (of volumes, the first), or where extracted; null where tested."
+        },
+        "done": {
+          "type": "boolean",
+          "description": "False of the archive the run stopped or failed in: what follows is then not there."
+        },
+        "files": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Files archived or extracted."
+        },
+        "read": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Bytes read (of the inputs, or of the archive)."
+        },
+        "written": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Bytes written (of the archive, or of the files extracted)."
+        },
+        "seconds": {
+          "type": "number",
+          "minimum": 0
+        },
+        "overhead": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Compressing: bytes of the archive but the files' (header, modules, metadata)."
+        },
+        "mirrors": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Compressing: bytes of mirror blocks (-A)."
+        },
+        "recovery": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Compressing: bytes of recovery blocks (--recovery)."
+        },
+        "contents": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/content"
+          },
+          "description": "Compressing an Aqueous archive: by content (a file's data, hard links once), in the order archived."
+        },
+        "volumes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "path",
+              "size"
+            ],
+            "properties": {
+              "path": {
+                "type": "string"
+              },
+              "size": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          },
+          "description": "Compressing with -S: the volumes made."
+        },
+        "lost": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "path",
+              "error"
+            ],
+            "properties": {
+              "path": {
+                "type": "string"
+              },
+              "error": {
+                "type": "string"
+              }
+            }
+          },
+          "description": "Extracting or testing: files lost to damage (by the path of the first file of each content)."
+        },
+        "not_extracted": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Extracting: entries not extracted (told on standard error)."
+        },
+        "incomplete": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "path",
+              "remaining"
+            ],
+            "properties": {
+              "path": {
+                "type": "string"
+              },
+              "remaining": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          },
+          "description": "Extracting: files continued in volumes not given, with the bytes to come."
+        },
+        "salvaged": {
+          "type": "object",
+          "required": [
+            "files",
+            "bytes",
+            "into"
+          ],
+          "properties": {
+            "files": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "bytes": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "into": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "description": "Extracting or testing: files of no name known salvaged from a segment cut short, and the directory they were put in."
+        }
+      }
+    },
+    "end": {
+      "type": "object",
+      "required": [
+        "$schema",
+        "type",
+        "exit"
+      ],
+      "properties": {
+        "$schema": {
+          "const": "https://lifthrasiir.github.io/aqueous/schema/run-20261215/",
+          "description": "This schema."
+        },
+        "type": {
+          "const": "end"
+        },
+        "exit": {
+          "type": "integer",
+          "description": "The exit status (aqr(1), EXIT STATUS)."
+        },
+        "error": {
+          "type": "string",
+          "description": "Where the run failed: the error, as told on standard error."
+        }
+      }
+    },
+    "content": {
+      "type": "object",
+      "required": [
+        "path",
+        "kind",
+        "len"
+      ],
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "The input file, as read (a filesystem path)."
+        },
+        "kind": {
+          "type": "string",
+          "description": "The format it starts like; '-' for none known."
+        },
+        "len": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Its bytes (of --lossy's rewrite, the rewritten file's)."
+        },
+        "archived": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Bytes of the archive that are its (shared blocks divided)."
+        },
+        "classes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "class",
+              "archived"
+            ],
+            "properties": {
+              "class": {
+                "type": "string",
+                "description": "The class of the streams; '(formula)' the formula block with the small streams in it."
+              },
+              "archived": {
+                "type": "number",
+                "minimum": 0
+              }
+            }
+          },
+          "description": "'archived' by the class of the streams holding it, largest first; none of a file archived alone."
+        },
+        "same_as": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "The index (in contents) of the content it is the same as."
+        },
+        "modules": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The modules its formula applies."
+        },
+        "lossy": {
+          "type": "object",
+          "required": [
+            "outcome",
+            "format"
+          ],
+          "description": "What a rewriter of --lossy did.",
+          "properties": {
+            "outcome": {
+              "enum": [
+                "made",
+                "kept",
+                "failed"
+              ],
+              "description": "made: archived as another file read the same; kept: turned down; failed: not found the same."
+            },
+            "format": {
+              "type": "string"
+            },
+            "classes": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Of 'made': what was lost."
+            },
+            "size": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Of 'made': bytes of the file as it was."
+            },
+            "class": {
+              "type": "string",
+              "description": "Of 'kept' and 'failed'."
+            },
+            "reason": {
+              "type": "string",
+              "description": "Of 'kept' and 'failed'."
+            }
+          }
+        }
+      }
+    }
+  }
+}

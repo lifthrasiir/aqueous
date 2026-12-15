@@ -495,29 +495,30 @@ fn compress_aqr(a: &Args, inputs: Inputs, out: &Path, force: bool) -> Result<Vec
         if !a.quiet {
             summary(out, 1, d.len(), n, start);
         }
+        let content = || stats::Content {
+            path: input.display().to_string(),
+            kind: detect(&d).map_or("-", |f| f.name()),
+            len: d.len() as u64,
+            archived: Some(n as f64),
+            // (not told of a file archived alone)
+            classes: Vec::new(),
+            same_as: None,
+            modules: f.applies().iter().map(|m| m.module.to_string()).collect(),
+            lossy: None,
+        };
+        report::set("contents", || vec![report::content(&content())].into());
         end(Some(out), 1, d.len() as u64, n as u64, start);
         if let (Some(s), Some(rec)) = (&a.stats, rec) {
-            let path = input.display().to_string();
             s.add(stats::Run {
                 mode: "compress",
-                input: path.clone(),
+                input: input.display().to_string(),
                 output: out.display().to_string(),
                 seconds: start.elapsed().as_secs_f64(),
                 threads: a.opt.threads,
                 read: d.len() as u64,
                 written: n as u64,
                 overhead: None,
-                contents: vec![stats::Content {
-                    path,
-                    kind: detect(&d).map_or("-", |f| f.name()),
-                    len: d.len() as u64,
-                    archived: Some(n as f64),
-                    // (not told of a file archived alone)
-                    classes: Vec::new(),
-                    same_as: None,
-                    modules: f.applies().iter().map(|m| m.module.to_string()).collect(),
-                    lossy: None,
-                }],
+                contents: vec![content()],
                 fallbacks: fallbacks.clone(),
                 hints: told,
                 trace: rec.finish(),
@@ -694,6 +695,10 @@ fn compress_aqr(a: &Args, inputs: Inputs, out: &Path, force: bool) -> Result<Vec
         }
         summary(out, files, g.input_bytes() as usize, r.len, start);
     }
+    report::set("overhead", || r.overhead.into());
+    report::set("mirrors", || r.mirrors.into());
+    report::set("recovery", || r.recovery.into());
+    report::set("contents", || contents.iter().map(report::content).collect());
     end(Some(out), files, g.input_bytes(), r.len as u64, start);
     if let (Some(s), Some(rec)) = (&a.stats, rec) {
         s.add(stats::Run {

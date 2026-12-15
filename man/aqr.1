@@ -577,8 +577,22 @@ writes all that was sampled.
 May be given more than once.
 .It Fl -json
 With
+.Fl c ,
+.Fl d
+or
+.Fl K ,
+write on standard output a line of JSON for each archive made, extracted or tested (and
+each volume applied): its mode, inputs and output, files, bytes read and written and
+seconds; compressing, each content archived with its bytes in the archive and the modules
+applied, and the volumes made; extracting, the files lost, left incomplete and not
+extracted.
+The last line tells the exit status and, where the run failed, the error.
+Not with
+.Fl o Li - .
+.Pp
+With
 .Fl t ,
-write a line of JSON for each archive: its entries with all their metadata, and the
+a line of JSON for each archive: its entries with all their metadata, and the
 counts and totals.
 .Pp
 With
@@ -590,6 +604,13 @@ with
 a line each comparison: the states, the changes
 .Pq added, changed, removed
 and their numbers.
+.Pp
+Each line names its JSON Schema in
+.Li $schema ,
+a URL under
+.Pa https://lifthrasiir.github.io/aqueous/schema/ :
+a schema is not changed but by fields added; one changed otherwise is another, of a
+later date.
 .It Fl -ipc
 Be driven by another program (a graphical frontend, a mount) through standard input and
 output, by the protocol of

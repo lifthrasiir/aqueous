@@ -292,6 +292,10 @@
 //!   as it is stopped (their `state`). The sampling slows the work a little. Given alone (no
 //!   input nor other option), `--stats=FILE.html` writes the page with no data, to open files
 //!   of the JSON in.
+//! - `--json` with `-c`, `-d` and `-K`: a line of JSON on standard output for each archive made,
+//!   extracted or tested (each volume applied too), then one of the exit status and the error
+//!   ([`report`]); not with `-o -`. Every line of `--json` (of `-t`, `--history` and `--diff`
+//!   too) names its schema in `$schema`, of the site's `schema/` (`site/schema/`).
 //!
 //! Compressing, standard error has the summary of the archive at the end, and on a terminal a
 //! bar of how far it is ([`view`]) until then. With `-v`, a log above the bar tells, for each
@@ -359,6 +363,7 @@ mod pattern;
 #[cfg(all(windows, target_vendor = "win7"))]
 mod random;
 mod registry;
+mod report;
 mod rollback;
 mod serve;
 mod session;
@@ -514,6 +519,8 @@ Output:
   -v, --verbose         log each file archived
       --stats[=FILE]    tell what stands out after each archive; FILE.json or FILE.html
                         writes all that was sampled (may be given more than once)
+      --json            with -c, -d and -K, a line of JSON each archive on standard
+                        output, then one of how the run ended (their schema: $schema)
       --ipc             be driven by a frontend through standard input and output
                         (the protocol: aqripc(7))
 
@@ -689,6 +696,7 @@ fn main() -> ExitCode {
     };
     let code = run(args);
     ipc::ended(code.into());
+    report::finish(code.into());
     ExitCode::from(code)
 }
 
@@ -719,6 +727,7 @@ fn run(args: Args) -> u8 {
         aqr_common::trace::enable();
     }
     aqr_common::pool::init(args.opt.threads);
+    report::init(args.json && matches!(args.mode, Mode::Compress { .. } | Mode::Decompress { .. }));
     let r = aqr_common::pool::run(|| match args.mode {
         Mode::Rollback(_) => rollback::rollback(&args),
         Mode::Convert { .. } => convert::convert_all(&args),
@@ -742,6 +751,7 @@ fn run(args: Args) -> u8 {
         Err(e) => {
             eprintln!("aqr: {e}");
             ipc::tell(serde_json::json!({"event": "error", "message": e}));
+            report::failed(&e);
             exit::code()
         }
     }
@@ -864,9 +874,10 @@ fn output(a: &Args, path: &Path) -> Result<Option<bool>, String> {
 
 /// Tells the frontend that an archive is being made or decoded.
 fn begin(mode: &str, inputs: &[PathBuf], out: Option<&Path>) {
-    let inputs: Vec<String> = inputs.iter().map(|i| i.display().to_string()).collect();
+    let shown: Vec<String> = inputs.iter().map(|i| i.display().to_string()).collect();
     let output = out.map(|o| o.display().to_string());
-    ipc::begin(serde_json::json!({"event": "begin", "mode": mode, "inputs": inputs, "output": output}));
+    ipc::begin(serde_json::json!({"event": "begin", "mode": mode, "inputs": shown, "output": output}));
+    report::begin(mode, inputs, out);
 }
 
 /// Tells the frontend that an archive is done.
@@ -879,6 +890,7 @@ fn end(out: Option<&Path>, files: usize, read: u64, written: u64, start: Instant
         "written": written,
         "seconds": start.elapsed().as_secs_f64(),
     }));
+    report::end(out, files, read, written, start.elapsed().as_secs_f64());
 }
 
 /// `path` with `ext` appended to its name.

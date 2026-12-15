@@ -826,6 +826,63 @@ fn array<T>(out: &mut String, xs: impl IntoIterator<Item = T>, mut f: impl FnMut
     out.push(']');
 }
 
+/// Of content `c`, its object of `contents`, written to `o`.
+pub(crate) fn content_json(o: &mut String, c: &Content) {
+    *o += "{\"path\":";
+    string(o, &c.path);
+    *o += ",\"kind\":";
+    string(o, c.kind);
+    _ = write!(o, ",\"len\":{}", c.len);
+    if let Some(a) = c.archived {
+        *o += ",\"archived\":";
+        number(o, a);
+    }
+    if !c.classes.is_empty() {
+        *o += ",\"classes\":";
+        array(o, &c.classes, |o, b| {
+            *o += "{\"class\":";
+            string(o, &b.class);
+            *o += ",\"archived\":";
+            number(o, b.archived);
+            o.push('}');
+        });
+    }
+    if let Some(s) = c.same_as {
+        _ = write!(o, ",\"same_as\":{s}");
+    }
+    if !c.modules.is_empty() {
+        *o += ",\"modules\":";
+        array(o, &c.modules, |o, m| string(o, m));
+    }
+    if let Some(l) = &c.lossy {
+        use aqr_compress::lossy::Rewrite;
+        let (outcome, format) = match l {
+            Rewrite::Made { format, .. } => ("made", format),
+            Rewrite::Kept { format, .. } => ("kept", format),
+            Rewrite::Failed { format, .. } => ("failed", format),
+        };
+        *o += ",\"lossy\":{\"outcome\":";
+        string(o, outcome);
+        *o += ",\"format\":";
+        string(o, format.name());
+        match l {
+            Rewrite::Made { mark, .. } => {
+                *o += ",\"classes\":";
+                array(o, &mark.classes, |o, c| string(o, c));
+                _ = write!(o, ",\"size\":{}", mark.size);
+            }
+            Rewrite::Kept { class, reason, .. } | Rewrite::Failed { class, reason, .. } => {
+                *o += ",\"class\":";
+                string(o, class.name());
+                *o += ",\"reason\":";
+                string(o, reason);
+            }
+        }
+        o.push('}');
+    }
+    o.push('}');
+}
+
 /// The JSON of `run`, `partial` where not done.
 fn json(run: &Run, partial: bool) -> String {
     let mut o = String::new();
@@ -850,61 +907,7 @@ fn json(run: &Run, partial: bool) -> String {
         None => o += "null",
     }
     o += ",\"contents\":";
-    array(&mut o, &run.contents, |o, c| {
-        *o += "{\"path\":";
-        string(o, &c.path);
-        *o += ",\"kind\":";
-        string(o, c.kind);
-        _ = write!(o, ",\"len\":{}", c.len);
-        if let Some(a) = c.archived {
-            *o += ",\"archived\":";
-            number(o, a);
-        }
-        if !c.classes.is_empty() {
-            *o += ",\"classes\":";
-            array(o, &c.classes, |o, b| {
-                *o += "{\"class\":";
-                string(o, &b.class);
-                *o += ",\"archived\":";
-                number(o, b.archived);
-                o.push('}');
-            });
-        }
-        if let Some(s) = c.same_as {
-            _ = write!(o, ",\"same_as\":{s}");
-        }
-        if !c.modules.is_empty() {
-            *o += ",\"modules\":";
-            array(o, &c.modules, |o, m| string(o, m));
-        }
-        if let Some(l) = &c.lossy {
-            use aqr_compress::lossy::Rewrite;
-            let (outcome, format) = match l {
-                Rewrite::Made { format, .. } => ("made", format),
-                Rewrite::Kept { format, .. } => ("kept", format),
-                Rewrite::Failed { format, .. } => ("failed", format),
-            };
-            *o += ",\"lossy\":{\"outcome\":";
-            string(o, outcome);
-            *o += ",\"format\":";
-            string(o, format.name());
-            match l {
-                Rewrite::Made { mark, .. } => {
-                    *o += ",\"classes\":";
-                    array(o, &mark.classes, |o, c| string(o, c));
-                    _ = write!(o, ",\"size\":{}", mark.size);
-                }
-                Rewrite::Kept { class, reason, .. } | Rewrite::Failed { class, reason, .. } => {
-                    *o += ",\"class\":";
-                    string(o, class.name());
-                    *o += ",\"reason\":";
-                    string(o, reason);
-                }
-            }
-            o.push('}');
-        }
-        o.push('}');
-    });
+    array(&mut o, &run.contents, content_json);
     if run.mode == "compress" {
         o += ",\"hints\":";
         array(&mut o, &run.hints, |o, h| string(o, h));

@@ -1,0 +1,279 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://lifthrasiir.github.io/aqueous/schema/list-20261215/",
+  "title": "aqr -t --json",
+  "description": "A line of `aqr -t --json`: one archive's listing.",
+  "type": "object",
+  "required": [
+    "$schema",
+    "archive",
+    "entries",
+    "files",
+    "directories",
+    "links",
+    "others"
+  ],
+  "properties": {
+    "$schema": {
+      "const": "https://lifthrasiir.github.io/aqueous/schema/list-20261215/",
+      "description": "This schema."
+    },
+    "archive": {
+      "type": "string",
+      "description": "The archive, as given ('-' of standard input)."
+    },
+    "entries": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/entry"
+      },
+      "description": "Sorted by path, a name at a time."
+    },
+    "files": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "directories": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "links": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "others": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "FIFOs, devices and special entries."
+    },
+    "tombstones": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Paths an overlay archive takes away (none: 0)."
+    },
+    "size": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Total of the files' sizes (not with -q)."
+    },
+    "data": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Bytes of the archive's data blocks (the whole archive listed)."
+    },
+    "overhead": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Bytes of the archive but its data blocks (the whole archive listed)."
+    },
+    "label": {
+      "type": "string",
+      "description": "The archive's label (a volume label)."
+    },
+    "comment": {
+      "type": "string",
+      "description": "The archive's comment."
+    }
+  },
+  "$defs": {
+    "entry": {
+      "type": "object",
+      "required": [
+        "path",
+        "type"
+      ],
+      "properties": {
+        "path": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The entry's path in the archive, names separated by '/', a directory's without a trailing '/'; not UTF-8 bytes replaced (see path_hex). Null of the file of an archive of a single file."
+        },
+        "path_hex": {
+          "type": "string",
+          "pattern": "^([0-9a-f]{2})*$",
+          "description": "The path's bytes in hex, where they are not UTF-8."
+        },
+        "type": {
+          "enum": [
+            "file",
+            "dir",
+            "link",
+            "fifo",
+            "chr",
+            "blk",
+            "special",
+            "tombstone"
+          ],
+          "description": "What the entry is; tombstone: a path an overlay archive takes away."
+        },
+        "remaining": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Of a file continued in later volumes: the bytes to come."
+        },
+        "size": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Of a file: its size (so far, where continued)."
+        },
+        "nodes": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Of a file: the nodes of its formula."
+        },
+        "data": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Bytes of the data blocks the file is made of (the whole archive listed, or -v)."
+        },
+        "overhead": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Bytes of the other blocks the file takes (formula block, modules, resources, dictionaries)."
+        },
+        "share": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "The file's share of the blocks it takes, shared among the files taking them by their sizes."
+        },
+        "segment": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "The segment the file is in, from 1."
+        },
+        "formula": {
+          "type": "string",
+          "description": "The file's formula, summarized (as -t -v shows it)."
+        },
+        "target": {
+          "type": "string",
+          "description": "Of a link: its target."
+        },
+        "junction": {
+          "type": "boolean",
+          "description": "Of a link: whether it is a Windows junction."
+        },
+        "major": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "minor": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "kind": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Of a special entry: its kind, as recorded."
+        },
+        "mtime": {
+          "type": "string",
+          "description": "RFC 3339, fractions of a second where recorded; without an offset where it is a local time of an unknown time zone.",
+          "pattern": "^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(\\.\\d+)?(Z|[+-]\\d\\d:\\d\\d)?$"
+        },
+        "ctime": {
+          "type": "string",
+          "description": "RFC 3339, fractions of a second where recorded; without an offset where it is a local time of an unknown time zone.",
+          "pattern": "^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(\\.\\d+)?(Z|[+-]\\d\\d:\\d\\d)?$"
+        },
+        "crtime": {
+          "type": "string",
+          "description": "RFC 3339, fractions of a second where recorded; without an offset where it is a local time of an unknown time zone.",
+          "pattern": "^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(\\.\\d+)?(Z|[+-]\\d\\d:\\d\\d)?$"
+        },
+        "atime": {
+          "type": "string",
+          "description": "RFC 3339, fractions of a second where recorded; without an offset where it is a local time of an unknown time zone.",
+          "pattern": "^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(\\.\\d+)?(Z|[+-]\\d\\d:\\d\\d)?$"
+        },
+        "arctime": {
+          "type": "string",
+          "description": "RFC 3339, fractions of a second where recorded; without an offset where it is a local time of an unknown time zone.",
+          "pattern": "^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(\\.\\d+)?(Z|[+-]\\d\\d:\\d\\d)?$"
+        },
+        "mode": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Unix permissions and file type bits."
+        },
+        "uid": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "gid": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "win_attrs": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Windows file attributes."
+        },
+        "mac_flags": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "macOS file flags (chflags)."
+        },
+        "comment": {
+          "type": "string"
+        },
+        "user": {
+          "type": "string"
+        },
+        "group": {
+          "type": "string"
+        },
+        "link_group": {
+          "type": [
+            "integer",
+            "string"
+          ],
+          "description": "Hard links share it; a string where it is too large for a JSON integer."
+        },
+        "xattrs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Names of extended attributes."
+        },
+        "forks": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Names of forks (alternate data streams, resource forks)."
+        },
+        "lossy": {
+          "type": "object",
+          "required": [
+            "classes",
+            "size"
+          ],
+          "description": "Archived as another file read the same (--lossy).",
+          "properties": {
+            "classes": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "What was lost."
+            },
+            "size": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Bytes of the file as it was."
+            },
+            "sha512_256": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$",
+              "description": "SHA-512/256 of the file as it was."
+            }
+          }
+        }
+      }
+    }
+  }
+}

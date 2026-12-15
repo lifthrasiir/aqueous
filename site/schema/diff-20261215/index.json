@@ -1,0 +1,74 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://lifthrasiir.github.io/aqueous/schema/diff-20261215/",
+  "title": "aqr --diff --json",
+  "description": "A line of `aqr --diff --json`: what differs between two states of an archive.",
+  "type": "object",
+  "required": [
+    "$schema",
+    "archive",
+    "from",
+    "to",
+    "changes",
+    "added",
+    "changed",
+    "removed"
+  ],
+  "properties": {
+    "$schema": {
+      "const": "https://lifthrasiir.github.io/aqueous/schema/diff-20261215/",
+      "description": "This schema."
+    },
+    "archive": {
+      "type": "string",
+      "description": "The archive, as given."
+    },
+    "from": {
+      "type": "string",
+      "description": "The state compared from, as shown (a journal point, or what --diff took)."
+    },
+    "to": {
+      "type": "string",
+      "description": "The state compared to, as shown."
+    },
+    "changes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "change",
+          "path",
+          "dir"
+        ],
+        "properties": {
+          "change": {
+            "enum": [
+              "added",
+              "changed",
+              "removed"
+            ]
+          },
+          "path": {
+            "type": "string",
+            "description": "Names separated by '/', no trailing '/'."
+          },
+          "dir": {
+            "type": "boolean"
+          }
+        }
+      }
+    },
+    "added": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "changed": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "removed": {
+      "type": "integer",
+      "minimum": 0
+    }
+  }
+}

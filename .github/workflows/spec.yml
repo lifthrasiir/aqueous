@@ -47,6 +47,9 @@ jobs:
       - run: cp -R spec/dictionaries _site/spec/
       # The site's root page (site/), with the icon it uses.
       - run: cp -R site/. _site/ && cp droplet.svg _site/
+      # The JSON Schemas of --json (site/schema/NAME-DATE/index.json), served at their
+      # directories' URLs, which the lines' $schema name, too.
+      - run: for f in _site/schema/*/index.json; do cp "$f" "${f%.json}.html"; done
       # The manual pages (man/) as pages of the site, between its header and footer.
       - run: python scripts/man2html.py _site
       - uses: actions/upload-pages-artifact@v5.0.0

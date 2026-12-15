@@ -364,6 +364,7 @@ fn emit(
             })
             .collect();
         let v = serde_json::json!({
+            "$schema": crate::report::DIFF,
             "archive": crate::stdio::shown(archive).to_string(), "from": from, "to": to, "changes": list,
             "added": added, "changed": changed, "removed": removed,
         });
@@ -497,7 +498,11 @@ pub fn history(input: &Path, bytes: &[u8], json: bool) -> Result<String, String>
         let points: Vec<serde_json::Value> = (archive.journal().iter().enumerate())
             .map(|(k, p)| serde_json::json!({"number": k + 1, "time": p.time, "shown": show(p.time), "label": p.label}))
             .collect();
-        let v = serde_json::json!({"archive": crate::stdio::shown(input).to_string(), "points": points});
+        let v = serde_json::json!({
+            "$schema": crate::report::HISTORY,
+            "archive": crate::stdio::shown(input).to_string(),
+            "points": points,
+        });
         return Ok(format!("{v}\n"));
     }
     let mut out = String::new();

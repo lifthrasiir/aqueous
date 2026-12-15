@@ -342,6 +342,9 @@ pub(crate) fn write(
         }
     }
     let _ = read;
+    crate::report::set("volumes", || {
+        made.iter().map(|(p, n)| serde_json::json!({"path": p.display().to_string(), "size": n})).collect()
+    });
     end(Some(&made[0].0), files, total, archived, start);
     Ok(g.gone.take().unwrap_or_default())
 }

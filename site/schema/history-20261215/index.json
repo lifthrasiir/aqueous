@@ -1,0 +1,53 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://lifthrasiir.github.io/aqueous/schema/history-20261215/",
+  "title": "aqr --history --json",
+  "description": "A line of `aqr --history --json`: one archive's journal points.",
+  "type": "object",
+  "required": [
+    "$schema",
+    "archive",
+    "points"
+  ],
+  "properties": {
+    "$schema": {
+      "const": "https://lifthrasiir.github.io/aqueous/schema/history-20261215/",
+      "description": "This schema."
+    },
+    "archive": {
+      "type": "string",
+      "description": "The archive, as given."
+    },
+    "points": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "number",
+          "time",
+          "shown",
+          "label"
+        ],
+        "properties": {
+          "number": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "As --at #N picks it."
+          },
+          "time": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Milliseconds since the epoch (UTC)."
+          },
+          "shown": {
+            "type": "string",
+            "description": "The time as shown in the local time zone."
+          },
+          "label": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}
