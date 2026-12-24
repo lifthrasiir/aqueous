@@ -52,7 +52,7 @@ jobs:
       - run: for f in _site/schema/*/index.json; do cp "$f" "${f%.json}.html"; done
       # The manual pages (man/) as pages of the site, between its header and footer.
       - run: python scripts/man2html.py _site
-      - uses: actions/upload-pages-artifact@v5.0.0
+      - uses: actions/upload-pages-artifact@v5.0.1
         with:
           path: _site
 
